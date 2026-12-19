@@ -504,3 +504,57 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 - Правка (0012, AppleARMPE::start, только GALAXYS): пустой `SystemPowerProfileOverrideDict` на
   IOPMrootDomain. Решение D-016.
   Собрано: ядро `a8a47444…`, booter-sdroot `ea223c84…`. На телефоне ещё не запускалось.
+
+## 2026-12-19 — M6 прогон 6 (ядро `a8a47444…`): powerd жив; выброс слайднутых страниц ломает процессы
+
+- **Запущено на телефоне.** powerd больше не падает (0 строк `powerd[`; раньше — каждые несколько
+  секунд): `SystemPowerProfileOverrideDict` сработал. Лог `docs/hw/logs/m6-display-run6-xnulog.txt`,
+  фото `m6-display-run6.jpg`, `m6-display-run6-wifid.jpg`.
+- По-прежнему: backboardd — основная поверхность id=1, новых поверхностей нет; SpringBoard
+  останавливается launchd и перезапускается. installd — alignment fault (0017 отдал процессу
+  EXC_BAD_ACCESS, система жива). wifid — NULL+4 (нет Wi-Fi iPhone, ожидаемо).
+- При нехватке памяти 8× `discarding slid shared-cache page` (0018), и сразу после — syslogd и
+  notifyd в цикле `prefetch abort at 0x00000000`, SpringBoard — data abort по 0x14. Выброс этих
+  страниц теряет данные. 0018 переделан: такие страницы остаются в памяти (`goto reactivate_page`),
+  печать `galaxys: keeping slid shared-cache page … resident`. Файл патча переименован в
+  `0018-galaxys-keep-slid-shared-cache-pages.patch`. D-016 п.2 обновлён.
+  Собрано: ядро `98930014…`, booter-sdroot `57bd5621…`. На телефоне ещё не запускалось.
+
+## 2026-12-19 — M6 прогон 7 (ядро `98930014…`): паника ERESTART в mediaserverd; патч 0019
+
+- **Запущено на телефоне.** Через ~131 с: `panic: unix_syscall: restarting syscall`
+  (`bsd/dev/arm/unix_syscalls.c:469`), процесс mediaserverd. Фото `m6-display-run7-panic.jpg`.
+  В xnu-hd2 ERESTART (повтор системного вызова, например после сигнала с SA_RESTART) не
+  реализован — и в `unix_syscall`, и в `unix_syscall_return`.
+- Патч `0019-galaxys-restart-syscall.patch` (только GALAXYS): pc откатывается на `svc`
+  (2 байта Thumb / 4 ARM), флаг C снимается; регистры с аргументами не тронуты, вызов
+  повторяется. Добавлено в D-016 (п.4).
+- Лог прогона 7 (`docs/hw/logs/m6-display-run7-xnulog.txt`): паника ERESTART — **следствие**.
+  Первичное: сразу после `(com.apple.SpringBoard) Stopping job...` упал **launchd** (pid 1):
+  NULL+8 в liblaunch `launch_data_dict_insert+0x48` (обход ключей словаря, ключ = NULL).
+  Стек по /sbin/launchd (slide 0x19000): `xpc_pipe_try_receive` → обработчик запроса → обход
+  дерева задач (0xa644) → экспорт задачи в launch_data (0x75ec, вставки
+  integer/string-полей). NULL-ключ получается, если в liblaunch выделение памяти вернуло NULL.
+  Строк `keeping slid` в этом прогоне нет. Затем launchd форкнул `/usr/bin/sample` (ENOENT) и
+  пошла перезагрузка (`syncing disks... Killing all processes`), во время которой mediaserverd
+  получил ERESTART → паника (0019 её убирает).
+- Диагностика 0016 дополнена строкой `galaxys mem: free/active/inactive/wired` при каждом
+  фатальном сбое процесса (до 24 раз), чтобы проверить гипотезу о нехватке памяти.
+  Собрано (0016 с памятью + 0019): ядро `7849ee7d…`, booter-sdroot `df997656…`. На телефоне ещё не запускалось.
+
+## 2026-12-19 — M6 прогон 8 (ядро `7849ee7d…`): гипотеза о нехватке памяти опровергнута; syslogd
+
+- **Запущено на телефоне.** Лог `docs/hw/logs/m6-display-run8-xnulog.txt`, фото
+  `m6-display-run8-syslogd.jpg`. При сбоях свободно 30–44 тыс. страниц (117–170 МиБ) →
+  падения launchd/syslogd не от нехватки памяти. SpringBoard снова остановлен launchd; launchd
+  в этот раз не упал.
+- syslogd: первый сбой (pid 48) и затем каждый перезапуск — `strlen` по адресу за концом
+  отображённой области. Стек: syslogd (0xabcf) → liblaunch +0x49bc (по коду — разбор журнала
+  launchd, `_vprocmgr_log_drain`): MIG-вызов к launchd возвращает OOL-буфер и его размер; цикл
+  идёт по записям (`obj_sz` в +0x48), переводит смещения +0x28/+0x30/+0x38/+0x40 в указатели
+  и вызывает колбэк syslogd → `asl_set(…,"Sender",…)`. Указатель выходит за конец буфера
+  (например, буфер 0x1bc000–0x44a000, адрес 0x534000), т.е. содержимое/размер буфера не
+  сходятся. Журнал launchd после сбоя остаётся, поэтому каждый новый syslogd падает снова.
+- Патч `0020-galaxys-ool-receive-trace.patch`: печать `galaxys ool: <proc> rcv … size … copy type …`
+  для всех OOL-приёмов syslogd и всех OOL ≥ 64 КиБ (до 48 строк).
+  Собрано: ядро `ccf75571…`, booter-sdroot `4665c267…`. На телефоне ещё не запускалось.

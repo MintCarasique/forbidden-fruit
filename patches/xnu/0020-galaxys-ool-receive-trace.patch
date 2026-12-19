@@ -1,0 +1,41 @@
+From: galaxys port
+Subject: [PATCH] galaxys: trace big OOL receives and OOL receives by syslogd
+
+Diagnostics for syslogd walking past the end of the launchd log buffer (phone only).
+---
+--- a/osfmk/ipc/ipc_kmsg.c
++++ b/osfmk/ipc/ipc_kmsg.c
+@@ -3268,12 +3268,33 @@
+          * overwrite it, otherwise do a virtual copy out.
+          */
+         kern_return_t kr;
++#if BOARD_CONFIG_S5PV210_GALAXYS
++        int galaxys_copy_type = copy->type;
++        unsigned long long galaxys_copy_size = (unsigned long long) copy->size;
++#endif
+         if (copy_options == MACH_MSG_OVERWRITE && rcv_addr != 0) {
+             kr = vm_map_copy_overwrite(map, rcv_addr,
+                     copy, TRUE);
+         } else {
+             kr = vm_map_copyout(map, &rcv_addr, copy);
+         }	
++#if BOARD_CONFIG_S5PV210_GALAXYS
++        /* galaxys: syslogd crashes walking launchd's log buffer (an OOL region) past its end.
++         * Record big OOL receives and every OOL receive by syslogd. */
++        {
++            extern char *proc_name_address(void *p);
++            extern void *get_bsdtask_info(task_t);
++            static unsigned galaxys_ool_notes;
++            void *bsd = get_bsdtask_info(current_task());
++            const char *who = bsd ? proc_name_address(bsd) : "?";
++            if (galaxys_ool_notes < 48 && (size >= 65536 || !strncmp(who, "syslogd", 8))) {
++                ++galaxys_ool_notes;
++                printf("galaxys ool: %s rcv %08llx size %u copy type %d size %llu opt %d dealloc %d kr %d\n",
++                       who, (unsigned long long) rcv_addr, size, galaxys_copy_type, galaxys_copy_size,
++                       copy_options, dsc->deallocate, kr);
++            }
++        }
++#endif
+         if (kr != KERN_SUCCESS) {
+             if (kr == KERN_RESOURCE_SHORTAGE)
+                 *mr |= MACH_MSG_VM_KERNEL;

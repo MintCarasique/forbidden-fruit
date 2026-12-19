@@ -6,7 +6,7 @@ Applies after 0007 and 0010 (same file).
 ---
 --- a/osfmk/arm/trap.c
 +++ b/osfmk/arm/trap.c
-@@ -667,6 +667,43 @@
+@@ -667,6 +667,48 @@
                                  printf("IOS7LAB UI crash frame=%u return=%08x\n", depth, link[1]);
                                  if (link[0] <= frame) break;
                                  frame = link[0];
@@ -21,7 +21,12 @@ Applies after 0007 and 0010 (same file).
 +                        static unsigned galaxys_fault_notes;
 +                        vm_map_entry_t e = NULL;
 +                        if (galaxys_fault_notes < 24) {
++                            extern unsigned int vm_page_free_count, vm_page_active_count,
++                                vm_page_inactive_count, vm_page_wire_count;
 +                            ++galaxys_fault_notes;
++                            printf("galaxys mem: free %u active %u inactive %u wired %u pages\n",
++                                   vm_page_free_count, vm_page_active_count,
++                                   vm_page_inactive_count, vm_page_wire_count);
 +                            vm_map_lock_read(map);
 +                            if (vm_map_lookup_entry(map, vm_map_trunc_page(dfar), &e))
 +                                printf("galaxys fault: %s code=%d dfsr=%x entry %08x-%08x prot %x/%x obj %p off %llx sub %d wired %d\n",

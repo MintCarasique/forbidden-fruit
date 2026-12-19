@@ -642,3 +642,22 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   строка N90AP в booter есть. На телефоне ещё не запускалось.
 - Прочее из syslog: нет AppleKeyStore (securityd/wifid/installd), sandbox `Policy not found`,
   `Inappropriate ioctl` на классы защиты HFS — ожидаемо для порта, разбирать после экрана.
+
+## 2026-12-19 — M6 прогон 14 (DeviceTree N90AP): класс устройства есть, поверхности создаются; формат SwapEnd iOS 6
+
+- **Запущено на телефоне.** Лог `docs/hw/logs/m6-display-run14-xnulog.txt` (+ `-crumbs.txt`). Картинки нет.
+- После смены DeviceTree ошибки `samsung,aries.plist` / `Could not get device class` исчезли.
+  Впервые пришли запросы selector 0 (createOffscreen по XML-словарю iOS 6): три поверхности
+  640×960 BGRA (id 2–4) созданы и отображены (разбор словаря из прогона 1 работает).
+  Затем framebuffer: method 2, 4 (SwapBegin) и один method 5 (SwapEnd) с `struct-in=216`.
+  Ядро ждёт формат iOS 7 (0x138 байт) и вернуло ошибку, **не завершив транзакцию** — все
+  следующие SwapBegin получили бы kIOReturnBusy, вывод кадров встал. Потом SpringBoard остановлен.
+- Формат iOS 6 восстановлен по коду IOMobileFramebuffer 10B329 (таблица функций, заполняемая
+  в IOMobileFramebufferOpen): SwapEnd = `IOConnectCallStructMethod(conn, 5, handle+0x10, 0xd8)`;
+  слово 0 — транзакция от SwapBegin (selector 4), слова 1–3 — ID IOSurface слоёв 0–2
+  (SwapSetLayer), 4–15 и 34–45 — прямоугольники слоёв, 46 — маска заданных слоёв, 47 — маска
+  изменённых.
+- Патч `0024-galaxys-ios6-swap-submit.patch`: для 0xd8 байт — транзакция всегда завершается,
+  слой 0 показывается через `ios7lab_present_owned_scanout`, печать `galaxys swap6:` (слова
+  payload первых 6 раз, результат вывода).
+  Собрано: ядро `c8465878…`, booter `ad9ca60b…` (`local/flash/sdcard-ios6/card/galaxys/booter.bin`). На телефоне ещё не запускалось.

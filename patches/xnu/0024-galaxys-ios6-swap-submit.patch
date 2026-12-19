@@ -1,0 +1,60 @@
+From: galaxys port
+Subject: [PATCH] galaxys: accept the iOS 6 SwapEnd payload
+
+iOS 6 IOMobileFramebufferSwapEnd submits 0xd8 bytes (transaction, layer surface IDs);
+show layer 0 and always end the transaction (phone only).
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+@@ -983,6 +983,51 @@
+               args->scalarOutputCount, args->structureOutputSize);
+     if (args->structureInputDescriptor || args->structureOutputDescriptor)
+         return kIOReturnUnsupported;
++#if BOARD_CONFIG_S5PV210_GALAXYS
++    /*
++     * iOS 6.1.3 (10B329) IOMobileFramebufferSwapEnd: IOConnectCallStructMethod(conn, 5,
++     * handle + 0x10, 0xd8). From the 10B329 IOMobileFramebuffer code: word 0 = transaction
++     * from SwapBegin (selector 4), words 1..3 = IOSurface IDs of layers 0..2 (SwapSetLayer,
++     * 0 = layer off), words 4..15 / 34..45 = per-layer rects, word 46 = mask of layers set,
++     * word 47 = layers changed. The iOS 7 path below wants 0x138 bytes and returned before
++     * ending the transaction, so every later SwapBegin got kIOReturnBusy.
++     * Show layer 0 if it is an owned full-size surface; end the transaction either way.
++     */
++    if (selector == 5 && args->structureInputSize == 0xd8) {
++        uint32_t w[0xd8 / 4];
++        static unsigned int logs6, results6;
++        if (args->scalarInputCount || !args->structureInput ||
++            args->scalarOutputCount || args->structureOutputSize)
++            return kIOReturnBadArgument;
++        memcpy(w, args->structureInput, sizeof(w));
++        IOLockLock(transactionLock);
++        bool valid = activeTransaction && w[0] == activeTransaction;
++        activeTransaction = 0;
++        IOLockUnlock(transactionLock);
++        if (logs6++ < 6) {
++            IOLog("galaxys swap6: valid=%u words=", (unsigned) valid);
++            for (unsigned i = 0; i < sizeof(w) / sizeof(w[0]); ++i)
++                IOLog("%08x%s", w[i], i + 1 == sizeof(w) / sizeof(w[0]) ? "\n" : ",");
++        }
++        if (!valid)
++            return kIOReturnBadArgument;
++        IOReturn displayed = kIOReturnNotFound;
++        if (w[1] && ios7lab_primary_ready())
++            displayed = ios7lab_present_owned_scanout(w[1]);
++        if (results6 < 24 || (displayed != kIOReturnSuccess && results6 < 64)) {
++            ++results6;
++            IOLog("galaxys swap6: transaction=%u layer0 surface=%u masks=%x,%x -> %x\n",
++                  w[0], w[1], w[46], w[47], displayed);
++        }
++        IOLockLock(transactionLock);
++        ScanoutCompletion *completion = &completions[w[0] % 32];
++        completion->transaction = w[0];
++        completion->surface = w[1];
++        completion->completed = true;
++        IOLockUnlock(transactionLock);
++        return kIOReturnSuccess;
++    }
++#endif
+     if (selector == 5) {
+         /* Original SwapEnd submits 0x138 bytes beginning at handle+0x10;
+          * SwapBegin's ID at handle+0x28 therefore occupies offset0x18.

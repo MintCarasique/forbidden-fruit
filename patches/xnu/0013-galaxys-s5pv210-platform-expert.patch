@@ -5,7 +5,7 @@ Sources live in work/galaxys/ and are copied verbatim into pexpert/arm/.
 ---
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.h
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,109 @@
 +/*
 + * Samsung S5PV210 (Galaxy S GT-I9000) platform definitions.
 + *
@@ -108,11 +108,16 @@ Sources live in work/galaxys/ and are copied verbatim into pexpert/arm/.
 +#define GALAXYS_RAMLOG_PA       0x34F00000U
 +#define GALAXYS_RAMLOG_SIZE     0x00100000U
 +#define GALAXYS_RAMLOG_MAGIC    0x474C5347U     /* 'GSLG' */
++/* Last 64 KiB of the RAM log region: ring of kernel events ("crumbs"), dumped with the log.
++ * Survives a reset, so a silent freeze (no IRQs, no printf) still shows what ran last. */
++#define GALAXYS_CRUMB_SIZE      0x00010000U
++#define GALAXYS_CRUMB_MAGIC     0x43425347U     /* 'GSBC' */
++void galaxys_crumb(uint32_t type, uint32_t a, uint32_t b, uint32_t c);
 +
 +#endif /* _PEXPERT_S5PV210_GALAXYS_H_ */
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -0,0 +1,364 @@
+@@ -0,0 +1,401 @@
 +/*
 + * Platform Expert for the Samsung Galaxy S (GT-I9000, S5PV210 "aries").
 + *
@@ -158,7 +163,11 @@ Sources live in work/galaxys/ and are copied verbatim into pexpert/arm/.
 +static boolean_t kprintf_to_fb = FALSE;
 +static boolean_t fb_ready = FALSE;
 +static vm_offset_t gGalaxySFbVa;        /* uncached mapping for the tick heartbeat */
-+struct galaxys_ramlog { uint32_t magic, length; char text[GALAXYS_RAMLOG_SIZE - 8]; };
++struct galaxys_ramlog { uint32_t magic, length; char text[GALAXYS_RAMLOG_SIZE - GALAXYS_CRUMB_SIZE - 8]; };
++struct galaxys_crumb { uint32_t tag, a, b, c; };       /* tag: type << 24 | tick (24 bits) */
++#define GALAXYS_CRUMB_COUNT ((GALAXYS_CRUMB_SIZE - 16) / sizeof(struct galaxys_crumb))
++struct galaxys_crumbs { uint32_t magic, next, ticks, count; struct galaxys_crumb e[GALAXYS_CRUMB_COUNT]; };
++static volatile struct galaxys_crumbs *gGalaxySCrumbs;
 +static volatile struct galaxys_ramlog *gGalaxySRamLog;
 +
 +/* For the hang watchdog (osfmk/kern/thread.c, patch 0022). */
@@ -166,6 +175,29 @@ Sources live in work/galaxys/ and are copied verbatim into pexpert/arm/.
 +uint32_t galaxys_ramlog_length(void)
 +{
 +    return gGalaxySRamLog ? gGalaxySRamLog->length : 0;
++}
++
++void galaxys_crumb(uint32_t type, uint32_t a, uint32_t b, uint32_t c)
++{
++    volatile struct galaxys_crumbs *k = gGalaxySCrumbs;
++    volatile struct galaxys_crumb *e;
++    boolean_t was_enabled;
++    uint32_t i;
++
++    if (!k)
++        return;
++    was_enabled = ml_set_interrupts_enabled(FALSE);
++    i = k->next;
++    if (i >= GALAXYS_CRUMB_COUNT)
++        i = 0;
++    k->next = i + 1 < GALAXYS_CRUMB_COUNT ? i + 1 : 0;
++    k->count++;
++    e = &k->e[i];
++    e->tag = (type << 24) | (k->ticks & 0xFFFFFFU);
++    e->a = a;
++    e->b = b;
++    e->c = c;
++    ml_set_interrupts_enabled(was_enabled);
 +}
 +static uint32_t spurious_irqs;
 +
@@ -238,6 +270,14 @@ Sources live in work/galaxys/ and are copied verbatim into pexpert/arm/.
 +                           gGalaxySRamLog->length > sizeof(gGalaxySRamLog->text))) {
 +        gGalaxySRamLog->magic = GALAXYS_RAMLOG_MAGIC;
 +        gGalaxySRamLog->length = 0;
++    }
++    if (gGalaxySRamLog) {
++        gGalaxySCrumbs = (volatile struct galaxys_crumbs *)
++            ((volatile char *) gGalaxySRamLog + GALAXYS_RAMLOG_SIZE - GALAXYS_CRUMB_SIZE);
++        gGalaxySCrumbs->next = 0;
++        gGalaxySCrumbs->ticks = 0;
++        gGalaxySCrumbs->count = 0;
++        gGalaxySCrumbs->magic = GALAXYS_CRUMB_MAGIC;
 +    }
 +
 +    uart_ready = TRUE;
@@ -346,6 +386,8 @@ Sources live in work/galaxys/ and are copied verbatim into pexpert/arm/.
 +    static const uint32_t colors[4] = { 0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF };
 +    uint32_t x, y, c, x0;
 +
++    if (gGalaxySCrumbs)
++        gGalaxySCrumbs->ticks = ticks;
 +    if (!gGalaxySFbVa || PE_state.video.v_depth != 32 || (ticks % 250U) != 0)
 +        return;
 +    c = colors[(ticks / 250U) & 3];

@@ -588,4 +588,4 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   инициализаторов libAWDProtobuf (кадры dyld 0x2fe4…). Служба диагностики, не критично.
 - Чтобы узнать, кто и почему останавливает SpringBoard, в 0020 добавлена печать текста
   сообщений syslog, которые получает syslogd (`galaxys asl: <Sender>: <Message>`, до 300 строк).
-  Собрано: ядро `744b09ca…`, booter-sdroot `80ba39c7…`. На телефоне ещё не запускалось.
+  Собрано: ядро `744b09ca…`, booter `d8ca0b1d…` (`local/flash/sdcard-ios6/card/galaxys/booter.bin`; с этого прогона booter для SD собирается `tools/build-booter-sdcard.sh` сразу под именем и путём на карте). На телефоне ещё не запускалось.

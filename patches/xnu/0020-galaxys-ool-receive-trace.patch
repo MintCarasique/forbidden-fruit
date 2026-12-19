@@ -5,7 +5,7 @@ Diagnostics for syslogd walking past the end of the launchd log buffer (phone on
 ---
 --- a/osfmk/ipc/ipc_kmsg.c
 +++ b/osfmk/ipc/ipc_kmsg.c
-@@ -3268,12 +3268,54 @@
+@@ -3268,12 +3268,64 @@
           * overwrite it, otherwise do a virtual copy out.
           */
          kern_return_t kr;
@@ -36,9 +36,9 @@ Diagnostics for syslogd walking past the end of the launchd log buffer (phone on
 +            }
 +            /* The syslog text itself: ASL messages are "[Key value]" text; print Sender and Message. */
 +            if (kr == KERN_SUCCESS && rcv_addr && size > 16 && size <= 4096 && !strncmp(who, "syslogd", 8)) {
-+                static unsigned galaxys_asl_notes;
++                static unsigned galaxys_asl_notes, galaxys_asl_key;
 +                static char asl[4097];
-+                if (galaxys_asl_notes < 300 && !copyin((user_addr_t) rcv_addr, asl, size)) {
++                if (galaxys_asl_key < 600 && !copyin((user_addr_t) rcv_addr, asl, size)) {
 +                    char *sender = NULL, *message = NULL, *q;
 +                    unsigned i;
 +                    asl[size] = 0;
@@ -50,8 +50,18 @@ Diagnostics for syslogd walking past the end of the launchd log buffer (phone on
 +                        if (*q == ']' || *q == '\n' || *q == '\r') *q = 0;
 +                        else if ((unsigned char) *q < 0x20 || (unsigned char) *q > 0x7e) *q = '.';
 +                    if (message) {
-+                        ++galaxys_asl_notes;
-+                        printf("galaxys asl: %s: %.200s\n", sender ? sender : "?", message);
++                        /* SpringBoard/backboardd/launchd always (first 600); the rest without the
++                         * chatty senders and repeated libxpc/MobileGestalt notes (first 300). */
++                        int key = sender && (!strncmp(sender, "SpringBoard", 11) ||
++                                  !strncmp(sender, "backboardd", 10) || !strncmp(sender, "launchd", 7) ||
++                                  !strncmp(sender, "com.apple.launchd", 17));
++                        int noisy = !sender || !strncmp(sender, "configd", 7) || !strncmp(sender, "wifid", 5) ||
++                                  !strncmp(sender, "CommCenter", 10) || !strncmp(message, "Bug: 10B329", 11) ||
++                                  !strncmp(message, "libMobileGestalt copySystemVersion", 34);
++                        if (key)
++                            ++galaxys_asl_key;
++                        if (key || (!noisy && galaxys_asl_notes++ < 300))
++                            printf("galaxys asl: %s: %.200s\n", sender ? sender : "?", message);
 +                    }
 +                }
 +            }

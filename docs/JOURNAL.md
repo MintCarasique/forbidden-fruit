@@ -661,3 +661,19 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   слой 0 показывается через `ios7lab_present_owned_scanout`, печать `galaxys swap6:` (слова
   payload первых 6 раз, результат вывода).
   Собрано: ядро `c8465878…`, booter `ad9ca60b…` (`local/flash/sdcard-ios6/card/galaxys/booter.bin`). На телефоне ещё не запускалось.
+
+## 2026-12-19 — M6 прогон 15 (ядро `c8465878…`): до SwapEnd не дошло; «Data/Stack execution» — ложная тревога
+
+- **Запущено на телефоне.** Лог `docs/hw/logs/m6-display-run15-xnulog.txt`. Картинки нет. backboardd
+  открыл framebuffer (методы 7, 15, 22, 8, 33, 27, 19, 3), но поверхностей и SwapEnd в этот раз
+  не было; затем `(com.apple.SpringBoard) Stopping job...`. Строк `galaxys swap6` нет.
+- «Data/Stack execution not permitted» у backboardd/mediaserverd/MobileStorageMounter — **не
+  сбой**: сообщение печатает `vm_map_lookup_locked` (bsd/vm/vm_unix.c), а вызывает его
+  предвыборка следующей страницы в `sleh_abort` (trap.c: если pc в последних 16 байтах страницы,
+  `vm_fault(page + 4K, EXEC|READ)`, результат игнорируется). Если за кодом идёт __DATA (бандлы и
+  dylib вне общего кэша), печатается это сообщение, а процесс живёт дальше (pid backboardd 39 не
+  меняется, регистров/EXC_BAD_ACCESS нет). Гипотеза из прогонов 9–10 о прыжках в данные снята.
+- Буфер `galaxys asl:` (300 строк) в прогонах 14–15 кончался до остановки SpringBoard (configd,
+  wifid — половина). В 0020 теперь: SpringBoard/backboardd/launchd печатаются всегда (до 600),
+  остальные — без configd/wifid/CommCenter и повторяющихся libxpc/MobileGestalt (до 300).
+  Собрано: ядро `5bbd53e6…`, booter `1755a99d…`. На телефоне ещё не запускалось.

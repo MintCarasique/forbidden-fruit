@@ -1,0 +1,32 @@
+From: galaxys port
+Subject: [PATCH] galaxys: discard dirty slid shared-cache pages instead of paging them out
+
+Under memory pressure on the phone (384 MiB) vm_pageout_scan queued a dirty page of the
+slide object for pageout and the iothread panicked ("slid page ... not allowed on this path").
+Such a page is reproducible (file page + slide on refault): reclaim it as clean. Phone only.
+---
+--- a/osfmk/vm/vm_pageout.c
++++ b/osfmk/vm/vm_pageout.c
+@@ -2581,6 +2581,22 @@
+ 		 * anyway, so we may as well put it on the clean queue first and take it from there later
+ 		 * if necessary.  that way, we'll ensure we don't free up too much. -mj
+ 		 */
++#if BOARD_CONFIG_S5PV210_GALAXYS
++		/*
++		 * galaxys: a "dirty" page of the slid shared-cache file object must never be
++		 * written back to the dyld cache file (the iothread panics on it, and the root
++		 * is read-only). Its contents are the file page plus the slide, which vm_fault
++		 * re-applies on the next touch: discard it like a clean page.
++		 */
++		if (object == slide_info.slide_object) {
++			static unsigned galaxys_slid_discards;
++			if (galaxys_slid_discards++ < 8)
++				printf("galaxys: discarding slid shared-cache page off 0x%llx (dirty %d slid %d)\n",
++				       (unsigned long long) m->offset, m->dirty, m->slid);
++			m->dirty = FALSE;
++			goto reclaim_page;
++		}
++#endif
+ 		vm_pageout_cluster(m, FALSE);
+ 
+ 		if (page_prev_state == PAGE_STATE_ANONYMOUS)

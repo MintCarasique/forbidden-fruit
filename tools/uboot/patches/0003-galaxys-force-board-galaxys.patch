@@ -1,0 +1,20 @@
+From: galaxys port
+Subject: [PATCH] aries: force BOARD_GALAXYS (board detection fails on the owner GT-I9000)
+
+---
+--- a/board/samsung/aries/board_detect.c
++++ b/board/samsung/aries/board_detect.c
+@@ -115,6 +115,13 @@
+ 
+ enum board guess_board(void)
+ {
++	/*
++	 * galaxys port (D-011): this build is only for GT-I9000. On the owner's phone is_galaxys()
++	 * returned false (DT "aries" was chosen, so no gpio-keys and dead menu keys): force it.
++	 */
++	if (1)
++		return BOARD_GALAXYS;
++
+ 	if (is_galaxys()) {
+ 		if (get_hwrev() == 0xf)
+ 			return BOARD_GALAXYSB;

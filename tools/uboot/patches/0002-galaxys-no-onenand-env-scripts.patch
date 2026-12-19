@@ -1,0 +1,49 @@
+From: galaxys port
+Subject: [PATCH] aries: drop UBI distro target and OneNAND env scripts (D-011)
+
+---
+--- a/include/configs/s5p_aries.h
++++ b/include/configs/s5p_aries.h
+@@ -79,9 +79,7 @@
+ 
+ #ifndef CONFIG_SPL_BUILD
+ #define BOOT_TARGET_DEVICES(func) \
+-	func(MMC, mmc, 0) \
+-	func(MMC, mmc, 1) \
+-	func(UBIFS, ubifs, 0)
++	func(MMC, mmc, 0)	/* galaxys: microSD only; no UBI (D-011) */
+ #include <config_distro_bootcmd.h>
+ #else
+ #define BOOTENV
+@@ -95,28 +93,12 @@
+ 	"fdt_addr_r=0x33000000\0" \
+ 	"scriptaddr=0x34000000\0" \
+ 	"ramdisk_addr_r=0x40000000\0" \
+-	"bootubipart=ubi\0" \
+-	"uboot_load_addr=0x33000000\0" \
+-	"uboot_onenand_off="__stringify(CONFIG_SYS_ONENAND_U_BOOT_OFFS)"\0" \
+-	"uboot_onenand_size="__stringify(CONFIG_BOARD_SIZE_LIMIT)"\0" \
+-	"meminfo=mem=80M mem=256M@0x40000000 mem=128M@0x50000000\0" \
++		"uboot_load_addr=0x33000000\0" \
++			"meminfo=mem=80M mem=256M@0x40000000 mem=128M@0x50000000\0" \
+ 	"stdin=serial,gpio-keys\0" \
+ 	"stdout=serial,vidconsole\0" \
+ 	"stderr=serial,vidconsole\0" \
+-	"bootargs=console=${console} ${mtdparts} ubi.mtd=ubi;\0" \
+-	"uboot_update=load mmc 0:1 ${uboot_load_addr} u-boot.bin; "\
+-		"if onenand checkbad ${uboot_onenand_off} ${uboot_onenand_size}; "\
+-			"then onenand erase ${uboot_onenand_off} ${uboot_onenand_size}; "\
+-			"onenand write ${uboot_load_addr} ${uboot_onenand_off} ${uboot_onenand_size}; echo Success!; " \
+-			"else echo OneNAND contains bad blocks, must use Odin/Heimdall; " \
+-		"fi;\0" \
+-	"spl_update=load mmc 0:1 ${uboot_load_addr} aries-spl.bin && "\
+-		"onenand erase 0x0 0x40000 && onenand write ${uboot_load_addr} 0x0 0x40000;\0" \
+-	"do_onenand_android_boot=setenv bootargs ${mtdparts} ubi.mtd=ubi androidboot.mode=${boot_mode} androidboot.serialno=${serial#}; "\
+-		"onenand read ${kernel_addr_r} ${onenand_load_offset} 0xa00000; bootm ${kernel_addr_r};\0" \
+-	"onenand_android_boot=Android Boot=if test \"${prev_cmd}\" != \"${do_onenand_android_boot}\"; " \
+-		"then setenv prev_cmd ${do_onenand_android_boot}; saveenv; fi; " \
+-		"run do_onenand_android_boot;\0"
++	"bootargs=console=${console};\0"
+ 
+ #define CONFIG_SYS_PBSIZE	384	/* Print Buffer Size */
+ /* memtest works on */

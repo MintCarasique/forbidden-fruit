@@ -1,0 +1,111 @@
+/*
+ * Samsung Galaxy S (GT-I9000, S5PV210 "aries") DeviceTree for XNU (Apple flattened format,
+ * compiled with darwin-on-arm/dtc-AppleDeviceTree). Addresses: references/linux-s5pv210 and
+ * docs/PLAN.md table 0.4. AAPL,interrupts are global VIC numbers: 32 * vic + bit.
+ * The root/arm-io/cpu nodes are what AppleARMPE/AppleARMIO/AppleARMCPU match on; the device
+ * nodes describe hardware for future IOKit drivers (M6-M9) and have no drivers yet.
+ */
+
+#include "Skeleton.dtsi"
+
+/ {
+    compatible = "samsung,aries", "samsung,s5pv210", "AppleARM";
+    model = "Samsung Galaxy S GT-I9000";
+    #address-cells = <1>;
+    #size-cells = <1>;
+    interrupt-parent = <&vic0>;
+
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+        cpu0 {
+            device_type = "cpu";
+            compatible = "ARM,v7", "ARM,cortex-a8";
+            reg = <0>;
+        };
+    };
+
+    arm-io {
+        device_type = "arm-io";
+        compatible = "arm-io,s5pv210";
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        vic0: interrupt-controller@f2000000 {
+            compatible = "arm,pl192-vic";
+            device_type = "interrupt-controller";
+            interrupt-controller;
+            reg = <0xf2000000 0x1000>;
+            #interrupt-cells = <1>;
+        };
+        vic1: interrupt-controller@f2100000 {
+            compatible = "arm,pl192-vic";
+            reg = <0xf2100000 0x1000>;
+        };
+        vic2: interrupt-controller@f2200000 {
+            compatible = "arm,pl192-vic";
+            reg = <0xf2200000 0x1000>;
+        };
+        vic3: interrupt-controller@f2300000 {
+            compatible = "arm,pl192-vic";
+            reg = <0xf2300000 0x1000>;
+        };
+
+        uart2 {
+            compatible = "samsung,s5pv210-uart";
+            device_type = "uart";
+            reg = <0xe2900800 0x400>;
+            baud-rate = <115200>;
+            AAPL,interrupts = <44>;             /* VIC1 #12 */
+        };
+
+        timer0 {
+            compatible = "samsung,s5pc100-pwm";
+            device_type = "timer";
+            reg = <0xe2500000 0x1000>;
+            AAPL,interrupts = <25>;             /* VIC0 #25: PWM timer 4 tick */
+        };
+
+        lcd-controller {
+            device_type = "lcd-controller";
+            compatible = "samsung,s5pv210-fimd";
+            reg = <0xf8000000 0x8000>;
+            AAPL,interrupts = <64 65 66>;      /* VIC2 #0-2 */
+        };
+
+        lcd-panel {
+            device_type = "lcd-panel";
+            compatible = "samsung,s6e63m0";
+        };
+
+        sdhci2 {
+            compatible = "samsung,s5pv210-sdhci";
+            device_type = "sdhci";
+            reg = <0xeb200000 0x100000>;
+            AAPL,interrupts = <60>;             /* VIC1 #28: microSD */
+        };
+
+        i2c2 {
+            compatible = "samsung,s3c2440-i2c";
+            reg = <0xe1a00000 0x1000>;
+            AAPL,interrupts = <51>;             /* VIC1 #19: touchscreen bus */
+        };
+
+        gpio {
+            compatible = "samsung,s5pv210-pinctrl";
+            device_type = "gpio";
+            reg = <0xe0200000 0x1000>;
+            gpio-controller;
+        };
+
+        clock-controller {
+            compatible = "samsung,s5pv210-clock";
+            reg = <0xe0100000 0x10000>;
+        };
+
+        chipid {
+            compatible = "samsung,s5pv210-chipid";
+            reg = <0xe0000000 0x1000>;
+        };
+    };
+};

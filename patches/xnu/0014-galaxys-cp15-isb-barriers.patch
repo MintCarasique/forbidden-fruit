@@ -1,0 +1,47 @@
+From: galaxys port
+Subject: [PATCH] galaxys: ISB after CSSELR/CPACR writes on real Cortex-A8
+
+ARMv7 requires an ISB between writing CSSELR and reading CCSIDR, and after enabling
+cp10/cp11 in CPACR before the first VFP instruction. Leo had them; QEMU tolerates
+their absence on ARMPBA8, real S5PV210 hardware may not.
+---
+--- a/osfmk/arm/cpu.c
++++ b/osfmk/arm/cpu.c
+@@ -504,7 +504,7 @@
+                 type == CACHE_SEP_CACHE) {
+                 sel = i << 1;
+                 __asm __volatile("mcr p15, 2, %0, c0, c0, 0"::"r"(sel));
+-#ifdef BOARD_CONFIG_QSD8250_LEO
++#if defined(BOARD_CONFIG_QSD8250_LEO) || defined(BOARD_CONFIG_S5PV210_GALAXYS)
+                 __asm __volatile("isb sy" ::: "memory");
+ #endif
+                 __asm __volatile("mrc p15, 1, %0, c0, c0, 0":"=r"(csize));
+@@ -515,7 +515,7 @@
+             if (type == CACHE_ICACHE || type == CACHE_SEP_CACHE) {
+                 sel = (i << 1) | 1;
+                 __asm __volatile("mcr p15, 2, %0, c0, c0, 0"::"r"(sel));
+-#ifdef BOARD_CONFIG_QSD8250_LEO
++#if defined(BOARD_CONFIG_QSD8250_LEO) || defined(BOARD_CONFIG_S5PV210_GALAXYS)
+                 __asm __volatile("isb sy" ::: "memory");
+ #endif
+                 __asm __volatile("mrc p15, 1, %0, c0, c0, 0":"=r"(csize));
+@@ -524,7 +524,7 @@
+             i++;
+             clevel >>= 3;
+         }
+-#ifdef BOARD_CONFIG_QSD8250_LEO
++#if defined(BOARD_CONFIG_QSD8250_LEO) || defined(BOARD_CONFIG_S5PV210_GALAXYS)
+         sel = 0;
+         __asm __volatile("mcr p15, 2, %0, c0, c0, 0"::"r"(sel));
+         __asm __volatile("isb sy" ::: "memory");
+--- a/osfmk/arm/armv/vfp.s
++++ b/osfmk/arm/armv/vfp.s
+@@ -50,7 +50,7 @@
+     bic     r0, r0, #(1 << 30)
+ #endif
+     mcr     p15, 0, r0, c1, c0, 2
+-#ifdef BOARD_CONFIG_QSD8250_LEO
++#if defined(BOARD_CONFIG_QSD8250_LEO) || defined(BOARD_CONFIG_S5PV210_GALAXYS)
+     /* CPACR changes must be visible before subsequent VFP instructions. */
+     isb     sy
+ #endif

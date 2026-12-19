@@ -1,0 +1,49 @@
+From: galaxys port
+Subject: [PATCH] lab: boot-arg galaxys_ios6=1 keeps the iOS 6 address layout with the 64-bit wire ABI
+
+With ios7lab_vmabi=1 the lab moved the shared region to 0x2c000000 and the stack below
+0x2be00000 (iOS 7). iOS 6 dyld loads at 0x2fe00000, inside that range, so entering the
+shared region into the task failed silently and every shared-cache access faulted.
+---
+--- a/osfmk/arm/ios7_compat.h
++++ b/osfmk/arm/ios7_compat.h
+@@ -19,4 +19,17 @@
+     return 0;
+ #endif
+ }
++
++/* galaxys: iOS 6 userland uses the same 64-bit wire ABI as the iOS 7 lab adapters
++ * (ios7lab_vmabi=1) but the Apple iOS 6 address layout: dyld at 0x2fe00000, user stack
++ * below it, shared region 0x30000000..0x40000000.  Boot-arg galaxys_ios6=1 selects it. */
++static inline int galaxys_ios6_layout(void)
++{
++#if BOARD_CONFIG_ARMPBA8
++    int enabled = 0;
++    return PE_parse_boot_argn("galaxys_ios6", &enabled, sizeof(enabled)) && enabled == 1;
++#else
++    return 0;
+ #endif
++}
++#endif
+--- a/osfmk/arm/status.c
++++ b/osfmk/arm/status.c
+@@ -63,7 +63,7 @@
+ static mach_vm_offset_t ios7lab_user_stack(void)
+ {
+     /* Runtime ABI selector is shared. */
+-    if (ios7_compat_vmabi_enabled())
++    if (ios7_compat_vmabi_enabled() && !galaxys_ios6_layout())
+         return 0x2BE00000U;
+     return USRSTACK;
+ }
+--- a/osfmk/vm/vm_shared_region.c
++++ b/osfmk/vm/vm_shared_region.c
+@@ -626,7 +626,7 @@
+ #if IOS7_COMPAT_PLATFORM
+             {
+                 /* Runtime ABI selector is shared. */
+-                if (ios7_compat_vmabi_enabled()) {
++                if (ios7_compat_vmabi_enabled() && !galaxys_ios6_layout()) {
+                     /* Original iOS7 cache starts at 0x2c000000. Keep the
+                      * existing aligned nesting range at 0x30000000;
+                      * vm_shared_region_enter handles the 64 MiB prefix. */

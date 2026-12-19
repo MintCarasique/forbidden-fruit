@@ -1,0 +1,52 @@
+From: galaxys port
+Subject: [PATCH] galaxys: diagnostics for fatal user data aborts
+
+Prints vm_fault result, the map entry at DFAR and a frame chain (phone target only).
+Applies after 0007 and 0010 (same file).
+---
+--- a/osfmk/arm/trap.c
++++ b/osfmk/arm/trap.c
+@@ -667,6 +667,43 @@
+                                 printf("IOS7LAB UI crash frame=%u return=%08x\n", depth, link[1]);
+                                 if (link[0] <= frame) break;
+                                 frame = link[0];
++                            }
++                        }
++                    }
++#endif
++#if BOARD_CONFIG_S5PV210_GALAXYS
++                    /* Phone-only crash notes (M7: syslogd strlen on an unmapped page): vm_fault code,
++                     * the map entry around DFAR, and a bounded frame-pointer chain. */
++                    {
++                        static unsigned galaxys_fault_notes;
++                        vm_map_entry_t e = NULL;
++                        if (galaxys_fault_notes < 24) {
++                            ++galaxys_fault_notes;
++                            vm_map_lock_read(map);
++                            if (vm_map_lookup_entry(map, vm_map_trunc_page(dfar), &e))
++                                printf("galaxys fault: %s code=%d dfsr=%x entry %08x-%08x prot %x/%x obj %p off %llx sub %d wired %d\n",
++                                       proc_name_address(thread->task->bsd_info), code, dfsr,
++                                       (unsigned) e->vme_start, (unsigned) e->vme_end, e->protection, e->max_protection,
++                                       e->object.vm_object, (unsigned long long) e->offset, e->is_sub_map, e->wired_count);
++                            else
++                                printf("galaxys fault: %s code=%d dfsr=%x no entry; prev %08x-%08x next %08x-%08x\n",
++                                       proc_name_address(thread->task->bsd_info), code, dfsr,
++                                       e != vm_map_to_entry(map) ? (unsigned) e->vme_start : 0,
++                                       e != vm_map_to_entry(map) ? (unsigned) e->vme_end : 0,
++                                       e->vme_next != vm_map_to_entry(map) ? (unsigned) e->vme_next->vme_start : 0,
++                                       e->vme_next != vm_map_to_entry(map) ? (unsigned) e->vme_next->vme_end : 0);
++                            vm_map_unlock_read(map);
++                            {
++                                uint32_t frame = arm_ctx->r[7], ceiling = arm_ctx->sp + 262144U;
++                                unsigned depth;
++                                for (depth = 0; depth < 12; ++depth) {
++                                    uint32_t link[2];
++                                    if ((frame & 3U) || frame < arm_ctx->sp || frame > ceiling - sizeof(link)) break;
++                                    if (copyin((user_addr_t) frame, (char *) link, sizeof(link))) break;
++                                    printf("galaxys fault frame %u: %08x\n", depth, link[1]);
++                                    if (link[0] <= frame) break;
++                                    frame = link[0];
++                                }
+                             }
+                         }
+                     }

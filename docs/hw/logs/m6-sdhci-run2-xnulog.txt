@@ -1,0 +1,250 @@
+galaxys booter: FIMD WINCON0=00010015 VIDTCON2=0018f9df VIDW00ADD2=000003c0 old fb=4cb00000 -> relocated to 0x34000000, 32 bpp
+[checkpoint 0] booter entered, caches/MMU off
+hw probe: cpsr 600001d3, U-Boot VBAR 4ca72000, ID_PFR1 00000011
+  SCR = 00000000 -> secure world (NS bit 0)
+  NSACR = 00000000
+  VIC0 IRQSTAT f2000000 = 00000000
+  VIC0 INTEN f2000010 = 00000000
+  VIC0 PERIPH0 f2000fe0 = 00000092
+  VIC1 IRQSTAT f2100000 = 00000000
+  VIC1 INTEN f2100010 = 00000000
+  VIC1 PERIPH0 f2100fe0 = 00000092
+  VIC2 IRQSTAT f2200000 = 00000000
+  VIC2 INTEN f2200010 = 00000000
+  VIC2 PERIPH0 f2200fe0 = 00000092
+  VIC3 IRQSTAT f2300000 = 00000000
+  VIC3 INTEN f2300010 = 00000000
+  VIC3 PERIPH0 f2300fe0 = 00000092
+  TZIC0 +0 f2800000 = 00000000
+  TZIC0 PERIPH0 f2800fe0 = 00000090
+  TZPC0 DECPROT0 e0600804 = 00000000
+  GPH2 DAT e0200c44 = 000000c5
+  GPH3 DAT e0200c64 = 00000026
+  PWM TCFG0 e2500000 = 00000f00
+  UART2 ULCON e2900800 = 00000003
+  CHIPID e0000000 = 43110222
+=======================================
+::
+:: GenericBooter for Galaxy-S, Copyright 2013, winocm.
+::
+::	BUILD_TAG: 
+::
+::	BUILD_STYLE: DEVELOPMENT
+::
+::	COMPILE_DATE: Dec 19 2026 18:21:03
+::
+=======================================
+- Preparing system...
+image3_get_tag_data: data at 0x30810040 of size 0x008a9210 for image type 'krnl'
+Loading kernel at 0x40001000
+Slidden address at 0x80001000
+[checkpoint 1] kernel Mach-O mapped
+image3_get_tag_data: data at 0x328b92d0 of size 0x00001644 for image type 'dtre'
+image3_get_tag_data: data at 0x310b9290 of size 0x01800000 for image type 'rdsk'
+creating ramdisk at 0x408f2000 of size 0x1800000, from image at 0x310b9290
+creating device tree at 0x420f2000 of size 0x1a5c
+gBootArgs.commandLine = [rd=md0 -v debug=0x8 serial=3 -galaxys-kprintf-fb]
+[checkpoint 2] device tree and boot_args ready
+boot_args @420f3c00: Rev 1 Ver 2 virt 80000000 phys 40000000 mem 18000000 top 42100000
+  video 34000000 480x800 rb 1920 d 32, machine 5210, DT 820f2000+1a5c
+  entry 4012f8e0, cmdline [rd=md0 -v debug=0x8 serial=3 -galaxys-kprintf-fb]
+[checkpoint 3] jumping to XNU
+kernel prepped at 0x4012f8e0, transferring control out of booter now!
+PE_GalaxyS: UART2 up (ULCON=00000003 UCON=00000245 UBRDIV=00000023 UDIVSLOT=00000808)
+PE_GalaxyS: framebuffer pa=34000000 480x800 depth=32 rowbytes=1920
+initialize_screen: b=34000000, w=000001E0, h=00000320, r=00000780, d=00000000
+PE_GalaxyS: VIC0-3 initialized, all sources masked
+cache: initializing i+dcache ... done
+Serial mode specified: 00000003
+CPU: Cortex A8-r2 rev 2 (Cortex-A core)
+ Supported features: ARM_ISA THUMB2 JAZELLE THUMBEE ARMv4 Security_Ext
+ WB enabled LABT branch prediction enabled
+LoUU:2 LoC:2 LoUIS:1 
+Cache level 1: 
+ 32KB/64B 4-way data cache WT WB Read-Alloc
+ 32KB/64B 4-way instruction cache Read-Alloc
+Cache level 2: 
+ 512KB/64B 8-way unified cache WT WB Read-Alloc Write-Alloc
+Darwin Kernel Version 13.0.0: Sat Dec 19 18:20:50 UTC 2026; root:xnu/BUILD/obj//DEBUG_ARM_S5PV210_GALAXYS
+pmap_steal_memory: C03F6000 - C03F8000; size=00002000
+pmap_steal_memory: C03F8000 - C03F9000; size=00001000
+pmap_steal_memory: C03F9000 - C03FF000; size=00006000
+pmap_steal_memory: C03FF000 - C047F000; size=00080000
+pmap_steal_memory: C047F000 - C04CF000; size=00050000
+pmap_steal_memory: C04CF000 - C0883D08; size=003B4D08
+Filling vm_pages with pattern: 0xdeb8f177
+vm_page_bootstrap: 88326 free pages and 9978 wired pages
+[ASID configuration start]
+PMAP: enabled ASID support
+All ASID/asids enabled: real_ncpus: 1, pmap_asid_ncpus: 1
+kext submap [0x80000000 - 0xfffeffff], kernel text [0x80001000 - 0x806fe000]
+zone leak detection disabled
+Scheduler: Default of traditional
+standard timeslicing quantum is 10000 us
+standard background quantum is 2500 us
+mig_table_max_displ = 74
+PE_GalaxyS timer: CLK_SRC0=10001111 CLK_DIV0=14131330 -> PCLK_PSYS 66700000 Hz
+PE_GalaxyS timer: timebase 33350000 Hz (PWM3), tick 1000 Hz (PWM4, reload 33349)
+rtclock_bus_configure: Configuring RTCLOCK...
+[RTCLOCK] Frequency =     33.350000MHz, cvtt2n = 0000001D.FC297386, cvtn2t = 00000000.0889A027
+Initializing serial KDP
+Kernel boot args: 'rd=md0 -v debug=0x8 serial=3 -galaxys-kprintf-fb'
+iBoot version: iBoot-1234.56.7
+PE_init_iokit: starting IOKit now!
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc027b000 (480x800x32)
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc027b000 (480x800x32)
+IOS7LAB commpage cpus: configured=1 active=1 physical=1 logical=1
+Copyright (c) 1982, 1986, 1989, 1991, 1993
+	The Regents of the University of California. All rights reserved.
+
+MAC Framework successfully initialized
+using 1966 buffer headers and 1966 cluster IO buffer headers
+AppleARMPE::start: Welcome to the NeXT generation.
+îÙüúþÿÿê
+Backtrace 0x8061d0db 0x8061e1fb 0x80600481 0x8057428f 0x80573b8d 0x805751f7 0x80574da5
+         can't perform kext scan: no kext summaryîÙüúþÿÿê
+Backtrace 0x8061d0e9 0x8061e1fb 0x80600481 0x8057428f 0x80573b8d 0x805751f7 0x80574da5
+         can't perform kext scan: no kext summary[galaxys-sd] U-Boot state: ctl2 c00f4120 ctl3 00008080 ctl4 00030000 blk 00007200
+[galaxys-sd] SDHCI2 version 2401 caps 05e80080 present 01fa0000 clk 020f host 00000e02 cd-gpio low (card)
+[galaxys-sd] MBR signature 55aa
+[galaxys-sd]   part 1 type 0c start 2048 sectors 61130752
+[galaxys-sd] SDHC/SDXC card, 61132800 sectors (29850 MiB), clk 020f, READ-ONLY
+AppleARMCPU::start: Starting ARM CPU IOKit provider...
+AppleARMCPU::initCPU(0xc0cd5b50): we are here to serve!
+AppleARMCPU::start: registered processor with Mach subsystem.
+AppleARMIO::start: Publishing device tree entries to IOService plane...
+MAC Framework enabling singlelabel support:  ->  ()
+mcache_create: bkt_1 (i) arg 0 bufsize 8 align 8 chunksize 24 bktsize 47
+mcache_create: bkt_3 (i) arg 0 bufsize 16 align 8 chunksize 32 bktsize 47
+mcache_create: bkt_7 (i) arg 0 bufsize 32 align 8 chunksize 48 bktsize 47
+mcache_create: bkt_15 (i) arg 0 bufsize 64 align 8 chunksize 80 bktsize 31
+mcache_create: bkt_31 (i) arg 0 bufsize 128 align 8 chunksize 144 bktsize 31
+mcache_create: bkt_47 (i) arg 0 bufsize 192 align 8 chunksize 208 bktsize 31
+mcache_create: bkt_63 (i) arg 0 bufsize 256 align 8 chunksize 272 bktsize 15
+mcache_create: bkt_95 (i) arg 0 bufsize 384 align 8 chunksize 400 bktsize 15
+mcache_create: bkt_143 (i) arg 0 bufsize 576 align 8 chunksize 592 bktsize 15
+mcache_create: bkt_165 (i) arg 0 bufsize 664 align 8 chunksize 680 bktsize 15
+mcache_create: audit (i) arg 0 bufsize 168 align 8 chunksize 184 bktsize 31
+mcache_create: mcl_audit_contents (i) arg 0 bufsize 120 align 8 chunksize 136 bktsize 31
+mcache_create: mext_ref (i) arg 0 bufsize 8 align 8 chunksize 24 bktsize 47
+mcache_create: mbuf (e) arg 0 bufsize 256 align 1 chunksize 256 bktsize 31
+mcache_create: cl (e) arg 0x1 bufsize 2048 align 1 chunksize 2048 bktsize 7
+mcache_create: bigcl (e) arg 0x2 bufsize 4096 align 1 chunksize 4096 bktsize 3
+mcache_create: 16kcl (e) arg 0x3 bufsize 16384 align 1 chunksize 16384 bktsize 1
+mcache_create: mbuf_cl (e) arg 0x4 bufsize 2048 align 1 chunksize 2048 bktsize 7
+mcache_create: mbuf_bigcl (e) arg 0x5 bufsize 4096 align 1 chunksize 4096 bktsize 3
+mcache_create: mbuf_16kcl (e) arg 0x6 bufsize 16384 align 1 chunksize 16384 bktsize 1
+mbinit: done [24 MB total pool size, (16/8) split]
+Pthread support ABORTS when sync kernel primitives misused
+bsd_autoconf: calling kminit
+lo0: attached
+lo0: attached v2 protocol 30
+gif0: attached
+stf0: attached
+Added memory device md0/rmd0 (02000000/0D000000) at 00000000808F2000 for 0000000001800000
+BSD root: md0, major 2, minor 0
+MAC Framework enabling multilabel support: root_device -> / (hfs)
+MAC Framework enabling multilabel support:  -> /dev (devfs)
+ml_static_mfree: Released 0x180 pages at VA 0x80772000, size:0x17f210, last ppn: 0x408f1
+Serial keyboard started
+attempting to start init of /sbin/launchd
+dyld_slide: 0x0006e000
+dyld_slide: 0x0006e000
+exec_mach_imgact: mach_header = 6f000, sp 2fd91f54
+IOS7LAB absolute_time=00000000:fb128e91 actual-kernel-clock
+IOS7LAB absolute_time=00000000:feda7d66 actual-kernel-clock
+IOS7LAB absolute_time=00000001:00e4e845 actual-kernel-clock
+IOS7LAB absolute_time=00000001:035e4293 actual-kernel-clock
+IOS7LAB absolute_time=00000001:05868fba actual-kernel-clock
+IOS7LAB absolute_time=00000001:0777e80d actual-kernel-clock
+IOS7LAB thread_create start=00193bb4 sp=20080ff0 pthread=20081000 cpsr=00000010 function=000758f5
+com.apple.launchd 1	com.apple.launchd 1	*** launchd[1] has started up. ***
+com.apple.launchd 1	com.apple.launchd 1	*** Verbose boot, will log to /dev/console. ***
+IOS7LAB thread_create start=00193bb4 sp=20102ff0 pthread=20103000 cpsr=00000010 function=00072b41
+IOS7LAB spawn_args pid=2 attr_size=40 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x000a6000
+dyld_slide: 0x000a6000
+exec_mach_imgact: mach_header = a7000, sp 2fd59f0c
+IOS7LAB spawn trace parent=2 child=2 preferences=0 stage=activate error=0 flags=0 path=/bin/launchctl
+lo0: attached v2 protocol 2
+lo0: attached v2 protocol 30
+dyld_slide: 0x00007000
+dyld_slide: 0x00007000
+exec_mach_imgact: mach_header = 1000, sp 2fdfff0c
+security.mac.proc_enforce: 1 -> 0
+dyld_slide: 0x000f1000
+dyld_slide: 0x000f1000
+exec_mach_imgact: mach_header = 1000, sp 2fdfff0c
+security.mac.vnode_enforce: 1 -> 0
+dyld_slide: 0x00003000
+dyld_slide: 0x00003000
+exec_mach_imgact: mach_header = 1000, sp 2fdfff18
+kern.osversion: 8L1 -> 8L1
+dyld_slide: 0x0001a000
+dyld_slide: 0x0001a000
+exec_mach_imgact: mach_header = 1000, sp 2fdfff2c
+Welcome to Darwin/BSD on ARM platforms. (This release may be incredibly buggy.)
+
+Go to irc.freenode.net ##darwin-on-arm if you want to talk to people. :)
+
+Tuning kernel parametersdyld_slide: 0x000d7000
+dyld_slide: 0x000d7000
+exec_mach_imgact: mach_header = 1000, sp 2fdffec4
+dyld_slide: 0x000fb000
+dyld_slide: 0x000fb000
+exec_mach_imgact: mach_header = 1000, sp 2fdffec4
+.
+Setting hostname to iPhonedyld_slide: 0x0002c000
+dyld_slide: 0x0002c000
+exec_mach_imgact: mach_header = 1000, sp 2fdffed8
+.
+Running fsck on the boot volume...
+dyld_slide: 0x0006b000
+dyld_slide: 0x0006b000
+exec_mach_imgact: mach_header = 6c000, sp 2fd94f34
+dyld_slide: 0x00058000
+dyld_slide: 0x00058000
+exec_mach_imgact: mach_header = 59000, sp 2fda7f1c
+** /dev/rmd0 (NO WRITE)
+** Root file system
+   Executing fsck_hfs (version diskdev_cmds-528~307).
+/dev/rmd0 (hfs) EXITED WITH SIGNAL 8
+Running safe fsck on the boot volume...
+dyld_slide: 0x000bd000
+dyld_slide: 0x000bd000
+exec_mach_imgact: mach_header = be000, sp 2fd42f34
+dyld_slide: 0x000c2000
+dyld_slide: 0x000c2000
+exec_mach_imgact: mach_header = c3000, sp 2fd3df1c
+** /dev/rmd0
+** Root file system
+   Executing fsck_hfs (version diskdev_cmds-528~307).
+** Checking non-journaled HFS Plus Volume.
+   The volume name is sysroot
+** Checking extents overflow file.
+** Checking catalog file.
+** Checking multi-linked files.
+** Checking catalog hierarchy.
+** Checking extended attributes file.
+** Checking volume bitmap.
+** Checking volume information.
+** The volume sysroot appears to be OK.
+
+***** FILE SYSTEM WAS MODIFIED *****
+dyld_slide: 0x00014000
+dyld_slide: 0x00014000
+exec_mach_imgact: mach_header = 15000, sp 2fdebf2c
+dyld_slide: 0x00070000
+dyld_slide: 0x00070000
+exec_mach_imgact: mach_header = 71000, sp 2fd8ff08
+GetMasterBlock: Error 16 opening /dev/md0
+Crucial filesystem check: Adding missing mode bits 01000 on path: /tmp/
+IOS7LAB spawn_args pid=18 attr_size=40 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x0007c000
+dyld_slide: 0x0007c000
+exec_mach_imgact: mach_header = 1000, sp 2fdfff0c
+IOS7LAB spawn trace parent=18 child=18 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/getty
+
+Darwin/BSD (iPhone) (console)
+
+login: 

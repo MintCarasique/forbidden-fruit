@@ -1,0 +1,116 @@
+From: galaxys port
+Subject: [PATCH] aries: safe boot menu for CM7 galaxysmtd OneNAND layout (D-011)
+
+---
+--- a/board/samsung/aries/aries.c
++++ b/board/samsung/aries/aries.c
+@@ -332,7 +332,7 @@
+ 			env_set("mtdparts", "mtdparts=b0600000.onenand:256k@25856k(uboot-env),10240k(boot),10240k(recovery),980480k(ubi)");
+ 			break;
+ 		default:
+-			env_set("mtdparts", "mtdparts=b0600000.onenand:256k@25856k(uboot-env),10240k(boot),10240k(recovery),466432k(ubi)");
++			env_set("mtdparts", ""); /* galaxys: CM7 layout; stock ubi range would cover EFS */
+ 			break;
+ 	}
+ 
+@@ -500,51 +500,60 @@
+ 		return 0;
+ 	}
+ 
++	/*
++	 * galaxys (D-011): the phone keeps the CM7 galaxysmtd OneNAND layout, where the stock
++	 * "ubi" range (0x2380000+) covers system/cache/datadata/EFS/radio. Every stock entry that
++	 * touches OneNAND, UBI, fastboot or SPL/U-Boot self-update is removed; this build has no
++	 * onenand/ubi/fastboot/dfu/thor commands and keeps its environment nowhere.
++	 * mmc 0 = external microSD (vfat, partition 1); mmc 1 = internal moviNAND (never written).
++	 * Default entry 0 after the timeout.
++	 */
+ 	env_set("bootcmd", "sleep 1; bootmenu 20;");
++	env_set("galaxys_mmc", "0:1");
++	env_set("galaxys_booter_addr", "0x30800000"); /* D-012: room for kernel + 24 MiB ramdisk */
++	env_set("galaxys_log_addr", "0x34f00000");
++	env_set("galaxys_dump_addr", "0x34000000");
++
++	sprintf(bootmenu_entry, "bootmenu_%d", i++);
++	/*
++	 * Menu keys may not work (observed on the owner's phone, 2026-12-19), so the default entry
++	 * itself saves everything we need to microSD before starting the booter: the previous RAM log
++	 * (if its magic survived the reset), the probe register dumps and the key GPIO state.
++	 */
++	env_set("galaxys_save",
++		"coninfo; echo board DT: ${fdtfile}; "
++		"if itest.l *${galaxys_log_addr} == 0x474c5347; then "
++		"fatwrite mmc ${galaxys_mmc} ${galaxys_log_addr} galaxys-xnulog-prev.bin 0x100000; "
++		"else echo no RAM log from the previous boot; fi; "
++		"cp.l 0xf8000000 ${galaxys_dump_addr} 0x100; "
++		"fatwrite mmc ${galaxys_mmc} ${galaxys_dump_addr} galaxys-fimd.bin 0x400; "
++		"cp.l 0xe0100000 ${galaxys_dump_addr} 0x400; "
++		"fatwrite mmc ${galaxys_mmc} ${galaxys_dump_addr} galaxys-clock.bin 0x1000; "
++		"cp.l 0xe2500000 ${galaxys_dump_addr} 0x20; "
++		"fatwrite mmc ${galaxys_mmc} ${galaxys_dump_addr} galaxys-pwm.bin 0x80; "
++		/* VIC/GPIO: probed by the booter (U-Boot dies on VIC reads) */
++		
++		"sleep 5;");
++	env_set(bootmenu_entry, "XNU boot (microSD galaxys/booter.bin)="
++		"run galaxys_save; "
++		"if load mmc ${galaxys_mmc} ${galaxys_booter_addr} galaxys/booter.bin; "
++		"then dcache flush; go ${galaxys_booter_addr}; "
++		"else echo No microSD or galaxys/booter.bin; sleep 5; fi; bootmenu 20;");
++
++	sprintf(bootmenu_entry, "bootmenu_%d", i++);
++	env_set(bootmenu_entry, "XNU probe (regs, keys, previous RAM log to microSD)="
++		"bdinfo; run galaxys_save; sleep 10; bootmenu 20;");
++
++	sprintf(bootmenu_entry, "bootmenu_%d", i++);
++	env_set(bootmenu_entry, "Dump RAM log (0x34f00000, 1 MiB) to microSD="
++		"fatwrite mmc ${galaxys_mmc} ${galaxys_log_addr} galaxys-xnulog.bin 0x100000; "
++		"sleep 3; bootmenu 20;");
+ 
+-	/* add standard bootmenu entries */
+ 	sprintf(bootmenu_entry, "bootmenu_%d", i++);
+-	env_set(bootmenu_entry,
+-			"Fastboot=ubi part ubi; fastboot usb 0; bootd;");
++	env_set(bootmenu_entry, "microSD - USB Mass Storage=ums 0 mmc 0; bootmenu 20;");
+ 
+ 	sprintf(bootmenu_entry, "bootmenu_%d", i++);
+-	env_set(bootmenu_entry, env_get("onenand_android_boot"));
+-
+-	if (num_mmc == 2) {
+-		sprintf(bootmenu_entry, "bootmenu_%d", i++);
+-		env_set(bootmenu_entry, "MMC Boot=if test \"${prev_cmd}\" !="
+-			" \"run bootcmd_mmc1\";"
+-			" then setenv prev_cmd run bootcmd_mmc1;"
+-			" saveenv; fi; run bootcmd_mmc1;");
+-	}
+-
+-	sprintf(bootmenu_entry, "bootmenu_%d", i++);
+-	env_set(bootmenu_entry, "SD Card Boot=if test \"${prev_cmd}\" !="
+-		" \"run bootcmd_mmc0\"; "
+-		" then setenv prev_cmd run bootcmd_mmc0;"
+-		" saveenv; fi; run bootcmd_mmc0;");
+-
+-	sprintf(bootmenu_entry, "bootmenu_%d", i++);
+-	env_set(bootmenu_entry, "UBI Boot=if test \"${prev_cmd}\" != "
+-			" \"run bootcmd_ubifs0\"; "
+-			" then setenv prev_cmd run bootcmd_ubifs0;"
+-			" saveenv; fi; run bootcmd_ubifs0;");
+-
+-	if (num_mmc == 2) {
+-		sprintf(bootmenu_entry, "bootmenu_%d", i++);
+-		env_set(bootmenu_entry, "MMC - Mass Storage=ums 0 mmc 1;");
+-	}
+-
+-	sprintf(bootmenu_entry, "bootmenu_%d", i++);
+-	env_set(bootmenu_entry, "SD Card - Mass Storage=ums 0 mmc 0;");
+-
+-	sprintf(bootmenu_entry, "bootmenu_%d", i++);
+-	env_set(bootmenu_entry,
+-		"Update u-boot.bin from SD=run uboot_update; sleep 5; bootd;");
+-
+-	sprintf(bootmenu_entry, "bootmenu_%d", i++);
+-	env_set(bootmenu_entry,
+-		"Update SPL from SD=run spl_update; sleep 5; bootd;");
++	env_set(bootmenu_entry, "Reboot=reset;");
+ 
+ 	/* terminate bootmenu entries, in case of residual configs */
+ 	sprintf(bootmenu_entry, "bootmenu_%d", i++);

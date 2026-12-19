@@ -1,0 +1,53 @@
+From: galaxys port
+Subject: [PATCH] hd2: make cross-directory includes relative
+
+Five HD2 sources include headers that live in other directories by bare name,
+relying on include roots of the original (unpublished) target configuration.
+Adding those roots globally shadows kern/debug.h etc., so use relative paths.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoSDLogger.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoSDLogger.cpp
+@@ -21,8 +21,8 @@
+ #include "IOS7LeoErrorLog.h"
+ #include "IOS7LeoWaitLog.h"
+ #include "IOS7LeoSurfaceAdmission.h"
+-#include "IOS7LeoSwitchObservation.h"
+-#include "IOS7LeoVmRangeObservation.h"
++#include "../../../../../osfmk/kern/IOS7LeoSwitchObservation.h"
++#include "../../../../../osfmk/ipc/IOS7LeoVmRangeObservation.h"
+ #include "IOS7LeoSDLogNonce.h"
+ #include "IOS7LeoSDLogIdentity.h"
+ extern "C" {
+--- a/osfmk/arm/ios7lab_fault_witness.c
++++ b/osfmk/arm/ios7lab_fault_witness.c
+@@ -20,7 +20,7 @@
+ extern task_t proc_task(leo_prefs_proc_t);
+ extern int proc_pidversion(leo_prefs_proc_t);
+ #include "IOS7LeoPreferencesWait058.h"
+-#include "IOS7LeoThreadState061API.h"
++#include "../kern/IOS7LeoThreadState061API.h"
+ 
+ #define IOS7LAB_COPY_NOT_ATTEMPTED 0xffffffffU
+ #define IOS7LAB_USER_TOP            0x40000000U
+--- a/osfmk/kern/IOS7LeoThreadState061.h
++++ b/osfmk/kern/IOS7LeoThreadState061.h
+@@ -1,7 +1,7 @@
+ #ifndef IOS7LEO_THREADSTATE061_H
+ #define IOS7LEO_THREADSTATE061_H
+ #include "IOS7LeoThreadState061API.h"
+-#include "IOS7LeoPreferencesRPC060Shared.h"
++#include "../ipc/IOS7LeoPreferencesRPC060Shared.h"
+ /* Single-CPU scalar publication only. No target pointer is dereferenced by
+  * the consumer; no new locks, reference, stack read, allocation or I/O. The
+  * active original get_state invocation owns the target's normal MIG ref. */
+--- a/pexpert/arm/pe_qsd8250_leo.c
++++ b/pexpert/arm/pe_qsd8250_leo.c
+@@ -18,7 +18,7 @@
+ #include "IOS7LeoDisplayBackend.h"
+ #include "leo_scanout.h"
+ #include "IOS7LeoDisplayObservation.h"
+-#include "IOS7LeoMDPFault.h"
++#include "../../iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoMDPFault.h"
+ #include "IOS7LeoMemoryObservation.h"
+ #include "IOS7LeoMemoryPolicy.h"
+ #include "IOS7LeoFunctionalContext.h"

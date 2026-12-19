@@ -1,0 +1,7 @@
+# U-Boot aries (v2018.09) не собирается свежим GCC 10+ (dtc yylloc и пр.) — берём Ubuntu 18.04.
+FROM ubuntu:18.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      make gcc libc6-dev bc bison flex python python3 device-tree-compiler \
+      gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi libssl-dev git ca-certificates xxd \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src

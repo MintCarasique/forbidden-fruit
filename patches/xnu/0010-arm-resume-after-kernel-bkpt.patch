@@ -1,0 +1,53 @@
+From: galaxys port
+Subject: [PATCH] arm: resume after a kernel bkpt handled by KDP (fixes stack_snapshot hang)
+
+stack_snapshot2() enters KDP with "bkpt #0". The prefetch-abort handler returned to the
+same bkpt, so the next pass entered KDP without a pending stackshot and waited for a remote
+debugger: any iOS process calling stack_snapshot (ReportCrash, watchdogs) froze the system.
+Also return from kernel prefetch aborts via return_to_kernel (SVC sp/lr were not restored).
+---
+--- a/osfmk/arm/trap.c
++++ b/osfmk/arm/trap.c
+@@ -368,6 +368,28 @@
+                  */
+                 vm_map_t map;
+                 kern_return_t code;
++
++                /*
++                 * galaxys: a kernel "bkpt" (TRAP_DEBUGGER in stack_snapshot2, Debugger())
++                 * arrives here as a debug-event prefetch abort. Let KDP handle it (it takes
++                 * the requested stackshot and returns) and resume after the breakpoint;
++                 * otherwise the same bkpt re-executes and the second pass waits for a
++                 * remote debugger forever.
++                 */
++                {
++                    boolean_t thumb = (arm_ctx->cpsr & (1 << 5)) != 0;
++                    boolean_t is_bkpt = thumb ?
++                        (((*(volatile uint16_t *) arm_ctx->pc) & 0xff00) == 0xbe00) :
++                        (((*(volatile uint32_t *) arm_ctx->pc) & 0x0ff000f0) == 0x01200070);
++                    if (is_bkpt && current_debugger) {
++                        /* leave the abort nesting count balanced, as every other path does */
++                        __abort_count--;
++                        kdp_raise_exception(EXC_BREAKPOINT, 0, 0, arm_ctx);
++                        arm_ctx->pc += thumb ? 2 : 4;
++                        printf("galaxys: kernel bkpt handled by KDP, resuming at 0x%08x\n", arm_ctx->pc);
++                        return;
++                    }
++                }
+ 
+                 /*
+                  * Get the kernel thread map.
+--- a/osfmk/arm/traps_lo.s
++++ b/osfmk/arm/traps_lo.s
+@@ -381,7 +381,10 @@
+     mov     r0, sp
+     mov     r1, #3      /* Prefetch Abort */
+     bl      _sleh_abort
+-    b       restore_kernel_context
++    /* galaxys: restore_kernel_context expects abort mode with SVC sp/lr already
++     * restored; entering it from SVC mode left SVC sp 12 bytes low and lr clobbered.
++     * Resume exactly like a kernel data abort does. */
++    b       return_to_kernel
+ 
+ /**
+  * fleh_dataabt

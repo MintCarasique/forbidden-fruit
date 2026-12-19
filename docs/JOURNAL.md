@@ -1,0 +1,506 @@
+# Журнал
+
+## 2026-12-19 — этап 0
+
+- Выбран путь 2: собственный XNU/iOS-порт на GT-I9000.
+- Целевая ОС: **iOS 6.1.3 build 10B329, iPhone 4 (iPhone3,1 / N90AP), armv7**. См. D-001.
+- Заведены: `README.md`, `docs/PLAN.md`, `docs/DECISIONS.md`, `docs/JOURNAL.md`.
+- Склонён эталон: `references/xnu-hd2` → `xnu/hd2-source` @ 8137aa25 (2026-10-08), просмотрена
+  ветка `xnu/hd2-genericbooter` @ 36b5da2a (есть `BOOT-HANDOFF.md`).
+- Скачаны mainline DTS: `references/linux-s5pv210/{s5pv210-galaxys.dts,s5pv210-aries.dtsi,s5pv210.dtsi}`.
+  Из них подтверждены: UART2 `0xe2900800`, stdout-path uart2; VIC-прерывания; память суммарно 464 МБ;
+  панель `s6e63m0`; тач `atmel,maxtouch` 0x4a; microSD — sdhci2 (CD GPH3_4); Wi-Fi — sdhci1.
+- Осмотрены `README.md` и `SOURCE-AUDIT.md` xnu-hd2: репозиторий — source-only; сборке нужны
+  внешний Darwin/Mach-O ARM toolchain, сгенерированные заголовки и target-конфигурация;
+  аудит не подтверждает сборку/запуск.
+- Прочитаны `README.md` iOS-on-iPod-nano и `xnu-hd2`: nano-порт использует XNU-линию от xnu-hd2,
+  iOS 4-эры ядро, LZ4-компрессию, переиспользует MBX Lite драйвер; HD2-порт запускал iOS 7
+  iPhone-4 userland (по твиту автора).
+
+**Дальше:** разобрать `pe_qsd8250_leo.c` / board-файлы; найти или собрать toolchain и target config
+для воспроизводимой сборки HD2-ядра.
+
+## 2026-12-19 — ревизия плана
+
+- В `xnu-hd2` найден `pe_s5l8930x.c` (Apple A4): тот же самсунговский UART и 4 PL192 VIC, что у
+  S5PV210. Принят шаблоном для M2/M3 — D-004.
+- Исправлены ошибки: дисплей — FIMD → параллельный RGB + SPI-управление панелью (не MIPI-DSI);
+  у S5PV210 нет MCT (PWM-таймеры + System Timer); пересчитано масштабирование UI в M7
+  (320×480 pt × 1.5 = 480×720 px на 480×800).
+- В план добавлены M1.5 (передача управления U-Boot → XNU) и M5.5 (исследование GPU:
+  SGX540 vs SGX535 iPhone 4) — GPU поднят до главного риска. В M1 — запасной путь по toolchain.
+- Корень проекта заведён под git; `references/xnu-hd2/` и Apple-файлы исключены через `.gitignore`.
+
+## 2026-12-19 — подробный план для исполнителя
+
+- Изучено дерево xnu-hd2: версия Darwin 13.0.0 (линия iOS 6); контракт входа (`boot_args` в r0,
+  одна непрерывная RAM, `deviceTreeP` — VA); в `locore.s` зашит UART `0x7f600000`; Leo требует
+  128-байтный handoff в `/chosen` (не копируем); 54 файла с `QSD8250_LEO`; есть лабораторный таргет
+  ARMPBA8 с драйверами `IOS7Lab*`.
+- Найден задокументированный путь сборки (вики darwin-on-arm: Linux, darwin-sdk, clang-3.4, QEMU
+  realview-pb-a8, GenericBooter, image3maker, dtc-AppleDeviceTree).
+- U-Boot aries: `s5p_aries_defconfig`, шьётся в KERNEL, грузит с SD, поднимает дисплей.
+- Сняты адреса и прерывания блоков S5PV210 из mainline DTS (таблица в PLAN 0.4).
+- PLAN.md переписан как ТЗ: вехи M0.5–M9, критерии, [ЧЕЛОВЕК]/[РЕШЕНИЕ]; добавлены AGENTS.md,
+  D-005 (QEMU-лаборатория), D-006 (цепочка загрузки). Исправлено описание накопителей (OneNAND vs moviNAND).
+
+## 2026-12-19 — M1: toolchain, сборка ядра, загрузка в QEMU
+
+- Владелец: UART-джига нет → план переделан под отладку через экран, RAM-лог → microSD,
+  USB mass storage/fastboot в U-Boot (D-007, PLAN M0.5).
+- Окружение: WSL2 Ubuntu 24.04 + Docker внутри WSL; образ `galaxys-darwin-toolchain`
+  (Ubuntu 14.04, clang-3.4, darwin-sdk/cctools 895). Грабли и решения — `docs/build.md`.
+- Эталон darwin-on-arm/xnu `armpba8` собран → `Mach-O armv7 executable`.
+- xnu-hd2: экспорт неполный для сборки — CRLF (Windows-клон), потерянные биты исполнения, нет
+  Makefile `IOKit/storage`, `#`-уведомления в C/yacc, барьер nokextd только для LEO, 5 include по
+  голому имени, HD2-файлы не в `files.arm`, нет `leo_scanout_row.c` и 5 диагностических функций.
+  Всё закрыто 5 патчами (`patches/`), исходник `references/` не менялся.
+- Собрано: `hd2 armpba8`, `hd2 qsd8250_leo` (HD2-код компилируется и линкуется нашим toolchain'ом;
+  ядро LEO не запускалось и не будет — у нас другой SoC).
+- **QEMU realview-pb-a8: ядро xnu-hd2 (ARMPBA8) загружается до userland darwin-on-arm ramdisk** —
+  Darwin 13.0.0, `BSD root: md0`, `launchd[1] has started up`, fsck_hfs, getty
+  (`docs/logs/m1-qemu-armpba8.txt`). Приглашения `login:` на серийной консоли нет (getty на
+  другом tty) — не важно для дальнейшего.
+- Находка: HD2 рендерит iOS в режиме 320×533 pt и масштабирует ×1.5 → 480×800 — режим для нас.
+
+**Дальше:** M2.4 — аудит `QSD8250_LEO`-блоков (iOS 7-адаптеры vs iOS 6); M3 — нужен IPSW
+`iPhone3,1_6.1.3_10B329_Restore.ipsw` от владельца (в `local/ipsw/`); M0.5 — проверка телефона.
+
+## 2026-12-19 — M3 начало: rootfs iOS 6.1.3; телефон
+
+- Владелец: телефон — GT-I9000 с **CyanogenMod 7.2** (root есть), microSD пока не вставлена; IPSW
+  `iPhone3,1_6.1.3_10B329_Restore.ipsw` положен в `local/ipsw/`, SHA1 `f8c53328…eb23` совпал с
+  официальным (api.ipsw.me, URL secure-appldnld.apple.com).
+- Ключи 10B329 iPhone3,1 (кодовое имя **BrightonMaps**, не Innsbruck) — The Apple Wiki,
+  сохранены в `local/keys/` (не в git).
+- Образ `galaxys-ipsw-tools` (xpwn: dmg, xpwntool, hfsplus) — `tools/build-ipsw-image.sh`.
+- `tools/extract-rootfs.sh`: rootfs → HFS+ 1.27 ГБ (iOS 6.1.3 10B329, dyld_shared_cache_armv7,
+  165 LaunchDaemons, `IMGSGX535GLDriver.bundle`), DeviceTree N90AP (Apple flat DT), restore ramdisk,
+  kernelcache → `Mach-O armv7` (свой распаковщик `tools/img3_lzss.py`; поток короче на 35 байт и
+  adler32 не сходится — вероятно, незашифрованный хвост img3 портится при расшифровке; для анализа
+  kext'ов несущественно, но помнить). Всё в `/root/galaxys-work/apple/10B329-n90` (WSL, вне git).
+- `docs/hw/backup.md`: бэкап EFS по adb (только чтение) — ждёт подключения телефона.
+
+**Дальше:** M3.3–M3.4 — lab-rootfs на PL181 (SD в QEMU) и загрузка iOS 6 `launchd` с ядром ARMPBA8;
+бэкап EFS, когда владелец подключит телефон.
+
+## 2026-12-19 — бэкап EFS, разведка телефона
+
+- Подключение по adb: `CyanogenMod-7.2.0-galaxysmtd`, ядро 2.6.35.14,
+  `console=ttySAC2,115200`. adb shell — сразу root.
+- **Раскладка MTD** (не BML): OneNAND mtd0 boot 7.5 МБ, mtd1 recovery, mtd2 system, mtd3 cache,
+  mtd4 efs 12.8 МБ, mtd5 radio, mtd6 datadata, mtd7 reservoir; moviNAND 8 ГБ (`mmcblk0`: p1 5.9 ГБ
+  «sdcard», p2 1.9 ГБ /data). Видимая Linux RAM ≈ 338 МБ. Внешней microSD нет.
+- Бэкап (только чтение): `tar /efs`, `tar /radio`, плюс zip CM 7.2 и радио JVT с телефона →
+  `local/backup/`, хеши — `docs/hw/backup-hashes.txt`, md5 `nv_data.bin` сверен с телефоном.
+  Сырые образы MTD не снялись (I/O error, nanddump без ограничения — остановлен, файл удалён).
+- **Важно для M0.5:** U-Boot aries и `heimdall --KERNEL` нужно сверить с MTD-раскладкой CM7
+  (PIT/разметка после перехода на MTD). Владельцу ничего не шить до этой проверки.
+
+**Дальше:** M3.3–M3.4 — iOS 6 rootfs в QEMU.
+
+## 2026-12-19 — M3: launchd iOS 6.1.3 стартует в QEMU
+
+**Результат (запущено в QEMU, не на телефоне):** ядро xnu-hd2 ARMPBA8 монтирует оригинальный rootfs
+10B329 с эмулированной SD (PL181), `launchd[1] has started up`, fsck обоих разделов, mount `/` и
+`/private/var`, затем launchd запускает 47 процессов — configd, syslogd, lockdownd, mediaserverd,
+powerd, keybagd, locationd, wifid, BTServer, mDNSResponder, … последним `backboardd`.
+Лог — `docs/logs/m3-qemu-ios6.txt`, таблица — `docs/userland/daemons.md`, решения — D-008.
+
+Путь (каждый шаг — наблюдаемая ошибка → причина → исправление):
+1. SD-образ: MBR, disk0s1 = rootfs как есть, disk0s2 = `/private/var` (`tools/make-labroot.sh`).
+   xpwn падал на сжатых файлах и терял владельцев → `tools/hfs_tree_tar.py` + `hdutil untar`,
+   патч xpwn `readlink`. Два 10/8-байтных сжатых файла в var (`.forward`, `SweepStore`) — пустые.
+2. Драйвер PL181 из HD2 включается `ios7lab_sdroot=1`; `rd=disk0s1` — root смонтирован.
+3. `exec /sbin/launchd errno 45`: decmpfs тип 4 не зарегистрирован → **патч 0005**, своя
+   реализация zlib-декомпрессоров типов 3/4 в ядре.
+4. dyld: data abort `0xffff1020` → iOS 6 commpage по `0xffff1000` → **патч 0006** (алиас).
+5. dyld: `dyld_fatal_error` → **патч 0007** печатает сообщение: «throwf, out of memory» (ABI
+   `mach_vm_allocate`) → `ios7lab_vmabi=1`; затем «Library not loaded: libbsm» — общий кэш не
+   принят.
+6. **Патч 0008** (трассировка) показал: map OK, slide EFAULT; ни одна страница региона не читается,
+   `vm_fault=KERN_INVALID_ADDRESS` — регион не вошёл в карту задачи: раскладка iOS 7
+   (`0x2c000000`) пересекается с dyld iOS 6 (`0x2fe00000`) → **патч 0009**, boot-arg
+   `galaxys_ios6=1`. После этого slide OK и userland пошёл.
+
+Ядро: sha256 `dca2fe9b…8280` (`docs/logs/m1-kernels.sha256`).
+
+**Не проверено:** что демоны делают после exec (часть, вероятно, падает/ждёт железо); вывод
+лога остановился на старте `backboardd` — идёт 10-минутный прогон. Патчи 0007/0008 —
+лабораторная диагностика, на телефон не идут (или под флагом).
+
+**Дальше:** разбор длинного прогона и `backboardd`; M2 (таргет S5PV210_GALAXYS).
+
+**Дополнение (600-секундный прогон):** запущен **SpringBoard** (exec OK), всего 61 запуск
+процессов; `powerd` падает на неопределённой инструкции в общем кэше, `mediaserverd` — запрет
+исполнения данных; через ~8 минут паника ядра без текста в логе
+(`docs/logs/m3-qemu-ios6-long.txt`, разбор — `docs/userland/daemons.md`).
+
+## 2026-12-19 — разбор паники и `powerd` (D-009)
+
+**Сделано.** Лабораторные прогоны с `debug=0x8`; патч 0007 дополнен стеком пользовательского
+потока и дампом prefetch abort ядра.
+- Паника без текста = зависание в KDP: `ReportCrash` → `stack_snapshot` → `bkpt`, возврат на тот
+  же `bkpt`. **Патч 0010**: продолжать после `bkpt`; по пути исправлены сбитый `__abort_count`
+  (давал «recursive abort») и возврат из prefetch abort ядра (портил SVC `sp` → stack protector).
+- Следом — assert `wired_count >= 1` в pmap (`launchd`) → **патч 0011** (ограничение нулём,
+  обход; настоящая причина записана в D-009).
+- `powerd`: намеренная ловушка CF в `_CFBasicHashAddValue` из `IOPMCopyPowerProfiles` — ответ
+  IOPM отличается от iPhone; ядро тут ни при чём.
+- `tools/run-lab-qemu.sh`: автоостановка по `STOP_RE`/`STOP_DELAY`.
+
+**Проверено (запущено в QEMU):** ~17 минут без паники, 82 запуска процессов, снимок стеков
+обработан (`docs/logs/m3-qemu-ios6-stable.txt`). Хеш ядра — `docs/logs/m1-kernels.sha256`.
+
+**Не работает:** `powerd` (в цикле), `mediaserverd`, `mDNSResponder`, `imagent`.
+
+**Дальше:** тестовая служба для быстрой проверки `stack_snapshot`; свойства IOPM для `powerd`;
+M2 (таргет S5PV210_GALAXYS).
+
+## 2026-12-19 — M2: таргет S5PV210_GALAXYS собирается
+
+**Сделано.** Патчи 0012 (регистрация таргета, наследование ARMPBA8, исключение RealView,
+identity-map UART `0xE2900000` в locore), 0013 (`pe_s5pv210_galaxys.c/.h`,
+`galaxys_s5pv210_timer.c` — исходники в `work/galaxys/`), 0014 (`isb` для реального A8).
+`tools/mkpatch.py` умеет новые файлы. Аудит платформенных блоков — `docs/ios7-compat-audit.md`, D-010.
+
+**Проверено (собрано, не запущено):** `build-kernel.sh hd2 debug s5pv210_galaxys` →
+`mach_kernel` Mach-O armv7, `__TEXT` vmaddr `0x80001000`, символов RealView нет, `GalaxyS_*` есть;
+sha256 `ec78888f…abada` (`docs/logs/m1-kernels.sha256`). Сборка ARMPBA8 с патчами 0001–0014
+проходит; для ARMPBA8 изменения только в условиях препроцессора, QEMU-прогон не повторялся.
+
+**Не проверено:** всё, что касается железа — регистры PWM/VIC/UART/тактирования сверены с Linux
+DTS и памятью о TRM, не с самим TRM (помечено «TRM» в `pe_s5pv210_galaxys.h`). Запуск — только
+на телефоне (M4/M5).
+
+**Дальше:** M0.5 — сборка U-Boot aries и сверка с MTD CM7; M4 — booter (boot_args: physBase
+`0x40000000`, memSize 384 МиБ, Video из FIMD U-Boot, обнулённый TTB, boot-args
+`ios7lab_vmabi=1 galaxys_ios6=1 -v -galaxys-kprintf-fb`).
+
+## 2026-12-19 — M0.5: U-Boot aries собран; M4: booter собран (на телефоне не запускалось)
+
+**Сделано.**
+- Сверка с разметкой телефона: таблица MTD извлечена из ядра CM7 galaxysmtd (EFS
+  `0x1D880000–0x1E500000`). Стоковый U-Boot aries опасен для неё (UBI по EFS, env в OneNAND,
+  Update SPL) → своя безопасная сборка (D-011): `tools/build-uboot.sh`, `tools/uboot/`.
+  `u-boot.bin` 429 760 байт, sha256 `2911fb03…dff4ef`; проверка опций/строк меню пройдена.
+- Booter: GenericBooter + плата Galaxy S (`booter/plat-galaxys`, `booter/apply_galaxys.py`),
+  DeviceTree `booter/devicetree/galaxys.dtsi`, сборка `tools/build-booter.sh` →
+  `booter.bin` / `booter-dry.bin` (по 9,1 МБ: ядро S5PV210_GALAXYS + DT 5,7 КБ + пустой ramdisk).
+  Проверено статически: `_start` = `0x32000000`, `.mach` встроен, размер < 32 МиБ.
+- Файлы для владельца — `local/flash/` (+SHA256SUMS), инструкция `docs/hw/uboot.md`.
+
+**Чем проверено:** только сборка и `nm/objdump`. QEMU-модели S5PV210 нет — ни U-Boot, ни booter
+не запускались.
+
+**Не сделано / риски:** кнопки меню U-Boot не проверены; переживает ли RAM-лог перезагрузку —
+неизвестно; ramdisk iOS не влезает в образ booter'а (D-011).
+
+**Дальше:** владелец — прошивка U-Boot в KERNEL, XNU probe, dry-run booter (фото, xnulog.bin);
+затем боевой booter и разбор первых сообщений ядра (M5).
+
+## 2026-12-19 — связь heimdall с телефоном
+
+- heimdall 1.4.0 для Windows (`local/tools/heimdall/`, zip sha256 `5a117709…5787173a`); владелец
+  поставил WinUSB через Zadig на `04E8:6601` (Download mode).
+- `heimdall download-pit --no-reboot` — сессия прошла, PIT сохранён в `local/backup/i9000.pit`
+  (хеш в `docs/hw/backup-hashes.txt`). Стандартный PIT I9000 (13 записей): KERNEL — 30 блоков по
+  256 КиБ, начало = (1+1+40+5+5+20)·256 КиБ = `0x1200000`, размер `0x780000` — совпадает с
+  `ONENAND_U_BOOT_OFFS` U-Boot aries и слотом из D-011. На телефон ничего не записано.
+
+## 2026-12-19 — U-Boot прошит владельцем в KERNEL
+
+- Владелец: `heimdall flash --KERNEL local/flash/u-boot.bin --no-reboot`. Первая попытка —
+  «Protocol initialisation failed» (вторая сессия heimdall без перезапуска телефона), повтор —
+  «KERNEL upload successful». Записан только KERNEL (`u-boot.bin` sha256 `2911fb03…dff4ef`).
+- Дальше: первый запуск U-Boot, меню, XNU probe, dry-run booter.
+
+## 2026-12-19 — первый запуск U-Boot и booter (dry-run) на телефоне
+
+**Запущено на телефоне.** U-Boot стартовал, по таймауту выполнил «XNU boot»; booter (dry-run)
+отработал до конца: ядро разложено с `0x40001000`, DeviceTree и boot_args собраны, стоп на
+checkpoint 3. Фото: `docs/hw/logs/m4-booter-dry-run-1.jpg`.
+
+**Проблемы.**
+- Кнопки в меню U-Boot не считываются (громкость/Power). Причина не найдена (stdin
+  `serial,gpio-keys`, драйвер gpio-keys в образе есть). Обход: пункт по умолчанию сам сохраняет
+  на SD прошлый RAM-лог, дампы регистров и GPIO кнопок (`gph.bin`), показывает `coninfo`.
+  U-Boot v2: sha256 `9ef3f693…6b49ccf79b`.
+- Цвета: белый → фиолетовый, синий → красный, жёлтый → синий, зелёный пропал = R↔B и нет G:
+  U-Boot оставил в WINCON0 HAWSWP (для 565). Booter теперь сбрасывает биты [18:15] и ставит WSWP,
+  как Linux s3c-fb для 32 bpp.
+
+**Дальше:** перепрошить U-Boot v2 в KERNEL, на SD — боевой booter (прыжок в XNU), фото экрана;
+файлы с SD (`gph.bin`, `fimd.bin`, `xnulog-prev.bin`) — в `docs/hw/logs/`.
+
+## 2026-12-19 — U-Boot v2: бутлуп, исправлено в v3
+
+**Запущено на телефоне (видео владельца, кадр `docs/hw/logs/m4-uboot-v2-data-abort.jpg`).**
+- `coninfo`: только `serial` (stdin) и `vidconsole` — **устройства gpio-keys нет**, отсюда мёртвые
+  кнопки. Кнопки описаны только в DT `s5pc1xx-galaxys`; какой DT выбрал `guess_board()` — v3
+  печатает `fdtfile`.
+- `fatwrite` в `galaxys/…` → «FAT: illegal filename»: U-Boot 2018.09 не пишет в подкаталоги
+  (чтение `galaxys/booter.bin` при этом работает).
+- `data abort` (r7=`f2000000`) на `cp.l 0xf2000000 … 0x10`: чтение write-only регистров PL192
+  (INTENCLEAR и далее) даёт ошибку шины → reset → снова меню → бутлуп. Booter не запускался.
+  Ядро у VIC читает только IRQSTATUS — не затронуто.
+
+**v3:** файлы в корень карты (`galaxys-*.bin`), VIC читается только `+0x00..+0x10`, GPH — только
+CON/DAT/PUD, печать DT платы. sha256 `08fd4149…6d8c526a`. На телефоне ещё не запускалось.
+
+## 2026-12-19 — U-Boot v3 на телефоне: снова бутлуп; v4 + проба железа в booter
+
+**Запущено на телефоне (видео, кадр `docs/hw/logs/m4-uboot-v3-coninfo.jpg`).** Файлы
+`galaxys-{fimd,clock,pwm}.bin` записались (`docs/hw/logs/probe-1/`), после «writing
+galaxys-pwm.bin» (следом `cp.l 0xf2000000 … 5`) экран гаснет, через ~13 с — холодный рестарт.
+`board DT: s5pv210-aries.dtb` — `guess_board()` не узнал I9000 → нет gpio-keys.
+
+**Дампы.** FIMD: 480×800 RGB565, буфер U-Boot `0x4CB00000` (внутри RAM XNU), stride 960,
+WINCON0 `0x00010015` (HAWSWP — подтверждает разбор цветов). APLL 800 МГц, MPLL 667 МГц,
+PCLK_PSYS 66,7 МГц (= fallback таймера ядра). PWM: U-Boot гоняет таймер 4 (prescaler1 16, 1/4).
+
+**v4:** из автосохранения убраны VIC/GPIO; `guess_board()` принудительно BOARD_GALAXYS (патч
+0003). sha256 `3900b149…0c73a46d29`.
+**Booter:** `galaxys_probe_hw()` — свои векторы (VBAR), чтение с перехватом undef/data abort:
+SCR (Secure/Non-secure), NSACR, VIC0–3 IRQSTATUS/INTENABLE/PERIPHID, TZIC0, TZPC0, GPH2/3, PWM,
+UART2, CHIPID; dry-run в конце повторяет отчёт на чистом экране. Вопрос: доступен ли VIC из
+текущего режима CPU — от этого зависит драйвер прерываний ядра.
+
+## 2026-12-19 — U-Boot v4 + проба booter на телефоне: VIC доступен, CPU в Secure
+
+**Запущено на телефоне (фото `docs/hw/logs/m4-booter-probe-1.jpg`).** U-Boot v4 больше не
+падает, dry-run booter дошёл до конца. Цвета исправлены (полоса dry-run — фиолетовая, как задумано).
+- `cpsr 600001d3` (SVC, IRQ/FIQ запрещены), VBAR U-Boot `4ca72000`, ID_PFR1 `00000011`.
+- **SCR = 0 → Secure world** (NS=0): TrustZone не мешает, ядро работает в Secure.
+- Все 22 чтения (VIC0–3 IRQSTATUS/INTENABLE/PERIPHID, TZIC0, TZPC0, GPH2/3, PWM, UART2, CHIPID)
+  **прошли без abort** при выключенной MMU. Значит, падение U-Boot на VIC — особенность U-Boot
+  (вероятно, его таблицы MMU/атрибутов), а не железа; для ядра VIC доступен.
+- Значения не напечатались: мини-printf GenericBooter не знает `%-14s` (сдвиг аргументов).
+  Исправлено на `%s`.
+
+**Дальше:** на SD — боевой booter (прыжок в XNU), видео экрана.
+- Владелец: **кнопки в меню U-Boot заработали** — причина была в `guess_board()` (выбирался DT
+  aries без gpio-keys), принудительный BOARD_GALAXYS (патч 0003) исправил.
+
+## 2026-12-19 — ПЕРВЫЙ ЗАПУСК XNU НА ТЕЛЕФОНЕ: ядро дошло до ожидания корневого диска
+
+**Запущено на телефоне** (U-Boot v4 → booter `77fc9b49…` → mach_kernel S5PV210_GALAXYS),
+фото `docs/hw/logs/m5-xnu-first-boot-root-wait.jpg`. Консоль ядра на экране (`-galaxys-kprintf-fb`),
+цвета верные. Последние строки: `mbinit: done [24 MB total pool size, (16/8) split]`,
+`bsd_autoconf: calling kminit`, `lo0/gif0/stf0: attached`,
+`Added memory device md0/rmd0 … for 0x1000` (пустой ramdisk-заглушка 4 КБ),
+`Waiting on <dict>…IOProviderClass IOMedia…Content Apple_HFS…` — ждёт корень.
+
+**Что это доказывает:** MMU/VM ядра на 384 МиБ с `0x40000000`, исключения, timebase/тик
+(PWM3/PWM4 — иначе не дошло бы до BSD), VIC, framebuffer из boot_args, IOKit platform
+(AppleARMPE по DeviceTree), BSD init — работают на железе. Критерий M5 (консоль/таймер/IRQ) —
+выполнен по экрану; RAM-лог ядра пока не пишется.
+
+**Не работает / дальше:** корня нет — ramdisk пустой, драйвера SD нет. Варианты: (1) настоящий
+ramdisk 24 МиБ — не влезает в 32 МиБ при загрузке booter на `0x32000000`, нужно грузить ниже
+(`0x30800000`, до 56 МиБ) → U-Boot v5; (2) SDHCI-драйвер (M6).
+
+## 2026-12-19 — U-Boot v5 + booter с ramdisk darwin-on-arm (D-012), собрано
+
+- QEMU (лабораторное ядро ARMPBA8, `rd=md0 debug=0x8 serial=3 -v`): `BSD root: md0`,
+  `launchd[1] has started up`, fsck — ramdisk рабочий.
+- booter слинкован на `0x30800000`; U-Boot v5 грузит туда (`146b65a9…f4b204b6`).
+  Командная строка теперь через сгенерированный `bootargs.h` (пробелы ломали `make -D`).
+  `RAMDISK=darwin tools/build-booter.sh` → booter.bin 34,3 МБ (`b6f2fea9…bb01773f18a`),
+  cmdline `rd=md0 -v debug=0x8 serial=3 -galaxys-kprintf-fb` проверена `strings`.
+- Ядро S5PV210_GALAXYS с этим ramdisk не запускалось (в QEMU — только ARMPBA8).
+
+## 2026-12-19 — userland Darwin на телефоне: launchd стартовал, затык на sysctl
+
+**Запущено на телефоне** (U-Boot v5, booter `b6f2fea9…`, ramdisk darwin-on-arm, `rd=md0`), видео
+владельца, кадр `docs/hw/logs/m5-darwin-ramdisk-stall-sysctl.jpg`:
+`launchd[1] has started up`, `Verbose boot, will log to /dev/console`, `posix_spawn … /bin/launchctl`,
+`lo0: attached v2 protocol`, rc: «Welcome to Darwin/BSD on ARM platforms», «Tuning kernel
+parameters», `exec_mach_imgact` (первый `sysctl`) — и экран неподвижен 30+ с. В QEMU дальше идут
+«Setting hostname», fsck.
+
+**Гипотеза:** не приходят тик-прерывания PWM4 (timebase при этом идёт — `absolute_time`
+растёт), процесс с таймаутом не просыпается. **Диагностика (патч 0013 обновлён):**
+квадрат 16×16 в правом верхнем углу меняет цвет каждые 250 тиков (`GalaxyS_heartbeat`), лог ядра
+дописывается в RAM-лог `0x34F00000` после лога booter'а. Ядро `25c6c5ee…`, booter `be2053ca…`.
+
+## 2026-12-19 — Darwin на Galaxy S дошёл до `login:`
+
+**Запущено на телефоне** (U-Boot v5, booter `be2053ca…`, ядро `25c6c5ee…`, ramdisk darwin-on-arm),
+фото `docs/hw/logs/m5-darwin-login-prompt.jpg`: rc прошёл дальше «Tuning kernel parameters»,
+fsck_hfs на `/dev/rmd0` (первый проход — `EXITED WITH SIGNAL 8`, safe fsck — «The volume sysroot
+appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на экране
+**`Darwin/BSD (iPhone) (console)` / `login:`**. Квадрат-heartbeat в правом верхнем углу виден —
+тик-прерывания приходят.
+
+**Про прошлый «затык»:** с этой сборкой не повторился; отличие ядра — только heartbeat и RAM-лог,
+на планирование они не влияют. Вероятнее, прошлый прогон просто медленно шёл (видео обрывалось
+через ~30 с неподвижности) — не доказано.
+
+**Не работает:** ввода нет (ни клавиатуры, ни драйверов кнопок/тача в ядре) — к `login:` не
+подойти. Дальше: ввод (кнопки GPIO / тач по I2C) или SDHCI (M6, корень iOS на microSD).
+
+## 2026-12-19 — M6: драйвер microSD (SDHCI2) собран, тест чтения подготовлен
+
+- `work/galaxys/GalaxySSDHCI.cpp` + патч 0015, регистрация/включение — в обновлённом 0012 (D-013).
+  Само-тест при старте: печать версии/регистров SDHCI, тип карты и объём, чтение MBR и таблица
+  разделов (`[galaxys-sd] …`). По умолчанию только чтение.
+- Сборка ядра S5PV210_GALAXYS OK (`1347ba1e…`); booter с ramdisk darwin `592755f2…`.
+  Сборка ARMPBA8 после изменения 0012 не повторялась.
+- **Не запускалось на телефоне.** Ожидаемое на экране: строки `[galaxys-sd]` между IOKit-сообщениями
+  и `BSD root: md0`, потом тот же `login:`.
+
+## 2026-12-19 — M6: первый запуск драйвера на телефоне (видео IMG_2127)
+
+- **Запущено на телефоне.** Драйвер стартовал: `SDHCI2 version 2401 … present 01fa0000 clk 020x …
+  cd-gpio low (card)`. PRESENT bit16 = 0: card-detect контроллера не подключён (CD идёт через GPIO).
+- `card init error` (код на видео не читается, rca ненулевой → карта ответила на CMD3).
+  Вероятная причина: ожидание «transfer complete» после R1b (CMD7), а у Samsung SDHCI его нет
+  (Linux: `SDHCI_QUIRK_NO_BUSY_IRQ`).
+- Дальше паника в bsd_init: `Attempting to use a recover routine on a kernel map thread`, data abort в
+  `mcache_free` ← `m_free` ← `kev_post_msg` ← `iptap_init`. Без драйвера та же загрузка доходила до
+  `login:`. Подозрение: освобождение IOMemoryMap регистров/буфера после неудачного start
+  (кадр: `docs/hw/logs/m6-sdhci-run1-panic.png`).
+- Исправлено: R1b — опрос DAT0 в PRESENT; при неудаче ресурсы не освобождаются; печать шага, статуса
+  и CONTROL2/3/4. Ядро `411d587c…`, booter `27108796…`. Не запускалось.
+
+## 2026-12-19 — M6: microSD читается из XNU на телефоне
+
+- **Запущено на телефоне** (booter `27108796…`). Лог из RAM (U-Boot → Dump RAM log, работает):
+  `docs/hw/logs/m6-sdhci-run2-xnulog.txt`, фото `m6-sdhci-run2-login.jpg`.
+  - U-Boot оставил: CONTROL2 `c00f4120`, CONTROL3 `00008080`, CONTROL4 `00030000`, CLK `020f`
+    (делитель /4), HOST `0e02` (4 бит, normal speed, питание 3.3 В), CAPS `05e80080`.
+  - Карта: SDHC, 61 132 800 секторов (29 850 МиБ), MBR 55aa, раздел 1 тип 0c (FAT32 LBA) с 2048.
+    Чтение CMD17 на делителе U-Boot прошло. Режим READ-ONLY.
+- Исправление R1b (опрос DAT0) сработало: init дошёл до конца. Паники нет, загрузка до `login:`.
+- RAM-лог через перезагрузку по Power сохраняется — видео больше не обязательно.
+- Не проверено: многоблочное чтение (CMD18) и чтение IOMedia/разделов через IOKit (в логе этого не видно),
+  запись.
+
+## 2026-12-19 — M6: образ microSD с iOS 6 (корень disk0s2), проверен в QEMU
+
+- `tools/make-sdcard.sh` (D-014): p1 FAT32 256 МиБ с booter'ами, p2 rootfs (fstab → disk0s2/disk0s3),
+  p3 /private/var. Образ `cd961d00…` → `local/flash/sdcard-ios6/`. fsck_hfs (Linux) по rootfs — OK
+  (после копии запасного VHB, которую не пишет `hdutil grow`).
+- Драйвер: запись только внутрь MBR-разделов 0xAF (защита FAT32). Ядро `bee279b7…`.
+  Booter `1cb8ddfe…` (`rd=disk0s2 galaxys_sd_rw=1 … galaxys_ios6=1`), fallback `booter-ramdisk.bin`
+  `7eb6a578…`. В Docker-образ ipsw-tools добавлены dosfstools/mtools/fdisk.
+- **Запущено в QEMU** (лабораторное ядро ARMPBA8 + PL181, тот же образ, дополненный до 4 ГиБ):
+  `BSD root: disk0s2`, `/dev/disk0s2 on / (hfs, read-only)`, `/dev/disk0s3 on /private/var`,
+  launchd запускает службы (installd, lskdd, mstreamd…). Лог `docs/logs/m6-qemu-sdcard-disk0s2.log`.
+- На телефоне не запускалось; запись драйвера GalaxySSDHCI (CMD24/25) на железе не проверена.
+
+## 2026-12-19 — M6: iOS 6.1.3 загружается с microSD на телефоне
+
+- **Запущено на телефоне**, образ `cd961d00…`, booter `1cb8ddfe…`. Лог из RAM:
+  `docs/hw/logs/m6-ios6-sdroot-run1-xnulog.txt`, фото `m6-ios6-sdroot-run1.jpg`.
+  - Драйвер видит MBR образа (p1 0c, p2/p3 af → writable), карта read-write.
+  - `BSD root: disk0s2`; `/dev/disk0s2 on / (hfs, read-only, journaled)`; `/dev/disk0s3 on /private/var`.
+  - launchd запускает службы (UserEventAgent, wifid, awdd, timed, misd, backboardd, mDNSResponder, imagent…).
+  - Ни одной ошибки `[galaxys-sd] read/write … failed`. Запись в /private/var шла (syslog.pid, utmpx),
+    но то, что данные дошли до карты корректно, ещё не проверено (покажет fsck при следующей загрузке).
+  - HFS: на корне 4095 свободных блоков («Very Low Disk») — корень только для чтения, некритично.
+- Падения в цикле (launchd перезапускает): `powerd` — EXC_BAD_INSTRUCTION в CF (как в QEMU, D-009);
+  **`syslogd` — EXC_BAD_ACCESS** (translation fault на границе 1 МиБ, pc 0x39a8ed74 в libsystem,
+  r3=0x01010101 — похоже на strlen/memchr за конец буфера). В QEMU syslogd не падает. Системные
+  вызовы до падения (первые 32) совпадают с QEMU. Причина не найдена.
+- Также в цикле: mDNSResponder, imagent, backboardd (как в QEMU).
+- Нумерация: по PLAN это **M7** (M6 — дисплей); записи выше с «M6» относятся к M7. Лог → `docs/logs/m7-userland.txt`.
+
+## 2026-12-19 — syslogd на телефоне: strlen по неотображённому указателю; M6: экран для iOS
+
+- **Падение syslogd** (лог `docs/logs/m7-userland.txt`). Сдвиг общего кэша на телефоне 0x873000
+  (`shared_region map … slide=`). pc 0x39a8ed74 → `_strlen+0x1c` (libsystem_c); вызывающая функция
+  libsystem_c `(msg, key, value, op)` с лимитом 800 (ASL). `strlen(value)` падает на первом слове:
+  r6 = указатель = адрес сбоя (выровнен по странице: 0x02700000, 0x00fe6000…). Гипотеза: OOL-буфер
+  ASL-сообщения (id 118), полученный syslogd, не отображается. Приём id 118 (ASLIPC) одинаков на
+  телефоне и в QEMU. Патч **0016**: при фатальном data abort — код vm_fault, запись карты по адресу,
+  цепочка кадров. Разобрать по следующему логу.
+  `powerd` = `CoreFoundation+0x65d4` (как D-009).
+- **M6 этап B** (D-015): `IOS7LabDisplay` + адаптер `GalaxySLabDisplay.h`; iOS видит 640×960,
+  показ — масштаб 3/4 на панель 480×720 (поля 40 px). Сборка OK. Лабораторное ядро ARMPBA8
+  после правки 0012/0015 пересобрано; **в QEMU** backboardd так же получает поверхность
+  (`surface lookup id=1`) — регрессии нет. На телефоне не запускалось.
+- Ядро `8ea9b030…`, booter `08ffa229…` → `local/flash/sdcard-ios6/booter-sdroot.bin`.
+
+## 2026-12-19 — M6 на телефоне, прогон 1 (фото `m6-display-run1.jpg`, лог `m6-display-run1-xnulog.txt`)
+
+- **Запущено на телефоне.** `galaxys display: … pool phys 41639000 size 28348416`; AppleCLCD/IOSurfaceRoot
+  зарегистрированы; backboardd открыл framebuffer, получил основную поверхность (`surface lookup id=1`).
+  Дальше запустились SpringBoard, lockbot, DataMigrator. Кадра (`iOS display: first frame`) нет.
+- Затык: IOSurface selector 0 (создание по словарю, 366 байт) → `kIOReturnUnsupported`: лабораторный
+  драйвер принимает только побайтно совпадающий XML от iOS 7. Для телефона добавлен разбор словаря
+  (IOSurfaceWidth/Height/PixelFormat/BytesPerElement/BytesPerRow/AllocSize) с печатью запроса.
+- `Data/Stack execution not permitted: backboardd … rw` (в QEMU так же у mediaserverd) — пока не разбирал.
+- **syslogd в этом прогоне не падал** (ни одного `galaxys fault`). Падение было непостоянным.
+- powerd в цикле (как раньше). Ядро `38d0d1bc…`.
+
+## 2026-12-19 — M6 прогон 2: зависание сразу после `launchctl` (дважды)
+
+- **Запущено на телефоне** (ядро `38d0d1bc…`). Дважды подряд: после `spawn … path=/bin/launchctl` — тишина,
+  квадрат-heartbeat не меняется (тиков нет → CPU стоит с выключенными прерываниями или шина висит).
+  Лог `docs/hw/logs/m6-display-run2-hang-xnulog.txt`, фото `m6-display-run2-hang.jpg`.
+  Драйвер SD и экран инициализировались как раньше; slide 0x2a1b000 (фото: 0x732000).
+- Новый код ядра (разбор словаря IOSurface) так рано не исполняется. Прошлые загрузки этот этап
+  проходили; прошлый прогон много писал на карту (первая большая запись драйвером).
+  Гипотеза: содержимое карты испорчено записью. Проверка: снять начало карты
+  (`tools/windows/dump-sdcard.ps1`, только чтение) и сравнить с образом.
+- Владелец: после того как карту вынули из ПК и вставили обратно, та же карта и тот же booter прошли
+  дальше `launchctl`. Содержимое карты между зависаниями и удачной загрузкой не менялось →
+  гипотеза «запись испортила карту» маловероятна; зависание непостоянное (третий случай после
+  sysctl на ramdisk и двух у launchctl). Дамп карты не снимали. `tools/windows/dump-sdcard.ps1`
+  (только чтение, проверен на файле в PowerShell 5.1) оставлен на будущее.
+
+## 2026-12-19 — M6 прогон 3: паника на невыровненном доступе из процесса; патч 0017
+
+- **Запущено на телефоне** (ядро `38d0d1bc…`, slide 0x2bb9000). Дошло до SpringBoard (поверхность id=1
+  получена), затем `Fatal exception: sleh_abort: alignment fault` в **режиме пользователя**:
+  pc 0x33c24202 = CoreFoundation `CFEqual` (`ldrd r0,r1,[r5]`), r5 = far = 0x4202a05f (мусорный
+  CF-указатель). Ядро паникует на любом alignment fault, вместо того чтобы отдать процессу
+  EXC_BAD_ACCESS. Дальше `Debugger()` выполняет `bkpt` → debug-event prefetch abort при
+  `__abort_count=1` → `recursive abort` в цикле (экран залит повторами, первая паника уехала).
+  Лог `docs/hw/logs/m6-display-run3-xnulog.txt`, фото `m6-display-run3-recursive-abort.jpg`.
+- Патч `0017-galaxys-user-alignment-fault.patch` (только GALAXYS, поверх 0007/0010/0016):
+  alignment fault из user mode → `doexception(EXC_BAD_ACCESS, EXC_ARM_DA_ALIGN, far)` + строка
+  `galaxys: <proc>[pid]: user alignment fault …`; `bkpt` из Debugger во время фатального abort
+  перешагивается (отчёт остаётся на экране, затем Halt). Собрано: ядро `b1b32354…`,
+  booter-sdroot `2f997a3c…`. На телефоне ещё не запускалось. Чей процесс передал мусор в CFEqual —
+  станет видно по новой строке.
+
+## 2026-12-19 — M6 прогон 4: 0017 работает; паника pageout на «слайднутой» странице; патч 0018
+
+- **Запущено на телефоне** (ядро `b1b32354…`). Ядро больше не падает на сбоях процессов: powerd
+  получает EXC_BAD_INSTRUCTION в CoreFoundation и перезапускается (как D-009), система идёт дальше.
+- backboardd: основная поверхность id=1, `surface open`, затем
+  `Data/Stack execution not permitted: backboardd[pid 39] at 0x29f3000, rw` (у mediaserverd такое же
+  было и в QEMU). Запроса selector 0 (создание поверхности по словарю) в этом прогоне нет. SpringBoard
+  остановлен launchd и запущен заново.
+- Через ~247 с: `panic: slid page … not allowed on this path dirty=1 slid=1 off=0xa676000`
+  (`vm_pageout_iothread_continue`). На телефоне (384 МиБ) впервые нехватка памяти, `vm_pageout_scan`
+  отправил «грязную» страницу объекта общего кэша (файл dyld_shared_cache, на который
+  накладывается slide) на запись в файл. В QEMU памяти хватает, путь не срабатывал.
+- Патч `0018-galaxys-discard-slid-shared-cache-pages.patch` (только GALAXYS): такие страницы
+  выбрасываются как чистые (при следующем обращении vm_fault читает файл и накладывает slide
+  заново), печать `galaxys: discarding slid shared-cache page …` (до 8 раз). Собрано: ядро
+  `878b5ffd…`, booter-sdroot `0a7800eb…`. На телефоне ещё не запускалось.
+- Открыто: откуда давление на память (пул экрана 27 МиБ + перезапуски), исполнение из rw-страницы
+  в backboardd.
+
+## 2026-12-19 — M6 прогон 5 (ядро `878b5ffd…`); причина падения powerd
+
+- **Запущено на телефоне.** Паники нет (лог `docs/hw/logs/m6-display-run5-xnulog.txt` снят до
+  нехватки памяти; строк `discarding slid` нет). Картина как в прогоне 4: backboardd получил
+  поверхность id=1, второй клиент IOSurface и selector 0 не появились, SpringBoard остановлен
+  launchd («Stopping job») и запущен заново; powerd падает каждые несколько секунд.
+  Диагностика 0016 сработала один раз: `configd code=1` по адресу без отображения (разбор позже).
+- **powerd (D-009, «CoreFoundation+0x65d4»):** разобран по общему кэшу. Стек:
+  powerd → IOKit `IOPMCopyPMPreferences`-обёртка → `IOPMCopyPowerProfiles` → дописывание
+  умолчаний в «Battery Power» → `CFDictionarySetValue` → CF HALT (словарь неизменяемый, бит 6
+  `_cfinfo`). IOKit ищет `IOPower:/IOPowerConnection/IOPMrootDomain`, читает свойство
+  `SystemPowerProfileOverrideDict`: если оно есть — делает изменяемые копии профилей из
+  `powerd.bundle/com.apple.SystemPowerProfileDefaults.plist`; если нет и нет `SystemPowerProfiles` —
+  идёт запасным путём по неизменяемым данным SCPreferences и падает. На iPhone свойство
+  публикует платформенный драйвер; наше ядро — нет.
+- Правка (0012, AppleARMPE::start, только GALAXYS): пустой `SystemPowerProfileOverrideDict` на
+  IOPMrootDomain. Решение D-016.
+  Собрано: ядро `a8a47444…`, booter-sdroot `ea223c84…`. На телефоне ещё не запускалось.

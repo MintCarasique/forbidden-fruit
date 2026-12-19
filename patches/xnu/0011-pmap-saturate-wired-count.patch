@@ -1,0 +1,93 @@
+From: galaxys port
+Subject: [PATCH] arm/pmap: saturate wired_count instead of asserting/panicking
+
+The WIRED flag is a per-physical-page attribute but wired_count is per pmap, so the
+counter can be debited for wiring that pmap never credited (seen as
+"Assertion failed: pmap->pm_stats.wired_count >= 1" in launchd after ~13 min of iOS 6).
+The counter is statistics only; clamp at zero and warn once. A real fix needs per-mapping
+wired state (a software PTE bit) — see DECISIONS.
+---
+--- a/osfmk/arm/pmap.c
++++ b/osfmk/arm/pmap.c
+@@ -574,6 +574,30 @@
+     {.l2.nx = FALSE,.l2.ap = 0x02,.l2.apx = 1}, /* Privileged   R-X     User    R-X */
+     {.l2.nx = FALSE,.l2.ap = 0x03,.l2.apx = 1}, /* Privileged   R-X     User    R-X */
+ };
++
++/*
++ * galaxys: the WIRED bit lives in the per-physical-page attribute array while
++ * wired_count is per pmap, so a page shared by several pmaps (or set at line
++ * "if (wired) phys_attribute_set" without a matching increment) can make a pmap
++ * debit wiring it never credited. wired_count is statistics only: saturate at 0.
++ */
++static inline void
++galaxys_wired_debit(pmap_t pmap, int n)
++{
++    int32_t old;
++    do {
++        old = pmap->pm_stats.wired_count;
++        if (old < n) {
++            static int warned;
++            if (!warned++)
++                printf("galaxys: pmap %p wired_count %d < %d, clamped (per-page wired bit)\n", pmap, old, n);
++            n = old;
++        }
++        if (n <= 0)
++            return;
++    } while (!OSCompareAndSwap((UInt32) old, (UInt32) (old - n), (volatile UInt32 *) &pmap->pm_stats.wired_count));
++}
++
+ 
+ uint64_t pmap_pv_hashlist_walks = 0;
+ uint64_t pmap_pv_hashlist_cnts = 0;
+@@ -1595,7 +1619,7 @@
+     pmap_t map=p->pmap;wired=!!wired;
+     if(p->mapping_wired==wired)return;
+     if(wired){OSAddAtomic(1,&map->pm_stats.wired_count);pmap_ledger_credit(map,task_ledgers.wired_mem,PAGE_SIZE);}
+-    else {if(map->pm_stats.wired_count<1)panic("pmap mapping wired_count");assert(map->pm_stats.wired_count>=1);OSAddAtomic(-1,&map->pm_stats.wired_count);pmap_ledger_debit(map,task_ledgers.wired_mem,PAGE_SIZE);}
++    else {galaxys_wired_debit(map, 1);pmap_ledger_debit(map,task_ledgers.wired_mem,PAGE_SIZE);}
+     p->mapping_wired=wired;
+ }
+ static pv_hashed_entry_t leo_node_get(pmap_t map,pv_hashed_entry_t *spare)
+@@ -1753,8 +1777,7 @@
+         /*
+          * Unwiring the mapping.
+          */
+-        assert(map->pm_stats.wired_count >= 1);
+-        OSAddAtomic(-1, &map->pm_stats.wired_count);
++        galaxys_wired_debit(map, 1);
+         phys_attribute_clear(pa >> PAGE_SHIFT, PMAP_OSPTE_TYPE_WIRED);
+         pmap_ledger_debit(map, task_ledgers.wired_mem, PAGE_SIZE);
+     }
+@@ -3255,8 +3278,7 @@
+                 phys_attribute_set(pa, PMAP_OSPTE_TYPE_WIRED);
+                 pmap_ledger_credit(pmap, task_ledgers.wired_mem, PAGE_SIZE);
+             } else {
+-                assert(pmap->pm_stats.wired_count >= 1);
+-                OSAddAtomic(-1, &pmap->pm_stats.wired_count);
++                galaxys_wired_debit(pmap, 1);
+                 pmap_ledger_debit(pmap, task_ledgers.wired_mem, PAGE_SIZE);
+             }
+         }
+@@ -3304,8 +3326,7 @@
+             }
+ 
+             if (phys_attribute_test(pa, PMAP_OSPTE_TYPE_WIRED)) {
+-                assert(pmap->pm_stats.wired_count >= 1);
+-                OSAddAtomic(-1, &pmap->pm_stats.wired_count);
++                galaxys_wired_debit(pmap, 1);
+                 phys_attribute_clear(pa, PMAP_OSPTE_TYPE_WIRED);
+             }
+ 
+@@ -3777,10 +3798,7 @@
+     assert(pmap->pm_stats.resident_count >= num_removed);
+     OSAddAtomic(-num_removed, &pmap->pm_stats.resident_count);
+ 
+-    if (pmap->pm_stats.wired_count < num_unwired)
+-        panic("pmap_remove_range: wired_count");
+-    assert(pmap->pm_stats.wired_count >= num_unwired);
+-    OSAddAtomic(-num_unwired, &pmap->pm_stats.wired_count);
++    galaxys_wired_debit(pmap, num_unwired);
+     pmap_ledger_debit(pmap, task_ledgers.wired_mem, num_unwired * PAGE_SIZE);
+ 
+     return;

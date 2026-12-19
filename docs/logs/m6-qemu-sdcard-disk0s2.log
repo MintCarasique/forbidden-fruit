@@ -1,0 +1,462 @@
+debug_init()
+=======================================
+::
+:: GenericBooter for RealView, Copyright 2013, winocm.
+::
+::	BUILD_TAG: 
+::
+::	BUILD_STYLE: DEVELOPMENT
+::
+::	COMPILE_DATE: Dec 19 2026 16:34:27
+::
+=======================================
+- Preparing system...
+image3_get_tag_data: data at 0x84010080 of size 0x008c4d58 for image type 'krnl'
+Loading kernel at 0x70001000
+Slidden address at 0x80001000
+image3_get_tag_data: data at 0x860d4e60 of size 0x00001364 for image type 'dtre'
+image3_get_tag_data: data at 0x848d4e20 of size 0x01800000 for image type 'rdsk'
+creating ramdisk at 0x7090e000 of size 0x1800000, from image at 0x848d4e20
+creating device tree at 0x7210e000 of size 0x177c
+gBootArgs.commandLine = [rd=disk0s2 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 debug=0x8 serial=3 -v]
+kernel prepped at 0x7012f8e0, transferring control out of booter now!
+PE_RealView: pic at 0xc0002000, distribution at 0xc0003000
+cache: initializing i+dcache ... done
+Serial mode specified: 00000003
+CPU: Cortex A8-r0 rev 0 (Cortex-A core)
+ Supported features: ARM_ISA THUMB2 THUMBEE ARMv4
+ WB enabled LABT branch prediction enabled
+LoUU:2 LoC:2 LoUIS:1 
+Cache level 1: 
+ 16KB/64B 4-way data cache WT WB Read-Alloc
+ 16KB/64B 4-way instruction cache Read-Alloc
+Darwin Kernel Version 13.0.0: Sat Dec 19 16:34:23 UTC 2026; root:xnu/BUILD/obj//DEBUG_ARM_ARMPBA8
+pmap_steal_memory: C025F000 - C0261000; size=00002000
+pmap_steal_memory: C0261000 - C0262000; size=00001000
+pmap_steal_memory: C0262000 - C0268000; size=00006000
+pmap_steal_memory: C0268000 - C02E8000; size=00080000
+pmap_steal_memory: C02E8000 - C0338000; size=00050000
+pmap_steal_memory: C0338000 - C083FA24; size=00507A24
+Filling vm_pages with pattern: 0xdeb8f177
+vm_page_bootstrap: 119867 free pages and 11205 wired pages
+[ASID configuration start]
+PMAP: enabled ASID support
+All ASID/asids enabled: real_ncpus: 1, pmap_asid_ncpus: 1
+kext submap [0x80000000 - 0xfffeffff], kernel text [0x80001000 - 0x8070c000]
+zone leak detection disabled
+Scheduler: Default of traditional
+standard timeslicing quantum is 10000 us
+standard background quantum is 2500 us
+mig_table_max_displ = 74
+PE_RealView: decrementer frequency = 5000
+PE_RealView: RealView Timer initialized, Timer value 4721
+rtclock_bus_configure: Configuring RTCLOCK...
+[RTCLOCK] Frequency =      1.000000MHz, cvtt2n = 000003E8.00000000, cvtn2t = 00000000.00418937
+Initializing serial KDP
+Kernel boot args: 'rd=disk0s2 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 debug=0x8 serial=3 -v'
+iBoot version: iBoot-1234.56.7
+PE_init_iokit: starting IOKit now!
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc0007000 (640x960x32)
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc0007000 (640x960x32)
+IOS7LAB commpage cpus: configured=1 active=1 physical=1 logical=1
+Copyright (c) 1982, 1986, 1989, 1991, 1993
+	The Regents of the University of California. All rights reserved.
+
+MAC Framework successfully initialized
+using 2621 buffer headers and 2621 cluster IO buffer headers
+AppleARMPE::start: Welcome to the NeXT generation.
+IOS7LAB IOSurfaceRoot primary CPU backing published
+IOS7LAB framebuffer discovery service registered: actual 640x960 rowbytes=2560 depth=32; surfaces pending
+IOS7LAB native HID event service ready: physical PL050, usage13/4, queue4096
+î—Ùüúþÿÿê
+Backtrace 0x80627307 0x806290eb 0x80600499 0x8057428f 0x80573b8d 0x805751f7 0x80574da5
+         can't perform kext scan: no kext summaryî—Ùüúþÿÿê
+Backtrace 0x80627315 0x806290eb 0x80600499 0x8057428f 0x80573b8d 0x805751f7 0x80574da5
+         can't perform kext scan: no kext summary[ios7lab-sd] PL181 sectors=8388608 sector-bytes=512 readonly=0
+IOS7LAB PS2 AUX_POLL request=1 decoder-count=0
+IOS7LAB PS2 AUX_POLL ACK command=1 phase=2 count=0
+IOS7LAB PS2 AUX_POLL request=2 decoder-count=0
+IOS7LAB PS2 AUX_POLL ACK command=2 phase=2 count=0
+IOS7LAB PS2 AUX_POLL request=3 decoder-count=0
+IOS7LAB PS2 AUX_POLL ACK command=3 phase=2 count=0
+IOS7LAB PS2 AUX_POLL request=4 decoder-count=0
+AppleARMCPU::start: Starting ARM CPU IOKit provider...
+AppleARMCPU::initCPU(0xc0dd9ac0): we are here to serve!
+AppleARMCPU::start: registered processor with Mach subsystem.
+AppleARMIO::start: Publishing device tree entries to IOService plane...
+IOS7LAB PS2 AUX_POLL ACK command=4 phase=2 count=0
+MAC Framework enabling singlelabel support:  ->  ()
+mcache_create: bkt_1 (i) arg 0 bufsize 8 align 8 chunksize 24 bktsize 47
+mcache_create: bkt_3 (i) arg 0 bufsize 16 align 8 chunksize 32 bktsize 47
+mcache_create: bkt_7 (i) arg 0 bufsize 32 align 8 chunksize 48 bktsize 47
+mcache_create: bkt_15 (i) arg 0 bufsize 64 align 8 chunksize 80 bktsize 31
+mcache_create: bkt_31 (i) arg 0 bufsize 128 align 8 chunksize 144 bktsize 31
+mcache_create: bkt_47 (i) arg 0 bufsize 192 align 8 chunksize 208 bktsize 31
+mcache_create: bkt_63 (i) arg 0 bufsize 256 align 8 chunksize 272 bktsize 15
+mcache_create: bkt_95 (i) arg 0 bufsize 384 align 8 chunksize 400 bktsize 15
+mcache_create: bkt_143 (i) arg 0 bufsize 576 align 8 chunksize 592 bktsize 15
+mcache_create: bkt_165 (i) arg 0 bufsize 664 align 8 chunksize 680 bktsize 15
+mcache_create: audit (i) arg 0 bufsize 168 align 8 chunksize 184 bktsize 31
+mcache_create: mcl_audit_contents (i) arg 0 bufsize 120 align 8 chunksize 136 bktsize 31
+mcache_create: mext_ref (i) arg 0 bufsize 8 align 8 chunksize 24 bktsize 47
+mcache_create: mbuf (e) arg 0 bufsize 256 align 1 chunksize 256 bktsize 31
+mcache_create: cl (e) arg 0x1 bufsize 2048 align 1 chunksize 2048 bktsize 7
+mcache_create: bigcl (e) arg 0x2 bufsize 4096 align 1 chunksize 4096 bktsize 3
+mcache_create: 16kcl (e) arg 0x3 bufsize 16384 align 1 chunksize 16384 bktsize 1
+mcache_create: mbuf_cl (e) arg 0x4 bufsize 2048 align 1 chunksize 2048 bktsize 7
+mcache_create: mbuf_bigcl (e) arg 0x5 bufsize 4096 align 1 chunksize 4096 bktsize 3
+mcache_create: mbuf_16kcl (e) arg 0x6 bufsize 16384 align 1 chunksize 16384 bktsize 1
+mbinit: done [32 MB total pool size, (21/10) split]
+Pthread support ABORTS when sync kernel primitives misused
+bsd_autoconf: calling kminit
+lo0: attached
+lo0: attached v2 protocol 30
+gif0: attached
+stf0: attached
+Added memory device md0/rmd0 (02000000/0D000000) at 000000008090E000 for 0000000001800000
+Waiting on <dict ID="0"><key>IOProviderClass</key><string ID="1">IOService</string><key>BSD Name</key><string ID="2">disk0s2</string></dict>
+Got boot device = IOService:/AppleARMPE/IOS7LabPL181/IOBlockStorageDriver/QEMU PL181 SD Media/IOFDiskPartitionScheme/Untitled 2@2
+BSD root: disk0s2, major 14, minor 2
+MAC Framework enabling multilabel support: root_device -> / (hfs)
+disk0s2: ioctl(_IOW,'d',198,256) is unsupported.
+HFS: Vol: BrightonMaps10B329.N90OS Very Low Disk: freeblks: 4095, dangerlimit: 7960
+disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+MAC Framework enabling multilabel support:  -> /dev (devfs)
+ml_static_mfree: Released 0x18d pages at VA 0x80781000, size:0x18cd58, last ppn: 0x7090d
+Serial keyboard started
+attempting to start init of /sbin/launchd
+dyld_slide: 0x000e2000
+dyld_slide: 0x000e2000
+exec_mach_imgact: mach_header = e3000, sp 2fd1df54
+IOS7LAB cache mapping 0 va=31c02000 size=09320000 offset=00000000 max=5 init=5
+IOS7LAB cache mapping 1 va=3af22000 size=01a76000 offset=09320000 max=23 init=23
+IOS7LAB cache mapping 2 va=3c998000 size=01b0f000 offset=0ad96000 max=1 init=1
+IOS7LAB cache mapping 3 va=3e4a7000 size=00122000 offset=0e772000 max=1 init=1
+galaxys: shared_region map: count=4 slide=0x1c02000 slide_size=0x62000 -> kr=0
+galaxys: probe mapping 0 [0x31c02000..+0x9320000): first=0 last=0 vm_fault=0
+galaxys: probe mapping 1 [0x3af22000..+0x1a76000): first=0 last=0 vm_fault=0
+galaxys: probe mapping 2 [0x3c998000..+0x1b0f000): first=0 last=0 vm_fault=0
+galaxys: probe mapping 3 [0x3e4a7000..+0x122000): first=0 last=0 vm_fault=0
+galaxys: slide copyin from 0x3e445000 size 0x62000 entry 0xd32d8000 -> 0
+Succesfully init slide_info with start_address: 0x9320000 region_size: 27746304 slide_header_size: 401408
+galaxys: shared_region slide: off=0x9320000 size=0x1a76000 -> kr=0
+IOS7LAB absolute_time=00000002:82c6b090 actual-kernel-clock
+IOS7LAB absolute_time=0000001f:ec0e2c50 actual-kernel-clock
+IOS7LAB absolute_time=0000001f:ec1617a8 actual-kernel-clock
+IOS7LAB absolute_time=0000001f:fe54da80 actual-kernel-clock
+IOS7LAB absolute_time=00000020:4bfaad28 actual-kernel-clock
+IOS7LAB absolute_time=00000020:4c5534f0 actual-kernel-clock
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB thread_create start=3ae281d0 sp=20080ff0 pthread=20081000 cpsr=00000010 function=000e7141
+com.apple.launchd                1        com.apple.launchd                                                1         *** launchd[1] has started up. ***
+com.apple.launchd                1        com.apple.launchd                                                1         *** Verbose boot, will log to /dev/console. ***
+IOS7LAB thread_create start=3ae281d0 sp=20102ff0 pthread=20103000 cpsr=00000010 function=000e6725
+IOS7LAB spawn_args pid=10 attr_size=72 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x0003a000
+dyld_slide: 0x0003a000
+exec_mach_imgact: mach_header = 3b000, sp 2fdc5f0c
+IOS7LAB spawn trace parent=10 child=10 preferences=0 stage=activate error=0 flags=0 path=/bin/launchctl
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+lo0: attached v2 protocol 2
+lo0: attached v2 protocol 30
+dyld_slide: 0x00024000
+dyld_slide: 0x00024000
+exec_mach_imgact: mach_header = 25000, sp 2fddbf14
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+dyld_slide: 0x00089000
+dyld_slide: 0x00089000
+exec_mach_imgact: mach_header = 8a000, sp 2fd76ef8
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+** /dev/rdisk0s2 (NO WRITE)
+disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+** Root file system
+   Executing fsck_hfs (version diskdev_cmds-558.1~378).
+dyld_slide: 0x000e5000
+dyld_slide: 0x000e5000
+exec_mach_imgact: mach_header = e6000, sp 2fd1aef8
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+** /dev/rdisk0s3 (NO WRITE)
+disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+   Executing fsck_hfs (version diskdev_cmds-558.1~378).
+QUICKCHECK ONLY; FILESYSTEM CLEAN
+dyld_slide: 0x00016000
+dyld_slide: 0x00016000
+exec_mach_imgact: mach_header = 17000, sp 2fde9f08
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+dyld_slide: 0x000af000
+dyld_slide: 0x000af000
+exec_mach_imgact: mach_header = b0000, sp 2fd50ed4
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+/dev/disk0s2 on / (hfs, local, read-only, journaled, noatime)
+dyld_slide: 0x000ed000
+dyld_slide: 0x000ed000
+exec_mach_imgact: mach_header = ee000, sp 2fd12eb8
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+MAC Framework enabling multilabel support: /dev/disk0s3 -> /private/var (hfs)
+disk0s3: ioctl(_IOW,'d',198,256) is unsupported.
+disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+/dev/disk0s3 on /private/var (hfs, local, nodev, nosuid, noatime)
+dyld_slide: 0x000c7000
+dyld_slide: 0x000c7000
+exec_mach_imgact: mach_header = c8000, sp 2fd38ee0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+dyld_slide: 0x0003d000
+dyld_slide: 0x0003d000
+exec_mach_imgact: mach_header = 3e000, sp 2fdc2ef0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+FIPS User Space Integrity Check Success
+FIPS USER Space POST Success!
+IOS7LAB vm_allocate64 size=00000000:01400000 flags=14000001 result=0 address=00126000
+IOS7LAB vm_allocate64 size=00000000:01400000 flags=14000001 result=0 address=00126000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=3 address=0012a000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=00131000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=00133000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=00135000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=00137000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=00139000
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB spawn_args pid=21 attr_size=72 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x0004b000
+dyld_slide: 0x0004b000
+exec_mach_imgact: mach_header = 4c000, sp 2fdb4ee4
+IOS7LAB spawn trace parent=21 child=21 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/UserEventAgent
+IOS7LAB spawn_args pid=26 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=26 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x000e8000
+dyld_slide: 0x000e8000
+exec_mach_imgact: mach_header = e9000, sp 2fd17ee8
+IOS7LAB spawn trace parent=26 child=26 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/misd
+IOS7LAB spawn_args pid=25 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=25 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x00075000
+dyld_slide: 0x00075000
+exec_mach_imgact: mach_header = 76000, sp 2fd8aec8
+IOS7LAB spawn trace parent=25 child=25 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/audio_device_arbitrator
+IOS7LAB spawn_args pid=22 attr_size=72 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x000e0000
+dyld_slide: 0x000e0000
+exec_mach_imgact: mach_header = e1000, sp 2fd1ff08
+IOS7LAB spawn trace parent=22 child=22 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/wifid
+dyld_slide: 0x000e0000
+dyld_slide: 0x000e0000
+exec_mach_imgact: mach_header = e1000, sp 2fd1fee8
+IOS7LAB spawn trace parent=35 child=35 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/CrashHousekeeping
+dyld_slide: 0x00070000
+dyld_slide: 0x00070000
+exec_mach_imgact: mach_header = 71000, sp 2fd8fec8
+IOS7LAB spawn trace parent=32 child=32 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/prdaily
+dyld_slide: 0x000aa000
+dyld_slide: 0x000aa000
+IOS7LAB SYSLOGARGV COPIED exec=1 pid=43 range-valid=1 argc=1 argv-bytes=18 target=syslogd
+IOS7LAB SYSLOGARGV ARG exec=1 index=0 terminated=1 truncated=0 value=/usr/sbin/syslogd
+IOS7LAB SYSLOGARGV COPYOUT exec=1 pid=43 error=0 ptr-size=4 argc=1 ptrs-built=1 argv-null=00000000
+exec_mach_imgact: mach_header = ab000, sp 2fd55edc
+IOS7LAB spawn trace parent=43 child=43 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/syslogd
+IOS7LAB spawn_args pid=28 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=28 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x000ad000
+dyld_slide: 0x000ad000
+exec_mach_imgact: mach_header = ae000, sp 2fd52e90
+IOS7LAB spawn trace parent=28 child=28 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+dyld_slide: 0x0004e000
+dyld_slide: 0x0004e000
+exec_mach_imgact: mach_header = 4f000, sp 2fdb1ed8
+IOS7LAB spawn trace parent=37 child=37 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/hpfd
+dyld_slide: 0x0000b000
+dyld_slide: 0x0000b000
+exec_mach_imgact: mach_header = c000, sp 2fdf4e68
+IOS7LAB spawn trace parent=42 child=42 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Resources/fud
+IOS7LAB spawn trace parent=40 child=40 preferences=0 stage=activate error=2 flags=0 path=/sbin/mount_nfs
+dyld_slide: 0x00062000
+dyld_slide: 0x00062000
+exec_mach_imgact: mach_header = 63000, sp 2fd9de38
+IOS7LAB spawn trace parent=33 child=33 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Versions/A/Resources/softwareupdated
+dyld_slide: 0x00016000
+dyld_slide: 0x00016000
+exec_mach_imgact: mach_header = 17000, sp 2fde9e54
+IOS7LAB spawn trace parent=44 child=44 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/USBDeviceArbitrator.app/USBDeviceArbitrator
+IOS7LAB spawn_args pid=29 attr_size=72 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x000c6000
+dyld_slide: 0x000c6000
+exec_mach_imgact: mach_header = c7000, sp 2fd39ef0
+IOS7LAB spawn trace parent=29 child=29 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mtmergeprops
+dyld_slide: 0x000ef000
+dyld_slide: 0x000ef000
+exec_mach_imgact: mach_header = f0000, sp 2fd10e84
+IOS7LAB spawn trace parent=34 child=34 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/backboardd
+dyld_slide: 0x000a0000
+dyld_slide: 0x000a0000
+exec_mach_imgact: mach_header = a1000, sp 2fd5fed8
+IOS7LAB spawn trace parent=50 child=50 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/DumpPanic
+IOS7LAB spawn_args pid=24 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=24 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x00094000
+dyld_slide: 0x00094000
+exec_mach_imgact: mach_header = 95000, sp 2fd6be8c
+IOS7LAB spawn trace parent=24 child=24 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/timed
+IOS7LAB spawn_args pid=30 attr_size=72 native_attr=72 file_size=0 port_size=56
+IOS7LAB spawn_port pid=30 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_port pid=30 index=1 type=3 port=b03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x000c3000
+dyld_slide: 0x000c3000
+exec_mach_imgact: mach_header = c4000, sp 2fd3ce28
+IOS7LAB spawn trace parent=30 child=30 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IAP.framework/Support/iaptransportd
+dyld_slide: 0x00029000
+dyld_slide: 0x00029000
+exec_mach_imgact: mach_header = 2a000, sp 2fdd6e18
+IOS7LAB spawn trace parent=38 child=38 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/HomeSharing.framework/Support/itunescloudd
+dyld_slide: 0x000f1000
+dyld_slide: 0x000f1000
+exec_mach_imgact: mach_header = f2000, sp 2fd0eeac
+IOS7LAB spawn trace parent=47 child=47 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/powerd.bundle/powerd
+dyld_slide: 0x00000000
+dyld_slide: 0x00000000
+exec_mach_imgact: mach_header = 1000, sp 2fdffed8
+IOS7LAB spawn trace parent=45 child=45 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/keybagd
+dyld_slide: 0x0005a000
+dyld_slide: 0x0005a000
+exec_mach_imgact: mach_header = 5b000, sp 2fda5ee4
+IOS7LAB spawn trace parent=51 child=51 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockdownd
+dyld_slide: 0x0003f000
+dyld_slide: 0x0003f000
+exec_mach_imgact: mach_header = 40000, sp 2fdc0ee8
+IOS7LAB spawn trace parent=54 child=54 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/configd
+IOS7LAB spawn_args pid=23 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=23 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x00039000
+dyld_slide: 0x00039000
+exec_mach_imgact: mach_header = 3a000, sp 2fdc6e08
+IOS7LAB spawn trace parent=23 child=23 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/WirelessDiagnostics.framework/Support/awdd
+dyld_slide: 0x00077000
+dyld_slide: 0x00077000
+exec_mach_imgact: mach_header = 78000, sp 2fd88e78
+IOS7LAB spawn trace parent=41 child=41 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/OTACrashCopier
+dyld_slide: 0x0000c000
+dyld_slide: 0x0000c000
+exec_mach_imgact: mach_header = d000, sp 2fdf3ee4
+IOS7LAB spawn trace parent=52 child=52 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/locationd
+dyld_slide: 0x00062000
+dyld_slide: 0x00062000
+exec_mach_imgact: mach_header = 63000, sp 2fd9dee8
+IOS7LAB spawn trace parent=48 child=48 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/wifiFirmwareLoader
+dyld_slide: 0x000d5000
+dyld_slide: 0x000d5000
+exec_mach_imgact: mach_header = d6000, sp 2fd2aec4
+IOS7LAB spawn trace parent=53 child=53 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/vendor_device_arbitrator
+dyld_slide: 0x0000f000
+dyld_slide: 0x0000f000
+exec_mach_imgact: mach_header = 10000, sp 2fdf0ec0
+IOS7LAB spawn trace parent=56 child=56 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/accessory_device_arbitrator
+dyld_slide: 0x000d9000
+dyld_slide: 0x000d9000
+exec_mach_imgact: mach_header = da000, sp 2fd26e60
+IOS7LAB spawn trace parent=39 child=39 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+dyld_slide: 0x000dd000
+dyld_slide: 0x000dd000
+exec_mach_imgact: mach_header = de000, sp 2fd22e9c
+IOS7LAB spawn trace parent=49 child=49 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atwakeup
+IOS7LAB spawn_args pid=27 attr_size=72 native_attr=72 file_size=0 port_size=80
+IOS7LAB spawn_port pid=27 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_port pid=27 index=1 type=3 port=b03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_port pid=27 index=2 type=3 port=c03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x000b1000
+dyld_slide: 0x000b1000
+exec_mach_imgact: mach_header = b2000, sp 2fd4ee18
+IOS7LAB spawn trace parent=27 child=27 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted
+dyld_slide: 0x00079000
+dyld_slide: 0x00079000
+exec_mach_imgact: mach_header = 7a000, sp 2fd86e8c
+IOS7LAB spawn trace parent=59 child=59 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/BTServer
+dyld_slide: 0x00082000
+dyld_slide: 0x00082000
+exec_mach_imgact: mach_header = 83000, sp 2fd7decc
+IOS7LAB spawn trace parent=58 child=58 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptp_device_arbitrator
+dyld_slide: 0x000bc000
+dyld_slide: 0x000bc000
+exec_mach_imgact: mach_header = bd000, sp 2fd43eb4
+IOS7LAB spawn trace parent=65 child=65 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/AppleIDAuthAgent
+dyld_slide: 0x00079000
+dyld_slide: 0x00079000
+exec_mach_imgact: mach_header = 7a000, sp 2fd86e50
+IOS7LAB spawn trace parent=64 child=64 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/MobileStorageMounter.app/MobileStorageMounter
+IOS7LAB spawn_args pid=31 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=31 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x00017000
+dyld_slide: 0x00017000
+exec_mach_imgact: mach_header = 18000, sp 2fde8e80
+IOS7LAB spawn trace parent=31 child=31 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptpd
+dyld_slide: 0x000d3000
+dyld_slide: 0x000d3000
+exec_mach_imgact: mach_header = d4000, sp 2fd2ce0c
+IOS7LAB spawn trace parent=55 child=55 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+dyld_slide: 0x000fe000
+dyld_slide: 0x000fe000
+exec_mach_imgact: mach_header = ff000, sp 2fd01e78
+IOS7LAB spawn trace parent=63 child=63 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/deleted
+dyld_slide: 0x000b6000
+dyld_slide: 0x000b6000
+exec_mach_imgact: mach_header = b7000, sp 2fd49e80
+IOS7LAB spawn trace parent=57 child=57 preferences=0 stage=activate error=0 flags=0 path=/Applications/kbd.app/kbd
+dyld_slide: 0x00080000
+dyld_slide: 0x00080000
+exec_mach_imgact: mach_header = 81000, sp 2fd7fee4
+IOS7LAB spawn trace parent=61 child=61 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/fseventsd
+dyld_slide: 0x00001000
+dyld_slide: 0x00001000
+exec_mach_imgact: mach_header = 2000, sp 2fdfee84
+IOS7LAB spawn trace parent=46 child=46 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mediaserverd
+dyld_slide: 0x000a8000
+dyld_slide: 0x000a8000
+exec_mach_imgact: mach_header = a9000, sp 2fd57e4c
+IOS7LAB spawn trace parent=62 child=62 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/PassKit.framework/passd
+dyld_slide: 0x0006e000
+dyld_slide: 0x0006e000
+exec_mach_imgact: mach_header = 6f000, sp 2fd91e90
+IOS7LAB spawn trace parent=67 child=67 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atc
+dyld_slide: 0x0007e000
+dyld_slide: 0x0007e000
+exec_mach_imgact: mach_header = 7f000, sp 2fd81e78
+IOS7LAB spawn trace parent=60 child=60 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/installd
+IOS7LAB SYSLOGIO ENTER call=1 pid=43 code=5 name=open fd=-1 flags=2 mode=5765254060 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=18 path=/dev/dtracehelper
+IOS7LAB SYSLOGIO EXIT call=1 pid=43 code=5 error=2 result0=00000000 result1=00000000
+dyld_slide: 0x000f8000
+dyld_slide: 0x000f8000
+exec_mach_imgact: mach_header = f9000, sp 2fd07ea0
+IOS7LAB spawn trace parent=66 child=66 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lskdd
+dyld_slide: 0x00043000
+dyld_slide: 0x00043000
+exec_mach_imgact: mach_header = 44000, sp 2fdbce20
+IOS7LAB spawn trace parent=68 child=68 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaStream.framework/Support/mstreamd
+

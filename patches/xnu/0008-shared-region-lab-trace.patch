@@ -1,0 +1,48 @@
+From: galaxys port
+Subject: [PATCH] shared_region: print map/slide results (lab diagnostics)
+
+SHARED_REGION_TRACE_* are compiled out in this tree; the iOS 6 dyld bring-up needs to see
+why the shared cache is rejected.
+---
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -1505,6 +1505,8 @@
+ 			       slide_info_entry,
+ 			       (vm_size_t)slide_size);
+ 	}
++	printf("galaxys: slide copyin from 0x%llx size 0x%llx entry %p -> %d\n",
++	       (unsigned long long)slide_start, (unsigned long long)slide_size, slide_info_entry, error);
+ 	if (error) {
+ 		goto done;
+ 	}
+@@ -1584,6 +1586,20 @@
+ 
+ 
+ 	kr = _shared_region_map(p, uap->fd, mappings_count, mappings, &sr_file_control, &mapping_to_slide);
++	printf("galaxys: shared_region map: count=%u slide=0x%x slide_size=0x%x -> kr=%d\n",
++	       mappings_count, slide, uap->slide_size, kr);
++	if (kr == KERN_SUCCESS) {
++		unsigned int gi;
++		for (gi = 0; gi < mappings_count; gi++) {
++			uint32_t probe = 0;
++			int pe0 = copyin((user_addr_t)mappings[gi].sfm_address, &probe, sizeof(probe));
++			int pe1 = copyin((user_addr_t)(mappings[gi].sfm_address + mappings[gi].sfm_size - 4), &probe, sizeof(probe));
++			kern_return_t vf = vm_fault(current_map(), vm_map_trunc_page(mappings[gi].sfm_address),
++			                            VM_PROT_READ, FALSE, THREAD_UNINT, NULL, 0);
++			printf("galaxys: probe mapping %u [0x%llx..+0x%llx): first=%d last=%d vm_fault=%d\n", gi,
++			       (unsigned long long)mappings[gi].sfm_address, (unsigned long long)mappings[gi].sfm_size, pe0, pe1, vf);
++		}
++	}
+ 	if (kr != KERN_SUCCESS) {
+ 		return kr;
+ 	}
+@@ -1595,6 +1611,9 @@
+ 				uap->slide_start, 
+ 				uap->slide_size, 
+ 				sr_file_control);
++		printf("galaxys: shared_region slide: off=0x%llx size=0x%llx -> kr=%d\n",
++		       (unsigned long long)mapping_to_slide.sfm_file_offset,
++		       (unsigned long long)mapping_to_slide.sfm_size, kr);
+ 		if (kr  != KERN_SUCCESS) {
+ 			vm_shared_region_undo_mappings(NULL, 0, mappings, mappings_count);
+ 			return kr;

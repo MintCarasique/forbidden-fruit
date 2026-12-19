@@ -1,0 +1,128 @@
+### cat /proc/mtd
+dev:    size   erasesize  name
+mtd0: 00780000 00040000 "boot"
+mtd1: 00780000 00040000 "recovery"
+mtd2: 0bb80000 00040000 "system"
+mtd3: 05000000 00040000 "cache"
+mtd4: 00c80000 00040000 "efs"
+mtd5: 01000000 00040000 "radio"
+mtd6: 0ac00000 00040000 "datadata"
+mtd7: 00b00000 00040000 "reservoir"
+### cat /proc/partitions
+major minor  #blocks  name
+
+  31        0       7680 mtdblock0
+  31        1       7680 mtdblock1
+  31        2     192000 mtdblock2
+  31        3      81920 mtdblock3
+  31        4      12800 mtdblock4
+  31        5      16384 mtdblock5
+  31        6     176128 mtdblock6
+  31        7      11264 mtdblock7
+ 179        0    7880704 mmcblk0
+ 179        1    5914592 mmcblk0p1
+ 179        2    1966080 mmcblk0p2
+### mount
+rootfs on / type rootfs (ro,relatime)
+tmpfs on /dev type tmpfs (rw,relatime,mode=755)
+devpts on /dev/pts type devpts (rw,relatime,mode=600)
+proc on /proc type proc (rw,relatime)
+sysfs on /sys type sysfs (rw,relatime)
+none on /acct type cgroup (rw,relatime,cpuacct)
+tmpfs on /mnt/asec type tmpfs (rw,relatime,mode=755,gid=1000)
+tmpfs on /mnt/obb type tmpfs (rw,relatime,mode=755,gid=1000)
+none on /dev/cpuctl type cgroup (rw,relatime,cpu)
+/dev/block/mtdblock2 on /system type yaffs2 (ro,relatime)
+/dev/block/mtdblock3 on /cache type yaffs2 (rw,nosuid,nodev,relatime)
+/dev/block/mtdblock5 on /radio type yaffs2 (rw,relatime)
+/dev/block/mmcblk0p2 on /data type ext4 (rw,nosuid,nodev,noatime,nodiratime,barrier=1,data=ordered,noauto_da_alloc)
+/dev/block/mtdblock6 on /datadata type yaffs2 (rw,relatime)
+/dev/block/mtdblock4 on /efs type yaffs2 (rw,relatime)
+/dev/block/mmcblk0p2 on /cache/download type ext4 (rw,nosuid,nodev,noatime,nodiratime,barrier=1,data=ordered,noauto_da_alloc)
+/sys/kernel/debug on /sys/kernel/debug type debugfs (rw,relatime)
+/dev/block/vold/179:1 on /mnt/sdcard type vfat (rw,dirsync,nosuid,nodev,noexec,relatime,uid=1000,gid=1015,fmask=0602,dmask=0602,allow_utime=0020,codepage=cp437,iocharset=iso8859-1,shortname=mixed,utf8,errors=remount-ro)
+/dev/block/vold/179:1 on /mnt/secure/asec type vfat (rw,dirsync,nosuid,nodev,noexec,relatime,uid=1000,gid=1015,fmask=0602,dmask=0602,allow_utime=0020,codepage=cp437,iocharset=iso8859-1,shortname=mixed,utf8,errors=remount-ro)
+tmpfs on /mnt/sdcard/.android_secure type tmpfs (ro,relatime,size=0k,mode=000)
+### cat /proc/cmdline
+console=ttySAC2,115200 loglevel=4
+### cat /proc/version
+Linux version 2.6.35.14-g3088622 (pawitp@pawitpmbp.local) (gcc version 4.4.3 (GCC) ) #1 PREEMPT Sat Jan 14 13:22:49 ICT 2012
+### cat /proc/cpuinfo
+Processor	: ARMv7 Processor rev 2 (v7l)
+BogoMIPS	: 99.40
+Features	: swp half thumb fastmult vfp edsp thumbee neon vfpv3 
+CPU implementer	: 0x41
+CPU architecture: 7
+CPU variant	: 0x2
+CPU part	: 0xc08
+CPU revision	: 2
+
+Hardware	: aries
+Revision	: 0030
+Serial		: removed
+### cat /proc/meminfo
+MemTotal:         346020 kB
+MemFree:           88864 kB
+Buffers:            3024 kB
+Cached:            77344 kB
+SwapCached:            0 kB
+Active:           146708 kB
+Inactive:          68320 kB
+Active(anon):     131224 kB
+Inactive(anon):     3944 kB
+Active(file):      15484 kB
+Inactive(file):    64376 kB
+Unevictable:         152 kB
+Mlocked:               0 kB
+SwapTotal:             0 kB
+SwapFree:              0 kB
+Dirty:                 0 kB
+Writeback:             0 kB
+AnonPages:        134824 kB
+Mapped:            62432 kB
+Shmem:               356 kB
+Slab:               7432 kB
+SReclaimable:       2208 kB
+SUnreclaim:         5224 kB
+KernelStack:        2872 kB
+PageTables:         8488 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:      173008 kB
+Committed_AS:    1454396 kB
+VmallocTotal:     327680 kB
+VmallocUsed:       61804 kB
+VmallocChunk:     244740 kB
+### ls -la /efs
+drwxr-xr-x    1 radio    radio         4096 Mar 17  2025 .
+drwxr-xr-x   16 root     root             0 Jan  1 00:00 ..
+drwxrwxrwx    1 root     root          4096 Mar 17  2025 .android
+-rwxrwxrwx    1 root     root       2097152 Mar 17  2025 .nv_data.bak
+-rwxrwxrwx    1 root     root            32 Mar 17  2025 .nv_data.bak.md5
+-rwxrwxrwx    1 root     root             1 Mar 17  2025 .nv_state
+-rwxrwxrwx    1 root     root             8 Mar 17  2025 cryptprop_applied_result
+-rwxrwxrwx    1 root     root             4 Mar 17  2025 cryptprop_onetimeboot
+-rwxrwxrwx    1 root     root             2 Mar 17  2025 cryptprop_securewipedata
+drwxrwx---    1 root     root          4096 Mar 17  2025 imei
+drwx------    1 root     root          4096 Jan  1 00:00 lost+found
+-rwxrwxrwx    1 root     root          2415 Mar 17  2025 nv.log
+-rwxrwxrwx    1 root     root       2097152 Jan  1 00:00 nv_data.bin
+-rwxrwxrwx    1 root     root            32 Jan  1 00:00 nv_data.bin.md5
+-rwxrwxrwx    1 root     root             0 Mar 17  2025 updated_filesystem
+### df
+Filesystem           1K-blocks      Used Available Use% Mounted on
+tmpfs                   173008        32    172976   0% /dev
+tmpfs                   173008         0    173008   0% /mnt/asec
+tmpfs                   173008         0    173008   0% /mnt/obb
+/dev/block/mtdblock2    192000    140384     51616  73% /system
+/dev/block/mtdblock3     81920     33812     48108  41% /cache
+/dev/block/mtdblock5     16384     14600      1784  89% /radio
+/dev/block/mmcblk0p2   1963872     34004   1929868   2% /data
+/dev/block/mtdblock6    176128      6064    170064   3% /datadata
+/dev/block/mtdblock4     12800      9056      3744  71% /efs
+/dev/block/mmcblk0p2   1963872     34004   1929868   2% /cache/download
+/dev/block/vold/179:1
+                       5913120    112992   5800128   2% /mnt/sdcard
+/dev/block/vold/179:1
+                       5913120    112992   5800128   2% /mnt/secure/asec

@@ -1,0 +1,45 @@
+From: galaxys port
+Subject: [PATCH] galaxys: user alignment faults and Debugger bkpt in fatal path
+
+User-mode alignment faults raise EXC_BAD_ACCESS (EXC_ARM_DA_ALIGN) instead of a kernel panic;
+the Debugger() bkpt during a fatal abort is stepped over (no recursive-abort loop). Phone only.
+Applies after 0007, 0010 and 0016 (same file).
+---
+--- a/osfmk/arm/trap.c
++++ b/osfmk/arm/trap.c
+@@ -325,6 +325,15 @@
+      * We do not want anything entering sleh_abort recursively.
+      */
+     if (__abort_count != 0) {
++#if BOARD_CONFIG_S5PV210_GALAXYS
++        /* Debugger() executes "bkpt" while a fatal abort is being reported; with no remote
++         * debugger that debug event re-entered here forever and scrolled the first report
++         * off the screen. Step over it so the report stays and the system halts. */
++        if (reason == SLEH_ABORT_TYPE_PREFETCH_ABORT && (ifsr & 0x40fU) == 0x2U && debug_mode) {
++            arm_ctx->pc += (arm_ctx->cpsr & (1 << 5)) ? 2 : 4;
++            return;
++        }
++#endif
+         sleh_fatal_exception(arm_ctx, "sleh_abort: recursive abort");
+     }
+     __abort_count++;
+@@ -333,6 +342,19 @@
+      * Panic if it's an alignment fault?
+      */
+     if ((ifsr == 1) || (dfsr == 1)) {
++#if BOARD_CONFIG_S5PV210_GALAXYS
++        /* A user-mode alignment fault (e.g. ldrd through a bad pointer) is the process's
++         * problem: deliver EXC_BAD_ACCESS/EXC_ARM_DA_ALIGN like iOS does instead of panicking. */
++        if ((arm_ctx->cpsr & 0x1FU) == 0x10U && thread && thread->task && thread->task->bsd_info) {
++            __abort_count--;
++            printf("galaxys: %s[%d]: user alignment fault at 0x%08x pc 0x%08x lr 0x%08x -> EXC_BAD_ACCESS\n",
++                   proc_name_address(thread->task->bsd_info), proc_pid(thread->task->bsd_info),
++                   arm_ctx->far, arm_ctx->pc, arm_ctx->lr);
++            ml_set_interrupts_enabled(TRUE);
++            doexception(EXC_BAD_ACCESS, 0x101 /* EXC_ARM_DA_ALIGN */, arm_ctx->far);
++            return;
++        }
++#endif
+         sleh_fatal_exception(arm_ctx, "sleh_abort: alignment fault");
+     }
+ 

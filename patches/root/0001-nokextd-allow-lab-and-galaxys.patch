@@ -1,0 +1,15 @@
+From: galaxys port
+Subject: [PATCH] nokextd: allow ARMPBA8 lab and S5PV210_GALAXYS targets
+
+The built-in-drivers/no-kextd mode is also what the QEMU lab target (ARMPBA8)
+and the Galaxy S target need.
+---
+--- a/nokextd/IOS7NoKextd035.h
++++ b/nokextd/IOS7NoKextd035.h
+@@ -6,3 +6,4 @@
+-#if !defined(BOARD_CONFIG_QSD8250_LEO)
+-#error IOS7NoKextd035 requires the LEO compilation target
++#if !defined(BOARD_CONFIG_QSD8250_LEO) && !defined(BOARD_CONFIG_ARMPBA8) && \
++    !defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#error IOS7NoKextd035 requires the LEO, ARMPBA8 or S5PV210_GALAXYS target
+ #endif

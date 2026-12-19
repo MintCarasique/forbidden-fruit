@@ -1,0 +1,22 @@
+From: galaxys port
+Subject: [PATCH] libkern: make HD2 publication notice valid C/yacc
+
+The xnu-hd2 export prepended a '# HTC HD2 integration/publication changes' line
+to these files. In a C header template and yacc sources a leading '#' line is
+an invalid preprocessing directive. Turn it into a C comment, text preserved.
+---
+--- a/libkern/libkern/version.h.template
++++ b/libkern/libkern/version.h.template
+@@ -1 +1 @@
+-# HTC HD2 integration/publication changes: Garysss123, 2026-10-04. Original license notices are preserved.
++/* HTC HD2 integration/publication changes: Garysss123, 2026-10-04. Original license notices are preserved. */
+--- a/libkern/c++/OSUnserialize.y
++++ b/libkern/c++/OSUnserialize.y
+@@ -1 +1 @@
+-# HTC HD2 integration/publication changes: Garysss123, 2026-10-04. Original license notices are preserved.
++/* HTC HD2 integration/publication changes: Garysss123, 2026-10-04. Original license notices are preserved. */
+--- a/libkern/c++/OSUnserializeXML.y
++++ b/libkern/c++/OSUnserializeXML.y
+@@ -1 +1 @@
+-# HTC HD2 integration/publication changes: Garysss123, 2026-10-04. Original license notices are preserved.
++/* HTC HD2 integration/publication changes: Garysss123, 2026-10-04. Original license notices are preserved. */

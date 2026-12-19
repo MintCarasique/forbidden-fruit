@@ -1,0 +1,725 @@
+From: galaxys port
+Subject: [PATCH] galaxys: S5PV210 platform expert (UART2, VIC0-3, PWM timebase/tick, framebuffer)
+
+Sources live in work/galaxys/ and are copied verbatim into pexpert/arm/.
+---
+--- /dev/null
++++ b/pexpert/arm/pe_s5pv210_galaxys.h
+@@ -0,0 +1,104 @@
++/*
++ * Samsung S5PV210 (Galaxy S GT-I9000) platform definitions.
++ *
++ * Addresses: Linux s5pv210.dtsi / s5pv210-aries.dtsi (references/linux-s5pv210) and the
++ * S5PV210 user manual. Everything marked "TRM" must be re-checked against the manual
++ * before relying on it on hardware.
++ */
++#ifndef _PEXPERT_S5PV210_GALAXYS_H_
++#define _PEXPERT_S5PV210_GALAXYS_H_
++
++/* ---- Physical blocks (table 0.4 of docs/PLAN.md) ---- */
++#define S5PV210_CHIPID_BASE     0xE0000000U
++#define S5PV210_CLOCK_BASE      0xE0100000U
++#define S5PV210_PWM_BASE        0xE2500000U
++#define S5PV210_WDT_BASE        0xE2700000U
++#define S5PV210_UART_BASE       0xE2900000U     /* UART0..3 at +0x400*n */
++#define S5PV210_CONSOLE_UART    2               /* ttySAC2, 115200 8N1, set up by U-Boot */
++#define S5PV210_VIC_BASE(n)     (0xF2000000U + 0x100000U * (n))
++#define S5PV210_VIC_COUNT       4
++
++/* ---- Clock controller (TRM, section "Clock controller") ---- */
++#define CLK_MPLL_CON            0x0108          /* MDIV[25:16] PDIV[13:8] SDIV[2:0] */
++#define CLK_SRC0                0x0200          /* MUX_MPLL_SEL[4], MUX_PSYS_SEL[24] */
++#define CLK_DIV0                0x0300          /* HCLK_PSYS_RATIO[27:24] PCLK_PSYS_RATIO[30:28] */
++#define S5PV210_FIN_HZ          24000000U       /* XXTI on aries */
++#define S5PV210_PCLK_PSYS_DEFAULT 66700000U     /* MPLL 667 MHz /5 /2 */
++
++/* ---- Samsung UART (same register file as S5L89xx) ---- */
++#define ULCON       0x00
++#define UCON        0x04
++#define UFCON       0x08
++#define UMCON       0x0C
++#define UTRSTAT     0x10
++#define UERSTAT     0x14
++#define UFSTAT      0x18
++#define UMSTAT      0x1C
++#define UTXH        0x20
++#define URXH        0x24
++#define UBRDIV      0x28
++#define UDIVSLOT    0x2C
++#define UINTP       0x30
++#define UINTSP      0x34
++#define UINTM       0x38
++
++#define UFSTAT_RX_COUNT_MASK    0xFFU
++#define UFSTAT_RX_FULL          (1U << 8)
++#define UFSTAT_TX_FULL          (1U << 24)      /* TRM: UART0 has 256-byte FIFO, bit 24 for all */
++#define UTRSTAT_TX_EMPTY        (1U << 2)
++#define UTRSTAT_RX_READY        (1U << 0)
++
++/* ---- PL192 VIC ---- */
++#define VICIRQSTATUS            0x000
++#define VICFIQSTATUS            0x004
++#define VICRAWINTR              0x008
++#define VICINTSELECT            0x00C
++#define VICINTENABLE            0x010
++#define VICINTENCLEAR           0x014
++#define VICSOFTINT              0x018
++#define VICSOFTINTCLEAR         0x01C
++#define VICPROTECTION           0x020
++#define VICSWPRIORITYMASK       0x024
++#define VICVECTADDR(n)          (0x100 + 4 * (n))
++#define VICADDRESS              0xF00
++
++/* Global IRQ number = 32 * vic + bit. */
++#define S5PV210_IRQ(vic, bit)   (32 * (vic) + (bit))
++
++/* ---- PWM timers (TRM "PWM timer"; Linux samsung_pwm_timer.c) ---- */
++#define PWM_TCFG0               0x00    /* prescaler0 [7:0] (T0,T1), prescaler1 [15:8] (T2..T4) */
++#define PWM_TCFG1               0x04    /* mux, 4 bits per timer: 0=1/1 1=1/2 2=1/4 3=1/8 4=1/16 */
++#define PWM_TCON                0x08
++#define PWM_TCNTB(n)            (0x0C + 0x0C * (n))
++#define PWM_TCMPB(n)            (0x10 + 0x0C * (n))
++#define PWM_TCNTO(n)            (((n) == 4) ? 0x40 : (0x14 + 0x0C * (n)))
++#define PWM_TINT_CSTAT          0x44    /* [4:0] enable, [9:5] status (write 1 to clear) */
++
++/* TCON bit groups: T0 at 0, T1 at 8, T2 at 12, T3 at 16, T4 at 20 (T4 has no inverter). */
++#define PWM_TCON_SHIFT(n)       ((n) == 0 ? 0 : (4 + 4 * (n)))
++#define PWM_TCON_START          0x1
++#define PWM_TCON_MANUAL_UPDATE  0x2
++#define PWM_TCON_AUTORELOAD(n)  ((n) == 4 ? 0x4 : 0x8)
++
++#define GALAXYS_TIMEBASE_TIMER  3       /* free-running 32-bit down counter -> timebase */
++#define GALAXYS_TICK_TIMER      4       /* periodic tick, no output pin */
++#define GALAXYS_TICK_IRQ        S5PV210_IRQ(0, 21 + GALAXYS_TICK_TIMER)   /* VIC0 #25 */
++#define GALAXYS_TICK_HZ         1000
++
++/* Exported by galaxys_s5pv210_timer.c */
++extern vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
++extern vm_offset_t gGalaxySClockBase;
++void GalaxyS_timer_map(void);
++void GalaxyS_timebase_init(void);
++uint64_t GalaxyS_get_timebase(void);
++uint64_t GalaxyS_timer_value(void);
++void GalaxyS_timer_enabled(int enable);
++int GalaxyS_timer_handle_irq(void *context, uint32_t irq);
++void GalaxyS_heartbeat(uint32_t ticks);
++
++/* Shared with the booter (D-011): text log in OneDRAM bank0, dumped to microSD by U-Boot. */
++#define GALAXYS_RAMLOG_PA       0x34F00000U
++#define GALAXYS_RAMLOG_SIZE     0x00100000U
++#define GALAXYS_RAMLOG_MAGIC    0x474C5347U     /* 'GSLG' */
++
++#endif /* _PEXPERT_S5PV210_GALAXYS_H_ */
+--- /dev/null
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -0,0 +1,357 @@
++/*
++ * Platform Expert for the Samsung Galaxy S (GT-I9000, S5PV210 "aries").
++ *
++ * Based on pe_s5l8930x.c (same Samsung UART and PL192 VICs). Differences:
++ *   - UART2 at 0xE2900800 is the console; its clock/baud are left exactly as U-Boot
++ *     configured them (115200 8N1). Output is polled with a bounded wait, so a gated or
++ *     unpowered UART can never hang the kernel (there is no UART jig on this phone).
++ *   - Four VICs are scanned in non-vectored mode (like Linux vic_handle_irq).
++ *   - Timebase/tick: galaxys_s5pv210_timer.c (PWM timers 3 and 4).
++ *   - Framebuffer: whatever the loader passed in boot_args.Video (U-Boot's FIMD buffer).
++ *   - Restart: SWRESET (clock controller + 0x2000), as Linux mach-s5pv210.
++ */
++
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++
++#include <mach/mach_types.h>
++
++#include <IOKit/IOPlatformExpert.h>
++
++#include <pexpert/pexpert.h>
++#include <pexpert/arm/protos.h>
++#include <pexpert/arm/boot.h>
++
++#include <machine/machine_routines.h>
++
++#include <vm/pmap.h>
++#include <arm/pmap.h>
++
++#include "pe_s5pv210_galaxys.h"
++
++#define KPRINTF_PREFIX  "PE_GalaxyS: "
++#define HwReg(x)        (*((volatile uint32_t *)(x)))
++
++extern void irq_iokit_dispatch(uint32_t irq);
++void vcputc(int l, int u, int c);
++
++vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
++vm_offset_t gGalaxySClockBase;
++static vm_offset_t gGalaxySUartBase;
++static vm_offset_t gGalaxySSwResetBase;
++
++static boolean_t uart_ready = FALSE;
++static boolean_t kprintf_to_fb = FALSE;
++static boolean_t fb_ready = FALSE;
++static vm_offset_t gGalaxySFbVa;        /* uncached mapping for the tick heartbeat */
++struct galaxys_ramlog { uint32_t magic, length; char text[GALAXYS_RAMLOG_SIZE - 8]; };
++static volatile struct galaxys_ramlog *gGalaxySRamLog;
++static uint32_t spurious_irqs;
++
++/* ---------------------------------------------------------------- UART */
++
++void GalaxyS_putc(int c)
++{
++    uint32_t spins;
++
++    if (!uart_ready)
++        return;
++    if (c == '\n')
++        GalaxyS_putc('\r');
++
++    for (spins = 0; spins < 200000U; spins++) {
++        if (!(HwReg(gGalaxySUartBase + UFSTAT) & UFSTAT_TX_FULL))
++            break;
++    }
++    HwReg(gGalaxySUartBase + UTXH) = (uint32_t) (c & 0xFF);
++}
++
++int GalaxyS_getc(void)
++{
++    uint32_t ufstat;
++
++    if (!uart_ready)
++        return -1;
++    ufstat = HwReg(gGalaxySUartBase + UFSTAT);
++    if ((ufstat & UFSTAT_RX_FULL) || (ufstat & UFSTAT_RX_COUNT_MASK))
++        return (int) (HwReg(gGalaxySUartBase + URXH) & 0xFF);
++    return -1;
++}
++
++static void GalaxyS_kputc(int c)
++{
++    GalaxyS_putc(c);
++    if (gGalaxySRamLog && gGalaxySRamLog->length < sizeof(gGalaxySRamLog->text))
++        gGalaxySRamLog->text[gGalaxySRamLog->length++] = (char) c;
++    if (kprintf_to_fb && fb_ready) {
++        if (c == '\n')
++            vcputc(0, 0, '\r');
++        vcputc(0, 0, c);
++    }
++}
++
++void GalaxyS_uart_init(void)
++{
++    vm_offset_t page;
++
++    if (uart_ready)
++        return;
++
++    /* "UART init" is also the core mapping routine, as on S5L8930X. */
++    gGalaxySClockBase = ml_io_map(S5PV210_CLOCK_BASE, PAGE_SIZE);
++    gGalaxySSwResetBase = ml_io_map(S5PV210_CLOCK_BASE + 0x2000, PAGE_SIZE);
++    page = ml_io_map(S5PV210_UART_BASE, PAGE_SIZE);
++    if (!gGalaxySClockBase || !gGalaxySSwResetBase || !page)
++        panic("GalaxyS: core IO mapping failed");
++    gGalaxySUartBase = page + 0x400 * S5PV210_CONSOLE_UART;
++
++    /* Keep U-Boot's line/baud setup; mask UART interrupts, polled TX/RX, FIFOs on. */
++    HwReg(gGalaxySUartBase + UINTM) = 0xF;
++    HwReg(gGalaxySUartBase + UINTP) = 0xF;
++    HwReg(gGalaxySUartBase + UCON) = (HwReg(gGalaxySUartBase + UCON) & ~0xFU) | 0x5;
++    HwReg(gGalaxySUartBase + UFCON) = HwReg(gGalaxySUartBase + UFCON) | 0x1;
++
++    /* Append to the booter's RAM log (survives a SWRESET; U-Boot "Dump RAM log" saves it). */
++    gGalaxySRamLog = (volatile struct galaxys_ramlog *) ml_io_map(GALAXYS_RAMLOG_PA, GALAXYS_RAMLOG_SIZE);
++    if (gGalaxySRamLog && (gGalaxySRamLog->magic != GALAXYS_RAMLOG_MAGIC ||
++                           gGalaxySRamLog->length > sizeof(gGalaxySRamLog->text))) {
++        gGalaxySRamLog->magic = GALAXYS_RAMLOG_MAGIC;
++        gGalaxySRamLog->length = 0;
++    }
++
++    uart_ready = TRUE;
++    PE_kputc = GalaxyS_kputc;
++
++    kprintf(KPRINTF_PREFIX "UART%d up (ULCON=%08x UCON=%08x UBRDIV=%08x UDIVSLOT=%08x)\n",
++            S5PV210_CONSOLE_UART, HwReg(gGalaxySUartBase + ULCON), HwReg(gGalaxySUartBase + UCON),
++            HwReg(gGalaxySUartBase + UBRDIV), HwReg(gGalaxySUartBase + UDIVSLOT));
++}
++
++/* ---------------------------------------------------------------- VIC */
++
++void GalaxyS_interrupt_init(void)
++{
++    int v, i;
++    boolean_t was_enabled = ml_set_interrupts_enabled(FALSE);
++
++    for (v = 0; v < S5PV210_VIC_COUNT; v++) {
++        if (!gGalaxySVicBase[v])
++            gGalaxySVicBase[v] = ml_io_map(S5PV210_VIC_BASE(v), PAGE_SIZE);
++        if (!gGalaxySVicBase[v])
++            panic("GalaxyS: VIC%d mapping failed", v);
++    }
++
++    for (v = 0; v < S5PV210_VIC_COUNT; v++) {
++        vm_offset_t b = gGalaxySVicBase[v];
++        HwReg(b + VICINTENCLEAR) = 0xFFFFFFFFU;     /* everything masked until a driver asks */
++        HwReg(b + VICINTSELECT) = 0;                /* IRQ, never FIQ */
++        HwReg(b + VICSOFTINTCLEAR) = 0xFFFFFFFFU;
++        HwReg(b + VICSWPRIORITYMASK) = 0xFFFF;
++        for (i = 0; i < 32; i++)
++            HwReg(b + VICVECTADDR(i)) = S5PV210_IRQ(v, i);
++        HwReg(b + VICADDRESS) = 0;                  /* drop any in-service state left by U-Boot */
++    }
++    __asm__ volatile("dsb sy" ::: "memory");
++
++    kprintf(KPRINTF_PREFIX "VIC0-3 initialized, all sources masked\n");
++    ml_set_interrupts_enabled(was_enabled);
++}
++
++void GalaxyS_handle_interrupt(void *context)
++{
++    uint32_t budget, status, irq;
++    int v;
++
++    for (budget = 0; budget < 64U; budget++) {
++        irq = 0xFFFFFFFFU;
++        for (v = 0; v < S5PV210_VIC_COUNT; v++) {
++            status = HwReg(gGalaxySVicBase[v] + VICIRQSTATUS);
++            if (status) {
++                irq = S5PV210_IRQ(v, __builtin_ctz(status));
++                break;
++            }
++        }
++        if (irq == 0xFFFFFFFFU) {
++            if (budget == 0)
++                spurious_irqs++;
++            return;
++        }
++        if (!GalaxyS_timer_handle_irq(context, irq))
++            irq_iokit_dispatch(irq);
++    }
++    panic("GalaxyS: IRQ storm (last irq %u)", irq);
++}
++
++/* ---------------------------------------------------------------- Framebuffer */
++
++void GalaxyS_framebuffer_init(void)
++{
++    char tempbuf[16];
++
++    if (!PE_state.video.v_baseAddr || !PE_state.video.v_width || !PE_state.video.v_height) {
++        kprintf(KPRINTF_PREFIX "no framebuffer in boot-args\n");
++        return;
++    }
++    if (!PE_state.video.v_depth)
++        PE_state.video.v_depth = 32;
++    if (!PE_state.video.v_rowBytes)
++        PE_state.video.v_rowBytes = PE_state.video.v_width * (PE_state.video.v_depth / 8);
++
++    kprintf(KPRINTF_PREFIX "framebuffer pa=%08lx %lux%lu depth=%lu rowbytes=%lu\n",
++            PE_state.video.v_baseAddr, PE_state.video.v_width, PE_state.video.v_height,
++            PE_state.video.v_depth, PE_state.video.v_rowBytes);
++
++    {
++        vm_offset_t pa = PE_state.video.v_baseAddr;
++        vm_size_t size = PE_state.video.v_rowBytes * PE_state.video.v_height;
++        vm_offset_t va = ml_io_map(trunc_page(pa), round_page(size + (pa & PAGE_MASK)));
++        if (va)
++            gGalaxySFbVa = va + (pa & PAGE_MASK);
++    }
++
++    if (PE_parse_boot_argn("-graphics-mode", tempbuf, sizeof(tempbuf)))
++        initialize_screen((void *) &PE_state.video, kPEGraphicsMode);
++    else
++        initialize_screen((void *) &PE_state.video, kPETextMode);
++    fb_ready = TRUE;
++}
++
++/*
++ * Tick heartbeat (no UART jig, D-007): a 16x16 square in the top-right corner changes colour every
++ * 250 ticks. Square cycling = tick IRQs arrive; frozen = no ticks / CPU stuck with IRQs off.
++ */
++void GalaxyS_heartbeat(uint32_t ticks)
++{
++    static const uint32_t colors[4] = { 0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF };
++    uint32_t x, y, c, x0;
++
++    if (!gGalaxySFbVa || PE_state.video.v_depth != 32 || (ticks % 250U) != 0)
++        return;
++    c = colors[(ticks / 250U) & 3];
++    x0 = PE_state.video.v_width - 20;
++    for (y = 4; y < 20; y++)
++        for (x = x0; x < x0 + 16; x++)
++            ((volatile uint32_t *) (gGalaxySFbVa + y * PE_state.video.v_rowBytes))[x] = c;
++}
++
++/* ------------------------------------------------- iOS display (M6 stage B) */
++/*
++ * IOS7LabDisplay.cpp + GalaxySLabDisplay.h give iOS a virtual 640x960 BGRA framebuffer in a
++ * contiguous cached pool. Presenting a surface scales it by 3/4 (nearest) into the panel buffer:
++ * 480x720, centred vertically. A BGRA pixel read as a little-endian word is 0xAARRGGBB, the same
++ * layout as the FIMD 888 window, so pixels are copied as words. After the first frame the kernel
++ * text console stops drawing (panics still draw: debug_mode); the RAM log keeps everything.
++ */
++#define LAB_W   640
++#define LAB_H   960
++#define LAB_OW  480
++#define LAB_OH  720
++
++PE_state_t gGalaxySLabPE;
++uint32_t gGalaxySLabPoolBase, gGalaxySLabPoolEnd;
++static uint8_t *gGalaxySLabPoolVa;
++static boolean_t gGalaxySIOSOwnsFb;
++static uint32_t gGalaxySLabPresents;
++static uint16_t gGalaxySLabXMap[LAB_OW];
++
++void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t size, uint32_t primary)
++{
++    uint32_t x;
++    for (x = 0; x < LAB_OW; x++)
++        gGalaxySLabXMap[x] = (uint16_t) ((x * LAB_W) / LAB_OW);
++    gGalaxySLabPoolVa = (uint8_t *) kernelVirtual;
++    gGalaxySLabPoolBase = physical;
++    gGalaxySLabPoolEnd = physical + size;
++    gGalaxySLabPE.initialized = TRUE;
++    gGalaxySLabPE.video.v_baseAddr = primary;
++    gGalaxySLabPE.video.v_width = LAB_W;
++    gGalaxySLabPE.video.v_height = LAB_H;
++    gGalaxySLabPE.video.v_rowBytes = LAB_W * 4;
++    gGalaxySLabPE.video.v_depth = 32;
++    gGalaxySLabPE.video.v_display = 1;
++}
++
++int ios7lab_realview_present_framebuffer(uint32_t physical)
++{
++    const uint32_t *src;
++    uint32_t y, x, top;
++
++    if (!gGalaxySFbVa || !gGalaxySLabPoolVa || PE_state.video.v_depth != 32 ||
++        PE_state.video.v_width < LAB_OW || PE_state.video.v_height < LAB_OH ||
++        physical < gGalaxySLabPoolBase || physical + LAB_W * LAB_H * 4 > gGalaxySLabPoolEnd)
++        return 0;
++    src = (const uint32_t *) (gGalaxySLabPoolVa + (physical - gGalaxySLabPoolBase));
++    top = (PE_state.video.v_height - LAB_OH) / 2;
++    if (!gGalaxySIOSOwnsFb) {
++        gGalaxySIOSOwnsFb = TRUE;
++        kprintf_to_fb = FALSE;
++        initialize_screen(NULL, kPEDisableScreen);
++        for (y = 0; y < PE_state.video.v_height; y++)
++            for (x = 0; x < PE_state.video.v_width; x++)
++                ((volatile uint32_t *) (gGalaxySFbVa + y * PE_state.video.v_rowBytes))[x] = 0;
++        kprintf(KPRINTF_PREFIX "iOS display: first frame from %08x, panel scaled 640x960 -> 480x720\n",
++                physical);
++    }
++    for (y = 0; y < LAB_OH; y++) {
++        const uint32_t *s = src + ((y * LAB_H) / LAB_OH) * LAB_W;
++        volatile uint32_t *d = (volatile uint32_t *) (gGalaxySFbVa + (y + top) * PE_state.video.v_rowBytes);
++        for (x = 0; x < LAB_OW; x++)
++            d[x] = s[gGalaxySLabXMap[x]] & 0x00FFFFFFU;
++    }
++    if (++gGalaxySLabPresents == 1 || (gGalaxySLabPresents % 500U) == 0)
++        kprintf(KPRINTF_PREFIX "iOS display: %u frames\n", gGalaxySLabPresents);
++    return 1;
++}
++
++/* The copy above is synchronous, so a presented surface is "on screen" at once. */
++int ios7lab_realview_framebuffer_vblank(uint32_t physical)
++{
++    return gGalaxySIOSOwnsFb && physical >= gGalaxySLabPoolBase && physical < gGalaxySLabPoolEnd;
++}
++
++/* ---------------------------------------------------------------- Restart */
++
++int GalaxyS_halt_restart(__unused int type)
++{
++    if (gGalaxySSwResetBase)
++        HwReg(gGalaxySSwResetBase) = 0x1;   /* SWRESET */
++    for (;;)
++        __asm__ volatile("wfi");
++    return 0;
++}
++
++/* ---------------------------------------------------------------- Dispatch */
++
++void PE_init_SocSupport_GalaxyS(void)
++{
++    char tempbuf[16];
++
++    gPESocDispatch.uart_getc = GalaxyS_getc;
++    gPESocDispatch.uart_putc = GalaxyS_kputc;
++    gPESocDispatch.uart_init = GalaxyS_uart_init;
++
++    gPESocDispatch.interrupt_init = GalaxyS_interrupt_init;
++    gPESocDispatch.timebase_init = GalaxyS_timebase_init;
++    gPESocDispatch.get_timebase = GalaxyS_get_timebase;
++    gPESocDispatch.handle_interrupt = GalaxyS_handle_interrupt;
++    gPESocDispatch.timer_value = GalaxyS_timer_value;
++    gPESocDispatch.timer_enabled = GalaxyS_timer_enabled;
++
++    gPESocDispatch.framebuffer_init = GalaxyS_framebuffer_init;
++
++    /* No UART jig on the owner's phone: allow mirroring kprintf onto the screen. */
++    if (PE_parse_boot_argn("-galaxys-kprintf-fb", tempbuf, sizeof(tempbuf)))
++        kprintf_to_fb = TRUE;
++
++    GalaxyS_uart_init();
++    GalaxyS_framebuffer_init();
++
++    PE_halt_restart = GalaxyS_halt_restart;
++}
++
++void PE_init_SocSupport_stub(void)
++{
++    PE_early_puts("PE_init_SocSupport: Initializing for Samsung Galaxy S (S5PV210)\n");
++    PE_init_SocSupport_GalaxyS();
++}
++
++#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
+--- /dev/null
++++ b/pexpert/arm/galaxys_s5pv210_timer.c
+@@ -0,0 +1,250 @@
++/*
++ * S5PV210 (Galaxy S) kernel timebase and tick.
++ *
++ * Two PWM channels clocked identically (PCLK_PSYS / (prescaler1 + 1)):
++ *   - timer 3: free-running 32-bit down counter, extended to 64 bits -> mach timebase;
++ *   - timer 4: periodic tick (GALAXYS_TICK_HZ) on VIC0 #25 -> rtclock_intr().
++ * Same split as Linux drivers/clocksource/samsung_pwm_timer.c; the 64-bit extension
++ * follows leo_qsd8250_timer.c (UP, sampled with IRQs masked, at least once per tick).
++ * Non-tickless: rtclock only calls rtclock_intr() on every tick.
++ */
++
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++
++#include <mach/mach_types.h>
++#include <pexpert/pexpert.h>
++#include <pexpert/arm/protos.h>
++#include <pexpert/arm/boot.h>
++#include <machine/machine_routines.h>
++#include <kern/debug.h>
++
++#include "pe_s5pv210_galaxys.h"
++
++#define KPRINTF_PREFIX "PE_GalaxyS timer: "
++
++extern void rtc_configure(uint64_t hz);
++extern void rtclock_intr(arm_saved_state_t *regs);
++
++uint64_t clock_decrementer;             /* referenced by osfmk/arm/rtclock.c */
++
++static vm_offset_t pwm;
++static uint32_t timer_hz, tick_reload;
++static uint32_t timebase_ready, tick_enabled;
++static uint32_t last_count;
++static uint64_t extended_ticks;
++static uint32_t tick_count;
++
++static inline uint32_t rd(vm_offset_t b, uint32_t o) { return *(volatile uint32_t *)(b + o); }
++static inline void wr(vm_offset_t b, uint32_t o, uint32_t v) { *(volatile uint32_t *)(b + o) = v; }
++static inline void drain(void) { __asm__ volatile("dsb sy" ::: "memory"); }
++
++/*
++ * PCLK_PSYS from the live clock tree (TRM: MPLL/APLL PMS, CLK_SRC0 muxes, CLK_DIV0).
++ * Falls back to the documented 66.7 MHz when the computation looks implausible.
++ */
++static uint32_t s5pv210_pclk_psys(void)
++{
++    uint32_t src0, div0, con, mdiv, pdiv, sdiv;
++    uint64_t mout_psys, fout;
++    uint32_t override = 0;
++
++    if (PE_parse_boot_argn("galaxys_pclk_hz", &override, sizeof(override)) && override)
++        return override;
++
++    if (!gGalaxySClockBase)
++        return S5PV210_PCLK_PSYS_DEFAULT;
++
++    src0 = rd(gGalaxySClockBase, CLK_SRC0);
++    div0 = rd(gGalaxySClockBase, CLK_DIV0);
++
++    if (src0 & (1U << 24)) {
++        /* SCLKA2M = MOUT_APLL / (A2M_RATIO + 1); APLL: FOUT = MDIV*FIN / (PDIV * 2^(SDIV-1)) */
++        con = rd(gGalaxySClockBase, 0x0100);
++        mdiv = (con >> 16) & 0x3FF; pdiv = (con >> 8) & 0x3F; sdiv = con & 0x7;
++        if (!(src0 & 1U) || !pdiv || !sdiv)
++            fout = S5PV210_FIN_HZ;
++        else
++            fout = ((uint64_t) mdiv * S5PV210_FIN_HZ) / ((uint64_t) pdiv << (sdiv - 1));
++        mout_psys = fout / (((div0 >> 4) & 0x7) + 1);
++    } else {
++        /* SCLKMPLL: FOUT = MDIV*FIN / (PDIV * 2^SDIV) */
++        con = rd(gGalaxySClockBase, CLK_MPLL_CON);
++        mdiv = (con >> 16) & 0x3FF; pdiv = (con >> 8) & 0x3F; sdiv = con & 0x7;
++        if (!(src0 & (1U << 4)) || !pdiv)
++            mout_psys = S5PV210_FIN_HZ;
++        else
++            mout_psys = ((uint64_t) mdiv * S5PV210_FIN_HZ) / ((uint64_t) pdiv << sdiv);
++    }
++
++    fout = mout_psys / (((div0 >> 24) & 0xF) + 1);     /* HCLK_PSYS */
++    fout = fout / (((div0 >> 28) & 0x7) + 1);          /* PCLK_PSYS */
++
++    kprintf(KPRINTF_PREFIX "CLK_SRC0=%08x CLK_DIV0=%08x -> PCLK_PSYS %u Hz\n",
++            src0, div0, (uint32_t) fout);
++
++    if (fout < 20000000ULL || fout > 140000000ULL) {
++        kprintf(KPRINTF_PREFIX "implausible, using %u Hz\n", S5PV210_PCLK_PSYS_DEFAULT);
++        return S5PV210_PCLK_PSYS_DEFAULT;
++    }
++    return (uint32_t) fout;
++}
++
++void GalaxyS_timer_map(void)
++{
++    if (!pwm)
++        pwm = ml_io_map(S5PV210_PWM_BASE, PAGE_SIZE);
++    if (!pwm)
++        panic("GalaxyS: PWM mapping failed");
++}
++
++/* Caller has IRQs masked. Down counter: elapsed = previous - now (mod 2^32). */
++static uint64_t sample_counter_locked(void)
++{
++    uint32_t now = rd(pwm, PWM_TCNTO(GALAXYS_TIMEBASE_TIMER));
++    extended_ticks += (uint32_t) (last_count - now);
++    last_count = now;
++    return extended_ticks;
++}
++
++static void tcon_update(int timer, uint32_t bits_set, uint32_t bits_clear)
++{
++    uint32_t shift = PWM_TCON_SHIFT(timer);
++    uint32_t tcon = rd(pwm, PWM_TCON);
++    tcon &= ~(bits_clear << shift);
++    tcon |= (bits_set << shift);
++    wr(pwm, PWM_TCON, tcon);
++}
++
++static void ack_tick(void)
++{
++    uint32_t cstat = rd(pwm, PWM_TINT_CSTAT) & 0x1F;   /* keep enables, clear only our status */
++    wr(pwm, PWM_TINT_CSTAT, cstat | (1U << (5 + GALAXYS_TICK_TIMER)));
++}
++
++void GalaxyS_timebase_init(void)
++{
++    uint32_t pclk, before, after, i, reg;
++    boolean_t was_enabled = ml_set_interrupts_enabled(FALSE);
++
++    if (timebase_ready) {
++        ml_set_interrupts_enabled(was_enabled);
++        return;
++    }
++    GalaxyS_timer_map();
++    if (!gGalaxySVicBase[0])
++        panic("GalaxyS timebase before VIC initialization");
++
++    pclk = s5pv210_pclk_psys();
++
++    /* Stop both channels, mask their interrupts, clear stale status. */
++    tcon_update(GALAXYS_TIMEBASE_TIMER, 0, 0xF);
++    tcon_update(GALAXYS_TICK_TIMER, 0, 0x7);
++    reg = rd(pwm, PWM_TINT_CSTAT) & 0x1F;
++    reg &= ~((1U << GALAXYS_TIMEBASE_TIMER) | (1U << GALAXYS_TICK_TIMER));
++    wr(pwm, PWM_TINT_CSTAT, reg | (1U << (5 + GALAXYS_TIMEBASE_TIMER)) | (1U << (5 + GALAXYS_TICK_TIMER)));
++
++    /* prescaler1 (T2..T4) = 1 -> /2; mux T3, T4 = 1/1. Timer 2 shares prescaler1 (unused by us). */
++    reg = rd(pwm, PWM_TCFG0);
++    reg = (reg & ~(0xFFU << 8)) | (1U << 8);
++    wr(pwm, PWM_TCFG0, reg);
++    reg = rd(pwm, PWM_TCFG1);
++    reg &= ~((0xFU << (4 * GALAXYS_TIMEBASE_TIMER)) | (0xFU << (4 * GALAXYS_TICK_TIMER)));
++    wr(pwm, PWM_TCFG1, reg);
++
++    timer_hz = pclk / 2;
++    tick_reload = timer_hz / GALAXYS_TICK_HZ - 1;
++
++    /* Timebase: reload 0xFFFFFFFF, auto-reload, load, start. */
++    wr(pwm, PWM_TCNTB(GALAXYS_TIMEBASE_TIMER), 0xFFFFFFFFU);
++    wr(pwm, PWM_TCMPB(GALAXYS_TIMEBASE_TIMER), 0);
++    tcon_update(GALAXYS_TIMEBASE_TIMER, PWM_TCON_MANUAL_UPDATE | PWM_TCON_AUTORELOAD(GALAXYS_TIMEBASE_TIMER), 0xF);
++    tcon_update(GALAXYS_TIMEBASE_TIMER, PWM_TCON_START | PWM_TCON_AUTORELOAD(GALAXYS_TIMEBASE_TIMER), PWM_TCON_MANUAL_UPDATE);
++    drain();
++
++    before = rd(pwm, PWM_TCNTO(GALAXYS_TIMEBASE_TIMER));
++    after = before;
++    for (i = 0; i < 1000000U; i++) {
++        after = rd(pwm, PWM_TCNTO(GALAXYS_TIMEBASE_TIMER));
++        if (after != before)
++            break;
++    }
++    if (after == before)
++        panic("GalaxyS PWM timer %d did not advance (TCON=%08x TCFG0=%08x TCFG1=%08x)",
++              GALAXYS_TIMEBASE_TIMER, rd(pwm, PWM_TCON), rd(pwm, PWM_TCFG0), rd(pwm, PWM_TCFG1));
++    last_count = after;
++    extended_ticks = 0;
++
++    clock_decrementer = tick_reload + 1;
++    gPEClockFrequencyInfo.timebase_frequency_hz = timer_hz;
++    gPEClockFrequencyInfo.dec_clock_rate_hz = timer_hz;
++    rtc_configure(timer_hz);
++    timebase_ready = 1;
++
++    kprintf(KPRINTF_PREFIX "timebase %u Hz (PWM%d), tick %u Hz (PWM%d, reload %u)\n",
++            timer_hz, GALAXYS_TIMEBASE_TIMER, GALAXYS_TICK_HZ, GALAXYS_TICK_TIMER, tick_reload);
++
++    GalaxyS_timer_enabled(TRUE);
++    /* As on Leo: normal XNU boot owns the CPU IRQ enable; no busy-wait for the first tick. */
++    ml_set_interrupts_enabled(was_enabled);
++}
++
++void GalaxyS_timer_enabled(int enable)
++{
++    boolean_t was_enabled = ml_set_interrupts_enabled(FALSE);
++    uint32_t vic_bit = 1U << (GALAXYS_TICK_IRQ & 31);
++    uint32_t cstat;
++
++    if (!timebase_ready)
++        panic("GalaxyS timer before timebase initialization");
++
++    /* Stop the tick, mask it in PWM and VIC, drop any pending status. */
++    tcon_update(GALAXYS_TICK_TIMER, 0, 0x7);
++    cstat = rd(pwm, PWM_TINT_CSTAT) & 0x1F;
++    wr(pwm, PWM_TINT_CSTAT, (cstat & ~(1U << GALAXYS_TICK_TIMER)) | (1U << (5 + GALAXYS_TICK_TIMER)));
++    wr(gGalaxySVicBase[0], VICINTENCLEAR, vic_bit);
++    tick_enabled = 0;
++
++    if (enable) {
++        wr(pwm, PWM_TCNTB(GALAXYS_TICK_TIMER), tick_reload);
++        tcon_update(GALAXYS_TICK_TIMER, PWM_TCON_MANUAL_UPDATE | PWM_TCON_AUTORELOAD(GALAXYS_TICK_TIMER), 0x7);
++        tcon_update(GALAXYS_TICK_TIMER, PWM_TCON_START | PWM_TCON_AUTORELOAD(GALAXYS_TICK_TIMER), PWM_TCON_MANUAL_UPDATE);
++        cstat = rd(pwm, PWM_TINT_CSTAT) & 0x1F;
++        wr(pwm, PWM_TINT_CSTAT, cstat | (1U << GALAXYS_TICK_TIMER));
++        wr(gGalaxySVicBase[0], VICINTENABLE, vic_bit);
++        tick_enabled = 1;
++    }
++    drain();
++    ml_set_interrupts_enabled(was_enabled);
++}
++
++uint64_t GalaxyS_get_timebase(void)
++{
++    uint64_t ticks;
++    boolean_t was_enabled = ml_set_interrupts_enabled(FALSE);
++    ticks = timebase_ready ? sample_counter_locked() : 0;
++    ml_set_interrupts_enabled(was_enabled);
++    return ticks;
++}
++
++uint64_t GalaxyS_timer_value(void)
++{
++    if (!timebase_ready || !tick_enabled)
++        return 0;
++    return rd(pwm, PWM_TCNTO(GALAXYS_TICK_TIMER));
++}
++
++/* Returns 1 if the IRQ was the tick and has been handled. */
++int GalaxyS_timer_handle_irq(void *context, uint32_t irq)
++{
++    if (irq != GALAXYS_TICK_IRQ)
++        return 0;
++    ack_tick();
++    drain();
++    (void) sample_counter_locked();     /* IRQ context: IRQs are masked */
++    tick_count++;
++    GalaxyS_heartbeat(tick_count);
++    rtclock_intr((arm_saved_state_t *) context);
++    return 1;
++}
++
++#endif /* BOARD_CONFIG_S5PV210_GALAXYS */

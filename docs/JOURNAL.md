@@ -622,3 +622,23 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   Переживает сброс и выгружается тем же Dump RAM log. Разбор: `tools/galaxys-xnulog.py`
   (проверен на синтетическом дампе). Ядро `d76d9f31…`.
   Собрано: booter `ab207573…` (`local/flash/sdcard-ios6/card/galaxys/booter.bin`). На телефоне ещё не запускалось.
+
+## 2026-12-19 — M6 прогон 13 (ядро `d76d9f31…`): syslog показал, что iOS не знает, что за устройство
+
+- **Запущено на телефоне**, зависания на launchctl в этот раз не было. Лог
+  `docs/hw/logs/m6-display-run13-xnulog.txt` (+ `-crumbs.txt`, 392 тыс. событий, кольцо работает).
+  300 строк `galaxys asl:` — первые ~60 с загрузки (до остановки SpringBoard лимит не дотянул).
+- Главное: libMobileGestalt во всех процессах (backboardd, mediaserverd, installd, UserEventAgent…)
+  пишет `Could not open …/SpringBoard.app/samsung,aries.plist`, `Could not get device class`,
+  `can't load capabilities … and can't figure out device type`; lockdownd —
+  `product_type: Samsung Galaxy S GT-I9000`. Причина — корень DeviceTree телефона
+  (`compatible = "samsung,aries", …`, `model = "Samsung Galaxy S GT-I9000"`), тогда как план
+  (PLAN 6.2) требует идентичность N90AP. В rootfs есть `SpringBoard.app/N90AP.plist`.
+  Без класса устройства и возможностей SpringBoard/backboardd/mediaserverd работать не могут —
+  вероятная причина остановок SpringBoard.
+- Исправлено в `booter/devicetree/galaxys.dtsi`: `compatible = "N90AP", "iPhone3,1", "AppleARM",
+  "samsung,aries", "samsung,s5pv210"`, `model = "iPhone3,1"`, `target-type = "N90"`. AppleARMPE
+  сопоставляется по `AppleARM` (KernelConfigTables) — остаётся. Booter `7803fa04…` (ядро то же),
+  строка N90AP в booter есть. На телефоне ещё не запускалось.
+- Прочее из syslog: нет AppleKeyStore (securityd/wifid/installd), sandbox `Policy not found`,
+  `Inappropriate ioctl` на классы защиты HFS — ожидаемо для порта, разбирать после экрана.

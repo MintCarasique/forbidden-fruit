@@ -9,8 +9,13 @@
 #include "Skeleton.dtsi"
 
 / {
-    compatible = "samsung,aries", "samsung,s5pv210", "AppleARM";
-    model = "Samsung Galaxy S GT-I9000";
+    /* iOS 6 userland identifies the device by these: libMobileGestalt loads
+     * SpringBoard.app/<compatible[0]>.plist (device class, capabilities) and lockdownd
+     * takes the product type from "model". Present the iPhone 4 (N90AP) that the rootfs is
+     * built for (D-001, PLAN 6.2); the board itself is named after "AppleARM". */
+    compatible = "N90AP", "iPhone3,1", "AppleARM", "samsung,aries", "samsung,s5pv210";
+    model = "iPhone3,1";
+    target-type = "N90";
     #address-cells = <1>;
     #size-cells = <1>;
     interrupt-parent = <&vic0>;

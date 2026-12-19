@@ -1,0 +1,95 @@
+From: galaxys port
+Subject: [PATCH] galaxys: print user threads when the kernel log stops growing
+
+Diagnostics for the silent stop after launchctl starts (phone only).
+---
+--- a/osfmk/kern/thread.c
++++ b/osfmk/kern/thread.c
+@@ -1855,3 +1855,72 @@
+ 
+ }
+ #endif /* CONFIG_DTRACE */
++
++#if BOARD_CONFIG_S5PV210_GALAXYS
++/*
++ * galaxys: the phone sometimes stops right after launchd starts launchctl, printing nothing.
++ * If the kernel log does not grow for 20 s, print what every user thread is doing
++ * (at most 3 times). No output at all means the kernel itself is stuck with interrupts off.
++ */
++extern uint32_t galaxys_ramlog_length(void);
++extern char *proc_name_address(void *p);
++extern int proc_pid(void *p);
++
++static void
++galaxys_hang_dump(unsigned n)
++{
++	thread_t th;
++	unsigned shown = 0;
++
++	printf("galaxys hang %u: kernel log quiet for 20 s, %d threads\n", n, threads_count);
++	lck_mtx_lock(&tasks_threads_lock);
++	queue_iterate(&threads, th, thread_t, threads) {
++		task_t t = th->task;
++		void *p = t ? t->bsd_info : NULL;
++		arm_saved_state_t *u = &th->machine.user_regs;
++		if (t == kernel_task) {
++			if ((th->state & (TH_RUN | TH_WAIT)) == TH_RUN && !(th->options & TH_OPT_IDLE_THREAD))
++				printf("galaxys hang: kernel thread %p running cont %p\n", th, th->continuation);
++			continue;
++		}
++		if (++shown > 64)
++			continue;
++		printf("galaxys hang: %s[%d] %p state %x wait %llx cont %p pc %08x lr %08x sp %08x cpsr %08x\n",
++		       p ? proc_name_address(p) : "?", p ? proc_pid(p) : -1, th, th->state,
++		       (unsigned long long) th->wait_event, th->continuation,
++		       u->pc, u->lr, u->sp, u->cpsr);
++	}
++	lck_mtx_unlock(&tasks_threads_lock);
++}
++
++static void
++galaxys_hang_watch(__unused void *arg, __unused wait_result_t wr)
++{
++	uint32_t last = 0, quiet = 0, dumps = 0;
++
++	for (;;) {
++		uint32_t now;
++		assert_wait_timeout((event_t) &galaxys_hang_watch, THREAD_UNINT, 5000, 1000 * NSEC_PER_USEC);
++		thread_block(THREAD_CONTINUE_NULL);
++		now = galaxys_ramlog_length();
++		if (now != last) {
++			last = now;
++			quiet = 0;
++			continue;
++		}
++		if (++quiet == 4 && dumps < 3) {
++			galaxys_hang_dump(++dumps);
++			last = galaxys_ramlog_length();
++		}
++	}
++}
++
++void galaxys_hang_watch_start(void);
++void
++galaxys_hang_watch_start(void)
++{
++	thread_t th;
++	if (kernel_thread_start_priority(galaxys_hang_watch, NULL, MAXPRI_KERNEL, &th) == KERN_SUCCESS)
++		thread_deallocate(th);
++}
++#endif
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -399,6 +399,12 @@
+ 	/*
+ 	 *	Start the user bootstrap.
+ 	 */
++#if BOARD_CONFIG_S5PV210_GALAXYS
++	{
++		extern void galaxys_hang_watch_start(void);
++		galaxys_hang_watch_start();
++	}
++#endif
+ #ifdef	MACH_BSD
+ 	bsd_init();
+ #endif

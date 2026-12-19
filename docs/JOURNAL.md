@@ -589,3 +589,19 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 - Чтобы узнать, кто и почему останавливает SpringBoard, в 0020 добавлена печать текста
   сообщений syslog, которые получает syslogd (`galaxys asl: <Sender>: <Message>`, до 300 строк).
   Собрано: ядро `744b09ca…`, booter `d8ca0b1d…` (`local/flash/sdcard-ios6/card/galaxys/booter.bin`; с этого прогона booter для SD собирается `tools/build-booter-sdcard.sh` сразу под именем и путём на карте). На телефоне ещё не запускалось.
+
+## 2026-12-19 — M6 прогон 11 (ядро `744b09ca…`): снова тихая остановка после запуска launchctl
+
+- **Запущено на телефоне.** Лог `docs/hw/logs/m6-display-run11-hang-xnulog.txt`, фото
+  `m6-display-run11-hang.jpg`. Лог обрывается на `spawn trace … path=/bin/launchctl` (pid 10) —
+  та же строка 192, что в прогоне 2. В нормальном прогоне сразу после неё идёт
+  `port_context64` от launchctl, т.е. launchctl не доходит до инициализации libSystem (стоит
+  в dyld или в ядре при создании процесса). С ASLR общего кэша не связано (слайды остановок
+  0x2a1b000 и 0x3177000, успешных — между ними).
+- Патч `0022-galaxys-hang-watchdog.patch`: поток ядра раз в 5 с проверяет длину RAM-лога;
+  если 20 с не растёт — печатает все пользовательские потоки (`galaxys hang: <proc>[pid] state
+  wait cont pc lr sp cpsr`) и работающие потоки ядра, не более 3 раз. Для этого в
+  `pe_s5pv210_galaxys.c` (0013) добавлена `galaxys_ramlog_length()`. Нет вывода после
+  остановки → ядро стоит с выключенными прерываниями.
+  Собрано: ядро `a86b11a0…`, booter `7c2738ea…` (`local/flash/sdcard-ios6/card/galaxys/booter.bin`).
+  На телефоне ещё не запускалось.

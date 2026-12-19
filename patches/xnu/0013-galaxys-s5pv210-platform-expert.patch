@@ -112,7 +112,7 @@ Sources live in work/galaxys/ and are copied verbatim into pexpert/arm/.
 +#endif /* _PEXPERT_S5PV210_GALAXYS_H_ */
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -0,0 +1,357 @@
+@@ -0,0 +1,364 @@
 +/*
 + * Platform Expert for the Samsung Galaxy S (GT-I9000, S5PV210 "aries").
 + *
@@ -160,6 +160,13 @@ Sources live in work/galaxys/ and are copied verbatim into pexpert/arm/.
 +static vm_offset_t gGalaxySFbVa;        /* uncached mapping for the tick heartbeat */
 +struct galaxys_ramlog { uint32_t magic, length; char text[GALAXYS_RAMLOG_SIZE - 8]; };
 +static volatile struct galaxys_ramlog *gGalaxySRamLog;
++
++/* For the hang watchdog (osfmk/kern/thread.c, patch 0022). */
++uint32_t galaxys_ramlog_length(void);
++uint32_t galaxys_ramlog_length(void)
++{
++    return gGalaxySRamLog ? gGalaxySRamLog->length : 0;
++}
 +static uint32_t spurious_irqs;
 +
 +/* ---------------------------------------------------------------- UART */

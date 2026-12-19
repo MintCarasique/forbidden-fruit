@@ -1,0 +1,36 @@
+From: galaxys port
+Subject: [PATCH] galaxys: trace user vm_remap results
+
+Diagnostics for execution from rw pages in mediaserverd/backboardd (phone only).
+---
+--- a/osfmk/vm/vm_map.c
++++ b/osfmk/vm/vm_map.c
+@@ -11544,6 +11544,28 @@
+         *address += data_offset;
+     }
+ #endif
++#if BOARD_CONFIG_S5PV210_GALAXYS
++	/* galaxys: mediaserverd/backboardd execute from page-aligned rw pages (likely ObjC block
++	 * trampolines made with vm_remap of a text page). Record user remaps. */
++	if (result == KERN_SUCCESS && target_map != kernel_map) {
++		extern char *proc_name_address(void *p);
++		extern void *get_bsdtask_info(task_t);
++		static unsigned galaxys_remap_notes;
++		if (galaxys_remap_notes < 40) {
++			vm_map_entry_t e;
++			void *bsd = get_bsdtask_info(current_task());
++			++galaxys_remap_notes;
++			vm_map_lock_read(target_map);
++			if (vm_map_lookup_entry(target_map, vm_map_trunc_page(*address), &e))
++				printf("galaxys remap: %s src %08llx size %llx copy %d -> %08llx cur %x max %x; entry sub %d prot %x/%x off %llx needs_copy %d\n",
++				       bsd ? proc_name_address(bsd) : "?", (unsigned long long) memory_address,
++				       (unsigned long long) size, copy, (unsigned long long) *address,
++				       *cur_protection, *max_protection, e->is_sub_map, e->protection,
++				       e->max_protection, (unsigned long long) e->offset, e->needs_copy);
++			vm_map_unlock_read(target_map);
++		}
++	}
++#endif
+ 	return result;
+ }
+ 

@@ -558,3 +558,34 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 - Патч `0020-galaxys-ool-receive-trace.patch`: печать `galaxys ool: <proc> rcv … size … copy type …`
   для всех OOL-приёмов syslogd и всех OOL ≥ 64 КиБ (до 48 строк).
   Собрано: ядро `ccf75571…`, booter-sdroot `4665c267…`. На телефоне ещё не запускалось.
+
+## 2026-12-19 — M6 прогон 9 (ядро `ccf75571…`): OOL syslogd в норме; mediaserverd и SpringBoard
+
+- **Запущено на телефоне.** Лог `docs/hw/logs/m6-display-run9-xnulog.txt`, фото `m6-display-run9.jpg`.
+  syslogd не падал. Журнал launchd пришёл к syslogd OOL-буфером 86128 байт (copy type 1,
+  kr 0); остальные OOL syslogd — сообщения ASL по 200–400 байт (copy type 3). launchctl,
+  UserEventAgent, lockdownd получают от launchd OOL по 20/10 МиБ (виртуальная копия) — проверить
+  позже. Сравнить с адресом сбоя syslogd не удалось (сбоя не было).
+- Перед остановкой SpringBoard: `Data/Stack execution not permitted: mediaserverd[51] at 0x151b000 rw`
+  → mediaserverd перезапущен (pid 83) → снова то же у pid 83 (0xbd000) → сразу
+  `(com.apple.SpringBoard) Stopping job...`. То же сообщение у backboardd и MobileStorageMounter.
+  Адреса выровнены по странице — похоже на трамплины блоков ObjC (libobjc делает их через
+  `vm_remap` страницы кода общего кэша; новая страница должна быть r-x). Гипотеза: SpringBoard
+  останавливают из-за неработающего mediaserverd, а тот падает из-за неверных прав после `vm_remap`.
+- Патч `0021-galaxys-vm-remap-trace.patch`: печать `galaxys remap: <proc> src … -> … cur/max;
+  entry sub/prot/off/needs_copy` для пользовательских `vm_remap` (до 40 строк).
+  Собрано: ядро `70766884…`, booter-sdroot `a059f803…`. На телефоне ещё не запускалось.
+
+## 2026-12-19 — M6 прогон 10 (ядро `70766884…`): vm_remap ни при чём; awdd
+
+- **Запущено на телефоне.** Лог `docs/hw/logs/m6-display-run10-xnulog.txt`, фото `m6-display-run10-awdd.jpg`.
+  Ни одной строки `galaxys remap:` — пользовательских `vm_remap` не было, гипотеза о трамплинах
+  через `vm_remap` опровергнута. Сообщение «Data/Stack execution not permitted» печатает vm_fault
+  с адресом, усечённым до страницы, — значит, это не обязательно начало страницы: процессы
+  (MobileStorageMounter 0x2d000, backboardd 0x29ef000, mediaserverd 0x148c000) прыгают в данные
+  кучи. Снова сразу за сбоем mediaserverd — `(com.apple.SpringBoard) Stopping job...`.
+- awdd (pid 28): NULL-разыменование в libprotobuf (+0x52a32) во время статических
+  инициализаторов libAWDProtobuf (кадры dyld 0x2fe4…). Служба диагностики, не критично.
+- Чтобы узнать, кто и почему останавливает SpringBoard, в 0020 добавлена печать текста
+  сообщений syslog, которые получает syslogd (`galaxys asl: <Sender>: <Message>`, до 300 строк).
+  Собрано: ядро `744b09ca…`, booter-sdroot `80ba39c7…`. На телефоне ещё не запускалось.

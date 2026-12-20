@@ -1,0 +1,46 @@
+From: galaxys
+Subject: [PATCH] galaxys: trace launchd select() != 1 and non-zero 137100 replies (diagnostic)
+
+launchd kqueue demand thread logs "Bug: launchd + 16783: 0x3" in a tight loop: either
+select() returned 3 / failed with 3, or the main thread replied 3. Print which (40 lines max).
+---
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -1289,6 +1289,18 @@
+ 		putbits(ex, 2);
+ #undef putbits
+ 	}
++#if BOARD_CONFIG_ARMPBA8
++	{
++		static unsigned galaxys_sel_lines;
++		if ((error || *retval != 1) && !strncmp(p->p_comm, "launchd", 8) && galaxys_sel_lines < 40) {
++			++galaxys_sel_lines;
++			printf("galaxys select: launchd pid %d nd %d in %d ou %d ex %d tv %d -> error %d retval %d ibits %08x obits %08x/%08x/%08x\n",
++			    p->p_pid, uap->nd, uap->in != 0, uap->ou != 0, uap->ex != 0, uap->tv != 0, error, *retval,
++			    sel->ibits[0], sel->obits[0], sel->obits[howmany(uap->nd, NFDBITS)],
++			    sel->obits[2 * howmany(uap->nd, NFDBITS)]);
++		}
++	}
++#endif
+ 	return(error);
+ }
+ 
+--- a/osfmk/ipc/mach_msg.c
++++ b/osfmk/ipc/mach_msg.c
+@@ -438,6 +438,16 @@
+     int lab_boundary_receive_id = lab_boundary_receive ? kmsg->ikm_header->msgh_id : 0;
+     mach_msg_size_t lab_boundary_internal_size = lab_boundary_receive ? kmsg->ikm_header->msgh_size : 0;
+     mach_msg_bits_t lab_boundary_receive_bits = lab_boundary_receive ? kmsg->ikm_header->msgh_bits : 0;
++    if (mr == MACH_MSG_SUCCESS && kmsg->ikm_header->msgh_id == 137100) {
++        static unsigned galaxys_kq_lines;
++        mach_msg_header_t *galaxys_kh = kmsg->ikm_header;
++        int galaxys_krc = galaxys_kh->msgh_size >= 36 ? *(int *)((char *)galaxys_kh + 32) : -1;
++        if (galaxys_krc && galaxys_kq_lines < 40) {
++            ++galaxys_kq_lines;
++            printf("galaxys kqdemand: pid %d reply 137100 size %u bits %x ret %d\n", proc_selfpid(),
++                galaxys_kh->msgh_size, galaxys_kh->msgh_bits, galaxys_krc);
++        }
++    }
+     if (mr == MACH_MSG_SUCCESS && galaxys_mt_on()) {
+         mach_msg_header_t *galaxys_h = kmsg->ikm_header;
+         int galaxys_cx = (galaxys_h->msgh_bits & MACH_MSGH_BITS_COMPLEX) != 0;

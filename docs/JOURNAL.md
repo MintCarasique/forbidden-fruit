@@ -836,3 +836,6 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   offscreen-поверхность 640×960 BGRA (обычно id 2) в основной framebuffer и показывает её; в логе
   `swap6 ... -> 1002`. Цель — увидеть, что SpringBoard реально нарисовал. **Собрано**, бутер
   `1cdfcfbc…`.
+- Лог с 0035 (`docs/hw/logs/phone-ios6-0035-vfp.log`): строк `galaxys select:` ноль (select в launchd
+  возвращает 1), падения launchd и перезагрузки нет. Из пользовательских сбоев остался только fud.
+  Экран: swap 8+ всё так же layer0 = 0.

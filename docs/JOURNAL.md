@@ -707,3 +707,22 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   На телефоне ещё не запускалось.
 - Не работает / дальше: снимок экрана QEMU (монитор `MON=` в `run-lab-qemu.sh`,
   `tools/lab-screendump.sh`), CommCenterClassic перезапускается по кругу (нет baseband).
+
+## 2026-12-20 — QEMU: почему нет картинки при живом SpringBoard — SpringBoard ждёт lsd, lsd ждёт installd
+
+- Снимок экрана QEMU (`MON=` + `tools/lab-screendump.sh`): весь прогон на экране консоль ядра.
+  backboardd отдаёт кадры (SwapEnd 1–4, слой 0 = поверхность 1, т. е. сам PL111; программный
+  рендерер CA рисует прямо в неё), но рисовать нечего — SpringBoard не дошёл до UI.
+- Патч `0026-galaxys-user-stack-sampler.patch`: boot-arg `galaxys_sample=<сек>`
+  (+ `galaxys_sample_name=<префикс>`) — раз в N секунд печатает pc/lr и цепочку r7 потоков
+  SpringBoard/backboardd. Символизация по общему кэшу — скрипт в scratchpad (сдвиг кэша берётся
+  из строки `shared_region map ... slide=`).
+- **Запущено в QEMU** (`docs/logs/qemu-ios6-sampler-springboard.log`): главный поток SpringBoard
+  40 мин стоит в `-[SBApplicationController init] → _loadApplications:… → MobileCoreServices →
+  mach_msg` (ждёт ответа lsd). Второй поток — в `MobileInstallation → MOXPCTransportReceiveMessage`.
+- **Запущено в QEMU** (`docs/logs/qemu-ios6-sampler-lsd.log`): lsd пишет «LaunchServices: Seeding
+  database» и навсегда засыпает в `MobileCoreServices → MobileInstallationLookup →
+  MOXPCTransportReceiveMessage → pthread_cond_wait` (трасса LSCV: один cvwait, ни одного signal) —
+  ответ installd на Lookup так и не приходит. installd к этому моменту уже сохранил карты
+  приложений. Попутно у installd: `Could not set protection class … Inappropriate ioctl for device`
+  (HFS без классов защиты), `Policy not found` (sandbox), `Unexpected AppleKeyStore error`.

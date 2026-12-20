@@ -677,3 +677,33 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   wifid — половина). В 0020 теперь: SpringBoard/backboardd/launchd печатаются всегда (до 600),
   остальные — без configd/wifid/CommCenter и повторяющихся libxpc/MobileGestalt (до 300).
   Собрано: ядро `5bbd53e6…`, booter `1755a99d…`. На телефоне ещё не запускалось.
+
+## 2026-12-20 — ночная сессия в QEMU: причина остановки SpringBoard — нет AppleMobileFileIntegrity
+
+- Лабораторное ядро (ARMPBA8 + PL181) теперь получает те же правки userland iOS 6, что и телефон
+  (D-017): 0012 (XML createOffscreen, SystemPowerProfileOverrideDict), 0016–0021, 0024; DeviceTree
+  лаборатории представляется как N90AP (`build-lab-booter.sh`). SD — копия образа телефона
+  `galaxys-sd-ios6.img`, дополненная до 4 GiB, `rd=disk0s2`.
+- **Запущено в QEMU** (лог `qemu-hd2-20261220-022020.log`, без новых правок): эхо `galaxys asl:`
+  показало у backboardd:
+  `Unable to get entitlements for client task. Error: ... Mach error -536870208 (iokit/common) no such device`
+  и `Entitlement com.apple.backboard.client required to use _BKCheckInXXSystemAppIsWaiting`, затем
+  `BKSystemAppSentinel` и `(com.apple.SpringBoard) Stopping job...` — тот же сценарий, что на телефоне.
+- Причина по коду Security 10B329: `SecTaskCopyValueForEntitlement` → `SecTaskLoadEntitlements`
+  открывает `IOServiceMatching("AppleMobileFileIntegrity")` и зовёт `IOConnectCallMethod`
+  (selector 0 — pid скаляром, selector 1 — audit token 32 байта; ответ — XML до 4096 байт).
+  Сервиса нет → `kIOReturnNoDevice` (0xe00002c0) → SpringBoard не проходит check-in.
+- Патч `0025-galaxys-amfi-entitlements.patch` (`work/galaxys/GalaxySAMFI.cpp`): минимальный
+  `AppleMobileFileIntegrity` — отдаёт entitlements из подписи, уже загруженной ядром
+  (`cs_entitlements_blob_get`), без проверки и политики.
+- **Запущено в QEMU** (лог `qemu-hd2-20261220-024631.log`): `galaxys amfi: sel 1 pid 72 (SpringBoard)
+  -> 3900 bytes`, ошибок entitlement больше нет, **SpringBoard не останавливается** (за 40 мин ни
+  одного `Stopping job`), пишет `lockdown says the device is: [Unactivated]`; backboardd шлёт
+  iOS 6 SwapEnd: `galaxys swap6: transaction=1..4 layer0 surface=1 ... -> 0` (кадры через 0024).
+  Миграция данных (DataMigration) в QEMU идёт ~260 с при каждом запуске на чистой копии.
+- Попутно: `*.patch` хранились в git с eol=lf, а 0012 содержит CRLF-хунки для `AppleARMPE.cpp` —
+  из свежего клона 0012 не наложился бы. 0012 и 0025 помечены `-text` в `.gitattributes`.
+- Собрано для телефона: ядро `d89e1ddc…`, booter `4350bcd7…` (`card/galaxys/booter.bin`) — с 0025.
+  На телефоне ещё не запускалось.
+- Не работает / дальше: снимок экрана QEMU (монитор `MON=` в `run-lab-qemu.sh`,
+  `tools/lab-screendump.sh`), CommCenterClassic перезапускается по кругу (нет baseband).

@@ -781,3 +781,9 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 - 0032: при reboot не паниковать на msync slid-объекта shared cache (возвращать «нечего писать»);
   полный дамп SwapEnd, когда слой 0 выключен (до 4 раз). **Собрано**, телефонный бутер `b0ba34ed…`,
   на телефоне ещё не запускалось.
+- Лог телефона, вторая загрузка, но ещё со старым бутером `d86257dd…` (ядро 07:42 UTC, без 0032):
+  `docs/hw/logs/phone-ios6-second-boot-old-booter.log`. Seeding нет (база LS уже есть), `Bug:
+  libxpc` нет, SpringBoard работает; swap 1–7 на surface 1, с 8-го layer0 = 0 → чёрный экран.
+  Лог обрывается на mDNSResponder (до падения launchd). Есть ранний сбой syslogd (NULL, 0x0).
+  QEMU-логи: `qemu-ios6-wq4-lsd-still-waits.log` (0029 с 4 воркерами, lsd ещё ждёт),
+  снимок экрана QEMU с 0031 `qemu-ios6-screen-tempowner.png`. Владелец поставил бутер `b0ba34ed…`.

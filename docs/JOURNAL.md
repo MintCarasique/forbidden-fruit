@@ -879,3 +879,12 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   `proc: table is full`. Причина последнего: MASTER.arm собран с maxusers 2 → maxproc 52,
   maxprocperuid 26 (масштабирование только для LP64).
 - 0044 (D-022): maxproc 512, maxprocperuid 341. **Собрано** (лаб), прогон в QEMU идёт.
+- **Запущено в QEMU** с 0044 (`docs/logs/qemu-ios6-maxproc.log`): `proc: table is full` больше нет.
+  SIGSYS — вызовы iOS 6, которых нет в дереве 10.8 (оно кончается на 439): 441 `guarded_open_np`
+  (imagent, itunesstored, securityd, locationd, CommCenterClassic, awdd), 440 `memorystatus_control`
+  (ReportCrash).
+- 0045 (D-023): 440 — успешный no-op, 441/442 — обычные open/close без fd-guard, 444 — успех.
+  **Запущено в QEMU** (`docs/logs/qemu-ios6-setup-spawned.log`): SIGSYS нет, imagent/itunesstored/
+  securityd открывают и закрывают файлы; **SpringBoard закончил старт и запустил
+  `/Applications/Setup.app/Setup`**. Остаются: mDNSResponder (код 71, нет sandbox-политик) и tccd
+  (SIGABRT) в перезапусках. Телефонный бутер собран: `5741f5fa…`, на телефоне не запускался.

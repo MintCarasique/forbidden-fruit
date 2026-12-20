@@ -1,0 +1,81 @@
+From: galaxys
+Subject: [PATCH] galaxys: iOS 6 syscalls 440 memorystatus_control, 441/442 guarded open/close, 444 change_fdguard (D-023)
+
+The xnu 10.8 tree ends at 439; iOS 6 libsystem_kernel calls 440-444. imagent, itunesstored,
+securityd, locationd, CommCenterClassic, awdd open files with guarded_open_np and die with SIGSYS,
+launchd respawns them endlessly. Implement the fd-guard calls without guard enforcement (plain
+open/close, change_fdguard succeeds) and memorystatus_control as a successful no-op.
+---
+--- a/bsd/dev/arm/unix_syscalls.c
++++ b/bsd/dev/arm/unix_syscalls.c
+@@ -273,6 +273,48 @@
+ }
+ #endif
+ 
++#if BOARD_CONFIG_ARMPBA8
++/*
++ * galaxys (D-023): iOS 6 syscalls missing from this 10.8 tree. Arguments: r0-r3, then r4-r6.
++ * Fd guards are not enforced; memorystatus (jetsam) control is accepted and ignored.
++ */
++static int
++galaxys_ios6_syscall(struct proc *p, unsigned int code, arm_saved_state_t *state, int32_t *retval)
++{
++    static unsigned int logs;
++    int error = ENOSYS;
++    retval[0] = retval[1] = 0;
++    switch (code) {
++    case 440: /* memorystatus_control(command, pid, flags, buffer, buffersize) */
++        error = 0;
++        break;
++    case 441: { /* guarded_open_np(path, guard, guardflags, flags, mode) */
++        struct open_args oa;
++        bzero(&oa, sizeof(oa));
++        oa.path = (user_addr_t) state->r[0];
++        oa.flags = (int) state->r[3];
++        oa.mode = (int) state->r[4];
++        error = open(p, &oa, retval);
++        break;
++    }
++    case 442: { /* guarded_close_np(fd, guard) */
++        struct close_args ca;
++        bzero(&ca, sizeof(ca));
++        ca.fd = (int) state->r[0];
++        error = close(p, &ca, retval);
++        break;
++    }
++    case 444: /* change_fdguard_np(fd, guard, guardflags, nguard, nguardflags, fdflagsp) */
++        error = 0;
++        break;
++    }
++    if (logs++ < 40)
++        printf("galaxys ios6 syscall: %s[%d] %u -> error %d fd/ret %d\n", p->p_comm, p->p_pid, code,
++               error, retval[0]);
++    return error;
++}
++#endif
++
+ /*
+  * Function:	unix_syscall
+  *
+@@ -353,7 +395,8 @@
+         /* galaxys (0043): unimplemented BSD syscalls (SIGSYS). */
+         extern int nosys(struct proc *, struct nosys_args *, int32_t *);
+         static unsigned galaxys_nosys;
+-        if ((void *) callp->sy_call == (void *) nosys && galaxys_nosys++ < 100)
++        if ((void *) callp->sy_call == (void *) nosys && !(code >= 440 && code <= 444 && code != 443) &&
++            galaxys_nosys++ < 100)
+             printf("galaxys nosys: %s[%d] syscall %u pc %08x lr %08x\n", p->p_comm, proc_pid(p), code,
+                    state->pc, state->lr);
+     }
+@@ -447,6 +490,11 @@
+         }
+     }
+ #endif
++#if BOARD_CONFIG_ARMPBA8
++    if (!shift_args && code >= 440 && code <= 444 && code != 443) {
++        error = galaxys_ios6_syscall(p, code, state, &uthread->uu_rval[0]);
++    } else
++#endif
+ #if IOS7_COMPAT_PLATFORM
+     if (lab_psynch_argument_error) {
+         error = lab_psynch_argument_error;

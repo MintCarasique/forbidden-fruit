@@ -1,0 +1,33 @@
+From: galaxys
+Subject: [PATCH] galaxys: trace exec protection faults (entry and user registers)
+
+mediaserverd, backboardd and MobileStorageMounter execute from rw pages ("Data/Stack execution
+not permitted"); mediaserverd then hangs and SpringBoard kills itself waiting for system sounds.
+Print the map entry (range, protections, user tag, object/offset) and pc/lr/sp/ip/r0/cpsr.
+---
+--- a/osfmk/vm/vm_map.c
++++ b/osfmk/vm/vm_map.c
+@@ -9050,6 +9050,23 @@
+ 
+ 		if ((fault_type & VM_PROT_EXECUTE) && prot)
+ 		        log_stack_execution_failure((addr64_t)vaddr, prot);
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++		/* galaxys (0051): which entry, and where did the jump come from? Read-only. */
++		if ((fault_type & VM_PROT_EXECUTE) && prot) {
++			static unsigned galaxys_nx_notes;
++			if (galaxys_nx_notes++ < 24) {
++				thread_t th = current_thread();
++				arm_saved_state_t *u = &th->machine.user_regs;
++				printf("galaxys nx: %08llx entry %08llx-%08llx prot %x/%x tag %u sub %d nc %d obj %p off %llx"
++				       " | pc %08x lr %08x sp %08x ip %08x r0 %08x r1 %08x cpsr %08x\n",
++				       (unsigned long long) vaddr, (unsigned long long) entry->vme_start,
++				       (unsigned long long) entry->vme_end, entry->protection, entry->max_protection,
++				       (unsigned) entry->alias, entry->is_sub_map, entry->needs_copy,
++				       entry->object.vm_object, (unsigned long long) entry->offset,
++				       u->pc, u->lr, u->sp, u->r[12], u->r[0], u->r[1], u->cpsr);
++			}
++		}
++#endif
+ 
+ 		DTRACE_VM2(prot_fault, int, 1, (uint64_t *), NULL);
+ 		return KERN_PROTECTION_FAILURE;

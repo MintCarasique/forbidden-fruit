@@ -989,3 +989,14 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   принадлежит DataAccess. Настоящая отметка — `BKDataMigratorLastSystemVersion` в настройках backboardd
   (найдена в коде backboardd по ссылкам на CFString). D-028. **Собрано**: образ `09b97be3…` (бутер
   `b562fde4…`), в p3 проверено: `{'BKDataMigratorLastSystemVersion': '10B329', 'BKNoWatchdogs': True}`.
+- **Запущено на телефоне** с образом `09b97be3…` (`docs/hw/logs/phone-ios6-0050-sbloop.log`): миграции нет
+  (отметка D-028 сработала). Но SpringBoard по кругу убивает себя (`sigkill SpringBoard[N] ->
+  SpringBoard[N]`, pid 73 → 102 → 105 → … каждые ~30 с) сразу после `InitializeSystemSoundPorts posting
+  message to kill mediaserverd`. backboardd перезапускает его. mediaserverd[80] после `Data/Stack execution
+  not permitted` висит (st 1, idle > 100 с) и звуковые порты не отдаёт. В QEMU с `BKNoWatchdogs` было то же
+  (тогда «SpringBoard убит, кем — не попало»). На старой карте mediaserverd падал так же, но SpringBoard
+  порты получал.
+- Адреса NX-ошибок: MobileStorageMounter 0xe6000 при mach_header 0xdc000 — это начало `__DATA`
+  (`__lazy_symbol`), сразу за `__symbolstub1`. mediaserverd 0x78000 при образе 0xf000–0x2e000 — вне образа.
+- 0051 (диагностика): при exec-ошибке защиты печатается запись карты (диапазон, права, тег, объект) и
+  pc/lr/sp/ip/r0/r1/cpsr. **Собрано**: бутер `5ab893ea…`.

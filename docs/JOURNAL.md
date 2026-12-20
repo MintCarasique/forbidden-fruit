@@ -787,3 +787,14 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   Лог обрывается на mDNSResponder (до падения launchd). Есть ранний сбой syslogd (NULL, 0x0).
   QEMU-логи: `qemu-ios6-wq4-lsd-still-waits.log` (0029 с 4 воркерами, lsd ещё ждёт),
   снимок экрана QEMU с 0031 `qemu-ios6-screen-tempowner.png`. Владелец поставил бутер `b0ba34ed…`.
+- **Запущено на телефоне**, бутер `b0ba34ed…` (0032), лог `docs/hw/logs/phone-ios6-0032-reboot.log`:
+  - паники `slid pages` при reboot больше нет (`syncing disks... done`);
+  - дамп SwapEnd: swap 1–7 — layer0 = surface 1 (default), rect 640×960; с 8-го весь слой 0
+    обнулён (surface 0, rect 0), слои 1–2 тоже 0, затем `vsync disabled`. Раскладку ответа
+    IOSurface проверил по 10B329 IOSurface.framework (ID +24 = wire info[4], alloc/width/height
+    +28/+32/+36, base = [+8] + [+44]) — совпадает, так что ID поверхности 2 читается верно. Похоже,
+    backboardd/CA сам гасит дисплей (слой выкл. + vsync выкл.), а не теряет поверхность;
+  - падение launchd воспроизводится: `EXC_BAD_ACCESS` на конце 3-страничного региона
+    (0x1e7000–0x1ea000), memmove в libsystem, цепочка кадров та же, что в первом логе (слайд
+    launchd 0xe1000); по кадрам — в обработчике bootstrap look_up2 (рядом `sandbox_check`). После
+    этого launchd → reboot, телефон перезагружается сам.

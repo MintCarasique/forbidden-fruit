@@ -798,3 +798,6 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
     (0x1e7000–0x1ea000), memmove в libsystem, цепочка кадров та же, что в первом логе (слайд
     launchd 0xe1000); по кадрам — в обработчике bootstrap look_up2 (рядом `sandbox_check`). После
     этого launchd → reboot, телефон перезагружается сам.
+- 0033 (диагностика падения launchd): при user data abort — 64 слова стека от sp и 64 слова перед
+  адресом сбоя; лог OOL-приёмов launchd от 2 КиБ (адрес/размер). Цепочке r7 не доверяю: по ней
+  memmove вызвана из листовой функции. **Собрано**, телефонный бутер `52e6cc7a…`.

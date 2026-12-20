@@ -1,0 +1,29 @@
+From: galaxys
+Subject: [PATCH] galaxys: workqueue timer adds a thread when all threads are blocked (D-019)
+
+installd (both workers blocked in sync calls to lsd) never got a third thread for lsd request:
+the timer saw a "recently blocked" thread, gave up, and did not run again.
+---
+--- a/bsd/kern/pthread_synch.c
++++ b/bsd/kern/pthread_synch.c
+@@ -759,9 +759,20 @@
+ 					}
+ 					if (wq->wq_thscheduled_count[i][affinity_tag]) {
+ 						if (wq_thread_is_busy(curtime, &wq->wq_lastblocked_ts[i][affinity_tag])) {
++#if BOARD_CONFIG_ARMPBA8
++							/*
++							 * galaxys (D-019): no thread at this level is active (checked above),
++							 * all scheduled ones are blocked. Upstream waits out a 200 us "just
++							 * blocked" window and re-arms the timer; here the re-armed timer never
++							 * came back and installd/lsd deadlocked. Add the thread now.
++							 */
++							busycount++;
++							continue;
++#else
+ 							add_thread = FALSE;
+ 							busycount++;
+ 							break;
++#endif
+ 						}
+ 					}
+ 				}

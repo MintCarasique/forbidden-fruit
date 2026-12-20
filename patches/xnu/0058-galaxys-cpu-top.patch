@@ -1,0 +1,155 @@
+From: galaxys
+Subject: [PATCH] galaxys: CPU share per process every 10 s
+
+Log 0056: runnable threads wait 0.3-1.3 s for the CPU and timeshare priorities have decayed to 4,
+but nothing tells where the CPU goes. Every 10 s (at most 360 times) print idle, kernel and the 8 busiest
+processes as a share of the interval, from the per-thread timers the scheduler keeps (thread time on ARM
+accrues in system_timer; terminated threads in task totals). If the kernel takes 5% or more, a second
+line names its 3 busiest threads (thread, continuation, priority). galaxys_top=0 turns it off.
+---
+--- a/osfmk/kern/thread.c
++++ b/osfmk/kern/thread.c
+@@ -2067,11 +2067,143 @@
+ 	thread_terminate(current_thread());
+ }
+ 
++/* galaxys (0058): CPU share per process every 10 s. */
++static uint64_t
++galaxys_thread_time(thread_t th)
++{
++	return timer_grab(&th->user_timer) + timer_grab(&th->system_timer);
++}
++
++static void
++galaxys_top_report(unsigned n, uint64_t span)
++{
++	enum { NT = 192, NK = 96, TOP = 8, KTOP = 3 };
++	static struct { int pid; unsigned gen; uint64_t last; } tt[NT];
++	static struct { thread_t th; uint64_t last; } kt[NK];
++	struct { int pid; uint64_t d; char name[20]; } top[TOP];
++	struct { thread_t th; uint64_t d; void *cont; int pri; } ktop[KTOP];
++	static uint64_t idle_last;
++	uint64_t idle = 0, kernel = 0, idle_now;
++	unsigned ntop = 0, nktop = 0, i;
++	task_t t;
++	thread_t th;
++	thread_t idle_th = master_processor ? master_processor->idle_thread : THREAD_NULL;
++
++	bzero(top, sizeof(top));
++	bzero(ktop, sizeof(ktop));
++	lck_mtx_lock(&tasks_threads_lock);
++	queue_iterate(&tasks, t, task_t, tasks) {
++		void *p = t->bsd_info;
++		uint64_t now = t->total_user_time + t->total_system_time, d;
++		int pid = (t == kernel_task || !p) ? 0 : proc_pid(p);
++		queue_iterate(&t->threads, th, thread_t, task_threads) {
++			uint64_t v = galaxys_thread_time(th);
++			if (th == idle_th)
++				continue;
++			now += v;
++			if (t == kernel_task) {
++				unsigned slot = NK, freeslot = NK;
++				for (i = 0; i < NK; ++i) {
++					if (kt[i].th == th) { slot = i; break; }
++					if (!kt[i].th && freeslot == NK) freeslot = i;
++				}
++				if (slot == NK && freeslot < NK) { slot = freeslot; kt[slot].th = th; kt[slot].last = v; }
++				if (slot < NK) {
++					uint64_t kd = v >= kt[slot].last ? v - kt[slot].last : v;
++					kt[slot].last = v;
++					unsigned s = nktop < KTOP ? nktop++ : KTOP;
++					if (s == KTOP) {
++						s = 0;
++						for (i = 1; i < KTOP; ++i) if (ktop[i].d < ktop[s].d) s = i;
++						if (ktop[s].d >= kd) continue;
++					}
++					ktop[s].th = th; ktop[s].d = kd; ktop[s].cont = (void *) th->continuation;
++					ktop[s].pri = th->sched_pri;
++				}
++			}
++		}
++		{
++			unsigned slot = NT;
++			if (t == kernel_task)
++				slot = 0;
++			else if (pid > 0) {
++				unsigned freeslot = NT;
++				for (i = 1; i < NT; ++i) {
++					if (tt[i].pid == pid) { slot = i; break; }
++					if (!tt[i].pid && freeslot == NT) freeslot = i;
++				}
++				if (slot == NT && freeslot < NT) { slot = freeslot; tt[slot].pid = pid; tt[slot].last = 0; }
++			}
++			if (slot == NT) continue;
++			tt[slot].gen = n;
++			d = now >= tt[slot].last ? now - tt[slot].last : now;
++			tt[slot].last = now;
++			if (n == 1) continue;           /* first pass only sets the baseline */
++			if (t == kernel_task) { kernel = d; continue; }
++			unsigned s = ntop < TOP ? ntop++ : TOP;
++			if (s == TOP) {
++				s = 0;
++				for (i = 1; i < TOP; ++i) if (top[i].d < top[s].d) s = i;
++				if (top[s].d >= d) continue;
++			}
++			top[s].pid = pid; top[s].d = d;
++			strlcpy(top[s].name, p ? proc_name_address(p) : "?", sizeof(top[s].name));
++		}
++	}
++	lck_mtx_unlock(&tasks_threads_lock);
++	for (i = 1; i < NT; ++i)                /* forget processes that are gone */
++		if (tt[i].pid && tt[i].gen != n) { tt[i].pid = 0; tt[i].last = 0; }
++	idle_now = idle_th ? galaxys_thread_time(idle_th) : 0;
++	idle = idle_now >= idle_last ? idle_now - idle_last : 0;
++	idle_last = idle_now;
++	if (n == 1 || !span)
++		return;
++	/* sort the top list by share, largest first */
++	for (i = 0; i < ntop; ++i)
++		for (unsigned j = i + 1; j < ntop; ++j)
++			if (top[j].d > top[i].d) { __typeof__(top[0]) x = top[i]; top[i] = top[j]; top[j] = x; }
++	{
++		char line[300];
++		int len = snprintf(line, sizeof(line), "galaxys top %u: idle %u%% kernel %u%% |", n,
++		                   (unsigned) (idle * 100 / span), (unsigned) (kernel * 100 / span));
++		for (i = 0; i < ntop && len > 0 && len < (int) sizeof(line) - 32; ++i) {
++			unsigned pct = (unsigned) (top[i].d * 100 / span);
++			if (!pct && i) break;
++			len += snprintf(line + len, sizeof(line) - len, " %s[%d] %u%%", top[i].name, top[i].pid, pct);
++		}
++		printf("%s\n", line);
++	}
++	if (kernel * 100 / span >= 5) {
++		printf("galaxys top %u: kernel threads", n);
++		for (i = 0; i < nktop; ++i)
++			printf(" | %p cont %p p%d %u%%", ktop[i].th, ktop[i].cont, ktop[i].pri, (unsigned) (ktop[i].d * 100 / span));
++		printf("\n");
++	}
++}
++
++static void
++galaxys_top_thread(__unused void *arg, __unused wait_result_t wr)
++{
++	uint64_t last = mach_absolute_time();
++	for (unsigned n = 1; n <= 360; ++n) {
++		uint64_t now = mach_absolute_time();
++		galaxys_top_report(n, now - last);
++		last = now;
++		assert_wait_timeout((event_t) &galaxys_top_thread, THREAD_UNINT, 10, 1000 * NSEC_PER_MSEC);
++		thread_block(THREAD_CONTINUE_NULL);
++	}
++	thread_terminate(current_thread());
++}
++
+ void galaxys_sample_start(void);
+ void
+ galaxys_sample_start(void)
+ {
+ 	thread_t th;
++	int top_on = 1;
++	(void) PE_parse_boot_argn("galaxys_top", &top_on, sizeof(top_on));
++	if (top_on && kernel_thread_start_priority(galaxys_top_thread, NULL, BASEPRI_KERNEL, &th) == KERN_SUCCESS)
++		thread_deallocate(th);
+ 	if (!PE_parse_boot_argn("galaxys_sample", &galaxys_sample_secs, sizeof(galaxys_sample_secs)) || !galaxys_sample_secs)
+ 		return;
+ 	PE_parse_boot_argn("galaxys_sample_name", galaxys_sample_name, sizeof(galaxys_sample_name));

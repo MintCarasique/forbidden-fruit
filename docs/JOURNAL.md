@@ -1091,3 +1091,22 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   thrown: nort` (не готов HAL, аудиоустройства нет). Через ~45–120 с mediaserverd сам себе шлёт SIGKILL
   (`sigkill 2000: mediaserverd[N] -> mediaserverd[N]`), launchd перезапускает: 4 цикла за загрузку.
 - **Собрано**: бутер `68e736d1…` (0054 без kot, 0056 с `\r`, 0058 на computation_metered).
+
+## 2026-12-20 — лог 0058b (бутер `68e736d1…`): CPU простаивает, тач не уходит к Setup; 0059
+- **Запущено на телефоне** (`docs/hw/logs/phone-ios6-0058b-top.log`). Исправленный отчёт CPU: после fsck процессор
+  простаивает на **90–99 %** (fsck_hfs 98 % — 41–51 с). Загрузка медленная не из-за CPU, а из-за ожиданий: SpringBoard
+  89 с → Setup 197 с → первый кадр 265 с при почти пустом процессоре. Прошлая «перегрузка» была артефактом счёта.
+- Фильтр строк сработал (лог 1719 строк вместо 3154). Вывод кадров во время касаний не останавливался.
+- Тач: 6 фронтов. backboardd шлёт SpringBoard только `id 0 size 28` и `id 40002 size 28`; SpringBoard шлёт backboardd
+  40002/40201 (CoreAnimation, рендер-сервер в iOS 6 живёт в backboardd). Setup ничего не получает; главный поток Setup
+  ждёт в run loop (кратко был в `semaphore_wait` внутри PersistentConnection). Адреса стека переводятся инструментом
+  `dscwho.py` с учётом slide общего кэша (`shared_region map ... slide=`).
+- Разбор backboardd (статический, `apple/bins/backboardd`): `BKSendGSEvent` отправляет события в порт SpringBoard
+  (`GSGetPurpleSystemAppPort`), если `backlight factor` == 0 или < 1 (`_isDisplayBacklightOff`, глобальный float);
+  фактор ставит SpringBoard через MIG BKHIDXX (6000000 SetBacklightFactorPending, 6000001 ...WithFadeDuration).
+  У backboardd есть свои категории NSLog в массиве `BackBoardLogging` настроек com.apple.backboardd: touch,
+  backlight, display, workspace, keyboard, button, prox, multitouch-plugin.
+- **0059** (собрано): ядро сразу после запуска backboardd переписывает
+  `/private/var/mobile/Library/Preferences/com.apple.backboardd.plist` (BKNoWatchdogs + BackBoardLogging), так что
+  карту перешивать не нужно; `galaxys_bklog=0` выключает. Плюс лог всех BKHIDXX-запросов за загрузку с первыми
+  словами тела (фактор подсветки). Бутер `677b853f…`.

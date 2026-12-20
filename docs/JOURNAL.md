@@ -1128,3 +1128,44 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 - **0060** (собрано): Debugger() после бэктрейса один раз вызывает `galaxys_panic_flush`. Драйвер SD опрашиваемый
   (IODelay), так что пишет файл лога прямо из паники; если паника пришла посреди передачи, сначала сброс линий
   CMD/DAT и CMD12. Бутер `f3507603…`.
+
+## 2026-12-20 (ночь) — спам от отсутствующего железа: 0061 monotonicclock, 0062 syscfg + no-sdio, 0063 accountsd
+- Задача владельца на ночь: чинить ошибки железа, которые спамят в логах, проверять в QEMU.
+- Разбор логов 0058b/0059 (повторы за загрузку): CoreTime `no mib to monotonic clock conversion` (~18);
+  MobileGestalt `giving up waiting for match` (6–10, каждое — **ожидание 5 с**) + `Unable to get
+  AppleDiagnosticDataAccess service` (6); Wi‑Fi `"no-sdio-devices" property not found`; locationd открывает
+  `/dev/dlci.spi-baseband.cl1` (22); AppleKeyStore (8–20 у securityd, installd, imagent…); mediaserverd `nort` и
+  самоубийство по своему сторожу (ReportCrash + stackshot = `kernel bkpt handled by KDP`); accountsd pc=0 (36).
+  QEMU-стенд воспроизводит почти всё (тот же userland, образ `q-nowd.img`, `rd=disk0s2`), так что проверять можно там.
+  Счётчики: `tools/count-hw-spam.sh <лог>`.
+- Причины (статический разбор, libMobileGestalt/CoreTime в dyld_shared_cache):
+  - CoreTime читает `sysctlnametomib("kern.monotonicclock")` — 32-битные секунды с загрузки (на iPhone публикует PMU).
+  - MobileGestalt `copySyscfgData`: `IOServiceMatching("AppleDiagnosticDataAccess")`, если нет — ждёт 5 с, потом
+    свойство `AppleDiagnosticDataSysCfg` (CFData ≥ 24 байт, магия `gfCS`). Ещё одно ожидание 5 с — `IONetworkController`
+    (MAC Wi‑Fi).
+  - Wi‑Fi: MobileGestalt/MobileWiFi ищут `no-sdio-devices` (ненулевое = Wi‑Fi нет) под `IOPlatformExpertDevice`.
+- **0061**: `kern.monotonicclock` = аптайм ядра. **0062** (D-031): сервис `AppleDiagnosticDataAccess` с syscfg из
+  одного заголовка (без ключей, ничего не выдумано) и `no-sdio-devices = 1` на корне DeviceTree; `galaxys_stubs=0`
+  выключает. **0063** (диагностика): при user pc=0 печатать состояние objc (не больше 3 раз).
+- Первый прогон QEMU с 0062 — **паника на старте** (`IORegistryEntry::setProperty` до `init()`, моя ошибка;
+  `docs/logs/qemu-ios6-0062-panic-setproperty.log`). Бутер телефона `27a0390f…`, собранный до этого, с ней бы не
+  загрузился — не использовать. Исправлено.
+- **Запущено в QEMU** (по 25 мин, до/после: `docs/logs/qemu-ios6-0061-before.log`, `qemu-ios6-0061-0063-after.log`):
+
+  | счётчик | до | после |
+  |---|---|---|
+  | CoreTime monotonic | 16 | 0 |
+  | MobileGestalt: ожидание 5 с | 9 | 3 |
+  | MobileGestalt: нет syscfg | 6 | 0 |
+  | Wi‑Fi no-sdio / device not found / wifi addr NULL | 4 / 2 / 1 | 0 / 0 / 0 |
+  | backboardd / SpringBoard / Setup запущены (метка `galaxys top`) | 36 / 65 / 200 | 31 / 60 / 185 |
+
+  Новых сообщений вместо старых нет (SpringBoard/lockdownd пишут один раз `WiFi: no WiFi Hardware!`). Оставшиеся 3
+  ожидания — locationd/atc после `Could not determine UDID version` (не разобрано).
+- **accountsd, 0063, запущено в QEMU** (упал 3 раза): у метакласса, созданного во время работы, в куче лежит метод
+  `+_PFMOClassFactoryData` с **IMP = 0** (кэш: `328bfa1f 1e595f90 00000000`); статический список CoreData в общем кэше
+  цел и правильно сдвинут (`327b4ac1` = `30f1cac1` + slide `0x1898000`). NULL IMP в `class_addMethod` — это то, что
+  возвращает `imp_implementationWithBlock`, когда libobjc не может сделать `vm_remap` страницы трамплинов из общего
+  кэша. Гипотеза, не проверена. 0064 — трасса неудачных `vm_remap` (и всех у accountsd).
+- Не закрывается ядром (D-031): AppleKeyStore (нужна семантика сумки ключей), аудио (mediaserverd), baseband GPS
+  (locationd). IOWatchDogTimer/PMU сознательно не публикуются: включат сторож, который роняет SpringBoard.

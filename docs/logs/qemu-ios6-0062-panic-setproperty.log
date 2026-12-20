@@ -1,0 +1,115 @@
+debug_init()
+=======================================
+::
+:: GenericBooter for RealView, Copyright 2013, winocm.
+::
+::	BUILD_TAG: 
+::
+::	BUILD_STYLE: DEVELOPMENT
+::
+::	COMPILE_DATE: Dec 20 2026 22:11:29
+::
+=======================================
+- Preparing system...
+image3_get_tag_data: data at 0x84010080 of size 0x008d156c for image type 'krnl'
+Loading kernel at 0x70001000
+Slidden address at 0x80001000
+image3_get_tag_data: data at 0x860e1670 of size 0x00001378 for image type 'dtre'
+image3_get_tag_data: data at 0x848e1630 of size 0x01800000 for image type 'rdsk'
+creating ramdisk at 0x7091d000 of size 0x1800000, from image at 0x848e1630
+creating device tree at 0x7211d000 of size 0x1790
+gBootArgs.commandLine = [rd=disk0s2 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 debug=0x8 serial=3 -v]
+kernel prepped at 0x701328e0, transferring control out of booter now!
+PE_RealView: pic at 0xc0002000, distribution at 0xc0003000
+cache: initializing i+dcache ... done
+Serial mode specified: 00000003
+CPU: Cortex A8-r0 rev 0 (Cortex-A core)
+ Supported features: ARM_ISA THUMB2 THUMBEE ARMv4
+ WB enabled LABT branch prediction enabled
+LoUU:2 LoC:2 LoUIS:1 
+Cache level 1: 
+ 16KB/64B 4-way data cache WT WB Read-Alloc
+ 16KB/64B 4-way instruction cache Read-Alloc
+Darwin Kernel Version 13.0.0: Sun Dec 20 22:11:25 UTC 2026; root:xnu/BUILD/obj//DEBUG_ARM_ARMPBA8
+pmap_steal_memory: C025F000 - C0261000; size=00002000
+pmap_steal_memory: C0261000 - C0262000; size=00001000
+pmap_steal_memory: C0262000 - C0268000; size=00006000
+pmap_steal_memory: C0268000 - C02E8000; size=00080000
+pmap_steal_memory: C02E8000 - C0338000; size=00050000
+pmap_steal_memory: C0338000 - C083FA24; size=00507A24
+Filling vm_pages with pattern: 0xdeb8f177
+vm_page_bootstrap: 119867 free pages and 11205 wired pages
+[ASID configuration start]
+PMAP: enabled ASID support
+All ASID/asids enabled: real_ncpus: 1, pmap_asid_ncpus: 1
+kext submap [0x80000000 - 0xfffeffff], kernel text [0x80001000 - 0x80714000]
+zone leak detection disabled
+Scheduler: Default of traditional
+standard timeslicing quantum is 10000 us
+standard background quantum is 2500 us
+mig_table_max_displ = 74
+PE_RealView: decrementer frequency = 5000
+PE_RealView: RealView Timer initialized, Timer value 4803
+rtclock_bus_configure: Configuring RTCLOCK...
+[RTCLOCK] Frequency =      1.000000MHz, cvtt2n = 000003E8.00000000, cvtn2t = 00000000.00418937
+Initializing serial KDP
+Kernel boot args: 'rd=disk0s2 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 debug=0x8 serial=3 -v'
+iBoot version: iBoot-1234.56.7
+PE_init_iokit: starting IOKit now!
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc0007000 (640x960x32)
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc0007000 (640x960x32)
+IOS7LAB commpage cpus: configured=1 active=1 physical=1 logical=1
+Copyright (c) 1982, 1986, 1989, 1991, 1993
+	The Regents of the University of California. All rights reserved.
+
+MAC Framework successfully initialized
+using 2621 buffer headers and 2621 cluster IO buffer headers
+AppleARMPE::start: Welcome to the NeXT generation.
+IOS7LAB IOSurfaceRoot primary CPU backing published
+IOS7LAB framebuffer discovery service registered: actual 640x960 rowbytes=2560 depth=32; surfaces pending
+IOS7LAB native HID event service ready: physical PL050, usage13/4, queue4096
+êÓT÷¸˙˛ˇˇÍ
+Backtrace 0x8062d187 0x8062ef6b 0x8060414d 0x80577d8f 0x8057768d 0x80578cf7 0x805788a5
+         can't perform kext scan: no kext summaryêÓT÷¸˙˛ˇˇÍ
+Backtrace 0x8062d195 0x8062ef6b 0x8060414d 0x80577d8f 0x8057768d 0x80578cf7 0x805788a5
+         can't perform kext scan: no kext summary[ios7lab-sd] PL181 sectors=8388608 sector-bytes=512 readonly=0
+galaxys amfi: AppleMobileFileIntegrity entitlement service published
+panic(cpu 0 caller 0x8012c8b9): "Attempting to use a recovery routine on a kernel map thread"@/work/src/xnu/osfmk/arm/trap.c:594
+Debugger called: <panic>
+Debugger called: <panic>
+Backtrace (CPU 0), Frame : Return Address
+0xd06f35dc : 0x80035125 mach_kernel : _panic + 0x125
+0xd06f360c : 0x8012c8b9 mach_kernel : _sleh_abort + 0x8c1
+0xd06f3a14 : 0x80134a34 mach_kernel : data_abort_crash_in_kernel + 0x50
+0xd06f3aa4 : 0x8056967b mach_kernel : __ZN15IORegistryEntry11setPropertyEPKcP8OSObject + 0x43
+0xd06f3ad8 : 0x8060c941 mach_kernel : __Z22galaxys_register_stubsP9IOService + 0x95
+0xd06f3b30 : 0x8060c875 mach_kernel : __Z21galaxys_register_amfiP9IOService + 0x115
+0xd06f3b70 : 0x80604159 mach_kernel : __ZN10AppleARMPE5startEP9IOService + 0x135
+0xd06f3bd8 : 0x80577d8f mach_kernel : __ZN9IOService14startCandidateEPS_ + 0x8b
+0xd06f3c58 : 0x8057768d mach_kernel : __ZN9IOService15probeCandidatesEP12OSOrderedSet + 0x999
+0xd06f3e8c : 0x80578cf7 mach_kernel : __ZN9IOService14doServiceMatchEm + 0x257
+0xd06f3f28 : 0x805788a5 mach_kernel : __ZN15_IOConfigThread4mainEPvi + 0x169
+0xd06f3fb4 : 0x8012facc mach_kernel : _Call_continuation + 0x1c
+         can't perform kext scan: no kext summary
+BSD process name corresponding to current thread: Unknown
+Boot args: rd=disk0s2 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 debug=0x8 serial=3 -v
+
+Mac OS version:
+Not yet set
+
+Kernel version:
+Darwin Kernel Version 13.0.0: Sun Dec 20 22:11:25 UTC 2026; root:xnu/BUILD/obj//DEBUG_ARM_ARMPBA8
+Kernel UUID: 7962F1EE-06EE-31E1-B820-0DDF91209C74
+System model name: iPhone3,1
+
+System uptime in nanoseconds: 101418000
+Using serial KDP.
+Using serial KDP.
+
+Waiting for remote debugger connection.
+
+Waiting for remote debugger connection.
+
+Please go to http://github.com/winocm/xnu to report this panic.
+
+Please go to http://github.com/winocm/xnu to report this panic.

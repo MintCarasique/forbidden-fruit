@@ -1,0 +1,84 @@
+From: galaxys
+Subject: [PATCH] galaxys: dump objc state on a user pc=0 crash (accountsd)
+
+accountsd crashes at pc 0 0.3 s after every start (36 times in phone log 0059, also in QEMU): CoreData
+sends +_PFMOClassFactoryData to a class and objc_msgSend jumps to a NULL IMP. In the shared cache the
+method is in a static CoreData method list with a nonzero IMP. To see where the NULL comes from, on a
+prefetch abort at pc 0 (at most 3 times per boot, boot-arg galaxys_peek=0 disables) print the receiver,
+its isa, the isa method cache entries for the selector in r1, the class_rw data, the shared region slide
+range and the words of the CoreData method list around +_PFMOClassFactoryData. Read with copyin only.
+---
+--- a/osfmk/arm/trap.c
++++ b/osfmk/arm/trap.c
+@@ -269,6 +269,63 @@
+ }
+ #endif
+ /* IOS7LEO_INSTALLD_WITNESS_END */
++
++
++/* galaxys (0063): objc state at a user pc=0 crash (accountsd), read with copyin only. */
++#include <vm/vm_shared_region.h>
++static int galaxys_peek_left = -1;
++static uint32_t galaxys_peek_word(uint32_t a)
++{
++    uint32_t v = 0;
++    if (a == 0 || copyin((user_addr_t)a, &v, sizeof(v)) != 0) return 0;
++    return v;
++}
++static void galaxys_peek_words(const char *tag, uint32_t a, int n)
++{
++    uint32_t w[12];
++    int i;
++    if (n > 12) n = 12;
++    if (a == 0 || copyin((user_addr_t)a, w, n * sizeof(uint32_t)) != 0) {
++        printf("galaxys peek %s %08x: unreadable\n", tag, a);
++        return;
++    }
++    printf("galaxys peek %s %08x:", tag, a);
++    for (i = 0; i < n; i++) printf(" %08x", w[i]);
++    printf("\n");
++}
++static void galaxys_crash_peek(abort_information_context_t *ctx)
++{
++    uint32_t cls, isa, cache, mask, data, sel, i;
++    boolean_t istate;
++    if (galaxys_peek_left < 0) {
++        int on = 1;
++        PE_parse_boot_argn("galaxys_peek", &on, sizeof(on));
++        galaxys_peek_left = on ? 3 : 0;
++    }
++    if (galaxys_peek_left == 0 || ctx->pc != 0) return;
++    galaxys_peek_left--;
++    istate = ml_set_interrupts_enabled(TRUE);
++    cls = ctx->r[0]; sel = ctx->r[1];
++    printf("galaxys peek: slide %08x range %08llx-%08llx sel %08x r9 %08x\n", slide_info.slide,
++           (unsigned long long)slide_info.start, (unsigned long long)slide_info.end, sel, ctx->r[9]);
++    galaxys_peek_words("recv", cls, 8);
++    isa = galaxys_peek_word(cls);
++    galaxys_peek_words("isa", isa, 8);
++    cache = galaxys_peek_word(isa + 8);
++    mask = galaxys_peek_word(cache);
++    galaxys_peek_words("cache", cache, 4);
++    for (i = 0; i <= mask && i < 64; i++) {
++        uint32_t e = galaxys_peek_word(cache + 8 + 4 * i);
++        if (e && galaxys_peek_word(e) == sel) galaxys_peek_words("hit", e, 3);
++    }
++    data = galaxys_peek_word(isa + 16);
++    galaxys_peek_words("rw", data, 8);
++    galaxys_peek_words("ro", galaxys_peek_word(data + 8), 10);
++    galaxys_peek_words("mlist", galaxys_peek_word(data + 12), 8);
++    galaxys_peek_words("cdlist", 0x393fa0a8 + slide_info.slide, 12);
++    galaxys_peek_words("super", galaxys_peek_word(isa + 4), 6);
++    ml_set_interrupts_enabled(istate);
++}
+ 
+ #if BOARD_CONFIG_QSD8250_LEO
+ #include "ios7leo_data_abort037.h"
+@@ -634,6 +691,7 @@
+                            arm_ctx->lr, arm_ctx->pc, arm_ctx->cpsr);
+                     printf("dyld_all_image_info_addr: 0x%08x   dyld_all_image_info_size: 0x%08x\n",
+                             thread->task->all_image_info_addr, thread->task->all_image_info_size);
++                    galaxys_crash_peek(arm_ctx); /* 0063 */
+ 
+                 } else {
+                     /*

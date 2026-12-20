@@ -917,3 +917,10 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   статус-бар «Searching…» и значок батареи. Фото: `docs/hw/logs/phone-ios6-0047-setup-screen.jpg`.
 - Видимые дефекты: полоса ползунка залита голубым, нет надписи «slide to set up» (текст/текстура
   трека), индикатор батареи красный. Касание не проверялось. Лог — ждём от владельца.
+- Лог телефона (`docs/hw/logs/phone-ios6-0047-setup.log`, ядро от 20.12 13:31, бутер `19aa05b5…`):
+  первый Setup убит сторожевым таймером backboardd (`purplebuddy failed to launch in time`,
+  `galaxys sigkill … backboardd -> Setup`), второй запуск успел — его и видно на фото. MobileMail
+  в фоне тоже убит таймером. accountsd по-прежнему падает (pc=0, вызов из CoreData) каждые ~10 с.
+- Тачскрина нет: для galaxys нет HID-драйвера (MXT224 на I²C2 — задача M9.1). Батарея красная:
+  нет `IOPMPowerSource` / gas gauge (`could not find IOPMPowerSource`, `Unable to look up battery
+  voltage`) — M9.4. Следующий шаг: драйвер тача MXT224 (M9.1).

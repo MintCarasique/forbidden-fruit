@@ -888,3 +888,8 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   securityd открывают и закрывают файлы; **SpringBoard закончил старт и запустил
   `/Applications/Setup.app/Setup`**. Остаются: mDNSResponder (код 71, нет sandbox-политик) и tccd
   (SIGABRT) в перезапусках. Телефонный бутер собран: `5741f5fa…`, на телефоне не запускался.
+- **Запущено в QEMU** (`docs/logs/qemu-ios6-setup-watchdog.log`): Setup.app запускается, но
+  backboardd: `com.apple.purplebuddy failed to launch in time` → crash report → Setup убит SIGKILL;
+  экран через 1 и 2 мин после запуска Setup чёрный. В эмуляции запуск приложения не укладывается в
+  сторожевой таймер backboardd; на телефоне (нативный A8) может уложиться — нужен прогон на телефоне.
+  Фон: mDNSResponder (71) и tccd (SIGABRT) перезапускаются каждые ~10 с.

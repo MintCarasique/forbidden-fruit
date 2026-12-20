@@ -969,3 +969,13 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   закрывал консоль, и во время миграции экран был просто чёрным. **Собрано**: бутер `c1c5a51c…`,
   на телефоне не запускалось.
 - Владелец: через 20 мин после загрузки нового образа экран всё ещё чёрный, квадрат-пульс мигает.
+- **Запущено на телефоне** (бутер `34fd11ba…`, ~18 мин, `docs/hw/logs/phone-ios6-0049-migration.log`):
+  DataMigrator (pid 94) стартовал, AddressBook дал оценку 0 с, затем `MobileGestalt: giving up waiting
+  for match` ×2 и `Unable to get AppleDiagnosticDataAccess service`. Дальше от него ничего: ни
+  `Data migration complete`, ни выхода. Пересылка ASL в лог обрывается на ~2-й минуте. accountsd
+  постоянно падает (pc=0); его мигратор DataMigrator «выбросил» (нет зависимого мигратора).
+  SpringBoard без конца миграции Setup не запускает. В `com.apple.DataMigration.plist` QEMU только
+  `Reason`. `LastSystemVersion` (строка в DataMigration.framework), похоже, пишется по окончании.
+- `build-booter-sdcard.sh`: `GALAXYS_EXTRA_BOOTARGS` дописывается к аргументам. Диагностический бутер
+  с `galaxys_sample=120 galaxys_sample_name=DataMigrator` (стеки потоков DataMigrator раз в 2 мин),
+  ядро то же (0050): **собрано**, `b562fde4…`.

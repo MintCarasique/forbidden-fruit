@@ -4,7 +4,7 @@
 set -e
 R=$(cd "$(dirname "$0")/.." && pwd)
 cd "$R"
-BOOTARGS="rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb" \
+BOOTARGS="rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb${GALAXYS_EXTRA_BOOTARGS:+ $GALAXYS_EXTRA_BOOTARGS}" \
   bash tools/build-booter.sh 2>&1 | tail -2
 D="$R/local/flash/sdcard-ios6"
 mkdir -p "$D/card/galaxys"

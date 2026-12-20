@@ -492,7 +492,7 @@ and registered from AppleARMPE::start for BOARD_CONFIG_S5PV210_GALAXYS.
 +#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,111 @@
 +/*
 + * Galaxy S (M6 stage B): adapter that lets IOS7LabDisplay.cpp (the QEMU lab IOMobileFramebuffer /
 + * IOSurface service) run on the phone. Included by IOS7LabDisplay.cpp (patch 0012) right after its
@@ -507,11 +507,11 @@ and registered from AppleARMPE::start for BOARD_CONFIG_S5PV210_GALAXYS.
 + */
 +#ifndef GALAXYS_LAB_DISPLAY_H
 +#define GALAXYS_LAB_DISPLAY_H
-+#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
-+#include <IOKit/IOBufferMemoryDescriptor.h>
 +#include <libkern/c++/OSUnserialize.h>
 +#include <libkern/c++/OSDictionary.h>
 +#include <libkern/c++/OSNumber.h>
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#include <IOKit/IOBufferMemoryDescriptor.h>
 +
 +extern "C" {
 +extern PE_state_t gGalaxySLabPE;
@@ -549,6 +549,12 @@ and registered from AppleARMPE::start for BOARD_CONFIG_S5PV210_GALAXYS.
 +          (unsigned) physical, size);
 +    return true;
 +}
++#else
++#define IOS7LAB_FB_OUTSIDE(p, b) ((p) < 0x70000000ULL || (p) + (b) > 0x90000000ULL)
++#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
++
++/* Shared with the QEMU lab kernel (BOARD_CONFIG_ARMPBA8 is set for both, D-010), so iOS 6
++ * surface requests are handled the same way there. */
 +/* IOSurface create (selector 0) with an arbitrary property dictionary. The lab accepts only the
 + * byte-exact iOS 7 request; iOS 6 sends its own XML. Decode the geometry keys; the caller still
 + * validates them with ios7lab_surface_geometry(). The first requests are logged verbatim. */
@@ -597,7 +603,4 @@ and registered from AppleARMPE::start for BOARD_CONFIG_S5PV210_GALAXYS.
 +    if (object) object->release();
 +    return ok;
 +}
-+#else
-+#define IOS7LAB_FB_OUTSIDE(p, b) ((p) < 0x70000000ULL || (p) + (b) > 0x90000000ULL)
-+#endif
-+#endif
++#endif /* GALAXYS_LAB_DISPLAY_H */

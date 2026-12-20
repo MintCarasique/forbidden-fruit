@@ -272,3 +272,25 @@ backboardd в QEMU. Пул в обычной памяти: память вне X
 **Почему:** все три — места, где ядро xnu-hd2 расходится с поведением iOS-ядра, проявившиеся только
 на телефоне (реальная нехватка памяти, реальные сбои процессов) или по отсутствию драйверов iPhone.
 Все правки только под `BOARD_CONFIG_S5PV210_GALAXYS`; лабораторное ядро QEMU не меняется.
+
+## D-017 · 2026-12-20 · правки для userland iOS 6 — общие для телефона и QEMU; минимальный AMFI
+
+**Решение.**
+1. Патчи, которые чинят поведение iOS 6 userland (0012: разбор XML createOffscreen и
+   `SystemPowerProfileOverrideDict`; 0016–0021, 0024), включены под `BOARD_CONFIG_ARMPBA8`, т. е.
+   и в лабораторном ядре QEMU, и на телефоне (ядро телефона определяет `BOARD_CONFIG_ARMPBA8`
+   по D-010). Аппаратный код телефона остаётся под `BOARD_CONFIG_S5PV210_GALAXYS`. Пункт D-016
+   «лабораторное ядро не меняется» этим отменён: сбой SpringBoard надо воспроизводить в QEMU
+   тем же ядром, иначе отладка идёт только через прогоны на телефоне.
+2. Лабораторный DeviceTree (RealView) представляется как N90AP/iPhone3,1 (корневой
+   `compatible`/`model`/`target-type`, как в `booter/devicetree/galaxys.dtsi`); `LAB_N90AP=0`
+   возвращает исходный вид.
+3. В ядро добавлен минимальный сервис `AppleMobileFileIntegrity` (патч 0025,
+   `work/galaxys/GalaxySAMFI.cpp`): только выдача entitlements процесса из уже загруженной
+   ядром подписи (selector 0 — pid, selector 1 — audit token), без проверки подписи и без
+   политики. iOS 6 Security.framework читает entitlements только так (не через csops); без
+   сервиса backboardd отказывает SpringBoard в check-in (`com.apple.backboard.client`), и
+   launchd останавливает SpringBoard.
+
+**Почему:** причина остановки SpringBoard найдена в QEMU по syslog (JOURNAL 2026-12-20). Настоящий
+AMFI — закрытый kext Apple; повторяем только видимый userland интерфейс.

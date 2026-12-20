@@ -9,7 +9,7 @@ Diagnostics for syslogd walking past the end of the launchd log buffer (phone on
           * overwrite it, otherwise do a virtual copy out.
           */
          kern_return_t kr;
-+#if BOARD_CONFIG_S5PV210_GALAXYS
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
 +        int galaxys_copy_type = copy->type;
 +        unsigned long long galaxys_copy_size = (unsigned long long) copy->size;
 +#endif
@@ -19,7 +19,7 @@ Diagnostics for syslogd walking past the end of the launchd log buffer (phone on
          } else {
              kr = vm_map_copyout(map, &rcv_addr, copy);
          }	
-+#if BOARD_CONFIG_S5PV210_GALAXYS
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
 +        /* galaxys: syslogd crashes walking launchd's log buffer (an OOL region) past its end.
 +         * Record big OOL receives and every OOL receive by syslogd. */
 +        {

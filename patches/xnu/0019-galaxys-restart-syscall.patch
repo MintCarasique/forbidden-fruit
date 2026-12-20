@@ -10,7 +10,7 @@ seen in mediaserverd on the phone. Step pc back over svc so the call is re-issue
          state->cpsr |= (1 << 29);  /* C-bit IIRC, turn this into a Define */
  
      if (error == ERESTART) {
-+#if BOARD_CONFIG_S5PV210_GALAXYS
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
 +        /* galaxys: restart the call (e.g. interrupted by a signal with SA_RESTART): step pc
 +         * back over "svc" (2 bytes in Thumb, 4 in ARM); r0-r3/r12 still hold the arguments. */
 +        state->cpsr &= ~(1 << 29);
@@ -25,7 +25,7 @@ seen in mediaserverd on the phone. Step pc back over svc so the call is re-issue
      AUDIT_SYSCALL_EXIT(code, proc, uthread, error);
  
      if (error == ERESTART) {
-+#if BOARD_CONFIG_S5PV210_GALAXYS
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
 +        /* galaxys: restart the call (e.g. interrupted by a signal with SA_RESTART): step pc
 +         * back over "svc" (2 bytes in Thumb, 4 in ARM); r0-r3/r12 still hold the arguments. */
 +        state->cpsr &= ~(1 << 29);

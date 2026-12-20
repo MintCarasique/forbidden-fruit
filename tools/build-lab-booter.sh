@@ -13,6 +13,15 @@ for r in dtc-AppleDeviceTree DeviceTrees GenericBooter; do
   git -C "$WORK/src/darwin-on-arm__$r" archive --format=tar --prefix="$r/" HEAD | tar -xf - -C "$LAB"
 done
 cp "$KERN" "$LAB/mach_kernel"; cp "$RAMDISK" "$LAB/ramdisk.dmg"
+# iOS 6 userland (libMobileGestalt, lockdownd) identifies the device by the DT root: present the
+# iPhone 4 (N90AP) the rootfs is built for, as on the phone (booter/devicetree/galaxys.dtsi).
+# AppleARMPE matches "AppleARM", which stays. LAB_N90AP=0 keeps the original RealView identity.
+if [ "${LAB_N90AP:-1}" = 1 ]; then
+  sed -i -e 's|compatible = "arm,realview-pb-a8", "AppleARM";|compatible = "N90AP", "iPhone3,1", "AppleARM", "arm,realview-pb-a8";|' \
+         -e 's|model = "ARM RealView Platform Baseboard for Cortex-A8";|model = "iPhone3,1";\n    target-type = "N90";|' \
+         "$LAB/DeviceTrees/ARM/RealView-PB-A8/devicetree.dtsi"
+  grep -q '"N90AP"' "$LAB/DeviceTrees/ARM/RealView-PB-A8/devicetree.dtsi"
+fi
 docker run --rm -v "$LAB":/lab -w /lab -e PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/Developer/usr/bin \
   galaxys-darwin-toolchain bash -euo pipefail -c '
   # cc в PATH образа — кросс-компилятор Darwin; хостовые утилиты собираем gcc

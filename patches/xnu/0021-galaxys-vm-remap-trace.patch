@@ -9,7 +9,7 @@ Diagnostics for execution from rw pages in mediaserverd/backboardd (phone only).
          *address += data_offset;
      }
  #endif
-+#if BOARD_CONFIG_S5PV210_GALAXYS
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
 +	/* galaxys: mediaserverd/backboardd execute from page-aligned rw pages (likely ObjC block
 +	 * trampolines made with vm_remap of a text page). Record user remaps. */
 +	if (result == KERN_SUCCESS && target_map != kernel_map) {

@@ -2,7 +2,7 @@ From: galaxys port
 Subject: [PATCH] galaxys: accept the iOS 6 SwapEnd payload
 
 iOS 6 IOMobileFramebufferSwapEnd submits 0xd8 bytes (transaction, layer surface IDs);
-show layer 0 and always end the transaction (phone only).
+show layer 0 and always end the transaction (phone and QEMU lab).
 ---
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
@@ -10,7 +10,7 @@ show layer 0 and always end the transaction (phone only).
                args->scalarOutputCount, args->structureOutputSize);
      if (args->structureInputDescriptor || args->structureOutputDescriptor)
          return kIOReturnUnsupported;
-+#if BOARD_CONFIG_S5PV210_GALAXYS
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
 +    /*
 +     * iOS 6.1.3 (10B329) IOMobileFramebufferSwapEnd: IOConnectCallStructMethod(conn, 5,
 +     * handle + 0x10, 0xd8). From the 10B329 IOMobileFramebuffer code: word 0 = transaction

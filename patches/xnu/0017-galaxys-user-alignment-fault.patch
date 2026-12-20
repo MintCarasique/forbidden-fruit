@@ -11,7 +11,7 @@ Applies after 0007, 0010 and 0016 (same file).
       * We do not want anything entering sleh_abort recursively.
       */
      if (__abort_count != 0) {
-+#if BOARD_CONFIG_S5PV210_GALAXYS
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
 +        /* Debugger() executes "bkpt" while a fatal abort is being reported; with no remote
 +         * debugger that debug event re-entered here forever and scrolled the first report
 +         * off the screen. Step over it so the report stays and the system halts. */
@@ -27,7 +27,7 @@ Applies after 0007, 0010 and 0016 (same file).
       * Panic if it's an alignment fault?
       */
      if ((ifsr == 1) || (dfsr == 1)) {
-+#if BOARD_CONFIG_S5PV210_GALAXYS
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
 +        /* A user-mode alignment fault (e.g. ldrd through a bad pointer) is the process's
 +         * problem: deliver EXC_BAD_ACCESS/EXC_ARM_DA_ALIGN like iOS does instead of panicking. */
 +        if ((arm_ctx->cpsr & 0x1FU) == 0x10U && thread && thread->task && thread->task->bsd_info) {

@@ -914,9 +914,9 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 
 ## 2026-12-20 — **Запущено на телефоне: первый экран iOS 6 (Setup.app)**
 - Бутер `19aa05b5…` (0044–0047). На экране телефона — Setup.app: «iPhone», ползунок разблокировки,
-  статус-бар «Searching…» и значок батареи. Фото: `docs/hw/logs/phone-ios6-0047-setup-screen.jpg`.
+  статус-бар «Searching…»; моргающий квадрат справа вверху — индикатор тиков ядра (D-007), не iOS. Фото: `docs/hw/logs/phone-ios6-0047-setup-screen.jpg`.
 - Видимые дефекты: полоса ползунка залита голубым, нет надписи «slide to set up» (текст/текстура
-  трека), индикатор батареи красный. Касание не проверялось. Лог — ждём от владельца.
+  трека), Касание не проверялось. Лог — ждём от владельца.
 - Лог телефона (`docs/hw/logs/phone-ios6-0047-setup.log`, ядро от 20.12 13:31, бутер `19aa05b5…`):
   первый Setup убит сторожевым таймером backboardd (`purplebuddy failed to launch in time`,
   `galaxys sigkill … backboardd -> Setup`), второй запуск успел — его и видно на фото. MobileMail
@@ -924,3 +924,10 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 - Тачскрина нет: для galaxys нет HID-драйвера (MXT224 на I²C2 — задача M9.1). Батарея красная:
   нет `IOPMPowerSource` / gas gauge (`could not find IOPMPowerSource`, `Unable to look up battery
   voltage`) — M9.4. Следующий шаг: драйвер тача MXT224 (M9.1).
+- M9.1, патч 0048 (D-025): драйвер тача `GalaxySTouch.cpp` — опрос I²C2 (0xE1A00000, GPD1-4/5),
+  mXT224 @0x4a, TOUCH_EN GPJ1-3, CHG GPJ0-5; таблица объектов, T7 (если deep sleep — free run),
+  T9 (включение, диапазоны), сообщения T5 раз в 10 мс при CHG=0. Одно касание → `IOHIDEventService`
+  с очередью IOHIDLib в формате iOS 6 (сверено с `_queueEventSourceCallback` IOHIDLib и
+  `_IOHIDEventCreateWithData` IOKit 6.1.3: заголовок 16 байт, база события 24 байта с timestamp;
+  QEMU-драйвер пишет формат iOS 7). **Собрано** (телефон `1a8cea68…`, лаб тоже собирается);
+  на телефоне не запускалось. В логе: `[galaxys-touch]`.

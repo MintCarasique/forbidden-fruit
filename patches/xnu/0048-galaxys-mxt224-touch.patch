@@ -1,0 +1,628 @@
+From: galaxys
+Subject: [PATCH] galaxys: mXT224 touchscreen as iOS 6 HID event service (M9.1, D-025)
+
+New GalaxySTouch.cpp, included from IOS7LabHIDTouch.cpp for the Galaxy S build and registered
+from AppleARMPE: polled S5PV210 I2C2 master, mXT224 object table / T5 / T7 / T9, single touch,
+iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
+---
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -0,0 +1,591 @@
++/*
++ * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
++ *
++ * Included at the end of IOS7LabHIDTouch.cpp for BOARD_CONFIG_S5PV210_GALAXYS (patch 0048), so it is
++ * built without a new files.arm entry. Hardware (references/linux-s5pv210/s5pv210-aries.dtsi):
++ *   - I2C2 at 0xE1A00000 (Samsung s3c2440-i2c), pins GPD1-4/5 function 2, chip address 0x4a;
++ *   - CHG (message pending, active low) on GPJ0-5, TOUCH_EN / nRESET on GPJ1-3 (high = run);
++ *   - polled: no controller IRQ (VIC stays masked), a 10 ms work-loop timer reads T5 messages while
++ *     CHG is low, and every 500 ms regardless.
++ * Protocol: Linux drivers/input/touchscreen/atmel_mxt_ts.c (information block, object table, T5
++ * message processor, T7 power, T9 multitouch). Only the first T9 contact is reported (single touch).
++ *
++ * iOS side: the same IOHIDEventService + IOHIDLib queue protocol as IOS7LabHIDTouch.cpp, with the
++ * iOS 6 event layout (checked against iOS 6.1.3 IOHIDLib _queueEventSourceCallback and
++ * IOKit _IOHIDEventCreateWithData): a 16-byte header {timestamp, options, eventCount} and events
++ * with a 24-byte base {size, type, timestamp, options, depth}. iOS draws 640x960 scaled 3/4 into
++ * the 480x800 panel at y 40..759 (pe_s5pv210_galaxys.c), so panel coordinates are mapped back.
++ * Boot-arg galaxys_touch=0 disables the driver.
++ */
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#include <IOKit/IOService.h>
++#include <IOKit/IOUserClient.h>
++#include <IOKit/IOLib.h>
++#include <IOKit/IOMemoryDescriptor.h>
++#ifdef enqueue
++#undef enqueue
++#endif
++#include <IOKit/IOSharedDataQueue.h>
++#include <IOKit/IODataQueueShared.h>
++#include <IOKit/IOWorkLoop.h>
++#include <IOKit/IOTimerEventSource.h>
++#include <libkern/c++/OSArray.h>
++#include <libkern/c++/OSNumber.h>
++#include <libkern/c++/OSString.h>
++extern "C" {
++#include <pexpert/pexpert.h>
++#include <mach/mach_time.h>
++extern int proc_selfpid(void);
++}
++
++#define GTS_I2C_BASE        0xE1A00000U
++#define GTS_GPIO_BASE       0xE0200000U
++#define GTS_CLOCK_BASE      0xE0100000U
++#define IICCON              0x00            /* 7 ack, 6 clk src (0 = PCLK/16), 5 irq en, 4 pending */
++#define IICSTAT             0x04            /* 7:6 mode, 5 busy/start, 4 output en, 0 last bit NACK */
++#define IICADD              0x08
++#define IICDS               0x0C
++#define IICCON_ACK          0x80U
++#define IICCON_IRQEN        0x20U
++#define IICCON_PEND         0x10U
++#define IICCON_SETUP        (IICCON_ACK | IICCON_IRQEN | 0x0FU)  /* 66.7 MHz / 16 / 16 = 260 kHz */
++#define IICSTAT_MR          0x80U
++#define IICSTAT_MT          0xC0U
++#define IICSTAT_START       0x20U
++#define IICSTAT_TXRX        0x10U
++#define IICSTAT_NACK        0x01U
++#define GPD1                0x0C0           /* bank: CON +0, DAT +4, PUD +8 */
++#define GPJ0                0x240
++#define GPJ1                0x260
++#define CLK_GATE_IP3        0x46C           /* I2C2 clock gate: bit 9 */
++#define MXT_ADDR            0x4A
++
++/* mXT object types */
++#define MXT_T5_MESSAGE      5
++#define MXT_T6_COMMAND      6
++#define MXT_T7_POWER        7
++#define MXT_T9_TOUCH        9
++#define T9_DETECT           0x80U
++#define T9_PRESS            0x40U
++#define T9_RELEASE          0x20U
++
++/* iOS 6 IOHIDEvent wire format (see header). */
++struct __attribute__((packed)) GalaxySHIDHeader {
++    uint64_t timeStamp;
++    uint32_t options, eventCount;
++};
++struct __attribute__((packed)) GalaxySDigitizer {
++    uint32_t size, type;
++    uint64_t timeStamp;
++    uint32_t options;
++    uint8_t depth, reserved[3];
++    int32_t x, y, z;
++    uint32_t index, transducerType, identity, eventMask, childEventMask, buttons;
++    int32_t pressure, auxiliaryPressure, twist;
++    uint32_t orientationType;
++    int32_t quality, density, irregularity, majorRadius, minorRadius;
++};
++struct __attribute__((packed)) GalaxySHIDPacket {
++    GalaxySHIDHeader header;
++    GalaxySDigitizer hand, finger;
++};
++typedef char GalaxySHIDHeaderMustBe16[sizeof(GalaxySHIDHeader) == 16 ? 1 : -1];
++typedef char GalaxySDigitizerMustBe96[sizeof(GalaxySDigitizer) == 96 ? 1 : -1];
++typedef char GalaxySDepthOffset[__builtin_offsetof(GalaxySDigitizer, depth) == 20 ? 1 : -1];
++
++class GalaxySHIDQueue : public IOSharedDataQueue {
++    OSDeclareDefaultStructors(GalaxySHIDQueue)
++public:
++    bool sane(void) const {
++        return dataQueue && dataQueue->queueSize == 4096 && dataQueue->head <= 4096 &&
++               dataQueue->tail <= 4096 && !(dataQueue->head & 3) && !(dataQueue->tail & 3);
++    }
++};
++class GalaxySHIDTouchClient;
++class IOHIDEventService : public IOService {
++    OSDeclareDefaultStructors(IOHIDEventService)
++    IOMemoryDescriptor *i2cMem, *gpioMem, *clockMem, *queueMemory;
++    IOMemoryMap *i2cMap, *gpioMap, *clockMap;
++    volatile uint32_t *i2c, *gpio, *clock;
++    IOLock *lock;
++    IOWorkLoop *loop;
++    IOTimerEventSource *timer;
++    GalaxySHIDQueue *queue;
++    GalaxySHIDTouchClient *consumer;
++    GalaxySHIDPacket lastPacket;
++    bool opened, lastValid, down, chipReady;
++    uint16_t t5Addr, t6Addr, t7Addr, t9Addr;
++    uint8_t t5Size, t9RidMin, t9RidMax;
++    uint16_t xMax, yMax;
++    unsigned ticks, logs, emitted, queueErrors, i2cErrors;
++    uint32_t lastX, lastY;
++    bool waitPending(void);
++    bool waitIdle(void);
++    void clearPending(void) { i2c[IICCON / 4] = i2c[IICCON / 4] & ~IICCON_PEND; }
++    bool transfer(uint16_t reg, const uint8_t *out, unsigned outLen, uint8_t *in, unsigned inLen);
++    bool readReg(uint16_t reg, uint8_t *in, unsigned n) { return transfer(reg, 0, 0, in, n); }
++    bool writeReg(uint16_t reg, const uint8_t *out, unsigned n) { return transfer(reg, out, n, 0, 0); }
++    bool chg(void) const { return !(gpio[(GPJ0 + 4) / 4] & (1U << 5)); }
++    void setupPins(void);
++    bool probeChip(void);
++    void handleMessage(const uint8_t *msg);
++    void emit(uint32_t panelX, uint32_t panelY, bool isDown);
++    static void tick(OSObject *owner, IOTimerEventSource *source);
++    void poll(void);
++public:
++    virtual bool init(OSDictionary *dictionary = 0);
++    virtual bool start(IOService *provider);
++    virtual void free(void);
++    virtual IOReturn newUserClient(task_t task, void *security, UInt32 type, OSDictionary *properties,
++                                   IOUserClient **handler);
++    bool claim(GalaxySHIDTouchClient *client);
++    void unclaim(GalaxySHIDTouchClient *client);
++    IOReturn method(uint32_t selector, IOExternalMethodArguments *args);
++    IOReturn setPort(mach_port_t port, UInt32 type);
++    IOReturn mapQueue(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory);
++};
++class GalaxySHIDTouchClient : public IOUserClient {
++    OSDeclareDefaultStructors(GalaxySHIDTouchClient)
++    IOHIDEventService *service;
++    mach_port_t notification;
++public:
++    virtual bool initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties);
++    virtual bool start(IOService *provider);
++    virtual void free(void);
++    virtual IOReturn clientClose(void);
++    virtual IOService *getService(void) { return service; }
++    virtual IOReturn registerNotificationPort(mach_port_t port, UInt32 type, UInt32 refCon);
++    virtual IOReturn clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory);
++    virtual IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++                                    IOExternalMethodDispatch *, OSObject *, void *);
++};
++OSDefineMetaClassAndStructors(GalaxySHIDQueue, IOSharedDataQueue)
++OSDefineMetaClassAndStructors(IOHIDEventService, IOService)
++OSDefineMetaClassAndStructors(GalaxySHIDTouchClient, IOUserClient)
++
++static volatile uint32_t *gts_map(uint32_t phys, IOMemoryDescriptor **mem, IOMemoryMap **map)
++{
++    *mem = IOMemoryDescriptor::withPhysicalAddress(phys, 4096, kIODirectionInOut);
++    *map = *mem ? (*mem)->map(kIOMapInhibitCache) : 0;
++    return *map ? (volatile uint32_t *) (*map)->getVirtualAddress() : 0;
++}
++
++bool IOHIDEventService::init(OSDictionary *dictionary)
++{
++    if (!IOService::init(dictionary)) return false;
++    i2cMem = gpioMem = clockMem = queueMemory = 0; i2cMap = gpioMap = clockMap = 0;
++    i2c = gpio = clock = 0; lock = 0; loop = 0; timer = 0; queue = 0; consumer = 0;
++    opened = lastValid = down = chipReady = false;
++    t5Addr = t6Addr = t7Addr = t9Addr = 0; t5Size = t9RidMin = t9RidMax = 0; xMax = yMax = 1023;
++    ticks = logs = emitted = queueErrors = i2cErrors = 0; lastX = lastY = 0;
++    bzero(&lastPacket, sizeof(lastPacket));
++    return true;
++}
++
++/* ------------------------------------------------------------------ I2C2 (polled master) */
++bool IOHIDEventService::waitPending(void)
++{
++    for (unsigned i = 0; i < 4000; ++i) {
++        if (i2c[IICCON / 4] & IICCON_PEND) return true;
++        IODelay(2);
++    }
++    return false;
++}
++
++bool IOHIDEventService::waitIdle(void)
++{
++    for (unsigned i = 0; i < 4000; ++i) {
++        if (!(i2c[IICSTAT / 4] & IICSTAT_START)) return true;
++        IODelay(2);
++    }
++    return false;
++}
++
++/*
++ * Write the 16-bit register address (little endian, as mXT expects) and outLen bytes; then, if
++ * inLen, a repeated START and read inLen bytes. Sequence of U-Boot's s3c24x0 i2c_transfer.
++ */
++bool IOHIDEventService::transfer(uint16_t reg, const uint8_t *out, unsigned outLen, uint8_t *in, unsigned inLen)
++{
++    bool ok = false;
++    unsigned i;
++    if (!waitIdle()) { if (i2cErrors++ < 8) IOLog("[galaxys-touch] i2c busy stat %02x\n", i2c[IICSTAT / 4] & 0xFF); return false; }
++    i2c[IICCON / 4] = IICCON_SETUP;
++    i2c[IICSTAT / 4] = IICSTAT_MT | IICSTAT_TXRX;
++    i2c[IICDS / 4] = MXT_ADDR << 1;
++    IODelay(1);
++    i2c[IICSTAT / 4] = IICSTAT_MT | IICSTAT_TXRX | IICSTAT_START;
++    if (!waitPending() || (i2c[IICSTAT / 4] & IICSTAT_NACK)) goto stop_tx;
++    {
++        uint8_t hdr[2] = { (uint8_t) reg, (uint8_t) (reg >> 8) };
++        for (i = 0; i < 2 + outLen; ++i) {
++            i2c[IICDS / 4] = i < 2 ? hdr[i] : out[i - 2];
++            IODelay(1);
++            clearPending();
++            if (!waitPending() || (i2c[IICSTAT / 4] & IICSTAT_NACK)) goto stop_tx;
++        }
++    }
++    if (!inLen) { ok = true; goto stop_tx; }
++    i2c[IICCON / 4] = i2c[IICCON / 4] | IICCON_ACK;
++    i2c[IICDS / 4] = (MXT_ADDR << 1) | 1;
++    IODelay(1);
++    i2c[IICSTAT / 4] = IICSTAT_MR | IICSTAT_TXRX | IICSTAT_START;
++    clearPending();
++    if (!waitPending() || (i2c[IICSTAT / 4] & IICSTAT_NACK)) goto stop_rx;
++    for (i = 0; i < inLen; ++i) {
++        if (i == inLen - 1) i2c[IICCON / 4] = i2c[IICCON / 4] & ~IICCON_ACK;
++        clearPending();
++        if (!waitPending()) goto stop_rx;
++        in[i] = (uint8_t) i2c[IICDS / 4];
++    }
++    ok = true;
++stop_rx:
++    i2c[IICSTAT / 4] = IICSTAT_MR | IICSTAT_TXRX;
++    clearPending();
++    waitIdle();
++    if (!ok && i2cErrors++ < 8) IOLog("[galaxys-touch] i2c read %04x failed\n", reg);
++    return ok;
++stop_tx:
++    i2c[IICSTAT / 4] = IICSTAT_MT | IICSTAT_TXRX;
++    clearPending();
++    waitIdle();
++    if (!ok && i2cErrors++ < 8) IOLog("[galaxys-touch] i2c %s %04x failed (stat %02x)\n",
++                                      inLen ? "address" : "write", reg, i2c[IICSTAT / 4] & 0xFF);
++    return ok;
++}
++
++/* ------------------------------------------------------------------ mXT224 */
++void IOHIDEventService::setupPins(void)
++{
++    uint32_t con, dat;
++    IOLog("[galaxys-touch] before: GPD1CON %08x GPJ0CON %08x GPJ0DAT %02x GPJ1CON %08x GPJ1DAT %02x IP3 %08x\n",
++          gpio[GPD1 / 4], gpio[GPJ0 / 4], gpio[(GPJ0 + 4) / 4] & 0xFF, gpio[GPJ1 / 4],
++          gpio[(GPJ1 + 4) / 4] & 0xFF, clock[CLK_GATE_IP3 / 4]);
++    clock[CLK_GATE_IP3 / 4] = clock[CLK_GATE_IP3 / 4] | (1U << 9);
++    /* I2C2: GPD1-4 SDA, GPD1-5 SCL, function 2, no pull (external pull-ups). */
++    gpio[GPD1 / 4] = (gpio[GPD1 / 4] & ~0x00FF0000U) | 0x00220000U;
++    gpio[(GPD1 + 8) / 4] = gpio[(GPD1 + 8) / 4] & ~(0xFU << 8);
++    /* CHG: GPJ0-5 input, no pull. */
++    gpio[GPJ0 / 4] = gpio[GPJ0 / 4] & ~(0xFU << 20);
++    gpio[(GPJ0 + 8) / 4] = gpio[(GPJ0 + 8) / 4] & ~(3U << 10);
++    /* TOUCH_EN: GPJ1-3 output high; the chip needs ~100 ms after power-up. */
++    con = gpio[GPJ1 / 4]; dat = gpio[(GPJ1 + 4) / 4];
++    bool wasOn = ((con >> 12) & 0xF) == 1 && (dat & (1U << 3));
++    gpio[(GPJ1 + 4) / 4] = dat | (1U << 3);
++    gpio[GPJ1 / 4] = (con & ~(0xFU << 12)) | (1U << 12);
++    if (!wasOn) IOSleep(150);
++    IOLog("[galaxys-touch] TOUCH_EN %s, CHG %s\n", wasOn ? "was on" : "switched on", chg() ? "low" : "high");
++}
++
++bool IOHIDEventService::probeChip(void)
++{
++    uint8_t info[7], table[6 * 32];
++    unsigned attempt, i, rid = 1;
++    for (attempt = 0; attempt < 5; ++attempt) {
++        if (readReg(0, info, sizeof(info))) break;
++        IOSleep(50);
++    }
++    if (attempt == 5) { IOLog("[galaxys-touch] no mXT at 0x%02x on I2C2\n", MXT_ADDR); return false; }
++    IOLog("[galaxys-touch] mXT family %02x variant %02x version %u.%u build %02x matrix %ux%u objects %u\n",
++          info[0], info[1], info[2] >> 4, info[2] & 0xF, info[3], info[4], info[5], info[6]);
++    unsigned count = info[6] > 32 ? 32 : info[6];
++    if (!count || !readReg(7, table, 6 * count)) { IOLog("[galaxys-touch] object table read failed\n"); return false; }
++    for (i = 0; i < count; ++i) {
++        const uint8_t *o = table + 6 * i;
++        uint16_t start = o[1] | (o[2] << 8);
++        unsigned size = o[3] + 1, instances = o[4] + 1, ids = o[5] * instances;
++        IOLog("[galaxys-touch]   T%u at %04x size %u x%u report ids %u..%u\n", o[0], start, size, instances,
++              ids ? rid : 0, ids ? rid + ids - 1 : 0);
++        switch (o[0]) {
++        case MXT_T5_MESSAGE: t5Addr = start; t5Size = (uint8_t) (size > 10 ? 10 : size); break;
++        case MXT_T6_COMMAND: t6Addr = start; break;
++        case MXT_T7_POWER: t7Addr = start; break;
++        case MXT_T9_TOUCH: t9Addr = start; t9RidMin = (uint8_t) rid; t9RidMax = (uint8_t) (rid + ids - 1); break;
++        }
++        rid += ids;
++    }
++    if (!t5Addr || !t9Addr) { IOLog("[galaxys-touch] T5/T9 missing\n"); return false; }
++
++    uint8_t t9[24], t7[3];
++    if (readReg(t9Addr, t9, sizeof(t9))) {
++        uint16_t xr = t9[18] | (t9[19] << 8), yr = t9[20] | (t9[21] << 8);
++        if (xr) xMax = xr;
++        if (yr) yMax = yr;
++        IOLog("[galaxys-touch] T9 ctrl %02x orient %02x xrange %u yrange %u -> using %u x %u\n",
++              t9[0], t9[9], xr, yr, xMax, yMax);
++        if ((t9[0] & 0x83) != 0x83) {
++            uint8_t ctrl = t9[0] | 0x83;   /* ENABLE | RPTEN | SCANEN */
++            IOLog("[galaxys-touch] T9 ctrl -> %02x: %s\n", ctrl, writeReg(t9Addr, &ctrl, 1) ? "ok" : "failed");
++        }
++    }
++    if (t7Addr && readReg(t7Addr, t7, sizeof(t7))) {
++        IOLog("[galaxys-touch] T7 idle %u active %u timeout %u\n", t7[0], t7[1], t7[2]);
++        if (!t7[0] || !t7[1]) {
++            uint8_t run[2] = { 255, 255 };   /* deep sleep in NVM: free-run, as Linux does */
++            IOLog("[galaxys-touch] T7 -> free run: %s\n", writeReg(t7Addr, run, 2) ? "ok" : "failed");
++        }
++    }
++    uint8_t msg[10];
++    for (i = 0; i < 32; ++i) {
++        if (!readReg(t5Addr, msg, t5Size - 1) || msg[0] == 0xFF) break;
++    }
++    IOLog("[galaxys-touch] drained %u old messages, CHG %s\n", i, chg() ? "low" : "high");
++    return true;
++}
++
++void IOHIDEventService::handleMessage(const uint8_t *msg)
++{
++    uint8_t rid = msg[0], status = msg[1];
++    uint32_t x = (msg[2] << 4) | (msg[4] >> 4), y = (msg[3] << 4) | (msg[4] & 0xF);
++    if (xMax < 1024) x >>= 2;
++    if (yMax < 1024) y >>= 2;
++    if (rid < t9RidMin || rid > t9RidMax) {
++        if (logs++ < 24) IOLog("[galaxys-touch] msg rid %u: %02x %02x %02x %02x\n", rid, msg[1], msg[2], msg[3], msg[4]);
++        return;
++    }
++    if (rid != t9RidMin) return;           /* single touch: first contact only */
++    bool isDown = (status & T9_DETECT) != 0;
++    if (logs++ < 64 || (isDown != down && logs < 400))
++        IOLog("[galaxys-touch] touch status %02x raw %u,%u area %u\n", status, x, y, msg[5]);
++    if (x > xMax) x = xMax;
++    if (y > yMax) y = yMax;
++    emit(x * 479U / xMax, y * 799U / yMax, isDown);
++}
++
++/* Panel (480x800) -> iOS (640x960 shown at 480x720, y 40..759) normalised IOFixed. */
++void IOHIDEventService::emit(uint32_t panelX, uint32_t panelY, bool isDown)
++{
++    if (!isDown && !down) return;
++    uint32_t iy = panelY < 40 ? 0 : panelY - 40;
++    if (iy > 719) iy = 719;
++    uint32_t nx = panelX * 65536U / 479U, ny = iy * 65536U / 719U;
++    if (isDown && down && nx == lastX && ny == lastY) return;
++    uint64_t now = mach_absolute_time();
++    uint32_t options = 1 | 16 | 0x80000 | (isDown ? 0x30000 : 0);  /* absolute, built-in, display; range+touch */
++    uint32_t mask = 4 | (isDown != down ? 3 : 0);                  /* position; range+touch on change */
++    if (isDown && !down) mask |= 1U << 5;                         /* identity of a new contact */
++    GalaxySHIDPacket p;
++    bzero(&p, sizeof(p));
++    p.header.timeStamp = now; p.header.options = options | 2; p.header.eventCount = 2;
++    GalaxySDigitizer &h = p.hand;
++    h.size = sizeof(h); h.type = 11; h.timeStamp = now; h.options = options | 2;
++    h.x = (int32_t) nx; h.y = (int32_t) ny; h.transducerType = 3; h.eventMask = mask; h.childEventMask = mask;
++    GalaxySDigitizer &f = p.finger;
++    f = h;
++    f.options = options; f.depth = 1; f.index = 1; f.identity = 1; f.transducerType = 2; f.childEventMask = 0;
++    f.pressure = isDown ? 65536 : 0; f.orientationType = 2;
++    f.quality = f.density = f.irregularity = 65536; f.majorRadius = f.minorRadius = 5 * 65536;
++    IOLockLock(lock);
++    lastPacket = p; lastValid = true;
++    if (opened) {
++        if (!queue->sane() || !queue->enqueue(&p, sizeof(p))) {
++            if (queueErrors++ < 8) IOLog("[galaxys-touch] HID queue full, event dropped\n");
++        } else if (isDown != down && emitted++ < 32) {
++            IOLog("[galaxys-touch] HID %s at panel %u,%u -> ios %u,%u\n", isDown ? "down" : "up",
++                  panelX, panelY, nx * 640U / 65536U, ny * 960U / 65536U);
++        }
++    }
++    IOLockUnlock(lock);
++    down = isDown; lastX = nx; lastY = ny;
++}
++
++void IOHIDEventService::tick(OSObject *owner, IOTimerEventSource *source)
++{
++    IOHIDEventService *service = OSDynamicCast(IOHIDEventService, owner);
++    if (service) service->poll();
++    source->setTimeoutMS(10);
++}
++
++void IOHIDEventService::poll(void)
++{
++    ++ticks;
++    if (!chipReady) return;
++    if (!chg() && (ticks % 50U)) return;
++    uint8_t msg[10];
++    for (unsigned n = 0; n < 8; ++n) {
++        if (!readReg(t5Addr, msg, t5Size - 1) || msg[0] == 0xFF) break;
++        handleMessage(msg);
++    }
++}
++
++bool IOHIDEventService::start(IOService *provider)
++{
++    if (!IOService::start(provider)) return false;
++    lock = IOLockAlloc(); queue = new GalaxySHIDQueue;
++    if (!lock || !queue || !queue->initWithCapacity(4096)) return false;
++    queueMemory = queue->getMemoryDescriptor();
++    i2c = gts_map(GTS_I2C_BASE, &i2cMem, &i2cMap);
++    gpio = gts_map(GTS_GPIO_BASE, &gpioMem, &gpioMap);
++    clock = gts_map(GTS_CLOCK_BASE, &clockMem, &clockMap);
++    if (!queueMemory || !i2c || !gpio || !clock) { IOLog("[galaxys-touch] mapping failed\n"); return false; }
++    setupPins();
++    i2c[IICCON / 4] = IICCON_SETUP;
++    i2c[IICSTAT / 4] = 0;
++    i2c[IICADD / 4] = 0x10;
++    i2c[IICSTAT / 4] = IICSTAT_MT | IICSTAT_TXRX;
++    chipReady = probeChip();
++    loop = IOWorkLoop::workLoop();
++    timer = IOTimerEventSource::timerEventSource(this, tick);
++    if (!loop || !timer || loop->addEventSource(timer) != kIOReturnSuccess) return false;
++    setName("GalaxySTouch");
++    setProperty("HIDServiceSupport", true);
++    setProperty("PrimaryUsagePage", 13, 32); setProperty("PrimaryUsage", 4, 32);
++    setProperty("Built-In", true); setProperty("DisplayIntegrated", true);
++    setProperty("Transport", "I2C"); setProperty("Product", "Atmel mXT224 (Galaxy S)");
++    setProperty("Manufacturer", "galaxys"); setProperty("VendorID", (unsigned long long) 0, 32);
++    setProperty("ProductID", 224, 32);
++    setProperty("ReportInterval", 10000, 32); setProperty("QueueSize", 4096, 32);
++    OSDictionary *pair = OSDictionary::withCapacity(2);
++    OSArray *pairs = OSArray::withCapacity(1);
++    OSNumber *page = OSNumber::withNumber(13, 32), *usage = OSNumber::withNumber(4, 32);
++    if (!pair || !pairs || !page || !usage) {
++        if (pair) pair->release(); if (pairs) pairs->release(); if (page) page->release(); if (usage) usage->release();
++        return false;
++    }
++    pair->setObject("DeviceUsagePage", page); pair->setObject("DeviceUsage", usage);
++    pairs->setObject(pair); setProperty("DeviceUsagePairs", pairs);
++    page->release(); usage->release(); pair->release(); pairs->release();
++    OSDictionary *plugins = OSDictionary::withCapacity(4);
++    OSString *path = OSString::withCString("IOHIDFamily.kext/PlugIns/IOHIDLib.plugin");
++    if (!plugins || !path) { if (plugins) plugins->release(); if (path) path->release(); return false; }
++    plugins->setObject("7DDEECA8-A7B4-11DA-8A0E-0014519758EF", path);
++    plugins->setObject("FA12FA38-6F1A-11D4-BA0C-0005028F18D5", path);
++    plugins->setObject("0516B563-B15B-11DA-96EB-0014519758EF", path);
++    plugins->setObject("40A57A4E-26A0-11D8-9295-000A958A2C78", path);
++    setProperty("IOCFPlugInTypes", plugins); path->release(); plugins->release();
++    timer->setTimeoutMS(10);
++    IOLog("[galaxys-touch] HID event service ready (chip %s)\n", chipReady ? "ok" : "NOT FOUND");
++    return true;
++}
++
++void IOHIDEventService::free(void)
++{
++    if (timer) timer->cancelTimeout();
++    if (loop && timer) loop->removeEventSource(timer);
++    if (timer) timer->release(); if (loop) loop->release();
++    if (queueMemory) queueMemory->release(); if (queue) queue->release();
++    if (i2cMap) i2cMap->release(); if (gpioMap) gpioMap->release(); if (clockMap) clockMap->release();
++    if (i2cMem) i2cMem->release(); if (gpioMem) gpioMem->release(); if (clockMem) clockMem->release();
++    if (lock) IOLockFree(lock);
++    IOService::free();
++}
++
++bool IOHIDEventService::claim(GalaxySHIDTouchClient *client)
++{
++    IOLockLock(lock); bool accepted = !consumer;
++    if (accepted) consumer = client;
++    IOLockUnlock(lock); return accepted;
++}
++
++void IOHIDEventService::unclaim(GalaxySHIDTouchClient *client)
++{
++    IOLockLock(lock);
++    if (consumer == client) { opened = false; consumer = 0; queue->setNotificationPort(MACH_PORT_NULL); }
++    IOLockUnlock(lock);
++}
++
++IOReturn IOHIDEventService::setPort(mach_port_t port, UInt32 type)
++{
++    if (type) return kIOReturnUnsupported;
++    IOLockLock(lock); queue->setNotificationPort(port); IOLockUnlock(lock);
++    IOLog("[galaxys-touch] HID notification port registered\n");
++    return kIOReturnSuccess;
++}
++
++IOReturn IOHIDEventService::mapQueue(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory)
++{
++    if (type || !options || !memory || !queueMemory) return kIOReturnBadArgument;
++    queueMemory->retain(); *options = 0; *memory = queueMemory;
++    return kIOReturnSuccess;
++}
++
++IOReturn IOHIDEventService::method(uint32_t selector, IOExternalMethodArguments *args)
++{
++    if (!args || args->structureInputDescriptor || args->structureOutputDescriptor) return kIOReturnBadArgument;
++    static unsigned methodLogs;
++    if (methodLogs++ < 12)
++        IOLog("[galaxys-touch] HID method %u sin %u stin %u sout %u stout %u\n", selector, args->scalarInputCount,
++              args->structureInputSize, args->scalarOutputCount, args->structureOutputSize);
++    if ((selector == 0 || selector == 1) && args->scalarInputCount == 1 && args->scalarInput &&
++        !args->structureInputSize && !args->scalarOutputCount && !args->structureOutputSize) {
++        if (args->scalarInput[0]) return kIOReturnUnsupported;
++        IOLockLock(lock); opened = selector == 0; IOLockUnlock(lock);
++        IOLog("[galaxys-touch] HID reader %s\n", opened ? "opened" : "closed");
++        return kIOReturnSuccess;
++    }
++    return kIOReturnUnsupported;
++}
++
++bool GalaxySHIDTouchClient::initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties)
++{
++    service = 0; notification = MACH_PORT_NULL;
++    return IOUserClient::initWithTask(task, security, type, properties);
++}
++
++bool GalaxySHIDTouchClient::start(IOService *provider)
++{
++    if (!IOUserClient::start(provider)) return false;
++    IOHIDEventService *candidate = OSDynamicCast(IOHIDEventService, provider);
++    if (!candidate || !candidate->claim(this)) return false;
++    service = candidate; return true;
++}
++
++IOReturn GalaxySHIDTouchClient::clientClose(void)
++{
++    if (service) { service->unclaim(this); service = 0; }
++    if (notification) { releaseNotificationPort(notification); notification = MACH_PORT_NULL; }
++    terminate(); return kIOReturnSuccess;
++}
++
++void GalaxySHIDTouchClient::free(void)
++{
++    if (service) service->unclaim(this);
++    if (notification) releaseNotificationPort(notification);
++    IOUserClient::free();
++}
++
++IOReturn GalaxySHIDTouchClient::registerNotificationPort(mach_port_t port, UInt32 type, UInt32)
++{
++    if (!service) return kIOReturnNotAttached;
++    IOReturn result = service->setPort(port, type);
++    if (result == kIOReturnSuccess) { if (notification) releaseNotificationPort(notification); notification = port; }
++    return result;
++}
++
++IOReturn GalaxySHIDTouchClient::clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory)
++{
++    return service ? service->mapQueue(type, options, memory) : kIOReturnNotAttached;
++}
++
++IOReturn GalaxySHIDTouchClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++                                               IOExternalMethodDispatch *, OSObject *, void *)
++{
++    return service ? service->method(selector, args) : kIOReturnNotAttached;
++}
++
++IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 type, OSDictionary *properties,
++                                          IOUserClient **handler)
++{
++    IOLog("[galaxys-touch] HID user client type %u caller pid %d\n", (unsigned) type, proc_selfpid());
++    if (type || !handler) return kIOReturnBadArgument;
++    *handler = 0;
++    GalaxySHIDTouchClient *client = new GalaxySHIDTouchClient;
++    if (!client) return kIOReturnNoMemory;
++    if (!client->initWithTask(task, security, type, properties)) { client->release(); return kIOReturnNoMemory; }
++    if (!client->attach(this)) { client->release(); return kIOReturnError; }
++    if (!client->start(this)) { client->detach(this); client->release(); return kIOReturnExclusiveAccess; }
++    *handler = client; return kIOReturnSuccess;
++}
++
++void galaxys_register_touch(IOService *platform)
++{
++    int enabled = 1;
++    if (PE_parse_boot_argn("galaxys_touch", &enabled, sizeof(enabled)) && enabled == 0) return;
++    IOHIDEventService *service = new IOHIDEventService;
++    if (!service) return;
++    bool attached = service->init() && service->attach(platform);
++    if (attached && service->start(platform)) service->registerService();
++    else if (attached) service->detach(platform);
++    service->release();
++}
++#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+@@ -342,3 +342,6 @@
+ #endif
+ 
+ #endif /* RealView transport is not active in Leo entry-only image. */
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#include "GalaxySTouch.cpp"     /* M9.1: mXT224 touchscreen */
++#endif
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
+@@ -42,6 +42,7 @@
+ #endif
+ #if BOARD_CONFIG_S5PV210_GALAXYS
+ extern void galaxys_register_sd(IOService *platform); /* GalaxySSDHCI.cpp (M7) */
++extern void galaxys_register_touch(IOService *platform); /* GalaxySTouch.cpp (M9.1) */
+ extern void ios7lab_register_display(IOService *platform); /* IOS7LabDisplay.cpp + GalaxySLabDisplay.h (M6) */
+ #endif
+ 
+@@ -120,6 +121,7 @@
+ #if BOARD_CONFIG_S5PV210_GALAXYS
+     galaxys_register_sd(this);
+     ios7lab_register_display(this);
++    galaxys_register_touch(this);
+ #endif
+ #if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
+     galaxys_register_amfi(this);

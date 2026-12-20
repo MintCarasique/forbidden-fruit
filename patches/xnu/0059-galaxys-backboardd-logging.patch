@@ -7,7 +7,8 @@ com.apple.backboardd preferences (touch, backlight, display, workspace, keyboard
 BKDigitizer logs path collections and hit-test clients under "touch"). NSLog goes to ASL, which the
 kernel already prints (0057). Right after launchd spawns backboardd, the kernel rewrites
 /private/var/mobile/Library/Preferences/com.apple.backboardd.plist with BKNoWatchdogs (as the SD
-image has it) plus that array. galaxys_bklog=0 turns it off.
+image has it), BKDataMigratorLastSystemVersion 10B329 (without it backboardd starts DataMigrator and
+holds SpringBoard back: phone log 0059) plus that array. galaxys_bklog=0 turns it off.
 Backboardd routes events to the system app port while its backlight factor is 0 or below 1; the
 factor is set by SpringBoard through BKHIDXX (MIG 6000000 SetBacklightFactorPending, 6000001
 SetBacklightFactorWithFadeDuration). Every BKHIDXX request (ids 6000000-6000039) is logged for the
@@ -15,7 +16,7 @@ whole boot with its first body words (NDR, then the float arguments), at most 12
 ---
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -1737,6 +1737,45 @@
+@@ -1737,6 +1737,46 @@
   *		Handle posix_spawnattr_t
   *		Handle posix_spawn_file_actions_t
   */
@@ -29,6 +30,7 @@ whole boot with its first body words (NDR, then the float arguments), at most 12
 +	    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
 +	    "<plist version=\"1.0\">\n<dict>\n"
 +	    "\t<key>BKNoWatchdogs</key>\n\t<true/>\n"
++	    "\t<key>BKDataMigratorLastSystemVersion</key>\n\t<string>10B329</string>\n"
 +	    "\t<key>BackBoardLogging</key>\n\t<array>\n"
 +	    "\t\t<string>touch</string>\n\t\t<string>backlight</string>\n\t\t<string>display</string>\n"
 +	    "\t\t<string>workspace</string>\n\t\t<string>keyboard</string>\n\t\t<string>multitouch-plugin</string>\n"
@@ -61,7 +63,7 @@ whole boot with its first body words (NDR, then the float arguments), at most 12
  int
  posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  {
-@@ -2054,6 +2093,8 @@
+@@ -2054,6 +2094,8 @@
  		       (unsigned)imgp->ip_flags, ios7lab_spawn_path);
  		ios7lab_spawn_reported = TRUE;
  	}

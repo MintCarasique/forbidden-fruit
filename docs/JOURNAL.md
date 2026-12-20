@@ -1110,3 +1110,12 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   `/private/var/mobile/Library/Preferences/com.apple.backboardd.plist` (BKNoWatchdogs + BackBoardLogging), так что
   карту перешивать не нужно; `galaxys_bklog=0` выключает. Плюс лог всех BKHIDXX-запросов за загрузку с первыми
   словами тела (фактор подсветки). Бутер `677b853f…`.
+
+## 2026-12-20 — лог 0059 (бутер `677b853f…`): Setup не появился, моя ошибка в 0059
+- **Запущено на телефоне** (`docs/hw/logs/phone-ios6-0059-bklog.log`): ядро записало настройки backboardd (446 байт,
+  err 0). Но backboardd пишет `DMPerformMigration ... System build version changed from (null) to 10B329` и запускает
+  DataMigrator; тот висит до конца лога (544 с), SpringBoard не получает разрешения стартовать, Setup не появился.
+  Причина: перезапись файла стёрла ключ `BKDataMigratorLastSystemVersion`, который backboardd хранит там же.
+  CPU всё время простаивает (99 %); accountsd падает и перезапускается, как и раньше.
+- Исправлено: в записываемый plist добавлен `BKDataMigratorLastSystemVersion = 10B329`. **Собрано**: бутер
+  `12169144…`. Файл на карте сейчас без ключа; следующая загрузка с новым бутером перепишет его.

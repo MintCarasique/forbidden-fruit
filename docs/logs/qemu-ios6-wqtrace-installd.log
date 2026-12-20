@@ -1,0 +1,1593 @@
+debug_init()
+=======================================
+::
+:: GenericBooter for RealView, Copyright 2013, winocm.
+::
+::	BUILD_TAG: 
+::
+::	BUILD_STYLE: DEVELOPMENT
+::
+::	COMPILE_DATE: Dec 20 2026 03:44:54
+::
+=======================================
+- Preparing system...
+image3_get_tag_data: data at 0x84010080 of size 0x008cb7e4 for image type 'krnl'
+Loading kernel at 0x70001000
+Slidden address at 0x80001000
+image3_get_tag_data: data at 0x860db8f0 of size 0x00001378 for image type 'dtre'
+image3_get_tag_data: data at 0x848db8b0 of size 0x01800000 for image type 'rdsk'
+creating ramdisk at 0x70916000 of size 0x1800000, from image at 0x848db8b0
+creating device tree at 0x72116000 of size 0x1790
+gBootArgs.commandLine = [rd=disk0s2 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 galaxys_sample=60 galaxys_sample_name=installd galaxys_wqtrace=installd debug=0x8 serial=3 -v]
+kernel prepped at 0x701308e0, transferring control out of booter now!
+PE_RealView: pic at 0xc0002000, distribution at 0xc0003000
+cache: initializing i+dcache ... done
+Serial mode specified: 00000003
+CPU: Cortex A8-r0 rev 0 (Cortex-A core)
+ Supported features: ARM_ISA THUMB2 THUMBEE ARMv4
+ WB enabled LABT branch prediction enabled
+LoUU:2 LoC:2 LoUIS:1 
+Cache level 1: 
+ 16KB/64B 4-way data cache WT WB Read-Alloc
+ 16KB/64B 4-way instruction cache Read-Alloc
+Darwin Kernel Version 13.0.0: Sun Dec 20 03:44:50 UTC 2026; root:xnu/BUILD/obj//DEBUG_ARM_ARMPBA8
+pmap_steal_memory: C025F000 - C0261000; size=00002000
+pmap_steal_memory: C0261000 - C0262000; size=00001000
+pmap_steal_memory: C0262000 - C0268000; size=00006000
+pmap_steal_memory: C0268000 - C02E8000; size=00080000
+pmap_steal_memory: C02E8000 - C0338000; size=00050000
+pmap_steal_memory: C0338000 - C083FA24; size=00507A24
+Filling vm_pages with pattern: 0xdeb8f177
+vm_page_bootstrap: 119867 free pages and 11205 wired pages
+[ASID configuration start]
+PMAP: enabled ASID support
+All ASID/asids enabled: real_ncpus: 1, pmap_asid_ncpus: 1
+kext submap [0x80000000 - 0xfffeffff], kernel text [0x80001000 - 0x80710000]
+zone leak detection disabled
+Scheduler: Default of traditional
+standard timeslicing quantum is 10000 us
+standard background quantum is 2500 us
+mig_table_max_displ = 74
+PE_RealView: decrementer frequency = 5000
+PE_RealView: RealView Timer initialized, Timer value 4792
+rtclock_bus_configure: Configuring RTCLOCK...
+[RTCLOCK] Frequency =      1.000000MHz, cvtt2n = 000003E8.00000000, cvtn2t = 00000000.00418937
+Initializing serial KDP
+Kernel boot args: 'rd=disk0s2 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 galaxys_sample=60 galaxys_sample_name=installd galaxys_wqtrace=installd debug=0x8 serial=3 -v'
+iBoot version: iBoot-1234.56.7
+PE_init_iokit: starting IOKit now!
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc0007000 (640x960x32)
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc0007000 (640x960x32)
+IOS7LAB commpage cpus: configured=1 active=1 physical=1 logical=1
+Copyright (c) 1982, 1986, 1989, 1991, 1993
+	The Regents of the University of California. All rights reserved.
+
+MAC Framework successfully initialized
+using 2621 buffer headers and 2621 cluster IO buffer headers
+AppleARMPE::start: Welcome to the NeXT generation.
+IOS7LAB IOSurfaceRoot primary CPU backing published
+IOS7LAB framebuffer discovery service registered: actual 640x960 rowbytes=2560 depth=32; surfaces pending
+IOS7LAB native HID event service ready: physical PL050, usage13/4, queue4096
+î*Øüúþÿÿê
+Backtrace 0x80629b97 0x8062b97b 0x80601789 0x8057557f 0x80574e7d 0x805764e7 0x80576095
+         can't perform kext scan: no kext summaryî*Øüúþÿÿê
+Backtrace 0x80629ba5 0x8062b97b 0x80601789 0x8057557f 0x80574e7d 0x805764e7 0x80576095
+         can't perform kext scan: no kext summary[ios7lab-sd] PL181 sectors=8388608 sector-bytes=512 readonly=0
+galaxys amfi: AppleMobileFileIntegrity entitlement service published
+IOS7LAB PS2 AUX_POLL request=1 decoder-count=0
+IOS7LAB PS2 AUX_POLL ACK command=1 phase=2 count=0
+IOS7LAB PS2 AUX_POLL request=2 decoder-count=0
+IOS7LAB PS2 AUX_POLL ACK command=2 phase=2 count=0
+IOS7LAB PS2 AUX_POLL request=3 decoder-count=0
+IOS7LAB PS2 AUX_POLL ACK command=3 phase=2 count=0
+IOS7LAB PS2 AUX_POLL request=4 decoder-count=0
+AppleARMCPU::start: Starting ARM CPU IOKit provider...
+AppleARMCPU::initCPU(0xc0dd9ac0): we are here to serve!
+AppleARMCPU::start: registered processor with Mach subsystem.
+AppleARMIO::start: Publishing device tree entries to IOService plane...
+IOS7LAB PS2 AUX_POLL ACK command=4 phase=2 count=0
+MAC Framework enabling singlelabel support:  ->  ()
+mcache_create: bkt_1 (i) arg 0 bufsize 8 align 8 chunksize 24 bktsize 47
+mcache_create: bkt_3 (i) arg 0 bufsize 16 align 8 chunksize 32 bktsize 47
+mcache_create: bkt_7 (i) arg 0 bufsize 32 align 8 chunksize 48 bktsize 47
+mcache_create: bkt_15 (i) arg 0 bufsize 64 align 8 chunksize 80 bktsize 31
+mcache_create: bkt_31 (i) arg 0 bufsize 128 align 8 chunksize 144 bktsize 31
+mcache_create: bkt_47 (i) arg 0 bufsize 192 align 8 chunksize 208 bktsize 31
+mcache_create: bkt_63 (i) arg 0 bufsize 256 align 8 chunksize 272 bktsize 15
+mcache_create: bkt_95 (i) arg 0 bufsize 384 align 8 chunksize 400 bktsize 15
+mcache_create: bkt_143 (i) arg 0 bufsize 576 align 8 chunksize 592 bktsize 15
+mcache_create: bkt_165 (i) arg 0 bufsize 664 align 8 chunksize 680 bktsize 15
+mcache_create: audit (i) arg 0 bufsize 168 align 8 chunksize 184 bktsize 31
+mcache_create: mcl_audit_contents (i) arg 0 bufsize 120 align 8 chunksize 136 bktsize 31
+mcache_create: mext_ref (i) arg 0 bufsize 8 align 8 chunksize 24 bktsize 47
+mcache_create: mbuf (e) arg 0 bufsize 256 align 1 chunksize 256 bktsize 31
+mcache_create: cl (e) arg 0x1 bufsize 2048 align 1 chunksize 2048 bktsize 7
+mcache_create: bigcl (e) arg 0x2 bufsize 4096 align 1 chunksize 4096 bktsize 3
+mcache_create: 16kcl (e) arg 0x3 bufsize 16384 align 1 chunksize 16384 bktsize 1
+mcache_create: mbuf_cl (e) arg 0x4 bufsize 2048 align 1 chunksize 2048 bktsize 7
+mcache_create: mbuf_bigcl (e) arg 0x5 bufsize 4096 align 1 chunksize 4096 bktsize 3
+mcache_create: mbuf_16kcl (e) arg 0x6 bufsize 16384 align 1 chunksize 16384 bktsize 1
+mbinit: done [32 MB total pool size, (21/10) split]
+Pthread support ABORTS when sync kernel primitives misused
+bsd_autoconf: calling kminit
+lo0: attached
+lo0: attached v2 protocol 30
+gif0: attached
+stf0: attached
+Added memory device md0/rmd0 (02000000/0D000000) at 0000000080916000 for 0000000001800000
+Waiting on <dict ID="0"><key>IOProviderClass</key><string ID="1">IOService</string><key>BSD Name</key><string ID="2">disk0s2</string></dict>
+Got boot device = IOService:/AppleARMPE/IOS7LabPL181/IOBlockStorageDriver/QEMU PL181 SD Media/IOFDiskPartitionScheme/Untitled 2@2
+BSD root: disk0s2, major 14, minor 2
+MAC Framework enabling multilabel support: root_device -> / (hfs)
+disk0s2: ioctl(_IOW,'d',198,256) is unsupported.
+HFS: Vol: BrightonMaps10B329.N90OS Very Low Disk: freeblks: 4095, dangerlimit: 7960
+disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+MAC Framework enabling multilabel support:  -> /dev (devfs)
+ml_static_mfree: Released 0x190 pages at VA 0x80786000, size:0x18f7e4, last ppn: 0x70915
+Serial keyboard started
+attempting to start init of /sbin/launchd
+dyld_slide: 0x0004f000
+dyld_slide: 0x0004f000
+exec_mach_imgact: mach_header = 50000, sp 2fdb0f54
+IOS7LAB cache mapping 0 va=319ed000 size=09320000 offset=00000000 max=5 init=5
+IOS7LAB cache mapping 1 va=3ad0d000 size=01a76000 offset=09320000 max=23 init=23
+IOS7LAB cache mapping 2 va=3c783000 size=01b0f000 offset=0ad96000 max=1 init=1
+IOS7LAB cache mapping 3 va=3e292000 size=00122000 offset=0e772000 max=1 init=1
+galaxys: shared_region map: count=4 slide=0x19ed000 slide_size=0x62000 -> kr=0
+galaxys: probe mapping 0 [0x319ed000..+0x9320000): first=0 last=0 vm_fault=0
+galaxys: probe mapping 1 [0x3ad0d000..+0x1a76000): first=0 last=0 vm_fault=0
+galaxys: probe mapping 2 [0x3c783000..+0x1b0f000): first=0 last=0 vm_fault=0
+galaxys: probe mapping 3 [0x3e292000..+0x122000): first=0 last=0 vm_fault=0
+galaxys: slide copyin from 0x3e230000 size 0x62000 entry 0xd32e0000 -> 0
+Succesfully init slide_info with start_address: 0x9320000 region_size: 27746304 slide_header_size: 401408
+galaxys: shared_region slide: off=0x9320000 size=0x1a76000 -> kr=0
+IOS7LAB absolute_time=00000002:676ff4c8 actual-kernel-clock
+IOS7LAB absolute_time=0000001e:02105a48 actual-kernel-clock
+IOS7LAB absolute_time=0000001e:0217b518 actual-kernel-clock
+IOS7LAB absolute_time=0000001e:13c78e00 actual-kernel-clock
+IOS7LAB absolute_time=0000001e:7c8da708 actual-kernel-clock
+IOS7LAB absolute_time=0000001e:7ceaa3b8 actual-kernel-clock
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB thread_create start=3ac131d0 sp=20080ff0 pthread=20081000 cpsr=00000010 function=00054141
+com.apple.launchd                1        com.apple.launchd                                                1         *** launchd[1] has started up. ***
+com.apple.launchd                1        com.apple.launchd                                                1         *** Verbose boot, will log to /dev/console. ***
+IOS7LAB thread_create start=3ac131d0 sp=20102ff0 pthread=20103000 cpsr=00000010 function=00053725
+IOS7LAB spawn_args pid=10 attr_size=72 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x00056000
+dyld_slide: 0x00056000
+exec_mach_imgact: mach_header = 57000, sp 2fda9f0c
+IOS7LAB spawn trace parent=10 child=10 preferences=0 stage=activate error=0 flags=0 path=/bin/launchctl
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+lo0: attached v2 protocol 2
+lo0: attached v2 protocol 30
+dyld_slide: 0x0004f000
+dyld_slide: 0x0004f000
+exec_mach_imgact: mach_header = 50000, sp 2fdb0f14
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+dyld_slide: 0x0003b000
+dyld_slide: 0x0003b000
+exec_mach_imgact: mach_header = 3c000, sp 2fdc4ef8
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+** /dev/rdisk0s2 (NO WRITE)
+disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+** Root file system
+   Executing fsck_hfs (version diskdev_cmds-558.1~378).
+dyld_slide: 0x0004e000
+dyld_slide: 0x0004e000
+exec_mach_imgact: mach_header = 4f000, sp 2fdb1ef8
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+** /dev/rdisk0s3 (NO WRITE)
+disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+   Executing fsck_hfs (version diskdev_cmds-558.1~378).
+QUICKCHECK ONLY; FILESYSTEM CLEAN
+dyld_slide: 0x000a7000
+dyld_slide: 0x000a7000
+exec_mach_imgact: mach_header = a8000, sp 2fd58f08
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+dyld_slide: 0x000bb000
+dyld_slide: 0x000bb000
+exec_mach_imgact: mach_header = bc000, sp 2fd44ed4
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+/dev/disk0s2 on / (hfs, local, read-only, journaled, noatime)
+dyld_slide: 0x00073000
+dyld_slide: 0x00073000
+exec_mach_imgact: mach_header = 74000, sp 2fd8ceb8
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+MAC Framework enabling multilabel support: /dev/disk0s3 -> /private/var (hfs)
+disk0s3: ioctl(_IOW,'d',198,256) is unsupported.
+disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+/dev/disk0s3 on /private/var (hfs, local, nodev, nosuid, noatime)
+dyld_slide: 0x00097000
+dyld_slide: 0x00097000
+exec_mach_imgact: mach_header = 98000, sp 2fd68ee0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+dyld_slide: 0x000be000
+dyld_slide: 0x000be000
+exec_mach_imgact: mach_header = bf000, sp 2fd41ef0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+FIPS User Space Integrity Check Success
+FIPS USER Space POST Success!
+IOS7LAB vm_allocate64 size=00000000:01400000 flags=14000001 result=0 address=00093000
+galaxys ool: launchctl rcv 00084000 size 20971520 copy type 1 size 20971520 opt 1 dealloc 1 kr 0
+IOS7LAB vm_allocate64 size=00000000:01400000 flags=14000001 result=0 address=00093000
+galaxys ool: launchctl rcv 0148d000 size 20971520 copy type 1 size 20971520 opt 1 dealloc 1 kr 0
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=3 address=00097000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=0009e000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=000a0000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=000a2000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=000a4000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=000a6000
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB spawn_args pid=21 attr_size=72 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x000b0000
+dyld_slide: 0x000b0000
+exec_mach_imgact: mach_header = b1000, sp 2fd4fee4
+IOS7LAB spawn trace parent=21 child=21 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/UserEventAgent
+dyld_slide: 0x00082000
+dyld_slide: 0x00082000
+exec_mach_imgact: mach_header = 83000, sp 2fd7dee8
+IOS7LAB spawn trace parent=35 child=35 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/CrashHousekeeping
+dyld_slide: 0x000c0000
+dyld_slide: 0x000c0000
+exec_mach_imgact: mach_header = c1000, sp 2fd3feac
+IOS7LAB spawn trace parent=48 child=48 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/powerd.bundle/powerd
+IOS7LAB spawn_args pid=22 attr_size=72 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x000ac000
+dyld_slide: 0x000ac000
+exec_mach_imgact: mach_header = ad000, sp 2fd53f08
+IOS7LAB spawn trace parent=22 child=22 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/wifid
+galaxys ool: UserEventAgent rcv 000d5000 size 20971520 copy type 1 size 20971520 opt 1 dealloc 1 kr 0
+dyld_slide: 0x00016000
+dyld_slide: 0x00016000
+exec_mach_imgact: mach_header = 17000, sp 2fde9ec4
+IOS7LAB spawn trace parent=55 child=55 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/vendor_device_arbitrator
+IOS7LAB spawn_args pid=28 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=28 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x0006e000
+dyld_slide: 0x0006e000
+exec_mach_imgact: mach_header = 6f000, sp 2fd91e90
+IOS7LAB spawn trace parent=28 child=28 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+dyld_slide: 0x000a0000
+dyld_slide: 0x000a0000
+exec_mach_imgact: mach_header = a1000, sp 2fd5fec8
+IOS7LAB spawn trace parent=32 child=32 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/prdaily
+dyld_slide: 0x000e8000
+dyld_slide: 0x000e8000
+exec_mach_imgact: mach_header = e9000, sp 2fd17ed8
+IOS7LAB spawn trace parent=37 child=37 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/hpfd
+IOS7LAB spawn_args pid=25 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=25 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x0003e000
+dyld_slide: 0x0003e000
+exec_mach_imgact: mach_header = 3f000, sp 2fdc1ec8
+IOS7LAB spawn trace parent=25 child=25 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/audio_device_arbitrator
+IOS7LAB spawn_args pid=29 attr_size=72 native_attr=72 file_size=0 port_size=0
+dyld_slide: 0x0008e000
+dyld_slide: 0x0008e000
+exec_mach_imgact: mach_header = 8f000, sp 2fd71ef0
+IOS7LAB spawn trace parent=29 child=29 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mtmergeprops
+dyld_slide: 0x000a5000
+dyld_slide: 0x000a5000
+exec_mach_imgact: mach_header = a6000, sp 2fd5ae38
+IOS7LAB spawn trace parent=33 child=33 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Versions/A/Resources/softwareupdated
+dyld_slide: 0x000bd000
+dyld_slide: 0x000bd000
+exec_mach_imgact: mach_header = be000, sp 2fd42ed8
+IOS7LAB spawn trace parent=46 child=46 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/keybagd
+dyld_slide: 0x00053000
+dyld_slide: 0x00053000
+exec_mach_imgact: mach_header = 54000, sp 2fdace68
+IOS7LAB spawn trace parent=42 child=42 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Resources/fud
+IOS7LAB spawn_args pid=26 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=26 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x000e3000
+dyld_slide: 0x000e3000
+exec_mach_imgact: mach_header = e4000, sp 2fd1cee8
+IOS7LAB spawn trace parent=26 child=26 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/misd
+dyld_slide: 0x00080000
+dyld_slide: 0x00080000
+exec_mach_imgact: mach_header = 81000, sp 2fd7fee4
+IOS7LAB spawn trace parent=54 child=54 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/locationd
+dyld_slide: 0x00090000
+dyld_slide: 0x00090000
+exec_mach_imgact: mach_header = 91000, sp 2fd6fee8
+IOS7LAB spawn trace parent=56 child=56 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/configd
+IOS7LAB spawn trace parent=40 child=40 preferences=0 stage=activate error=2 flags=0 path=/sbin/mount_nfs
+IOS7LAB spawn_args pid=24 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=24 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x0004c000
+dyld_slide: 0x0004c000
+exec_mach_imgact: mach_header = 4d000, sp 2fdb3e8c
+IOS7LAB spawn trace parent=24 child=24 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/timed
+IOS7LAB spawn_args pid=27 attr_size=72 native_attr=72 file_size=0 port_size=80
+IOS7LAB spawn_port pid=27 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_port pid=27 index=1 type=3 port=b03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_port pid=27 index=2 type=3 port=c03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x00077000
+dyld_slide: 0x00077000
+exec_mach_imgact: mach_header = 78000, sp 2fd88e18
+IOS7LAB spawn trace parent=27 child=27 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted
+dyld_slide: 0x000d1000
+dyld_slide: 0x000d1000
+exec_mach_imgact: mach_header = d2000, sp 2fd2ee18
+IOS7LAB spawn trace parent=38 child=38 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/HomeSharing.framework/Support/itunescloudd
+dyld_slide: 0x00023000
+dyld_slide: 0x00023000
+IOS7LAB SYSLOGARGV COPIED exec=1 pid=43 range-valid=1 argc=1 argv-bytes=18 target=syslogd
+IOS7LAB SYSLOGARGV ARG exec=1 index=0 terminated=1 truncated=0 value=/usr/sbin/syslogd
+IOS7LAB SYSLOGARGV COPYOUT exec=1 pid=43 error=0 ptr-size=4 argc=1 ptrs-built=1 argv-null=00000000
+exec_mach_imgact: mach_header = 24000, sp 2fddcedc
+IOS7LAB spawn trace parent=43 child=43 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/syslogd
+dyld_slide: 0x00058000
+dyld_slide: 0x00058000
+exec_mach_imgact: mach_header = 59000, sp 2fda7ed8
+IOS7LAB spawn trace parent=52 child=52 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/DumpPanic
+dyld_slide: 0x0003e000
+dyld_slide: 0x0003e000
+exec_mach_imgact: mach_header = 3f000, sp 2fdc1ee8
+IOS7LAB spawn trace parent=49 child=49 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/wifiFirmwareLoader
+dyld_slide: 0x00046000
+dyld_slide: 0x00046000
+exec_mach_imgact: mach_header = 47000, sp 2fdb9ecc
+IOS7LAB spawn trace parent=60 child=60 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptp_device_arbitrator
+dyld_slide: 0x00092000
+dyld_slide: 0x00092000
+exec_mach_imgact: mach_header = 93000, sp 2fd6dec0
+IOS7LAB spawn trace parent=58 child=58 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/accessory_device_arbitrator
+dyld_slide: 0x000bc000
+dyld_slide: 0x000bc000
+exec_mach_imgact: mach_header = bd000, sp 2fd43e60
+IOS7LAB spawn trace parent=39 child=39 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+IOS7LAB spawn_args pid=31 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=31 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x0002a000
+dyld_slide: 0x0002a000
+exec_mach_imgact: mach_header = 2b000, sp 2fdd5e80
+IOS7LAB spawn trace parent=31 child=31 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptpd
+IOS7LAB spawn_args pid=23 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=23 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x00022000
+dyld_slide: 0x00022000
+exec_mach_imgact: mach_header = 23000, sp 2fddde08
+IOS7LAB spawn trace parent=23 child=23 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/WirelessDiagnostics.framework/Support/awdd
+dyld_slide: 0x000ab000
+dyld_slide: 0x000ab000
+exec_mach_imgact: mach_header = ac000, sp 2fd54e54
+IOS7LAB spawn trace parent=44 child=44 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/USBDeviceArbitrator.app/USBDeviceArbitrator
+dyld_slide: 0x00052000
+dyld_slide: 0x00052000
+exec_mach_imgact: mach_header = 53000, sp 2fdade84
+IOS7LAB spawn trace parent=47 child=47 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mediaserverd
+dyld_slide: 0x000a2000
+dyld_slide: 0x000a2000
+exec_mach_imgact: mach_header = a3000, sp 2fd5dee4
+IOS7LAB spawn trace parent=63 child=63 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/fseventsd
+dyld_slide: 0x00005000
+dyld_slide: 0x00005000
+exec_mach_imgact: mach_header = 6000, sp 2fdfae50
+IOS7LAB spawn trace parent=66 child=66 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/MobileStorageMounter.app/MobileStorageMounter
+dyld_slide: 0x000a5000
+dyld_slide: 0x000a5000
+exec_mach_imgact: mach_header = a6000, sp 2fd5ae80
+IOS7LAB spawn trace parent=59 child=59 preferences=0 stage=activate error=0 flags=0 path=/Applications/kbd.app/kbd
+dyld_slide: 0x00030000
+dyld_slide: 0x00030000
+exec_mach_imgact: mach_header = 31000, sp 2fdcfe4c
+IOS7LAB spawn trace parent=64 child=64 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/PassKit.framework/passd
+dyld_slide: 0x000ca000
+dyld_slide: 0x000ca000
+exec_mach_imgact: mach_header = cb000, sp 2fd35e78
+IOS7LAB spawn trace parent=62 child=62 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/installd
+dyld_slide: 0x0006c000
+dyld_slide: 0x0006c000
+exec_mach_imgact: mach_header = 6d000, sp 2fd93e78
+IOS7LAB spawn trace parent=65 child=65 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/deleted
+dyld_slide: 0x000a5000
+dyld_slide: 0x000a5000
+exec_mach_imgact: mach_header = a6000, sp 2fd5aee4
+IOS7LAB spawn trace parent=53 child=53 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockdownd
+dyld_slide: 0x000be000
+dyld_slide: 0x000be000
+exec_mach_imgact: mach_header = bf000, sp 2fd41e78
+IOS7LAB spawn trace parent=41 child=41 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/OTACrashCopier
+IOS7LAB spawn_args pid=30 attr_size=72 native_attr=72 file_size=0 port_size=56
+IOS7LAB spawn_port pid=30 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_port pid=30 index=1 type=3 port=b03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+dyld_slide: 0x000c9000
+dyld_slide: 0x000c9000
+exec_mach_imgact: mach_header = ca000, sp 2fd36e28
+IOS7LAB spawn trace parent=30 child=30 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IAP.framework/Support/iaptransportd
+dyld_slide: 0x0001e000
+dyld_slide: 0x0001e000
+exec_mach_imgact: mach_header = 1f000, sp 2fde1e0c
+IOS7LAB spawn trace parent=57 child=57 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+dyld_slide: 0x000cc000
+dyld_slide: 0x000cc000
+exec_mach_imgact: mach_header = cd000, sp 2fd33e9c
+IOS7LAB spawn trace parent=51 child=51 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atwakeup
+dyld_slide: 0x0006d000
+dyld_slide: 0x0006d000
+exec_mach_imgact: mach_header = 6e000, sp 2fd92eb4
+IOS7LAB spawn trace parent=67 child=67 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/AppleIDAuthAgent
+dyld_slide: 0x00019000
+dyld_slide: 0x00019000
+exec_mach_imgact: mach_header = 1a000, sp 2fde6e84
+IOS7LAB spawn trace parent=50 child=50 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/fairplayd.N90
+dyld_slide: 0x000f3000
+dyld_slide: 0x000f3000
+exec_mach_imgact: mach_header = f4000, sp 2fd0ce8c
+IOS7LAB spawn trace parent=61 child=61 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/BTServer
+dyld_slide: 0x0001d000
+dyld_slide: 0x0001d000
+exec_mach_imgact: mach_header = 1e000, sp 2fde2e90
+IOS7LAB spawn trace parent=69 child=69 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atc
+galaxys sample 6: installd[62] st 4 w 0 pc 2fedb704 lr 2fed5fff | 2fed6a57 2fed4243 2fed3909 2fecde2b 2fece7b7 2fecb331 2fecb068
+dyld_slide: 0x000fd000
+dyld_slide: 0x000fd000
+exec_mach_imgact: mach_header = fe000, sp 2fd02e20
+IOS7LAB spawn trace parent=70 child=70 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaStream.framework/Support/mstreamd
+dyld_slide: 0x0003f000
+dyld_slide: 0x0003f000
+exec_mach_imgact: mach_header = 40000, sp 2fdc0e08
+IOS7LAB spawn trace parent=45 child=45 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+IOS7LAB SYSLOGIO ENTER call=1 pid=43 code=5 name=open fd=-1 flags=2 mode=5767344060 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=18 path=/dev/dtracehelper
+IOS7LAB SYSLOGIO EXIT call=1 pid=43 code=5 error=2 result0=00000000 result1=00000000
+dyld_slide: 0x000b8000
+dyld_slide: 0x000b8000
+exec_mach_imgact: mach_header = b9000, sp 2fd47e84
+IOS7LAB spawn trace parent=34 child=34 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/backboardd
+dyld_slide: 0x000da000
+dyld_slide: 0x000da000
+exec_mach_imgact: mach_header = db000, sp 2fd25ea0
+IOS7LAB spawn trace parent=68 child=68 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lskdd
+IOS7LAB thread_create start=3ac131d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3abe2089
+IOS7LAB SYSLOGIO ENTER call=2 pid=43 code=398 name=open_nocancel fd=-1 flags=601 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=20 path=/var/run/syslog.pid
+IOS7LAB SYSLOGIO EXIT call=2 pid=43 code=398 error=0 result0=00000003 result1=00000000
+IOS7LAB workqueue pid=48 start=3ac0889c sp=20092ff0 pthread=20093000 port=1403 flags=50001 cpsr=00000010
+IOS7LAB SYSLOGIO ENTER call=3 pid=43 code=339 name=fstat64 fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=3 pid=43 code=339 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=4 pid=43 code=397 name=write_nocancel fd=3 flags=0 mode=0 count=3 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=4 pid=43 code=397 error=0 result0=00000003 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=5 pid=43 code=399 name=close_nocancel fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=5 pid=43 code=399 error=0 result0=00000000 result1=00000000
+galaxys sample 7: installd[62] st 4 w 0 pc 3a7b57f6 lr 3a7b5e6d | 3a7b5e6d 3a7b53d5 3a7b51d5 2fecdc1d 2fecd9ab 3abf3a19 3a7b504f 3a084c93 2fed75b9 2fed76c9
+IOS7LAB SYSLOGIO ENTER call=6 pid=43 code=398 name=open_nocancel fd=-1 flags=2 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=15 path=/var/run/utmpx
+IOS7LAB SYSLOGIO EXIT call=6 pid=43 code=398 error=0 result0=00000003 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=7 pid=43 code=406 name=fcntl_nocancel fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=7 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=8 pid=43 code=339 name=fstat64 fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=8 pid=43 code=339 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=9 pid=43 code=339 name=fstat64 fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=9 pid=43 code=339 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=10 pid=43 code=397 name=write_nocancel fd=3 flags=0 mode=0 count=628 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=10 pid=43 code=397 error=0 result0=00000274 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=11 pid=43 code=199 name=lseek fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=628 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=11 pid=43 code=199 error=0 result0=00000274 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=12 pid=43 code=199 name=lseek fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=1 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=12 pid=43 code=199 error=0 result0=00000274 result1=00000000
+dyld_slide: 0x00089000
+dyld_slide: 0x00089000
+exec_mach_imgact: mach_header = 8a000, sp 2fd76edc
+IOS7LAB spawn trace parent=71 child=71 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/notifyd
+IOS7LAB SYSLOGIO ENTER call=13 pid=43 code=406 name=fcntl_nocancel fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=9 arg=2fddc770 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=13 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=14 pid=43 code=199 name=lseek fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=2 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=14 pid=43 code=199 error=0 result0=00000274 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=15 pid=43 code=397 name=write_nocancel fd=3 flags=0 mode=0 count=628 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=15 pid=43 code=397 error=0 result0=00000274 result1=00000000
+IOS7LAB workqueue pid=21 start=3ac0889c sp=20080ff0 pthread=20081000 port=1003 flags=50001 cpsr=00000010
+IOS7LAB workqueue pid=48 start=3ac0889c sp=20092ff0 pthread=20093000 port=1803 flags=50001 cpsr=00000010
+galaxys sample 8: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 3abf663d 3abf92c7 3abf8ca9 3abd483b 3abf8dc5 3abf8de5 3ad043ff 000cca5d 3abf3b20
+IOS7LAB thread_create start=3ac131d0 sp=20102ff0 pthread=20103000 cpsr=00000010 function=014ed20d
+IOS7LAB thread_create start=3ac131d0 sp=20113ff0 pthread=20114000 cpsr=00000010 function=32aeff51
+IOS7LAB workqueue pid=48 start=3ac0889c sp=20092ff0 pthread=20093000 port=1807 flags=50001 cpsr=00000010
+IOS7LAB thread_create start=3ac131d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3abe2089
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20092ff0 pthread=20093000 port=1403 flags=40001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20114ff0 pthread=20115000 port=1547 flags=50001 cpsr=00000010
+dyld_slide: 0x000f5000
+dyld_slide: 0x000f5000
+exec_mach_imgact: mach_header = f6000, sp 2fd0af08
+IOS7LAB spawn trace parent=36 child=36 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/daily
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=50001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=3ac131d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3abe2089
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=3ac131d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3abe2089
+IOS7LAB workqueue pid=22 start=3ac0889c sp=20092ff0 pthread=20093000 port=1403 flags=50001 cpsr=00000010
+IOS7LAB workqueue pid=22 start=3ac0889c sp=20092ff0 pthread=20093000 port=1403 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=3ac131d0 sp=20114ff0 pthread=20115000 cpsr=00000010 function=000ede99
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=3ac131d0 sp=20125ff0 pthread=20126000 cpsr=00000010 function=3abe2089
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+galaxys sample 9: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 3aceda4f 3acf030b 3acf0a6f 36f37a5f 000cca6d 3abf3b20
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=3ac131d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3abe2089
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=3ac131d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3abe2089
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=3ac0889c sp=20196ff0 pthread=20197000 port=1703 flags=70001 cpsr=00000010
+vm_map_pmap_enter:map: 0xc0261510, addr: 14f8000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4ef0, addr: 111000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4e50, addr: e7000, object: 0xc1326770, offset: 0
+IOS7LAB SYSLOGIO ENTER call=16 pid=43 code=406 name=fcntl_nocancel fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=8 arg=2fddc770 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=16 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=17 pid=43 code=399 name=close_nocancel fd=4 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=17 pid=43 code=399 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=18 pid=43 code=406 name=fcntl_nocancel fd=40 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=18 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=19 pid=43 code=406 name=fcntl_nocancel fd=4 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=19 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=20 pid=43 code=406 name=fcntl_nocancel fd=4 flags=0 mode=0 count=0 iov-count=0 cmd=4 arg=4 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=20 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=21 pid=43 code=406 name=fcntl_nocancel fd=40 flags=0 mode=0 count=0 iov-count=0 cmd=4 arg=4 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=21 pid=43 code=406 error=0 result0=00000000 result1=00000000
+vm_map_pmap_enter:map: 0xc11d4130, addr: e2000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4590, addr: cf000, object: 0xc1326770, offset: 0
+IOS7LAB SYSLOGIO ENTER call=22 pid=43 code=406 name=fcntl_nocancel fd=5 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=22 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=23 pid=43 code=406 name=fcntl_nocancel fd=6 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=23 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=24 pid=43 code=398 name=open_nocancel fd=-1 flags=1100004 mode=451561 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=9 path=/etc/asl
+IOS7LAB SYSLOGIO EXIT call=24 pid=43 code=398 error=0 result0=00000007 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=25 pid=43 code=398 name=open_nocancel fd=-1 flags=0 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=40 path=/etc/asl/com.apple.networking.IPMonitor
+IOS7LAB SYSLOGIO EXIT call=25 pid=43 code=398 error=0 result0=00000008 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=26 pid=43 code=339 name=fstat64 fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=26 pid=43 code=339 error=0 result0=00000000 result1=00000000
+vm_map_pmap_enter:map: 0xc11d4270, addr: 62000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d3eb0, addr: 171000, object: 0xc1326770, offset: 0
+IOS7LAB SYSLOGIO ENTER call=27 pid=43 code=399 name=close_nocancel fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=27 pid=43 code=399 error=0 result0=00000000 result1=00000000
+vm_map_pmap_enter:map: 0xc11d49f0, addr: 153000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d3730, addr: 288000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d48b0, addr: 12a000, object: 0xc1326770, offset: 0
+IOS7LAB SYSLOGIO ENTER call=28 pid=43 code=398 name=open_nocancel fd=-1 flags=0 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=38 path=/etc/asl/com.apple.networking.captive
+IOS7LAB SYSLOGIO EXIT call=28 pid=43 code=398 error=0 result0=00000008 result1=00000000
+vm_map_pmap_enter:map: 0xc11d4770, addr: ae000, object: 0xc1326770, offset: 0
+IOS7LAB SYSLOGIO ENTER call=29 pid=43 code=339 name=fstat64 fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=29 pid=43 code=339 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=30 pid=43 code=399 name=close_nocancel fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=30 pid=43 code=399 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=31 pid=43 code=398 name=open_nocancel fd=-1 flags=0 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=44 path=/etc/asl/com.apple.networking.mDNSResponder
+IOS7LAB SYSLOGIO EXIT call=31 pid=43 code=398 error=0 result0=00000008 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=32 pid=43 code=339 name=fstat64 fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=32 pid=43 code=339 error=0 result0=00000000 result1=00000000
+vm_map_pmap_enter:map: 0xc0261330, addr: 69a000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4b30, addr: 6c000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4950, addr: 105000, object: 0xc1326770, offset: 0
+galaxys wq installd[62] reqthreads prio 1 n 1 oc 1 threads 0 idle 0 req 0 active 0/0/0 sched 0/0/0
+galaxys wq installd[62] reqthreads prio 3 n 1 oc 0 threads 1 idle 0 req 0 active 0/1/0 sched 0/1/0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 61 (BTServer) -> 1140 bytes, error 0, result 0
+galaxys sample 10: installd[62] st 1 w 80739840 pc 3aca9eb4 lr 3acaa04d | 3acee4b5 3acf1075 3ac0dec3 3abd34b7 3abd483b 3ac0db65 3ac0db01 36f37dc7 36f37b4b 000d252d
+galaxys sample 10: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 10: installd[62] st 4 w 0 pc 3ac0889c lr 00000000 |
+galaxys sample 10: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+vm_map_pmap_enter:map: 0xc11d3af0, addr: 167000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc0261290, addr: 161000, object: 0xc1326770, offset: 0
+galaxys ool: lockdownd rcv 00155000 size 10485760 copy type 1 size 10485760 opt 1 dealloc 1 kr 0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=1 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys ool: syslogd rcv 00070000 size 276 copy type 3 size 276 opt 1 dealloc 1 kr 0
+galaxys asl: hpfd: Error: libhpd condition "hpDriverFound" FAILED, hpd_deviceCheck() line 114, status: (os/kern) successful(0x0)
+IOS7LAB ASLIPC COPYOUT seq=2 pid=43 tid=203 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=3 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=4 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys ool: syslogd rcv 00071000 size 212 copy type 3 size 212 opt 1 dealloc 1 kr 0
+galaxys asl: keybagd: 3c773b88 connect_to_service: Falling back to slow lookup
+IOS7LAB ASLIPC COPYOUT seq=5 pid=43 tid=203 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=6 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys ool: syslogd rcv 000c0000 size 75296 copy type 1 size 75296 opt 1 dealloc 1 kr 0
+dyld_slide: 0x00063000
+dyld_slide: 0x00063000
+exec_mach_imgact: mach_header = 64000, sp 2fd9ce40
+IOS7LAB spawn trace parent=72 child=72 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=7 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys ool: syslogd rcv 00072000 size 211 copy type 3 size 211 opt 1 dealloc 1 kr 0
+galaxys asl: keybagd: 3c773b88 initUserClient: Can't find AppleKeyStore kext!
+IOS7LAB ASLIPC COPYOUT seq=8 pid=43 tid=203 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=9 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=10 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys ool: syslogd rcv 00073000 size 184 copy type 3 size 184 opt 1 dealloc 1 kr 0
+galaxys asl: lockdownd: 3c773b88 main: Starting Up
+IOS7LAB ASLIPC COPYOUT seq=11 pid=43 tid=203 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=12 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+vm_map_pmap_enter:map: 0xc11d3ff0, addr: ab000, object: 0xc1326770, offset: 0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=13 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys ool: syslogd rcv 00074000 size 212 copy type 3 size 212 opt 1 dealloc 1 kr 0
+galaxys asl: wifiFirmwareLoader: \[   399.768 sec\
+IOS7LAB ASLIPC COPYOUT seq=14 pid=43 tid=203 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=15 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=16 pid=43 tid=203 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys ool: syslogd rcv 00075000 size 404 copy type 3 size 404 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 00076000 size 241 copy type 3 size 241 opt 1 dealloc 1 kr 0
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys ool: syslogd rcv 00077000 size 271 copy type 3 size 271 opt 1 dealloc 1 kr 0
+galaxys asl: lockdownd: 3c773b88 _load_dict: Could not open /private/var/root//Library/Lockdown/data_ark.plist: No such file or directory
+galaxys ool: syslogd rcv 00078000 size 211 copy type 3 size 211 opt 1 dealloc 1 kr 0
+galaxys asl: com.apple.misd: allowing special port forwarding for test fixtures
+galaxys ool: syslogd rcv 00079000 size 243 copy type 3 size 243 opt 1 dealloc 1 kr 0
+galaxys asl: fseventsd: could not open <</private/var/.fseventsd/fseventsd-uuid>> (No such file or directory)
+galaxys ool: syslogd rcv 0007a000 size 257 copy type 3 size 257 opt 1 dealloc 1 kr 0
+galaxys asl: lockdownd: 3c773b88 : Can't stat /private/var/root//Library/Lockdown/data_ark.plist: No such file or directory
+galaxys ool: syslogd rcv 0007b000 size 245 copy type 3 size 245 opt 1 dealloc 1 kr 0
+galaxys asl: fseventsd: log dir: /private/var/.fseventsd getting new uuid: 2A008519-038A-4492-9457-1E9C0C266F1A
+galaxys ool: syslogd rcv 0007c000 size 225 copy type 3 size 225 opt 1 dealloc 1 kr 0
+galaxys asl: fseventsd: failed to make the directory /.fseventsd (30/Read-only file system)
+galaxys ool: syslogd rcv 0007d000 size 224 copy type 3 size 224 opt 1 dealloc 1 kr 0
+galaxys asl: fseventsd: could not open <</tmp/fseventsd-uuid>> (No such file or directory)
+galaxys ool: syslogd rcv 0007e000 size 229 copy type 3 size 229 opt 1 dealloc 1 kr 0
+galaxys asl: lockdownd: 3c773b88 : stat /private/var/root//Library/Lockdown uid=0 gid=0 p=40700
+galaxys ool: syslogd rcv 0007f000 size 226 copy type 3 size 226 opt 1 dealloc 1 kr 0
+galaxys asl: fseventsd: log dir: /tmp getting new uuid: CAD44655-CD5D-443F-8D46-B77786717FF4
+galaxys ool: syslogd rcv 000d3000 size 247 copy type 3 size 247 opt 1 dealloc 1 kr 0
+galaxys asl: lockdownd: 3c773b88 data_ark_load: Could not load /private/var/root//Library/Lockdown/data_ark.plist
+galaxys ool: syslogd rcv 000d4000 size 250 copy type 3 size 250 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000d5000 size 249 copy type 3 size 249 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000d6000 size 250 copy type 3 size 250 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000d7000 size 208 copy type 3 size 208 opt 1 dealloc 1 kr 0
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+galaxys ool: misd rcv 00b2c000 size 20971520 copy type 1 size 20971520 opt 1 dealloc 1 kr 0
+IOS7LAB framebuffer open type=0
+galaxys ool: syslogd rcv 000d8000 size 205 copy type 3 size 205 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000d9000 size 195 copy type 3 size 195 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000da000 size 249 copy type 3 size 249 opt 1 dealloc 1 kr 0
+vm_map_pmap_enter:map: 0xc11d44f0, addr: 16d000, object: 0xc1326770, offset: 0
+galaxys ool: syslogd rcv 000db000 size 223 copy type 3 size 223 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000dc000 size 383 copy type 3 size 383 opt 1 dealloc 1 kr 0
+IOS7LAB iokit method64 selector=7 native_request_bytes=68
+IOS7LAB framebuffer method=7 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+galaxys ool: syslogd rcv 000dd000 size 232 copy type 3 size 232 opt 1 dealloc 0 kr 0
+IOS7LAB iokit method64 selector=15 native_request_bytes=84
+IOS7LAB framebuffer method=15 scalar-in=2 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB iokit method64 selector=22 native_request_bytes=76
+IOS7LAB framebuffer method=22 scalar-in=1 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB iokit method64 selector=8 native_request_bytes=68
+IOS7LAB framebuffer method=8 scalar-in=0 struct-in=0 scalar-out=2 struct-out=0
+IOS7LAB iokit method64 selector=33 native_request_bytes=76
+IOS7LAB framebuffer method=33 scalar-in=1 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB iokit method64 selector=27 native_request_bytes=68
+IOS7LAB framebuffer method=27 scalar-in=0 struct-in=0 scalar-out=0 struct-out=3072
+IOS7LAB iokit method64 selector=19 native_request_bytes=76
+IOS7LAB framebuffer method=19 scalar-in=1 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB iokit method64 selector=3 native_request_bytes=68
+IOS7LAB framebuffer method=3 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB primary surface id=1 actual-PL111 physical=7238c000 bytes=2457600
+galaxys ool: syslogd rcv 000de000 size 408 copy type 3 size 408 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000df000 size 232 copy type 3 size 232 opt 1 dealloc 0 kr 0
+galaxys ool: syslogd rcv 000e0000 size 213 copy type 3 size 213 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000e1000 size 232 copy type 3 size 232 opt 1 dealloc 0 kr 0
+galaxys ool: syslogd rcv 000e2000 size 312 copy type 3 size 312 opt 1 dealloc 1 kr 0
+galaxys asl: UserEventAgent: Error calling IOServiceAddInterestNotification (0x10000003)
+galaxys ool: syslogd rcv 000e3000 size 210 copy type 3 size 210 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000e4000 size 209 copy type 3 size 209 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000e5000 size 210 copy type 3 size 210 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000e6000 size 207 copy type 3 size 207 opt 1 dealloc 1 kr 0
+vm_map_pmap_enter:map: 0xc11d3e10, addr: c5000, object: 0xc1326770, offset: 0
+IOS7LAB surface open type=0
+galaxys ool: syslogd rcv 000e7000 size 226 copy type 3 size 226 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000e8000 size 226 copy type 3 size 226 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000e9000 size 386 copy type 3 size 386 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000ea000 size 386 copy type 3 size 386 opt 1 dealloc 1 kr 0
+galaxys ool: syslogd rcv 000eb000 size 194 copy type 3 size 194 opt 1 dealloc 1 kr 0
+galaxys asl: com.apple.misd: checking for carrier provisioning
+vm_map_pmap_enter:map: 0xc0261010, addr: 186000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d37d0, addr: 180000, object: 0xc1326770, offset: 0
+IOS7LAB iokit method64 selector=16 native_request_bytes=68
+IOS7LAB surface method=16 scalar-in=0 struct-in=0 scalar-out=0 struct-out=20
+IOS7LAB native surface capabilities row-align=64 offset-align=4096 max-row=16384 max-width=2048 max-height=2048
+IOS7LAB iokit method64 selector=6 native_request_bytes=76
+IOS7LAB surface method=6 scalar-in=1 struct-in=0 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=0014c000 bytes=2457600
+galaxys sample 11: installd[62] st 1 w 80739840 pc 3aca9eb4 lr 3acaa04d | 3acee835 3acf22f9 3ac0dc23 3ac0db01 36f37dc7 36f37b4b 000d252d 000ccc2b 3abf3b20
+galaxys sample 11: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 11: installd[62] st 4 w 0 pc 3acbad98 lr 3ac08cfb | 3ac08a16 3ac088a4
+galaxys sample 11: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+galaxys ool: syslogd rcv 000ec000 size 232 copy type 3 size 232 opt 1 dealloc 1 kr 0
+IOS7LAB iokit method64 selector=25 native_request_bytes=76
+IOS7LAB surface method=25 scalar-in=1 struct-in=0 scalar-out=1 struct-out=0
+galaxys asl: UserEventAgent: Unable to look up battery voltage
+dyld_slide: 0x000bf000
+dyld_slide: 0x000bf000
+exec_mach_imgact: mach_header = c0000, sp 2fd40e60
+IOS7LAB spawn trace parent=73 child=73 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: UserEventAgent: Unable to look up battery voltage
+galaxys asl: UserEventAgent: Unable to look up battery voltage
+galaxys asl: UserEventAgent: Unable to look up battery voltage
+dyld_slide: 0x000b4000
+dyld_slide: 0x000b4000
+exec_mach_imgact: mach_header = b5000, sp 2fd4be78
+IOS7LAB spawn trace parent=74 child=74 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+galaxys asl: UserEventAgent: Unable to look up battery voltage
+galaxys asl: com.apple.misd: entitlement returned is NULL
+galaxys asl: iaptransportd: ERROR - /SourceCache/iapd/iapd-1065.38/iaptransportd/IAP/link/IapPortBT.mm:AttachToBTServer - 684 failed attaching to BT server
+galaxys asl: com.apple.misd: carrier service is not available
+galaxys asl: com.apple.misd: cellular data plan is enabled
+galaxys asl: com.apple.misd: unable to read plist for gettingmax wireless hosts
+galaxys asl: installd: 0x3c773b88 check_stale_maps: Install cache not found; it will be generated.
+galaxys asl: com.apple.misd: maximum number of wireless tethered hosts is 3
+vm_map_pmap_enter:map: 0xc11d4d10, addr: fe000, object: 0xc1326770, offset: 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 53 (lockdownd) -> 814 bytes, error 0, result 0
+galaxys sample 12: installd[62] st 4 w 0 pc 3ac0461a lr 32a56729 | 32ad900f 32a58b69 32a899f1 32a893ad 32a83421 000d388d 000d9e77 000d9b2b 000deb3f 000d92fb
+galaxys sample 12: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 12: installd[62] st 4 w 0 pc 3acbad98 lr 3ac08cfb | 3ac08a16 3ac088a4
+galaxys sample 12: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+dyld_slide: 0x00074000
+dyld_slide: 0x00074000
+exec_mach_imgact: mach_header = 75000, sp 2fd8beb8
+IOS7LAB spawn trace parent=75 child=75 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/ReportCrash
+galaxys asl: mstreamd: (Note ) mstreamd: mstreamd starting up.
+galaxys asl: passd: Sandbox Error: Policy not found
+galaxys asl: awdd: CoreLocation: CLClient is deprecated. Will be obsolete soon.
+vm_map_pmap_enter:map: 0xc11d4ef0, addr: 174000, object: 0xc1326770, offset: 0
+galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not get software behavior data from the registry
+galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not convert region code
+galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region CH
+galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region KH
+vm_map_pmap_enter:map: 0xc11d39b0, addr: ef000, object: 0xc1326770, offset: 0
+galaxys asl: com.apple.misd: exit: 0
+vm_map_pmap_enter:map: 0xc11d3eb0, addr: 12c000, object: 0xc1326770, offset: 0
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys asl: timed: (Note ) CoreTime: Cache is empty.
+galaxys asl: kbd: Timed out trying to acquire capabilities data.
+dyld_slide: 0x0001f000
+dyld_slide: 0x0001f000
+exec_mach_imgact: mach_header = 20000, sp 2fde0e0c
+IOS7LAB spawn trace parent=76 child=76 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+galaxys asl: securityd: Unexpected AppleKeyStore error: -536870212
+galaxys asl: securityd: aes codec not initialized
+galaxys asl: securityd: unable to access hwaes key
+galaxys asl: ReportCrash: task_set_exception_ports(A07, 400, 1103, 0, 0) failed with error (4: (os/kern) invalid argument)
+galaxys sample 13: installd[62] st 4 w 0 pc 32a5821c lr 32ac73a3 | 32ac73a3 32a582a7 32aee34d 32a5bd20 32a5fec1 32a8631b 32aa2627 32ad06f1 32ad055d 000d38dd
+galaxys sample 13: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 13: installd[62] st 4 w 0 pc 3acbad98 lr 3ac08cfb | 3ac08a16 3ac088a4
+galaxys sample 13: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+dyld_slide: 0x00066000
+dyld_slide: 0x00066000
+exec_mach_imgact: mach_header = 67000, sp 2fd99e78
+IOS7LAB spawn trace parent=77 child=77 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+dyld_slide: 0x000c9000
+dyld_slide: 0x000c9000
+exec_mach_imgact: mach_header = ca000, sp 2fd36e60
+IOS7LAB spawn trace parent=78 child=78 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+vm_map_pmap_enter:map: 0xc11d3eb0, addr: 17e000, object: 0xc1326770, offset: 0
+dyld_slide: 0x00062000
+dyld_slide: 0x00062000
+exec_mach_imgact: mach_header = 63000, sp 2fd9de74
+IOS7LAB spawn trace parent=79 child=79 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+galaxys asl: mediaserverd: 1969-12-31 04:13:43.895111 PM \[AirPlay\
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys asl: mediaserverd: 1969-12-31 04:13:49.915985 PM \[AirPlay\
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 53 (lockdownd) -> 814 bytes, error 0, result 0
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+vm_map_pmap_enter:map: 0xc02610b0, addr: de000, object: 0xc1326770, offset: 0
+galaxys sample 14: installd[62] st 4 w 0 pc 3acab570 lr 3a78696b | 3a782acf 3a779761 3a77d8b7 3a77daad 3a77d98f 3a77b807 3a778261 3a7787f7 000db475 000dabd9
+galaxys sample 14: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 14: installd[62] st 4 w 0 pc 3acbad98 lr 3ac08cfb | 3ac08a16 3ac088a4
+galaxys sample 14: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+galaxys asl: securityd: Unexpected AppleKeyStore error: -536870212
+galaxys asl: securityd: aes codec not initialized
+galaxys asl: securityd: unable to access hwaes key
+galaxys asl: lockdownd: 3c773b88 _load_activation_keypair: Creating activation keypair
+vm_map_pmap_enter:map: 0xc11d4c70, addr: bf000, object: 0xc1326770, offset: 0
+galaxys asl: mediaserverd: <LEAudio> BTAudioXpcServer.cpp\[51\
+dyld_slide: 0x00075000
+dyld_slide: 0x00075000
+exec_mach_imgact: mach_header = 76000, sp 2fd8ae60
+IOS7LAB spawn trace parent=80 child=80 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+Data/Stack execution not permitted: mediaserverd[pid 47] at virtual address 0xbd000, protections were read-write
+galaxys asl: ReportCrash: Not internal build
+galaxys: kernel bkpt handled by KDP, resuming at 0x8044ba88
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 45 (CommCenterClassi) -> 914 bytes, error 0, result 0
+galaxys: pmap 0xc0e098ec wired_count 0 < 1, clamped (per-page wired bit)
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+vm_map_pmap_enter:map: 0xc11d3e10, addr: 8c000, object: 0xc1326770, offset: 0
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+galaxys asl: ReportCrash: libMobileGestalt copyInverseDeviceID: CrashReporter-ID is not the expected length.
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+dyld_slide: 0x000d9000
+dyld_slide: 0x000d9000
+exec_mach_imgact: mach_header = da000, sp 2fd26e0c
+IOS7LAB spawn trace parent=81 child=81 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+IOS7LAB iokit method64 selector=9 native_request_bytes=76
+galaxys asl: mediaserverd: stackshot call failed with status (-308)
+vm_map_pmap_enter:map: 0xc02610b0, addr: 12a000, object: 0xc1326770, offset: 0
+galaxys sample 15: installd[62] st 4 w 0 pc 32af4a78 lr 32a5bc3c | 32a5fec1 32ae9611 32acc781 32aa266f 32ad06f1 32ad055d 000d38dd 000d9e77 000d9b2b 000deb3f
+galaxys sample 15: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 15: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+dyld_slide: 0x00091000
+dyld_slide: 0x00091000
+exec_mach_imgact: mach_header = 92000, sp 2fd6ee84
+IOS7LAB spawn trace parent=82 child=82 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mediaserverd
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+dyld_slide: 0x000d4000
+dyld_slide: 0x000d4000
+exec_mach_imgact: mach_header = d5000, sp 2fd2be60
+IOS7LAB spawn trace parent=83 child=83 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+vm_map_pmap_enter:map: 0xc11d3cd0, addr: c8000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d3e10, addr: ed000, object: 0xc1326770, offset: 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 56 (configd) -> 655 bytes, error 0, result 0
+galaxys asl: atc: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+galaxys asl: atc: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+galaxys asl: atc: libMobileGestalt __copySyscfgData_block_invoke_0: Unable to get AppleDiagnosticDataAccess service
+vm_map_pmap_enter:map: 0xc11d4770, addr: 189000, object: 0xc1326770, offset: 0
+galaxys asl: atc: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+galaxys asl: atc: libMobileGestalt __copySyscfgData_block_invoke_0: Unable to get AppleDiagnosticDataAccess service
+galaxys asl: atc: libMobileGestalt getDeviceTreeInt: value for udid-version property of IODeviceTree:/product is invalid ((null))
+galaxys asl: atc: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys sample 16: installd[62] st 4 w 0 pc 3acab570 lr 3a78696b | 3a782acf 3a779761 3a77d8b7 3a77daad 3a77d98f 3a77b807 3a778261 3a7787f7 000db475 000dabd9
+galaxys sample 16: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 16: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+dyld_slide: 0x000b4000
+dyld_slide: 0x000b4000
+exec_mach_imgact: mach_header = b5000, sp 2fd4be60
+IOS7LAB spawn trace parent=84 child=84 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not get software behavior data from the registry
+galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not convert region code
+galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region CH
+galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region KH
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 69 (atc) -> 848 bytes, error 0, result 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 69 (atc) -> 848 bytes, error 0, result 0
+dyld_slide: 0x00021000
+dyld_slide: 0x00021000
+exec_mach_imgact: mach_header = 22000, sp 2fddee0c
+IOS7LAB spawn trace parent=85 child=85 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+vm_map_pmap_enter:map: 0xc02610b0, addr: 169000, object: 0xc1326770, offset: 0
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+galaxys sample 17: installd[62] st 4 w 0 pc 3acab294 lr 32a8a755 | 32a899d1 3a78744f 3a779741 3a77d757 3a77d9a1 3a77b807 3a778261 3a7787f7 000db475 000dabd9
+galaxys sample 17: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 17: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+dyld_slide: 0x000c3000
+dyld_slide: 0x000c3000
+exec_mach_imgact: mach_header = c4000, sp 2fd3ce08
+IOS7LAB spawn trace parent=86 child=86 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+dyld_slide: 0x00041000
+dyld_slide: 0x00041000
+exec_mach_imgact: mach_header = 42000, sp 2fdbee60
+IOS7LAB spawn trace parent=87 child=87 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: mediaserverd: 1969-12-31 04:17:22.747753 PM \[AirPlay\
+galaxys asl: mediaserverd: 1969-12-31 04:17:30.421231 PM \[AirPlay\
+vm_map_pmap_enter:map: 0xc11d3730, addr: f6000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d3eb0, addr: 30c000, object: 0xc1326770, offset: 0
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys asl: mediaserverd: <LEAudio> BTAudioXpcServer.cpp\[51\
+galaxys asl: installd: 0x3c773b88 __load_application_type_block_invoke_0: Ignoring Utilities for type System
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+Data/Stack execution not permitted: mediaserverd[pid 82] at virtual address 0xfc000, protections were read-write
+galaxys sample 18: installd[62] st 4 w 0 pc 3acb9568 lr 3ac0b89d | 3ac0b83d 32a77b7b 32a83b13 32a83273 000d388d 000d9e77 000d9b2b 000deb3f 000d92fb 000d3c21
+galaxys sample 18: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 18: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+dyld_slide: 0x000a1000
+dyld_slide: 0x000a1000
+exec_mach_imgact: mach_header = a2000, sp 2fd5ee0c
+IOS7LAB spawn trace parent=89 child=89 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+dyld_slide: 0x00059000
+dyld_slide: 0x00059000
+exec_mach_imgact: mach_header = 5a000, sp 2fda6e60
+IOS7LAB spawn trace parent=88 child=88 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: installd: 0x3c773b88 setup_new_system_app_container: Container 8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806 assigned to com.apple.weather
+galaxys asl: installd: 0x3c773b88 create_directory: Could not set protection class 1 on /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806/tmp: Inappropriate ioctl for device
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806/tmp uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806 uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 populate_container: Could not create /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806/tmp
+galaxys asl: installd: 0x3c773b88 create_directory: Could not set protection class 1 on /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806/Documents: Inappropriate ioctl for device
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806/Documents uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806 uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 populate_container: Could not create /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806/Documents
+galaxys asl: installd: 0x3c773b88 create_directory: Could not set protection class 1 on /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806/Library: Inappropriate ioctl for device
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806/Library uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806 uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 populate_container: Could not create /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806/Library
+galaxys asl: installd: 0x3c773b88 setclass_recursive: Failed to setclass(1) (null): (25) Inappropriate ioctl for device
+galaxys asl: installd: 0x3c773b88 __upgrade_container_protection_block_invoke_0: Failed to upgrade protection class on container at: /private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806
+vm_map_pmap_enter:map: 0xc11d4770, addr: 10e000, object: 0xc1326770, offset: 0
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys asl: installd: 0x3c773b88 setup_new_system_app_container: Failed to set container path "/private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806" for signing ID "com.apple.weather": Policy not found
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+dyld_slide: 0x0005e000
+dyld_slide: 0x0005e000
+exec_mach_imgact: mach_header = 5f000, sp 2fda1e60
+IOS7LAB spawn trace parent=90 child=90 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: installd: 0x3c773b88 setup_new_system_app_container: Container 3429F792-14F3-46E6-8158-09E8CA1E6BE2 assigned to com.apple.WebViewService
+galaxys asl: installd: 0x3c773b88 create_directory: Could not set protection class 4 on /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2/tmp: Inappropriate ioctl for device
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2/tmp uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2 uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 populate_container: Could not create /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2/tmp
+galaxys asl: installd: 0x3c773b88 create_directory: Could not set protection class 4 on /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2/Documents: Inappropriate ioctl for device
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2/Documents uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2 uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 populate_container: Could not create /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2/Documents
+galaxys asl: installd: 0x3c773b88 create_directory: Could not set protection class 4 on /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2/Library: Inappropriate ioctl for device
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2/Library uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 stat /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2 uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3c773b88 populate_container: Could not create /private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2/Library
+galaxys asl: installd: 0x3c773b88 setup_new_system_app_container: Failed to set container path "/private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2" for signing ID "com.apple.WebViewService": Policy not fo
+galaxys asl: installd: 0x3c773b88 load_application_info: Info plist for /Applications/WhatsNew.app was missing or empty
+galaxys sample 19: installd[62] st 4 w 0 pc 3acaaf7c lr 3a77bc67 | 3a77b5d7 3a77816d 3a77871d 000db475 000dabd9 000d9b2b 000deb3f 000d92fb 000d3c21 000ccc69
+galaxys sample 19: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 19: installd[62] st 9 w 0 pc 00000000 lr 00000000 |
+dyld_slide: 0x00094000
+dyld_slide: 0x00094000
+exec_mach_imgact: mach_header = 95000, sp 2fd6be74
+IOS7LAB spawn trace parent=91 child=91 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+dyld_slide: 0x000bd000
+dyld_slide: 0x000bd000
+exec_mach_imgact: mach_header = be000, sp 2fd42e0c
+IOS7LAB spawn trace parent=92 child=92 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+vm_map_pmap_enter:map: 0xc11d3730, addr: 113000, object: 0xc1326770, offset: 0
+galaxys asl: installd: 0x3c773b88 copy_next_sequence_number: Install map was missing sequence number; resetting and re-generating GUID.
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.DemoApp got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.camera got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.mobilemail got added
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 86 (CommCenterClassi) -> 914 bytes, error 0, result 0
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.ShoeboxUIService got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.WebSheet got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.AdSheetPhone got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.AppStore got added
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.mobileipod got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.fieldtest got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.Preferences got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.social.remoteui.SocialUIService got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.gamecenter.GameCenterUIService got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.MobileAddressBook got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.mobiletimer got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.iosdiagnostics got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.TextInput.kbd got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.mobilephone got added
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.MobileSMS got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.Shoebox got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.stocks got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.webapp got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.reminders got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.iad.iAdOptOut got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.datadetectors.DDActionsService got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.Maps got added
+galaxys asl: lockdownd: 3c773b88 lockstart_local: Build= 10B329
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.TrustMe got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.weather got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.mobilesms.compose got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.videos got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.FacebookAccountMigrationDialog got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.WebViewService got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.mobileslideshow got added
+galaxys asl: lockdownd: 3c773b88 getDeviceTreeInt: no class property of IODeviceTree:/baseband
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.purplebuddy got added
+galaxys asl: lockdownd: 3c773b88 getDeviceTreeInt: no lockdown-certtype property of IODeviceTree:/product
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.VoiceMemos got added
+galaxys asl: lockdownd: 3c773b88 __get_device_type_internal_block_invoke_0: product_type: iPhone3,1
+dyld_slide: 0x00082000
+dyld_slide: 0x00082000
+exec_mach_imgact: mach_header = 83000, sp 2fd7de60
+IOS7LAB spawn trace parent=93 child=93 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: lockdownd: 3c773b88 __get_device_type_internal_block_invoke_0: has_telephony: false, should_hactivate: false
+galaxys asl: lockdownd: 3c773b88 __get_device_type_internal_block_invoke_0: baseband_class: -1, cert_type -1
+galaxys asl: lockdownd: 3c773b88 _load_product_type: old school Certs
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.iphoneos.iPodOut got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.mobilecal got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.MailCompositionService got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.compass got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.gamecenter got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.ios.StoreKitUIService got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.mobilenotes got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.nike got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.calculator got added
+galaxys asl: mediaserverd: >vad< ERROR:    16:19:49.618 \[tid 0x3c773b88\
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.mobilesafari got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.quicklook.quicklookd got added
+galaxys asl: installd: 0x3c773b88 __reconcileApps_block_invoke_0550: com.apple.MobileStore got added
+galaxys asl: lockdownd: SCPreferences(com.apple.mobilegestalt.plist:com.apple.mobilegestalt.plist) lock delayed for 1.724 seconds
+galaxys wq installd[62] reqthreads prio 1 n 1 oc 1 threads 1 idle 1 req 0 active 0/0/0 sched 0/0/0
+galaxys asl: installd: 0x3c773b88 generate_application_map: Saved updated install map for -|system|internal
+galaxys asl: installd: 0x3c773b88 main: Initializing once-per-boot data
+galaxys wq installd[62] reqthreads prio 1 n 1 oc 0 threads 1 idle 0 req 0 active 0/1/0 sched 0/1/0
+galaxys wq installd[62] reqthreads prio 1 n 1 oc 1 threads 2 idle 1 req 1 active 0/1/0 sched 0/1/0
+galaxys asl: installd: 0x3c773b88 __install_sandbox_container_map_block_invoke_0: Failed to set container path "/private/var/mobile/Applications/8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806" for signing ID "com.apple.weather": Poli
+galaxys asl: installd: 0x3c773b88 __install_sandbox_container_map_block_invoke_0: Failed to set container path "/private/var/mobile/Applications/3429F792-14F3-46E6-8158-09E8CA1E6BE2" for signing ID "com.apple.WebViewService
+galaxys asl: installd: Unexpected AppleKeyStore error: -536870212
+galaxys asl: lockdownd: SCPreferences(com.apple.mobilegestalt.plist:com.apple.mobilegestalt.plist) lock held for 6.795 seconds
+galaxys sample 20: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 20: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 20: installd[62] st 4 w 0 pc 33e489dc lr 33e3efb9 | 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f 3abd399b 3abd3895 3abe2215 3abe23b9
+galaxys sample 20: installd[62] st 1 w c107c510 pc 3acbad98 lr 3ac08cfb | 3ac08a16 3ac088a4
+galaxys wq installd[62] timer prio 1 busy 0 add 0 threads 2 idle 1 req 1 active 0/0/0 sched 0/1/0
+galaxys wq installd[62] reqthreads prio 1 n 1 oc 0 threads 2 idle 0 req 0 active 0/1/0 sched 0/2/0
+galaxys asl: installd: 0x20093000 __load_application_type_block_invoke_0: Ignoring 3429F792-14F3-46E6-8158-09E8CA1E6BE2 for type User
+galaxys asl: installd: 0x20093000 __load_application_type_block_invoke_0: Ignoring 8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806 for type User
+galaxys asl: installd: 0x20093000 load_application_type: No applications of type User found in /private/var/mobile/Applications
+galaxys asl: installd: 0x20093000 __load_application_type_block_invoke_0: Ignoring 3429F792-14F3-46E6-8158-09E8CA1E6BE2 for type VPNPlugin
+galaxys asl: installd: 0x20093000 __load_application_type_block_invoke_0: Ignoring 8A8FAABD-EC93-4C10-A8F8-CC83AF7B9806 for type VPNPlugin
+galaxys asl: installd: 0x20093000 load_application_type: No applications of type VPNPlugin found in /private/var/mobile/Applications
+IOS7LAB LSIPC SEND pid=62 id=14007 size=24 destination-name=1e03 bits=1513 option=3 receive-limit=1344
+IOS7LAB LSIPC SEND-RESULT pid=62 id=14007 result=0
+IOS7LAB LSIPC RECEIVE-WAIT pid=62 request-id=14007 receive-name=1d03 limit=1344 option=3
+galaxys asl: lockdownd: 3c773b88 _load_dict: Could not open /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist: No such file or directory
+galaxys asl: lockdownd: 3c773b88 : Can't stat /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist: No such file or directory
+galaxys asl: lockdownd: 3c773b88 : stat /System/Library/PrivateFrameworks/Preferences.framework uid=0 gid=0 p=40755
+galaxys asl: lockdownd: 3c773b88 load_additional_languages: Could not load /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist
+galaxys asl: installd: 0x20093000 generate_application_map: Saved updated install map for user|-|-
+IOS7LAB XPCIPC SEND-PRE-COPYIN seq=1 pid=62 tid=654 id=268435456 internal-size=132 converted-user-size=0 bits=1513 option=3000007 result=0
+IOS7LAB XPCIPC SEND-RESULT seq=2 pid=62 tid=654 id=268435456 internal-size=132 converted-user-size=0 bits=1513 option=3000007 result=0
+galaxys wq installd[62] timer prio 1 busy 1 add 0 threads 2 idle 0 req 1 active 0/0/0 sched 0/2/0
+dyld_slide: 0x0003f000
+dyld_slide: 0x0003f000
+exec_mach_imgact: mach_header = 40000, sp 2fdc0e90
+IOS7LAB spawn trace parent=94 child=94 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lsd
+galaxys asl: atc: Timed out trying to acquire capabilities data.
+dyld_slide: 0x000b1000
+dyld_slide: 0x000b1000
+exec_mach_imgact: mach_header = b2000, sp 2fd4ee08
+IOS7LAB spawn trace parent=95 child=95 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+vm_map_pmap_enter:map: 0xc11d4c70, addr: 137000, object: 0xc1326770, offset: 0
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+Data/Stack execution not permitted: MobileStorageMou[pid 66] at virtual address 0x10000, protections were read-write
+dyld_slide: 0x0005c000
+dyld_slide: 0x0005c000
+exec_mach_imgact: mach_header = 5d000, sp 2fda3e0c
+IOS7LAB spawn trace parent=96 child=96 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+galaxys asl: lockdownd: 3c773b88 special_case_get: MGCopyAnswer(kMGQUniqueDeviceIDData) returned NULL
+galaxys asl: lockdownd: 3c773b88 create_cesm_context: Could not retrieve necessary ID
+dyld_slide: 0x00080000
+dyld_slide: 0x00080000
+exec_mach_imgact: mach_header = 81000, sp 2fd7fe60
+IOS7LAB spawn trace parent=97 child=97 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+vm_map_pmap_enter:map: 0xc02610b0, addr: 61000, object: 0xc1326770, offset: 0
+IOS7LAB LSSEMA WAIT-ENTRY seq=1 pid=94 name=lsd tid=690 port-name=1503 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-ENTRY seq=2 pid=94 name=lsd tid=661 port-name=1503 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-RETURN seq=3 pid=94 name=lsd tid=661 port-name=1503 port-known=1 result=0
+vm_map_pmap_enter:map: 0xc11d3eb0, addr: 2fa000, object: 0xc1326770, offset: 0
+IOS7LAB LSSEMA CONTINUATION-RETURN seq=4 pid=94 name=lsd tid=690 port-name=0 port-known=0 result=0
+IOS7LAB LSIPC RECEIVE pid=94 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=94 tid=661 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=94 id=14007 result=0
+galaxys asl: atc: Timed out trying to acquire capabilities data.
+galaxys asl: lockdownd: 3c773b88 special_case_get: MGCopyAnswer(kMGQUniqueDeviceIDData) returned NULL
+galaxys asl: lockdownd: 3c773b88 extract_cesm_certificate: Could not retrieve necessary ID
+galaxys asl: lockdownd: 3c773b88 _load_cesm_certificate: Could not extract necessary certificate
+galaxys asl: lockdownd: 3c773b88 _load_cached_activation_state: No cached activation state
+galaxys sample 21: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 21: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 21: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+dyld_slide: 0x0007a000
+dyld_slide: 0x0007a000
+exec_mach_imgact: mach_header = 7b000, sp 2fd85ee8
+IOS7LAB spawn trace parent=98 child=98 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockbot
+dyld_slide: 0x0006c000
+dyld_slide: 0x0006c000
+exec_mach_imgact: mach_header = 6d000, sp 2fd93e90
+IOS7LAB spawn trace parent=99 child=99 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atc
+vm_map_pmap_enter:map: 0xc11d4770, addr: 135000, object: 0xc1326770, offset: 0
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+vm_map_pmap_enter:map: 0xc11d48b0, addr: a1000, object: 0xc1326770, offset: 0
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+vm_map_pmap_enter:map: 0xc0261150, addr: cb000, object: 0xc1326770, offset: 0
+dyld_slide: 0x00054000
+dyld_slide: 0x00054000
+exec_mach_imgact: mach_header = 55000, sp 2fdabe0c
+IOS7LAB spawn trace parent=100 child=100 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+galaxys asl: lockdownd: 3c773b88 _set_brick_state: Enabling the brick state
+dyld_slide: 0x00067000
+dyld_slide: 0x00067000
+exec_mach_imgact: mach_header = 68000, sp 2fd98e60
+IOS7LAB spawn trace parent=101 child=101 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+dyld_slide: 0x00021000
+dyld_slide: 0x00021000
+exec_mach_imgact: mach_header = 22000, sp 2fddee74
+IOS7LAB spawn trace parent=102 child=102 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+galaxys asl: lockdownd: 20115000 socket_accept_callback: setsockopt failed: Invalid argument
+galaxys asl: lockdownd: 20115000 socket_accept_callback: setsockopt failed: Invalid argument
+vm_map_pmap_enter:map: 0xc11d46d0, addr: 16c000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4810, addr: 7d000, object: 0xc1326770, offset: 0
+galaxys sample 22: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 22: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 22: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+vm_map_pmap_enter:map: 0xc11d4c70, addr: 11c000, object: 0xc1326770, offset: 0
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 95 (CommCenterClassi) -> 914 bytes, error 0, result 0
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+IOS7LAB HID matching registration type=IOServiceFirstMatch master-valid=1 ref-bytes=32
+IOS7LAB HID matching delivery service=IOS7LabPL050Touch queued-before=0 ping=0
+IOS7LAB HID matching registration result=0 notifier=1
+IOS7LAB HID iterator returned service=IOS7LabPL050Touch
+IOS7LAB HID property request name=IOCFPlugInTypes present=1
+galaxys asl: backboardd: Posting 'com.apple.iokit.hid.displayStatus' notifyState=1
+galaxys asl: UserEventAgent: SCPreferences(OSThermalStatus:OSThermalStatus.plist) lock delayed for 3.404 seconds
+galaxys asl: UserEventAgent: SCPreferences(OSThermalStatus:OSThermalStatus.plist) lock held for 1.967 seconds
+galaxys asl: CLTM: CLTM: could not find IOPMPowerSource
+galaxys asl: UserEventAgent: watchdog: could not find IOWatchDogTimer service
+IOS7LAB native HID user client type=0 caller-pid=34
+IOS7LAB native HID queue memory requested bytes=4136
+galaxys asl: com.apple.AppleHDQGasGauge: could not find AppleHDQGasGaugeControl service
+dyld_slide: 0x00055000
+dyld_slide: 0x00055000
+exec_mach_imgact: mach_header = 56000, sp 2fdaae60
+IOS7LAB spawn trace parent=103 child=103 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+vm_map_pmap_enter:map: 0xc0261650, addr: a7000, object: 0xc1326770, offset: 0
+galaxys asl: backboardd: void __IOHIDLoadBundles(): Loaded 3 HID plugins
+Data/Stack execution not permitted: backboardd[pid 34] at virtual address 0x175000, protections were read-write
+galaxys asl: softwareupdated: 3c773b88 : Cleaning up unused prepared updates
+IOS7LAB native HID notification port registered
+IOS7LAB iokit method64 selector=0 native_request_bytes=76
+IOS7LAB native HID method=0 sin=1 stin=0 sout=0 stout=0
+IOS7LAB native HID reader opened
+galaxys asl: backboardd: ALS: open: legacy auto brightness plugin _plugInEnabled=false
+galaxys asl: softwareupdated: 3c773b88 : Could not open '/var/MobileSoftwareUpdate/restore.log': No such file or directory
+vm_map_pmap_enter:map: 0xc11d4310, addr: ba000, object: 0xc1326770, offset: 0
+IOS7LAB named_map64 result=0 reply_bytes=44
+IOS7LAB named_map64 result=0 reply_bytes=44
+dyld_slide: 0x00042000
+dyld_slide: 0x00042000
+exec_mach_imgact: mach_header = 43000, sp 2fdbde08
+IOS7LAB spawn trace parent=104 child=104 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+vm_map_pmap_enter:map: 0xc11d4770, addr: a6000, object: 0xc1326770, offset: 0
+IOS7LAB iokit method64 selector=2 native_request_bytes=140
+IOS7LAB native HID method=2 sin=2 stin=56 sout=0 stout=56
+IOS7LAB native HID copy-event type=3 options=0
+galaxys sample 23: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 23: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 23: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+galaxys asl: backboardd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+dyld_slide: 0x000c1000
+dyld_slide: 0x000c1000
+exec_mach_imgact: mach_header = c2000, sp 2fd3ee0c
+IOS7LAB spawn trace parent=105 child=105 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+galaxys asl: UserEventAgent: Factory called
+galaxys asl: UserEventAgent: (Note ) PIH: MCUEAPlugin initialized.
+galaxys asl: UserEventAgent: Querying interface
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 72 (SpringBoard) -> 3900 bytes, error 0, result 0
+vm_map_pmap_enter:map: 0xc11d4bd0, addr: 10a000, object: 0xc1326770, offset: 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 72 (SpringBoard) -> 3900 bytes, error 0, result 0
+disk0s1: ioctl(_IOR,'d',80,8) is unsupported.
+dyld_slide: 0x000c4000
+dyld_slide: 0x000c4000
+exec_mach_imgact: mach_header = c5000, sp 2fd3be10
+IOS7LAB spawn trace parent=106 child=106 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/ManagedConfiguration.framework/Support/profiled
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+vm_map_pmap_enter:map: 0xc11d4db0, addr: 28b000, object: 0xc1326770, offset: 0
+galaxys asl: backboardd: DMPerformMigration called by process: backboardd\[34\
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+vm_map_pmap_enter:map: 0xc11d4630, addr: a2000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d3870, addr: 11c000, object: 0xc1326770, offset: 0
+dyld_slide: 0x00000000
+dyld_slide: 0x00000000
+exec_mach_imgact: mach_header = 1000, sp 2fdffe60
+IOS7LAB spawn trace parent=108 child=108 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+dyld_slide: 0x0001e000
+dyld_slide: 0x0001e000
+exec_mach_imgact: mach_header = 1f000, sp 2fde1e14
+IOS7LAB spawn trace parent=107 child=107 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/DataMigration.framework/Support/DataMigrator
+galaxys asl: lockdownd: SCPreferences(com.apple.mobile.lockdown:(null)) lock held for 136.007 seconds
+galaxys sample 24: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 24: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 24: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+galaxys asl: lockdownd: 20093000 lockconn_recv: walk away
+galaxys asl: softwareupdated: 3c773b88 : Could not remove lockdown ticket lock: LDError=1
+vm_map_pmap_enter:map: 0xc02615b0, addr: b5000, object: 0xc1326770, offset: 0
+galaxys asl: lsd: LaunchServices: Seeding database
+IOS7LAB LSCV ENTRY seq=1 pid=94 name=lsd tid=661 code=305 args-known=1 cv-key=1e58678c lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+vm_map_pmap_enter:map: 0xc11d3b90, addr: 12cc000, object: 0xc1326770, offset: 0
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+dyld_slide: 0x0006b000
+dyld_slide: 0x0006b000
+exec_mach_imgact: mach_header = 6c000, sp 2fd94e0c
+IOS7LAB spawn trace parent=109 child=109 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+galaxys asl: CrashHousekeeping: Failed to locate PMU service
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+galaxys asl: DataMigrator: Starting data migration...
+galaxys asl: AppleIDAuthAgent: Unexpected AppleKeyStore error: -536870212
+vm_map_pmap_enter:map: 0xc11d3c30, addr: b1000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc02611f0, addr: cf000, object: 0xc1326770, offset: 0
+dyld_slide: 0x00038000
+dyld_slide: 0x00038000
+exec_mach_imgact: mach_header = 39000, sp 2fdc7e60
+IOS7LAB spawn trace parent=110 child=110 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+IOS7LAB framebuffer open type=0
+IOS7LAB iokit method64 selector=8 native_request_bytes=68
+IOS7LAB framebuffer method=8 scalar-in=0 struct-in=0 scalar-out=2 struct-out=0
+vm_map_pmap_enter:map: 0xc02613d0, addr: b5000, object: 0xc1326770, offset: 0
+IOS7LAB surface open type=0
+IOS7LAB iokit method64 selector=16 native_request_bytes=68
+IOS7LAB surface method=16 scalar-in=0 struct-in=0 scalar-out=0 struct-out=20
+IOS7LAB native surface capabilities row-align=64 offset-align=4096 max-row=16384 max-width=2048 max-height=2048
+IOS7LAB iokit method64 selector=0 native_request_bytes=436
+IOS7LAB surface method=0 scalar-in=0 struct-in=366 scalar-out=0 struct-out=1352
+galaxys surface request (366 bytes): <dict><key>IOSurfaceHeight</key><integer size="32">0x3c0</integer><key>IOSurfaceCacheMode</key><integer size="32">0x400</integer><key>IOSurfacePixelFormat</key><integer size="32">0x42475241</integer><key>IOSurfaceIsGlobal</key><true/><key>IOSurfaceWidth</key><integer size="32">0x280</integer><key>IOSurfaceBytesPerRow</key><integer size="32">0xa00</integer></dict>
+galaxys surface request: 640x960 format 42475241 element 4 row 2560 alloc 0 -> decoded
+IOS7LAB offscreen surface id=2 mapped-pixels=01440000 mapped-control=012ce000 bytes=2457600
+galaxys asl: lockdownd: 3c773b88 _load_pairing_keypair: destroying old pair records
+IOS7LAB iokit method64 selector=2 native_request_bytes=80
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=01440000 mapped-control=012ce000 bytes=2457600
+IOS7LAB iokit method64 selector=0 native_request_bytes=436
+IOS7LAB surface method=0 scalar-in=0 struct-in=366 scalar-out=0 struct-out=1352
+galaxys surface request (366 bytes): <dict><key>IOSurfaceHeight</key><integer size="32">0x3c0</integer><key>IOSurfaceCacheMode</key><integer size="32">0x400</integer><key>IOSurfacePixelFormat</key><integer size="32">0x42475241</integer><key>IOSurfaceIsGlobal</key><true/><key>IOSurfaceWidth</key><integer size="32">0x280</integer><key>IOSurfaceBytesPerRow</key><integer size="32">0xa00</integer></dict>
+galaxys surface request: 640x960 format 42475241 element 4 row 2560 alloc 0 -> decoded
+IOS7LAB offscreen surface id=3 mapped-pixels=01698000 mapped-control=012e9000 bytes=2457600
+vm_map_pmap_enter:map: 0xc11d4770, addr: 15c000, object: 0xc1326770, offset: 0
+IOS7LAB iokit method64 selector=2 native_request_bytes=80
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=3 mapped-pixels=01698000 mapped-control=012e9000 bytes=2457600
+IOS7LAB iokit method64 selector=0 native_request_bytes=436
+IOS7LAB surface method=0 scalar-in=0 struct-in=366 scalar-out=0 struct-out=1352
+galaxys surface request (366 bytes): <dict><key>IOSurfaceHeight</key><integer size="32">0x3c0</integer><key>IOSurfaceCacheMode</key><integer size="32">0x400</integer><key>IOSurfacePixelFormat</key><integer size="32">0x42475241</integer><key>IOSurfaceIsGlobal</key><true/><key>IOSurfaceWidth</key><integer size="32">0x280</integer><key>IOSurfaceBytesPerRow</key><integer size="32">0xa00</integer></dict>
+galaxys surface request: 640x960 format 42475241 element 4 row 2560 alloc 0 -> decoded
+IOS7LAB offscreen surface id=4 mapped-pixels=018f0000 mapped-control=012ea000 bytes=2457600
+galaxys sample 25: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 25: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 25: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+galaxys asl: profiled: (Note ) profiled: Service starting...
+dyld_slide: 0x000b7000
+dyld_slide: 0x000b7000
+exec_mach_imgact: mach_header = b8000, sp 2fd48e74
+IOS7LAB spawn trace parent=111 child=111 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+IOS7LAB iokit method64 selector=2 native_request_bytes=80
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=4 mapped-pixels=018f0000 mapped-control=012ea000 bytes=2457600
+galaxys asl: profiled: (Note ) MC: Managed Configuration migrating...
+galaxys asl: softwareupdated: 3c773b88 : Cleaning up unused prepared updates
+galaxys asl: lockdownd: 3c773b88 lookup_baseband_info_old: We now have SIM status
+galaxys asl: lockdownd: 3c773b88 lookup_baseband_info_old: _CTServerConnectionCopyFirmwareVersion() error: 1.45
+galaxys asl: lockdownd: 3c773b88 lookup_baseband_info_old: _CTServerConnectionCopyBootloaderVersion() error: 1.45
+galaxys asl: lockdownd: 3c773b88 dealwith_activation: There are no activation records
+galaxys asl: lockdownd: 3c773b88 dealwith_activation: Could not find an activation record
+galaxys asl: profiled: (Note ) MC: Beginning manifest migration...
+galaxys asl: profiled: (Note ) MC: Removing duplicated hidden profile identifiers...
+galaxys asl: profiled: (Note ) MC: Completed removing duplicated hidden profile identifiers.
+galaxys asl: profiled: (Note ) MC: Creating stubs...
+vm_map_pmap_enter:map: 0xc0261650, addr: ed000, object: 0xc1326770, offset: 0
+galaxys asl: profiled: (Note ) MC: Removing orphaned profiles...
+galaxys asl: profiled: (Note ) MC: Transferring profile signer certificates...
+galaxys asl: profiled: (Note ) MC: Migrating removal passwords...
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys asl: profiled: (Note ) MC: Completed migrating removal passwords.
+galaxys asl: profiled: (Note ) MC: Migrating defaults to managed preferences area...
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 104 (CommCenterClassi) -> 914 bytes, error 0, result 0
+galaxys asl: profiled: (Note ) MC: Completed migrating defaults.
+galaxys asl: profiled: (Note ) MC: Migrating OTA profiles...
+galaxys asl: profiled: (Note ) MC: Completed migrating OTA profiles.
+galaxys asl: profiled: (Note ) MC: Transferring installation dates...
+galaxys asl: profiled: (Note ) MC: Completed transferring installation dates.
+galaxys asl: profiled: (Note ) MC: Transferring tags to profiles...
+galaxys asl: profiled: (Note ) MC: Completed transferring tags.
+galaxys asl: lockdownd: 3c773b88 determine_activation_state_old: The original activation state is Unactivated
+galaxys asl: profiled: (Note ) MC: Removing old profile copies...
+dyld_slide: 0x000cd000
+dyld_slide: 0x000cd000
+exec_mach_imgact: mach_header = ce000, sp 2fd32ee8
+IOS7LAB spawn trace parent=112 child=112 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/misd
+galaxys asl: lockdownd: 3c773b88 determine_activation_state_old: SIM status: kCTSIMSupportSIMStatusReady
+galaxys asl: UserEventAgent: BTA <ERROR>: BackgroundTaskAgentMonitor: init - Error calling IOServiceAddInterestNotification (0x10000003)
+galaxys asl: lockdownd: 3c773b88 determine_activation_state_old: There is no activation record?
+galaxys asl: profiled: (Note ) MC: Completed removing old profile copies.
+galaxys asl: profiled: (Note ) MC: Migrating diagnostic submission settings...
+galaxys asl: lockdownd: 3c773b88 determine_activation_state_old: The activation state has not changed.
+galaxys asl: profiled: (Note ) MC: No user setting found. Using what's found in lockdown.
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+galaxys asl: lockdownd: WiFi: Consulting "no-sdio-devices" property.
+galaxys asl: lockdownd: WiFi: "no-sdio-devices" property not found.
+galaxys asl: profiled: (Note ) MC: lockdown reports setting: 0
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+galaxys asl: UserEventAgent: BTA <ERROR>: initWithUserEventAgentProvider: BackgroundTaskAgentMonitor Init returned NULL
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 21 (UserEventAgent) -> 460 bytes, error 0, result 0
+galaxys asl: lockdownd: 3c773b88 special_case_get: MGCopyAnswer(kMGQWifiAddress) returned NULL
+dyld_slide: 0x0008e000
+dyld_slide: 0x0008e000
+exec_mach_imgact: mach_header = 8f000, sp 2fd71e60
+IOS7LAB spawn trace parent=113 child=113 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: lockdownd: 3c773b88 notification_worker: now listening for CT notifications
+galaxys asl: mtmergeprops: mtmergeprops: Driver did not appear after 60 seconds. Exiting.
+galaxys asl: deleted: 0x3c773b88 main: entering dispatch_main
+IOS7LAB iokit method64 selector=2 native_request_bytes=84
+IOS7LAB framebuffer method=2 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB iokit method64 selector=4 native_request_bytes=68
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+galaxys asl: lockdownd: 3c773b88 notification_worker: we've registered for notifications, now make sure we didn't miss one...
+galaxys asl: lockdownd: 3c773b88 dealwith_activation: There are no activation records
+galaxys asl: profiled: (Note ) MC: Applying setting after restrictions: No
+dyld_slide: 0x00085000
+dyld_slide: 0x00085000
+exec_mach_imgact: mach_header = 86000, sp 2fd7ae0c
+IOS7LAB spawn trace parent=114 child=114 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+IOS7LAB iokit method64 selector=5 native_request_bytes=284
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000001,00000004,00000002,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000001,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000007,00000007,00000000,00000000,00000000,00000000,00000000,00000000
+galaxys swap6: transaction=1 layer0 surface=4 masks=7,7 -> 0
+galaxys asl: lockdownd: 3c773b88 dealwith_activation: Could not find an activation record
+galaxys sample 26: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 26: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 26: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+galaxys asl: fud: Creating new fud storage
+galaxys asl: fud: Initializing fud...
+galaxys asl: profiled: (Note ) MC: Applying default user settings...
+galaxys asl: profiled: (Error) MC: Applying iPhone defaults
+galaxys asl: prdaily: BTA job doesn't exist
+vm_map_pmap_enter:map: 0xc11d3eb0, addr: 114000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4450, addr: 143000, object: 0xc1326770, offset: 0
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys asl: com.apple.misd: allowing special port forwarding for test fixtures
+dyld_slide: 0x000a9000
+dyld_slide: 0x000a9000
+exec_mach_imgact: mach_header = aa000, sp 2fd56e08
+IOS7LAB spawn trace parent=115 child=115 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+galaxys asl: profiled: (Note ) MC: Turning off FIPS verification.
+galaxys asl: profiled: (Note ) MC: Completed applying default user settings.
+galaxys asl: lockdownd: 3c773b88 determine_activation_state_old: The original activation state is Unactivated
+galaxys asl: lockdownd: 3c773b88 determine_activation_state_old: SIM status: kCTSIMSupportSIMStatusReady
+galaxys asl: lockdownd: 3c773b88 determine_activation_state_old: There is no activation record?
+galaxys asl: lockdownd: 3c773b88 determine_activation_state_old: The activation state has not changed.
+galaxys asl: profiled: (Note ) MC: Migrating settings...
+galaxys asl: mDNSResponder: WARNING: sandbox_init error Policy not found
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+galaxys asl: prdaily: No wakeupTime set in preferences - either first time, or first after an erase install
+galaxys asl: fud: Nothing left to do, exiting.
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+dyld_slide: 0x000a2000
+dyld_slide: 0x000a2000
+exec_mach_imgact: mach_header = a3000, sp 2fd5de60
+IOS7LAB spawn trace parent=116 child=116 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+galaxys asl: profiled: (Note ) MC: Completed migrating settings.
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 21 (UserEventAgent) -> 460 bytes, error 0, result 0
+vm_map_pmap_enter:map: 0xc11d4db0, addr: 157000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc02613d0, addr: 2f2000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4090, addr: 15c000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d41d0, addr: fc000, object: 0xc1326770, offset: 0
+dyld_slide: 0x0002f000
+dyld_slide: 0x0002f000
+exec_mach_imgact: mach_header = 30000, sp 2fdd0e60
+IOS7LAB spawn trace parent=117 child=117 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys sample 27: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 27: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 27: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+vm_map_pmap_enter:map: 0xc11d3cd0, addr: 117000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4630, addr: e4000, object: 0xc1326770, offset: 0
+dyld_slide: 0x000e2000
+dyld_slide: 0x000e2000
+exec_mach_imgact: mach_header = e3000, sp 2fd1de0c
+IOS7LAB spawn trace parent=118 child=118 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+galaxys asl: backboardd: Migration complete. (Elapsed time: 231.70 seconds)
+vm_map_pmap_enter:map: 0xc11d4a90, addr: 8a000, object: 0xc1326770, offset: 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 99 (atc) -> 848 bytes, error 0, result 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 99 (atc) -> 848 bytes, error 0, result 0
+dyld_slide: 0x00060000
+dyld_slide: 0x00060000
+exec_mach_imgact: mach_header = 61000, sp 2fd9fe60
+IOS7LAB spawn trace parent=119 child=119 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+dyld_slide: 0x00007000
+dyld_slide: 0x00007000
+exec_mach_imgact: mach_header = 8000, sp 2fdf8e74
+IOS7LAB spawn trace parent=120 child=120 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+vm_map_pmap_enter:map: 0xc11d3b90, addr: 115000, object: 0xc1326770, offset: 0
+galaxys sample 28: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 28: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 28: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+vm_map_pmap_enter:map: 0xc02611f0, addr: 135000, object: 0xc1326770, offset: 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 115 (CommCenterClassi) -> 914 bytes, error 0, result 0
+dyld_slide: 0x000f6000
+dyld_slide: 0x000f6000
+exec_mach_imgact: mach_header = f7000, sp 2fd09e60
+IOS7LAB spawn trace parent=121 child=121 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+dyld_slide: 0x000cc000
+dyld_slide: 0x000cc000
+exec_mach_imgact: mach_header = cd000, sp 2fd33e0c
+IOS7LAB spawn trace parent=122 child=122 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+dyld_slide: 0x000d8000
+dyld_slide: 0x000d8000
+exec_mach_imgact: mach_header = d9000, sp 2fd27e08
+IOS7LAB spawn trace parent=123 child=123 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+vm_map_pmap_enter:map: 0xc11d4770, addr: 1ab000, object: 0xc1326770, offset: 0
+dyld_slide: 0x000a0000
+dyld_slide: 0x000a0000
+exec_mach_imgact: mach_header = a1000, sp 2fd5fe60
+IOS7LAB spawn trace parent=124 child=124 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+vm_map_pmap_enter:map: 0xc11d4630, addr: 321000, object: 0xc1326770, offset: 0
+galaxys asl: backboardd: -\[BKSystemAppSentinel lock_bootstrapEmbedded\
+vm_map_pmap_enter:map: 0xc02613d0, addr: 155000, object: 0xc1326770, offset: 0
+galaxys sample 29: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 29: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 29: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+vm_map_pmap_enter:map: 0xc11d43b0, addr: 35d000, object: 0xc1326770, offset: 0
+galaxys asl: SpringBoard: No AppleBaseband service detected. Cellular data disabled.
+dyld_slide: 0x000ef000
+dyld_slide: 0x000ef000
+exec_mach_imgact: mach_header = f0000, sp 2fd10e0c
+IOS7LAB spawn trace parent=125 child=125 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+dyld_slide: 0x000b3000
+dyld_slide: 0x000b3000
+exec_mach_imgact: mach_header = b4000, sp 2fd4ce60
+IOS7LAB spawn trace parent=126 child=126 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+galaxys asl: SpringBoard: WiFi: "no-sdio-devices" property not found.
+dyld_slide: 0x000bc000
+dyld_slide: 0x000bc000
+exec_mach_imgact: mach_header = bd000, sp 2fd43e90
+IOS7LAB spawn trace parent=127 child=127 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atc
+galaxys amfi: sel 1 pid 72 (SpringBoard) -> 3900 bytes, error 0, result 0
+galaxys asl: SpringBoard: libMobileGestalt getDeviceTreeInt: value for camera-rear property of IODeviceTree:/arm-io/isp is invalid ((null))
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+dyld_slide: 0x000df000
+dyld_slide: 0x000df000
+exec_mach_imgact: mach_header = e0000, sp 2fd20e74
+IOS7LAB spawn trace parent=128 child=128 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+galaxys asl: SpringBoard: lockdown says the device is: \[Unactivated\
+vm_map_pmap_enter:map: 0xc11d3b90, addr: 168000, object: 0xc1326770, offset: 0
+galaxys asl: SpringBoard: +\[SBPushStore migratePushStore\
+galaxys asl: SpringBoard: +\[SBPushStore migratePushStore\
+galaxys amfi: sel 1 pid 123 (CommCenterClassi) -> 914 bytes, error 0, result 0
+galaxys sample 30: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 30: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 30: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+dyld_slide: 0x000d7000
+dyld_slide: 0x000d7000
+exec_mach_imgact: mach_header = d8000, sp 2fd28e60
+IOS7LAB spawn trace parent=129 child=129 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+dyld_slide: 0x000aa000
+dyld_slide: 0x000aa000
+exec_mach_imgact: mach_header = ab000, sp 2fd55e0c
+IOS7LAB spawn trace parent=130 child=130 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+dyld_slide: 0x000d5000
+dyld_slide: 0x000d5000
+exec_mach_imgact: mach_header = d6000, sp 2fd2ae08
+IOS7LAB spawn trace parent=131 child=131 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+vm_map_pmap_enter:map: 0xc11d3cd0, addr: 18c000, object: 0xc1326770, offset: 0
+dyld_slide: 0x000ba000
+dyld_slide: 0x000ba000
+exec_mach_imgact: mach_header = bb000, sp 2fd45e60
+IOS7LAB spawn trace parent=132 child=132 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+galaxys asl: SpringBoard: ERROR: _xpc_handle_outgoing_request error: Connection invalid
+vm_map_pmap_enter:map: 0xc02611f0, addr: 31e000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d3b90, addr: fc000, object: 0xc1326770, offset: 0
+vm_map_pmap_enter:map: 0xc11d4630, addr: 16f000, object: 0xc1326770, offset: 0
+dyld_slide: 0x000f7000
+dyld_slide: 0x000f7000
+exec_mach_imgact: mach_header = f8000, sp 2fd08e0c
+IOS7LAB spawn trace parent=133 child=133 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+galaxys sample 31: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 32aec045 32aead5f 32a5debd 32abc9bb 000cce15 3abf3b20
+galaxys sample 31: installd[62] st 1 w 0 pc 3acaa648 lr 3abe34f1 | 3abd5df8 00000000
+galaxys sample 31: installd[62] st 1 w 0 pc 3aca9eb4 lr 3acaa04d | 33e52add 33e5744d 33e49ceb 33e3efbf 33e3ef43 000d96b7 32a5d74d 000cc9a5 000d9525 36f3788f
+IOS7LAB framebuffer method=12 scalar-in=1 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=0 options=2147483651 timeout=0
+IOS7LAB framebuffer initial-fence no-submission=1 result=0
+IOS7LAB waitmeta phase=0 seq=1 reason=10 known=1 result=0 requested=0 options=80000003 timeout=0 observed=0 surface=0 completed=0 begin=1865022971000 backend-begin=0 end=1865023645000
+IOS7LAB framebuffer notification-port type=0 port=c17fa4fc refcon=0
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000001,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,80000007,80000007,ff000000,00000000,00000000,00000000,00000000,00000000
+galaxys swap6: transaction=1 layer0 surface=1 masks=80000007,80000007 -> 0
+dyld_slide: 0x000a6000
+dyld_slide: 0x000a6000
+exec_mach_imgact: mach_header = a7000, sp 2fd59e60
+IOS7LAB spawn trace parent=134 child=134 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=3696cf3d refcon=1cae2000
+IOS7LAB vsync notification count=1 result=0 now=1882649039000 interval=16667000
+IOS7LAB vsync notification count=2 result=0 now=1882919854000 interval=16667000
+dyld_slide: 0x00047000
+dyld_slide: 0x00047000
+exec_mach_imgact: mach_header = 48000, sp 2fdb8e20
+IOS7LAB spawn trace parent=135 child=135 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaStream.framework/Support/mstreamd
+IOS7LAB vsync notification count=3 result=0 now=1883189774000 interval=16667000
+IOS7LAB vsync notification count=4 result=0 now=1883459971000 interval=16667000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000002,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,00000000
+galaxys swap6: transaction=2 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB vsync notification count=5 result=0 now=1883733208000 interval=16667000
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=1 options=2147483648 timeout=1000
+IOS7LAB waitmeta phase=0 seq=2 reason=15 known=7 result=0 requested=1 options=80000000 timeout=1000 observed=1 surface=1 completed=1 begin=1883735352000 backend-begin=0 end=1883735712000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000003,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,00000000
+galaxys swap6: transaction=3 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB vsync notification count=6 result=0 now=1884007726000 interval=16667000
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=2 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000004,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,00000000
+galaxys swap6: transaction=4 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB named_map64 result=0 reply_bytes=44
+galaxys amfi: sel 1 pid 72 (SpringBoard) -> 3900 bytes, error 0, result 0
+IOS7LAB named_map64 result=0 reply_bytes=44
+IOS7LAB LSIPC SEND pid=72 id=14007 size=24 destination-name=5903 bits=1513 option=3 receive-limit=1344
+IOS7LAB LSIPC SEND-RESULT pid=72 id=14007 result=0
+IOS7LAB LSIPC RECEIVE-WAIT pid=72 request-id=14007 receive-name=1707 limit=1344 option=3
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+galaxys asl: SpringBoard: Bug: 10B329: libxpc.dylib + 8339 \[7F983066-EA4C-3C11-9F3E-2344A04FEF6E\
+vm_map_pmap_enter:map: 0xc11d3b90, addr: 15b000, object: 0xc1326770, offset: 0
+dyld_slide: 0x0007e000
+dyld_slide: 0x0007e000
+exec_mach_imgact: mach_header = 7f000, sp 2fd81e74
+IOS7LAB spawn trace parent=136 child=136 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+dyld_slide: 0x00044000
+dyld_slide: 0x00044000
+exec_mach_imgact: mach_header = 45000, sp 2fdbbe0c
+IOS7LAB spawn trace parent=137 child=137 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+galaxys amfi: sel 1 pid 131 (CommCenterClassi) -> 914 bytes, error 0, result 0
+vm_map_pmap_enter:map: 0xc11d4630, addr: 8a000, object: 0xc1326770, offset: 0
+dyld_slide: 0x0008d000
+dyld_slide: 0x0008d000
+exec_mach_imgact: mach_header = 8e000, sp 2fd72e60
+IOS7LAB spawn trace parent=138 child=138 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+vm_map_pmap_enter:map: 0xc11d3cd0, addr: 142000, object: 0xc1326770, offset: 0
+dyld_slide: 0x00097000
+dyld_slide: 0x00097000
+exec_mach_imgact: mach_header = 98000, sp 2fd68e08
+IOS7LAB spawn trace parent=139 child=139 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+

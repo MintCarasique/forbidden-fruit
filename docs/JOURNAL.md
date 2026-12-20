@@ -735,3 +735,9 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   Гипотеза: на iPhone запрос lsd обслужил бы второй рабочий поток (workqueue добавляет поток, когда
   активный блокируется); у нас этого не происходит. Патч `0027-galaxys-workqueue-trace.patch`
   (`galaxys_wqtrace=<имя>`) — трасса запросов потоков и решения таймера workqueue.
+- **Запущено в QEMU** (`docs/logs/qemu-ios6-second-boot.log`): вторая загрузка с тем же /var не
+  помогает — installd: `check_stale_maps: /Applications appears stale`, снова перестройка, lsd
+  снова «Seeding database», SpringBoard снова ждёт. Трасса 0027 (`qemu-ios6-wqtrace-installd.log`):
+  после одного решения таймера «busy» новых запросов/решений нет. Причина пока не доказана.
+- Для телефона собрано: ядро `a30dfa92…`, booter `4883a820…` (0025 AMFI + 0026 сэмплер, выключен
+  без boot-arg). На телефоне не запускалось. Итог ночи — `docs/REPORT-2026-12-20.md`.

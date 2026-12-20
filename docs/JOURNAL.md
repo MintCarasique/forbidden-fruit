@@ -852,3 +852,15 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   (`UIKitApplication:`), SpringBoard просит через BKSWorkspace. QEMU ведёт себя так же.
 - 0038 (диагностика): на 1/2/5/10/20/40-м SwapEnd с выключенным слоем 0 ядро печатает потоки
   SpringBoard и backboardd (`galaxys sample 10NN:`). **Собрано** (лаб и телефон, бутер `ea72bbcf…`).
+- **Запущено в QEMU** с 0038 (`docs/logs/qemu-ios6-blank-swap-samples.log`): главный поток SpringBoard
+  навсегда в `-[SpringBoard applicationDidFinishLaunching:]` → `-[SBUIController init]` →
+  `[UIApp setStatusBarStyle:]` → `UIStatusBar _setStyle:` → `+[UIStatusBarServer
+  getGlowAnimationStateForStyle:]` → синхронный MIG 33014 на `com.apple.UIKit.statusbarserver`.
+  SpringBoard так и не заканчивает старт — отсюда чёрное окно-подложка, ни экрана блокировки, ни Setup.
+- 0039 (`docs/logs/qemu-ios6-statusbar-trace.log`): порт сервера принадлежит самому SpringBoard
+  (поток `UIStatusBarServerThread`, его поднимает `-[SBAlertItemsController init]`), предыдущие
+  запросы 33000/33011/33012/33014/33015 обслужены, последний 33014 без ответа. В снимках поток
+  сервера стоит runnable (st 4) внутри отправки ответа `mach_msg` (AppSupport MIG-демультиплексор).
+  Гипотеза: голодание по CPU или зацикливание в ядре при отправке ответа.
+- 0040 (диагностика): в снимках приоритет потоков, список runnable-потоков и топ по CPU-времени.
+  **Собрано** (лаб), запуск в QEMU идёт.

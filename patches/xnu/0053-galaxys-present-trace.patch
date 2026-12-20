@@ -1,0 +1,26 @@
+From: galaxys
+Subject: [PATCH] galaxys: log iOS frame presents with time
+
+Only the 1st and every 500th present were logged, and logs with Setup on screen never reached 500:
+it is unknown whether iOS redraws at all after the first frame (slider shimmer, touch feedback).
+Log the first 60 presents with address and milliseconds since boot, then every 100th.
+---
+--- a/pexpert/arm/pe_s5pv210_galaxys.c
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -367,8 +367,14 @@
+         for (x = 0; x < LAB_OW; x++)
+             d[x] = s[gGalaxySLabXMap[x]] & 0x00FFFFFFU;
+     }
+-    if (++gGalaxySLabPresents == 1 || (gGalaxySLabPresents % 500U) == 0)
+-        kprintf(KPRINTF_PREFIX "iOS display: %u frames\n", gGalaxySLabPresents);
++    if (++gGalaxySLabPresents <= 60 || (gGalaxySLabPresents % 100U) == 0) {
++        extern uint64_t mach_absolute_time(void);
++        extern void absolutetime_to_nanoseconds(uint64_t abstime, uint64_t *result);
++        uint64_t ns;
++        absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
++        kprintf(KPRINTF_PREFIX "iOS display: frame %u from %08x at %llu ms\n", gGalaxySLabPresents, physical,
++                (unsigned long long) (ns / 1000000ULL));
++    }
+     return 1;
+ }
+ 

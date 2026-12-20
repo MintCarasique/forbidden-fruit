@@ -7,7 +7,7 @@ polled every 20 s, published as IOPMPowerSource for SpringBoard and powerd.
 ---
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,255 @@
 +/*
 + * Galaxy S (GT-I9000) battery for XNU + iOS 6 (M9.4): MAX17040 fuel gauge + MAX8998 charger status
 + * published as an IOPMPowerSource, the class SpringBoard and powerd look up.
@@ -199,6 +199,13 @@ polled every 20 s, published as IOPMPowerSource for SpringBoard and powerd.
 +    source->setTimeoutMS(20000);
 +}
 +
++/*
++ * D-029: external power is not shown to iOS by default. With it, SpringBoard sets up system sounds
++ * at start (power-connected chime), waits ~30 s on mediaserverd (no audio hardware here, it hangs)
++ * and kills itself, in a loop. The real state is still logged. galaxys_battery_ac=1 shows it.
++ */
++static int gbb_report_ac = 0;
++
 +void GalaxySBattery::poll(void)
 +{
 +    uint8_t vcell[2], soc[2], status = 0;
@@ -229,14 +236,15 @@ polled every 20 s, published as IOPMPowerSource for SpringBoard and powerd.
 +    setBatteryInstalled(installed);
 +    setCurrentCapacity(percent);
 +    setMaxCapacity(100);
-+    setExternalConnected(external);
-+    setExternalChargeCapable(external);
-+    setIsCharging(charging);
++    bool shown = external && gbb_report_ac;
++    setExternalConnected(shown);
++    setExternalChargeCapable(shown);
++    setIsCharging(charging && gbb_report_ac);
 +    setAtWarnLevel(percent <= 20);
 +    setAtCriticalLevel(percent <= 5);
 +    if (mV) setVoltage(mV);
 +    const OSSymbol *fullKey = OSSymbol::withCString("FullyCharged");
-+    if (fullKey) { setPSProperty(fullKey, full || (external && percent >= 100) ? kOSBooleanTrue : kOSBooleanFalse);
++    if (fullKey) { setPSProperty(fullKey, (full || (external && percent >= 100)) && gbb_report_ac ? kOSBooleanTrue : kOSBooleanFalse);
 +                   fullKey->release(); }
 +    updateStatus();
 +}
@@ -245,6 +253,8 @@ polled every 20 s, published as IOPMPowerSource for SpringBoard and powerd.
 +{
 +    int enabled = 1;
 +    if (PE_parse_boot_argn("galaxys_battery", &enabled, sizeof(enabled)) && enabled == 0) return;
++    (void) PE_parse_boot_argn("galaxys_battery_ac", &gbb_report_ac, sizeof(gbb_report_ac));
++    IOLog("[galaxys-battery] external power shown to iOS: %s\n", gbb_report_ac ? "yes" : "no (D-029)");
 +    GalaxySBattery *battery = new GalaxySBattery;
 +    if (!battery) return;
 +    bool attached = battery->init() && battery->attach(platform);

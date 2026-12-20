@@ -1,0 +1,198 @@
+From: galaxys
+Subject: [PATCH] galaxys: live RAM log on the microSD (no reboot to dump)
+
+Every log so far needed a reboot into U-Boot "Dump RAM log". The SD driver now finds the existing
+file galaxys-xnulog.bin in the root of the FAT32 partition (long name, size 1 MiB, contiguous
+clusters, inside the partition) and writes the RAM log region into it every 5 s: the header sector,
+the new text sectors and the 64 KiB crumb ring. Only those 2048 sectors become writable; nothing
+else on the FAT partition. Needs galaxys_sd_rw=1; galaxys_livelog=0 turns it off. Same byte layout
+as the U-Boot dump, so tools/galaxys-xnulog.py reads it unchanged.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
+@@ -15,6 +15,8 @@
+ #include <IOKit/storage/IOBlockStorageDevice.h>
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOCatalogue.h>
++#include <IOKit/IOWorkLoop.h>
++#include <IOKit/IOTimerEventSource.h>
+ #include <libkern/c++/OSArray.h>
+ #include <libkern/c++/OSUnserialize.h>
+ #include "IOS7LabSDProtocol.h"
+@@ -79,6 +81,11 @@
+ 
+ static const uint32_t r1Errors = 0xfdffe008U;
+ static const unsigned kMaxBlocks = 64;      /* per CMD18/CMD25, bounce buffer 32 KiB */
++/* RAM log shared with the booter and U-Boot (pexpert/arm/pe_s5pv210_galaxys.h, D-011) */
++static const uint32_t kLogPa = 0x34F00000U, kLogBytes = 0x00100000U, kLogCrumbBytes = 0x00010000U;
++static const uint32_t kLogSectors = kLogBytes / 512U, kLogMagic = 0x474C5347U;
++static inline uint32_t gsd_le32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t) p[3] << 24); }
++static inline uint32_t gsd_le16(const uint8_t *p) { return p[0] | (p[1] << 8); }
+ 
+ class GalaxySSDHCI : public IOBlockStorageDevice {
+     OSDeclareDefaultStructors(GalaxySSDHCI)
+@@ -92,7 +99,19 @@
+     uint32_t rca, xferClock, step, lastStatus;
+     uint32_t wrStart[4], wrEnd[4];  /* writes allowed only inside MBR partitions of type 0xAF (HFS+) */
+     unsigned wrCount;
++    /* 0055: live RAM log = the sectors of galaxys-xnulog.bin on the FAT32 partition */
++    uint32_t logLba, logText;
++    unsigned logFlushes, logErrors;
++    IOMemoryDescriptor *logMem;
++    IOMemoryMap *logMap;
++    volatile uint8_t *logVa;
++    IOWorkLoop *logLoop;
++    IOTimerEventSource *logTimer;
++    bool findLogFile(void);
++    void flushLog(void);
++    static void logTick(OSObject *owner, IOTimerEventSource *source);
+     bool writeAllowed(uint64_t block, uint32_t count) {
++        if (logLba && block >= logLba && block + count <= logLba + kLogSectors) return true;
+         for (unsigned i = 0; i < wrCount; ++i)
+             if (block >= wrStart[i] && block + count <= wrEnd[i]) return true;
+         return false;
+@@ -389,7 +408,144 @@
+           highCapacity ? "SDHC/SDXC" : "SDSC", (unsigned long long) sectorCount,
+           (unsigned long long) (sectorCount >> 11), (unsigned) rd16(SD_CLKCTL),
+           writable && !csdProtected ? "read-write" : "READ-ONLY");
++    int live = 1;
++    (void) PE_parse_boot_argn("galaxys_livelog", &live, sizeof(live));
++    if (live && writable && !csdProtected && findLogFile()) {
++        logMem = IOMemoryDescriptor::withPhysicalAddress(kLogPa, kLogBytes, kIODirectionInOut);
++        logMap = logMem ? logMem->map(kIOMapInhibitCache) : 0;
++        logVa = logMap ? (volatile uint8_t *) logMap->getVirtualAddress() : 0;
++        logLoop = IOWorkLoop::workLoop();
++        logTimer = IOTimerEventSource::timerEventSource(this, logTick);
++        if (!logVa || !logLoop || !logTimer || logLoop->addEventSource(logTimer) != kIOReturnSuccess) {
++            IOLog("[galaxys-sd] live log: setup failed\n");
++            logLba = 0;
++        } else {
++            flushLog();
++            logTimer->setTimeoutMS(5000);
++        }
++    } else if (live) IOLog("[galaxys-sd] live log: off (%s)\n", writable && !csdProtected ? "file not usable" : "read-only");
+     return true;
++}
++
++/*
++ * 0055: locate galaxys-xnulog.bin (written once by U-Boot "Dump RAM log") in the FAT32 root directory.
++ * Every check must pass, otherwise the live log stays off and nothing on the FAT partition is written.
++ */
++bool GalaxySSDHCI::findLogFile(void)
++{
++    static const char want[] = "galaxys-xnulog.bin";
++    uint32_t p1 = 0, p1n = 0;
++    if (transfer(0, 1, bounce, false) != kIOReturnSuccess || bounce[510] != 0x55 || bounce[511] != 0xAA) return false;
++    for (int i = 0; i < 4 && !p1; ++i) {
++        const uint8_t *e = bounce + 446 + 16 * i;
++        if (e[4] == 0x0B || e[4] == 0x0C) { p1 = gsd_le32(e + 8); p1n = gsd_le32(e + 12); }
++    }
++    if (!p1 || !p1n || p1 + (uint64_t) p1n > sectorCount) return false;
++    if (transfer(p1, 1, bounce, false) != kIOReturnSuccess || bounce[510] != 0x55 || bounce[511] != 0xAA ||
++        memcmp(bounce + 82, "FAT32   ", 8) != 0 || gsd_le16(bounce + 11) != 512) {
++        IOLog("[galaxys-sd] live log: partition at %u is not FAT32/512\n", p1);
++        return false;
++    }
++    uint32_t spc = bounce[13], rsvd = gsd_le16(bounce + 14), nfats = bounce[16], fatsz = gsd_le32(bounce + 36);
++    uint32_t root = gsd_le32(bounce + 44);
++    if (!spc || (spc & (spc - 1)) || !rsvd || !nfats || nfats > 2 || !fatsz || root < 2) return false;
++    uint32_t fat = p1 + rsvd, data = fat + nfats * fatsz;
++    char name[64];
++    bool lfn = false;
++    uint32_t cluster = root, first = 0, size = 0, guard = 0;
++    while (!first && cluster >= 2 && cluster < 0x0FFFFFF8U && guard++ < 64) {
++        for (uint32_t s = 0; s < spc && !first; ++s) {
++            uint32_t lba = data + (cluster - 2) * spc + s;
++            if (lba >= p1 + p1n || transfer(lba, 1, bounce, false) != kIOReturnSuccess) return false;
++            for (unsigned o = 0; o < 512 && !first; o += 32) {
++                const uint8_t *e = bounce + o;
++                if (e[0] == 0) { guard = 64; break; }
++                if (e[0] == 0xE5) { lfn = false; continue; }
++                if (e[11] == 0x0F) {
++                    static const uint8_t at[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
++                    unsigned seq = e[0] & 0x1F;
++                    if (e[0] & 0x40) { bzero(name, sizeof(name)); lfn = true; }
++                    if (!seq || seq > 4) { lfn = false; continue; }
++                    for (unsigned k = 0; k < 13; ++k) {
++                        unsigned ch = gsd_le16(e + at[k]);
++                        name[(seq - 1) * 13 + k] = ch == 0xFFFF ? 0 : (ch >= 'A' && ch <= 'Z') ? (char) (ch + 32) :
++                                                   (ch < 128 ? (char) ch : '?');
++                    }
++                    continue;
++                }
++                if (lfn && !(e[11] & 0x18) && !strncmp(name, want, sizeof(name))) {
++                    first = (gsd_le16(e + 20) << 16) | gsd_le16(e + 26);
++                    size = gsd_le32(e + 28);
++                }
++                lfn = false;
++            }
++        }
++        if (first) break;
++        /* next cluster of the root directory */
++        if (transfer(fat + (cluster * 4) / 512, 1, bounce, false) != kIOReturnSuccess) return false;
++        cluster = gsd_le32(bounce + (cluster * 4) % 512) & 0x0FFFFFFFU;
++    }
++    if (!first || size != kLogBytes) {
++        IOLog("[galaxys-sd] live log: %s not found in the FAT root (or size %u)\n", want, size);
++        return false;
++    }
++    /* clusters must be contiguous, the chain must end exactly after 1 MiB */
++    uint32_t need = kLogSectors / spc;
++    if (!need || need * spc != kLogSectors) return false;
++    uint32_t cached = 0xFFFFFFFFU;
++    for (uint32_t c = first; c < first + need; ++c) {
++        if ((c * 4) / 512 != cached) {
++            cached = (c * 4) / 512;
++            if (transfer(fat + cached, 1, bounce, false) != kIOReturnSuccess) return false;
++        }
++        uint32_t next = gsd_le32(bounce + (c * 4) % 512) & 0x0FFFFFFFU;
++        if (c + 1 < first + need ? next != c + 1 : next < 0x0FFFFFF8U) {
++            IOLog("[galaxys-sd] live log: %s is fragmented at cluster %u (next %08x)\n", want, c, next);
++            return false;
++        }
++    }
++    uint32_t lba = data + (first - 2) * spc;
++    if (lba < data || lba + kLogSectors > p1 + p1n) return false;
++    logLba = lba;
++    IOLog("[galaxys-sd] live log: %s at sector %u (cluster %u, %u sectors/cluster), written every 5 s\n",
++          want, lba, first, spc);
++    return true;
++}
++
++/* Header + new text sectors + crumb ring, under the transfer mutex. */
++void GalaxySSDHCI::flushLog(void)
++{
++    if (!logLba || !logVa) return;
++    IOLockLock(mutex);
++    if (faulted) { IOLockUnlock(mutex); return; }
++    uint32_t magic = *(volatile uint32_t *) logVa, length = *(volatile uint32_t *) (logVa + 4);
++    uint32_t textMax = kLogBytes - kLogCrumbBytes - 8;
++    if (magic != kLogMagic || length > textMax) { IOLockUnlock(mutex); return; }
++    uint32_t from = (8 + (logText < length ? logText : length)) / 512U, to = (8 + length + 511) / 512U;
++    struct { uint32_t start, end; } runs[3] = { { 0, 1 }, { from ? from : 1, to },
++        { (kLogBytes - kLogCrumbBytes) / 512U, kLogSectors } };
++    IOReturn r = kIOReturnSuccess;
++    for (unsigned i = 0; i < 3 && r == kIOReturnSuccess; ++i) {
++        for (uint32_t s = runs[i].start; s < runs[i].end && r == kIOReturnSuccess; ) {
++            uint32_t n = runs[i].end - s > kMaxBlocks ? kMaxBlocks : runs[i].end - s;
++            for (uint32_t w = 0; w < n * 128U; ++w)
++                ((uint32_t *) bounce)[w] = ((volatile uint32_t *) (logVa + s * 512U))[w];
++            r = transfer(logLba + s, n, bounce, true);
++            s += n;
++        }
++    }
++    if (r == kIOReturnSuccess) { logText = length; ++logFlushes; }
++    IOLockUnlock(mutex);
++    if (r != kIOReturnSuccess && logErrors++ < 4) IOLog("[galaxys-sd] live log: write failed 0x%x\n", (unsigned) r);
++    if (logErrors >= 4) logLba = 0;
++}
++
++void GalaxySSDHCI::logTick(OSObject *owner, IOTimerEventSource *source)
++{
++    GalaxySSDHCI *sd = OSDynamicCast(GalaxySSDHCI, owner);
++    if (!sd || !sd->logLba) return;
++    sd->flushLog();
++    source->setTimeoutMS(5000);
+ }
+ 
+ void GalaxySSDHCI::free()

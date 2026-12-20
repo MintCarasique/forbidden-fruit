@@ -7,7 +7,7 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 ---
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,624 @@
+@@ -0,0 +1,642 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -47,6 +47,7 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +#include <mach/mach_time.h>
 +extern int proc_selfpid(void);
 +extern void galaxys_sample_now(unsigned n);   /* osfmk/kern/thread.c (patch 0038) */
++extern uint64_t galaxys_touch_window_end;      /* osfmk/ipc/mach_msg.c (patch 0054) */
 +}
 +
 +#define GTS_I2C_BASE        0xE1A00000U
@@ -134,6 +135,8 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +    UInt32 observedHead;
 +    bool dumped, sampled;
 +    uint32_t lastX, lastY;
++    uint64_t sampleAt;          /* 0054: sample backboardd/SpringBoard/Setup 300 ms after a down/up */
++    unsigned touchTraces;
 +    bool waitPending(void);
 +    bool waitIdle(void);
 +    void clearPending(void) { i2c[IICCON / 4] = i2c[IICCON / 4] & ~IICCON_PEND; }
@@ -420,6 +423,17 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +            IOLog("[galaxys-touch] HID %s at panel %u,%u -> ios %u,%u\n", isDown ? "down" : "up",
 +                  panelX, panelY, nx * 640U / 65536U, ny * 960U / 65536U);
 +        }
++        if (isDown != down && touchTraces < 8) {
++            /* 0054: who does backboardd talk to after this edge, and where are the threads? */
++            uint64_t span;
++            ++touchTraces;
++            nanoseconds_to_absolutetime(1500ULL * 1000000ULL, (AbsoluteTime *) &span);
++            galaxys_touch_window_end = now + span;
++            nanoseconds_to_absolutetime(300ULL * 1000000ULL, (AbsoluteTime *) &span);
++            sampleAt = now + span;
++            IOLog("[galaxys-touch] trace %u: %s, mach messages for 1.5 s, sample in 300 ms\n", touchTraces,
++                  isDown ? "down" : "up");
++        }
 +    }
 +    IOLockUnlock(lock);
 +    down = isDown; lastX = nx; lastY = ny;
@@ -440,6 +454,10 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +            IOLog("[galaxys-touch] HID reader head %u -> %u (tail %u)\n", (unsigned) observedHead,
 +                  (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
 +        observedHead = queue->readerHead();
++    }
++    if (sampleAt && mach_absolute_time() >= sampleAt) {
++        sampleAt = 0;
++        galaxys_sample_now(4000 + touchTraces);
 +    }
 +    if (!chipReady) return;
 +    if (!chg() && (ticks % 50U)) return;

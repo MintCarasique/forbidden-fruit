@@ -1,0 +1,68 @@
+From: galaxys
+Subject: [PATCH] galaxys: trace where touch events go after a down/up
+
+Touch packets reach backboardd (the queue is drained) but Setup does not react. For 1.5 s after
+each of the first 8 touch edges (set by GalaxySTouch, patch 0048), log the mach messages that
+backboardd, SpringBoard and Setup send (id, size, receiving process, kernel object type), at most
+40 per edge. Thread samples (galaxys_sample_now) now include Setup by default.
+---
+--- a/osfmk/ipc/mach_msg.c
++++ b/osfmk/ipc/mach_msg.c
+@@ -226,6 +226,9 @@
+ static char galaxys_mt_name[16];
+ static int galaxys_mt_state;
+ static volatile SInt32 galaxys_mt_lines;
++/* galaxys (0054): end of the trace window opened by a touch edge (GalaxySTouch.cpp), abs time. */
++uint64_t galaxys_touch_window_end;
++
+ static int galaxys_mt_on(void)
+ {
+     char name[32] = {0};
+@@ -758,6 +761,35 @@
+                        rname, active, transit, qcount, option);
+         }
+ #endif
++#if BOARD_CONFIG_ARMPBA8
++        /* galaxys (0054): after a touch edge, where do backboardd, SpringBoard and Setup send? */
++        if (galaxys_touch_window_end && mach_absolute_time() < galaxys_touch_window_end) {
++            static uint64_t galaxys_tw_end;
++            static unsigned galaxys_tw_lines;
++            const char *me = current_task()->bsd_info ? proc_name_address(current_task()->bsd_info) : "?";
++            if (galaxys_tw_end != galaxys_touch_window_end) {
++                galaxys_tw_end = galaxys_touch_window_end;
++                galaxys_tw_lines = 0;
++            }
++            if (galaxys_tw_lines < 40 && (!strncmp(me, "backboardd", 10) || !strncmp(me, "SpringBoard", 11) ||
++                                          !strncmp(me, "Setup", 5))) {
++                ipc_port_t dst = (ipc_port_t)kmsg->ikm_header->msgh_remote_port;
++                char who[20] = "-";
++                unsigned kot = 0xffff;
++                if (IP_VALID(dst)) {
++                    ip_lock(dst);
++                    kot = ip_kotype(dst);
++                    if (ip_active(dst) && dst->ip_receiver_name && dst->ip_receiver &&
++                        dst->ip_receiver->is_task && dst->ip_receiver->is_task->bsd_info)
++                        strlcpy(who, proc_name_address(dst->ip_receiver->is_task->bsd_info), sizeof(who));
++                    ip_unlock(dst);
++                }
++                galaxys_tw_lines++;
++                printf("galaxys touchmsg: %s[%d] id %d size %u -> %s kot %u\n", me, proc_selfpid(),
++                       kmsg->ikm_header->msgh_id, kmsg->ikm_header->msgh_size, who, kot);
++            }
++        }
++#endif
+ 		mr = ipc_kmsg_send(kmsg, option & MACH_SEND_TIMEOUT, msg_timeout);
+ #if BOARD_CONFIG_QSD8250_LEO
+         leo_rpc060_note(leo_rpc060_seq,mr==MACH_MSG_SUCCESS?LEO_RPC060_SEND:LEO_RPC060_DONE,(uint32_t)mr,0);
+--- a/osfmk/kern/thread.c
++++ b/osfmk/kern/thread.c
+@@ -1945,7 +1945,8 @@
+ {
+ 	if (galaxys_sample_name[0])
+ 		return !strncmp(name, galaxys_sample_name, strlen(galaxys_sample_name));
+-	return !strncmp(name, "SpringBoard", 11) || !strncmp(name, "backboardd", 10);
++	return !strncmp(name, "SpringBoard", 11) || !strncmp(name, "backboardd", 10) ||
++	       !strncmp(name, "Setup", 5);	/* 0054 */
+ }
+ 
+ static void

@@ -753,3 +753,28 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   `req 1` висит; таймер workqueue видит «поток только что заблокировался» (окно 200 мкс),
   поток не добавляет, перевзводится — и больше ни разу не срабатывает. Патч 0029 (D-019): при
   отсутствии активных потоков таймер добавляет поток сразу, не дожидаясь окна. Проверяется.
+
+## 2026-12-20 (день) — блокировка lsd ↔ installd снята: MACH_PORT_TEMPOWNER
+
+- Расширил 0029: 4 одновременных constrained-воркера на одноядерной плате и создание воркера прямо
+  в `workqueue_run_nextreq`, а не через таймер (таймер на этой плате после перевзвода не
+  срабатывает). **Запущено в QEMU**: у installd и lsd появились свободные потоки, но lsd всё равно
+  висел в `MobileInstallationLookup`, значит причина была не в этом.
+- 0030 (диагностика, `galaxys_msgtrace=<имя>`): трасса mach_msg-отправок/приёмов процесса с кодом
+  возврата MIG. Показала: lsd делает `bootstrap_look_up2` для installd (успешно), потом
+  `mach_port_set_attributes` с flavor 4 (`MACH_PORT_TEMPOWNER`) → `KERN_INVALID_ARGUMENT`
+  (xnu-2050 его не знает), libxpc пишет `Bug: 10B329: libxpc.dylib + 8339` и сообщение в installd
+  не отправляет; MobileInstallation ждёт ответа вечно. Фильтр asl глушил строки `Bug:`, поэтому
+  это не было видно раньше; для lsd фильтр снят.
+- 0031 (D-020): `mach_port_set_attributes` принимает TEMPOWNER/IMPORTANCE_RECEIVER для валидного
+  receive-права и возвращает успех.
+- **Запущено на телефоне** (бутер `d86257dd…`, лог `docs/hw/logs/phone-ios6-tempowner-black.log`):
+  lsd отправил XPC в installd, получил ответ (`LSCV RETURN`), seeding пошёл; SpringBoard прошёл
+  `_loadApplications`, создал offscreen-поверхность id 2, swap 1–7 на surface 1, с 8-го —
+  layer0 surface=0 (`e00002f0` = NotFound, слой выключен). На экране чёрный цвет.
+- Не работает: через ~40 с launchd падает (`EXC_BAD_ACCESS` на 0x000f7000 — чтение за конец региона
+  0xf4000–0xf7000, похоже на прошлый случай syslogd с буфером лога launchd), система уходит в
+  reboot и на размонтировании паникует `Objects with slid pages not allowed`
+  (memory_object.c:580, msync страниц shared cache со слайдом).
+- Следующий шаг: куда SpringBoard рисует после swap 8 (layer0 = 0 — может, контент в слоях 1–2 или
+  в offscreen id 2); падение launchd; пропускать slid-страницы при msync.

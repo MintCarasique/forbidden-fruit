@@ -2,7 +2,7 @@ From: galaxys
 Subject: [PATCH] galaxys: workqueue timer adds a thread when all threads are blocked (D-019)
 
 installd (both workers blocked in sync calls to lsd) never got a third thread for lsd request:
-the timer saw a "recently blocked" thread, gave up, and did not run again.
+the timer saw a "recently blocked" thread and one active thread used the only constrained slot.
 ---
 --- a/bsd/kern/pthread_synch.c
 +++ b/bsd/kern/pthread_synch.c
@@ -27,3 +27,64 @@ the timer saw a "recently blocked" thread, gave up, and did not run again.
  						}
  					}
  				}
+@@ -1198,6 +1209,15 @@
+ 		return(EINVAL);
+ 
+ 	num_cpus = ml_get_max_cpus();
++#if BOARD_CONFIG_ARMPBA8
++	/*
++	 * galaxys (D-019): iOS daemons expect concurrent workers (iPhone 4 is single-core too, but
++	 * installd answering lsd while blocked in a call to lsd needs a second constrained
++	 * worker). Allow 4 concurrent constrained workers per priority on uniprocessor boards.
++	 */
++	if (num_cpus < 4)
++		num_cpus = 4;
++#endif
+ 
+ 	if (wq_init_constrained_limit) {
+ 		uint32_t limit;
+@@ -1595,6 +1615,9 @@
+ 	boolean_t start_timer = FALSE;
+ 	boolean_t adjust_counters = TRUE;
+ 	uint64_t  curtime;
++#if BOARD_CONFIG_ARMPBA8
++	int galaxys_retried = 0;
++#endif
+ 
+ 
+ 	KERNEL_DEBUG(0xefffd000 | DBG_FUNC_START, wq, thread, wq->wq_thidlecount, wq->wq_reqcount, 0);
+@@ -1653,6 +1676,9 @@
+ 		}
+ 		goto grab_idle_thread;
+ 	}
++#if BOARD_CONFIG_ARMPBA8
++galaxys_retry:
++#endif
+ 	if (wq->wq_reqcount) {
+ 		for (priority = 0; priority < WORKQUEUE_NUMPRIOS; priority++) {
+ 			if (wq->wq_requests[priority])
+@@ -1835,6 +1861,24 @@
+ 
+ grab_idle_thread:
+ 	if (wq->wq_thidlecount == 0) {
++#if BOARD_CONFIG_ARMPBA8
++		/*
++		 * galaxys (D-019): upstream leaves this to the workqueue timer, which on this
++		 * board does not come back after re-arming (lsd and installd starved forever
++		 * with a pending constrained request). Create the worker right here, once.
++		 */
++		if (overcommit == FALSE && force_oc == FALSE && !galaxys_retried) {
++			boolean_t galaxys_added;
++
++			galaxys_retried = 1;
++			galaxys_added = workqueue_addnewthread(wq, FALSE);
++			if (galaxys_wq_on(p))
++				printf("galaxys wq %s[%d] nothread add %d cons %u lflags %x flags %x " GALAXYS_WQ_FMT "\n", p->p_comm, p->p_pid,
++				    galaxys_added, wq->wq_constrained_threads_scheduled, wq->wq_lflags, wq->wq_flags, GALAXYS_WQ_COUNTS(wq));
++			if (galaxys_added == TRUE)
++				goto galaxys_retry;
++		}
++#endif
+ 		/*
+  		 * we don't have a thread to schedule, but we have
+ 		 * work to do and at least 1 affinity group that 

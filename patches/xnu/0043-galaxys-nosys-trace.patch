@@ -1,0 +1,25 @@
+From: galaxys
+Subject: [PATCH] galaxys: log BSD syscalls that land on nosys (diagnostic)
+
+securityd, imagent and itunesstored die with SIGSYS and are respawned over and over. Print the
+process, syscall number and user pc/lr whenever the dispatcher selects nosys (first 100).
+---
+--- a/bsd/dev/arm/unix_syscalls.c
++++ b/bsd/dev/arm/unix_syscalls.c
+@@ -348,6 +348,16 @@
+ #if BOARD_CONFIG_S5PV210_GALAXYS
+     galaxys_crumb(1, proc_pid(p), code, state->pc);
+ #endif
++#if BOARD_CONFIG_ARMPBA8
++    {
++        /* galaxys (0043): unimplemented BSD syscalls (SIGSYS). */
++        extern int nosys(struct proc *, struct nosys_args *, int32_t *);
++        static unsigned galaxys_nosys;
++        if ((void *) callp->sy_call == (void *) nosys && galaxys_nosys++ < 100)
++            printf("galaxys nosys: %s[%d] syscall %u pc %08x lr %08x\n", p->p_comm, proc_pid(p), code,
++                   state->pc, state->lr);
++    }
++#endif
+ 
+ #if defined(BOARD_CONFIG_QSD8250_LEO)
+     ios7leo_frontier_bsd_entry(state,code);

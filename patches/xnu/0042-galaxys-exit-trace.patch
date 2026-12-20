@@ -1,0 +1,26 @@
+From: galaxys
+Subject: [PATCH] galaxys: log process exits with status/signal (diagnostic)
+
+mDNSResponder, imagent, itunesstored, securityd, tccd, CommCenterClassic are spawned 5-16 times
+per boot without a logged fault; the respawn churn keeps the CPU busy while SpringBoard waits.
+Print every exit (first 150): name, pid, wait status, signal and exit code.
+---
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -405,6 +405,16 @@
+ 	struct uthread *ut;
+ 	thread_t self = current_thread();
+ 	ut = get_bsdthread_info(self);
++#if BOARD_CONFIG_ARMPBA8
++	{
++		/* galaxys (0042): who exits, how. */
++		static unsigned galaxys_exits;
++		if (galaxys_exits++ < 150) {
++			printf("galaxys exit: %s[%d] status %x sig %d code %d\n", p->p_comm, p->p_pid,
++			       rv, WIFSIGNALED(rv) ? WTERMSIG(rv) : 0, WIFEXITED(rv) ? WEXITSTATUS(rv) : -1);
++		}
++	}
++#endif
+ 
+  	/* If a core should be generated, notify crash reporter */
+ 	if (hassigprop(WTERMSIG(rv), SA_CORE) || ((p->p_csflags & CS_KILLED) != 0)) {

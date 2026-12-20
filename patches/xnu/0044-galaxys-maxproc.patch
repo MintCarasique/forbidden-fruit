@@ -1,0 +1,25 @@
+From: galaxys
+Subject: [PATCH] galaxys: maxproc 512 / maxprocperuid 341 on 32-bit ARM (D-022)
+
+MASTER.arm builds with maxusers 2 (bsmall): NPROC = 20 + 16 * 2 = 52, maxprocperuid = 26, and
+bsd_scale_setup only scales LP64 kernels. iOS 6 runs more than 52 processes and most of its
+daemons and every app run as mobile: fork/spawn fail ("proc: table is full"), launchd keeps
+respawning jobs and apps such as Setup are never started. Use iOS-like limits.
+---
+--- a/bsd/dev/unix_startup.c
++++ b/bsd/dev/unix_startup.c
+@@ -321,6 +321,14 @@
+ void
+ bsd_scale_setup(int scale)
+ {
++#if BOARD_CONFIG_ARMPBA8
++	/* galaxys (D-022): maxusers 2 gives 52 processes / 26 per uid, far too few for iOS 6. */
++	(void) scale;
++	if (maxproc < 512) {
++		maxproc = 512;
++		maxprocperuid = (maxproc * 2) / 3;
++	}
++#endif
+ #if defined(__LP64__)
+ 	if ((scale > 0) && (serverperfmode == 0)) {
+ 		maxproc *= scale;

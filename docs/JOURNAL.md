@@ -864,3 +864,18 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   Гипотеза: голодание по CPU или зацикливание в ядре при отправке ответа.
 - 0040 (диагностика): в снимках приоритет потоков, список runnable-потоков и топ по CPU-времени.
   **Собрано** (лаб), запуск в QEMU идёт.
+- Ускорение QEMU: мигрированный образ починен на хосте `fsck.hfsplus` → `q-clean.img` (оба тома
+  unmounted-clean); каждый прогон — одноразовый qcow2-оверлей (`SDFMT=qcow2` в `run-lab-qemu.sh`),
+  iOS делает только `QUICKCHECK ONLY; FILESYSTEM CLEAN`, без миграции. До SpringBoard ~20 мин.
+- **Запущено в QEMU** с 0040/0041 (`docs/logs/qemu-ios6-cpu-samples.log`, `qemu-ios6-runnable-wait.log`):
+  потоковые таймеры на этом порту не ведутся (у всех ≈ uptime). По `last_run_time`: launchd и
+  главный поток SpringBoard стоят runnable ≥ 0,5 с, CPU у потока backboardd p54 и у «разогнанных»
+  до p4 потоков (installd, securityd, mDNSResponder, libxpc в SpringBoard); часть в dyld —
+  свежезапущенные. Отдельного «фантомного» processor_t нет (`ml_processor_register` для galaxys
+  ничего не отдаёт, `processor_start(NULL)` → KERN_INVALID_ARGUMENT).
+- 0042/0043 (`docs/logs/qemu-ios6-exit-trace.log`): за загрузку mDNSResponder запущен 16 раз,
+  imagent/itunesstored 11, securityd 9. securityd/imagent/itunesstored умирают по SIGSYS (12),
+  mDNSResponder выходит с 71 после `sandbox_init error Policy not found`, и в логе
+  `proc: table is full`. Причина последнего: MASTER.arm собран с maxusers 2 → maxproc 52,
+  maxprocperuid 26 (масштабирование только для LP64).
+- 0044 (D-022): maxproc 512, maxprocperuid 341. **Собрано** (лаб), прогон в QEMU идёт.

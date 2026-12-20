@@ -1088,6 +1088,6 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   SpringBoard шлёт backboardd id 40002 (620/872 байта). Пока палец на экране, present-ов нет (кадр 57 → 58: 1,6 с).
   backboardd в ASL: `CoreAnimation: timed out fence`, `updates deferred for too long` — рендер-сервер голодает.
 - Звук: полный текст ASL mediaserverd — `VirtualAudio_PlugIn.cpp[725]: HALIsInitingOrExitingListener(): CAException
-  thrown: nort` (не готов HAL, аудиоустройства нет). Через ~45–120 с его убивает SpringBoard (sigkill 2000) и
-  launchd перезапускает: 4 цикла за загрузку.
+  thrown: nort` (не готов HAL, аудиоустройства нет). Через ~45–120 с mediaserverd сам себе шлёт SIGKILL
+  (`sigkill 2000: mediaserverd[N] -> mediaserverd[N]`), launchd перезапускает: 4 цикла за загрузку.
 - **Собрано**: бутер `68e736d1…` (0054 без kot, 0056 с `\r`, 0058 на computation_metered).

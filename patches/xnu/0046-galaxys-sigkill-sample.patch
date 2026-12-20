@@ -1,0 +1,29 @@
+From: galaxys
+Subject: [PATCH] galaxys: sample all threads when kill() sends SIGKILL (diagnostic)
+
+backboardd kills Setup.app with SIGKILL after its launch watchdog fires. Sample every thread
+(galaxys_sample_now(2000 + n)) just before the signal is posted, for the first 6 SIGKILLs sent
+to another process (all SIGKILLs are logged), to
+see where the victim was stuck.
+---
+--- a/bsd/kern/kern_sig.c
++++ b/bsd/kern/kern_sig.c
+@@ -1450,6 +1450,18 @@
+         /* Same referenced target after the original permission check. */
+         leo_prefkill059_note(1U,cp,p,uap->signum);
+ #endif
++#if BOARD_CONFIG_ARMPBA8
++		if (uap->signum == SIGKILL) {
++			extern void galaxys_sample_now(unsigned n);
++			static unsigned galaxys_kills, galaxys_kill_samples;
++			if (galaxys_kills++ < 60)
++				printf("galaxys sigkill %u: %s[%d] -> %s[%d]\n", 2000 + galaxys_kill_samples, cp->p_comm,
++				       cp->p_pid, p->p_comm, p->p_pid);
++			/* Sample only when one process kills another (not self-kills such as mediaserverd). */
++			if (cp != p && galaxys_kill_samples < 6)
++				galaxys_sample_now(2000 + galaxys_kill_samples++);
++		}
++#endif
+ 		if (uap->signum)
+ 			psignal(p, uap->signum);
+ #if BOARD_CONFIG_QSD8250_LEO

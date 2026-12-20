@@ -893,3 +893,21 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   экран через 1 и 2 мин после запуска Setup чёрный. В эмуляции запуск приложения не укладывается в
   сторожевой таймер backboardd; на телефоне (нативный A8) может уложиться — нужен прогон на телефоне.
   Фон: mDNSResponder (71) и tccd (SIGABRT) перезапускаются каждые ~10 с.
+- 0046 (диагностика): каждый SIGKILL печатается (`galaxys sigkill`), при убийстве другого процесса —
+  снимок потоков. **Запущено в QEMU**: в момент убийства Setup заблокирован (backboardd уже
+  приостановил его для crash report); снимок при запуске — Setup в dyld, приоритет упал до p16.
+- tccd (`sandbox_init: %s` → abort) и mDNSResponder (выход 71) умирают из-за отсутствия политики
+  Sandbox. 0047 (D-024): заглушка `__mac_syscall("Sandbox")`. Первая версия возвращала успех
+  без записи результата `sandbox_check` — launchd читал мусор и вставал после launchctl; исправлено
+  (2 → *result = 0, 5 → токен, 6 → handle).
+- Образ QEMU `q-nowd.img`: копия `q-clean.img` с `BKNoWatchdogs = true` в
+  `/var/mobile/Library/Preferences/com.apple.backboardd.plist` (CFPreferences backboardd;
+  `-[... _shouldWatchdog]` проверяет этот ключ).
+- **Запущено в QEMU** с 0044–0047 и без сторожевого таймера (`docs/logs/qemu-ios6-sandbox-stub.log`):
+  перезапусков tccd/mDNSResponder нет, транзакций отрисовки 36 (было 16). Setup дошёл до главного
+  цикла UIKit и ждёт SpringBoard (`SBAppWillOrderInContext`); в фоне запущены MobilePhone и
+  MobileMail. Затем таймауты fence CoreAnimation (SpringBoard ↔ backboardd, `10004003`),
+  `updates deferred for too long`, SpringBoard убит SIGKILL (кем — не попало в лимит снимков),
+  Setup снят launchd. Новые падения: accountsd (переход на 0 из CoreData), повторяется.
+  Экран QEMU чёрный. Вывод: в QEMU дальше упираемся в скорость эмуляции (таймауты IPC).
+- Телефонный бутер с 0044–0047 **собран**: `19aa05b5…`, на телефоне не запускался.

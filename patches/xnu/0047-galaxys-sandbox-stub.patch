@@ -1,0 +1,56 @@
+From: galaxys
+Subject: [PATCH] galaxys: accept Sandbox __mac_syscall without Sandbox.kext (D-024)
+
+There is no Sandbox MAC policy in this kernel, so every sandbox call fails with ENOPOLICY.
+mDNSResponder exits 71 on "sandbox_init error Policy not found", tccd aborts after sandbox_init,
+and launchd respawns both every few seconds. Without the policy nothing is enforced anyway:
+answer the Sandbox calls libsystem_sandbox makes with success and fill their outputs: check
+reports allowed, extension issue gets a dummy token, consume a handle. Others stay ENOPOLICY.
+---
+--- a/security/mac_base.c
++++ b/security/mac_base.c
+@@ -2156,6 +2156,44 @@
+ 	}
+ 
+ done:
++#if BOARD_CONFIG_ARMPBA8
++	/*
++	 * galaxys (D-024): no Sandbox.kext. Answer the libsystem_sandbox calls that only need success
++	 * (1 init, 3 note, 7 release, 8 update, 10 suspend, 13 set container) and fill the outputs of
++	 * 2 check (*result = 0, allowed), 5 extension issue (token into the caller's buffer) and
++	 * 6 consume (*handle = 1). Arguments are 64-bit slots. Other calls keep ENOPOLICY.
++	 */
++	if (error == ENOPOLICY && strcmp(target, "Sandbox") == 0) {
++		static unsigned galaxys_sb_logs;
++		static const char token[] = "galaxys-sandbox-token";
++		uint32_t ptr = 0;
++		uint64_t val;
++		switch (uap->call) {
++		case 1: case 3: case 7: case 8: case 10: case 13:
++			error = 0;
++			break;
++		case 2:
++			val = 0;
++			if (uap->arg && copyin(uap->arg, &ptr, sizeof(ptr)) == 0 && ptr &&
++			    copyout(&val, (user_addr_t) ptr, sizeof(val)) == 0)
++				error = 0;
++			break;
++		case 5:
++			if (uap->arg && copyin(uap->arg + 32, &ptr, sizeof(ptr)) == 0 && ptr &&
++			    copyout(token, (user_addr_t) ptr, sizeof(token)) == 0)
++				error = 0;
++			break;
++		case 6:
++			val = 1;
++			if (uap->arg && copyin(uap->arg + 16, &ptr, sizeof(ptr)) == 0 && ptr &&
++			    copyout(&val, (user_addr_t) ptr, sizeof(val)) == 0)
++				error = 0;
++			break;
++		}
++		if (galaxys_sb_logs++ < 40)
++			printf("galaxys sandbox: %s[%d] call %d -> %d\n", p->p_comm, p->p_pid, uap->call, error);
++	}
++#endif
+ 	return (error);
+ }
+ 

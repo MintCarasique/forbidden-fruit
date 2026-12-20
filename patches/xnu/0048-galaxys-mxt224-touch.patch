@@ -7,7 +7,7 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 ---
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,591 @@
+@@ -0,0 +1,624 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -46,6 +46,7 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +#include <pexpert/pexpert.h>
 +#include <mach/mach_time.h>
 +extern int proc_selfpid(void);
++extern void galaxys_sample_now(unsigned n);   /* osfmk/kern/thread.c (patch 0038) */
 +}
 +
 +#define GTS_I2C_BASE        0xE1A00000U
@@ -106,6 +107,8 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +class GalaxySHIDQueue : public IOSharedDataQueue {
 +    OSDeclareDefaultStructors(GalaxySHIDQueue)
 +public:
++    UInt32 readerHead(void) const { return dataQueue ? dataQueue->head : 0; }
++    UInt32 writerTail(void) const { return dataQueue ? dataQueue->tail : 0; }
 +    bool sane(void) const {
 +        return dataQueue && dataQueue->queueSize == 4096 && dataQueue->head <= 4096 &&
 +               dataQueue->tail <= 4096 && !(dataQueue->head & 3) && !(dataQueue->tail & 3);
@@ -127,7 +130,9 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +    uint16_t t5Addr, t6Addr, t7Addr, t9Addr;
 +    uint8_t t5Size, t9RidMin, t9RidMax;
 +    uint16_t xMax, yMax;
-+    unsigned ticks, logs, emitted, queueErrors, i2cErrors;
++    unsigned ticks, logs, emitted, queueErrors, i2cErrors, headLogs;
++    UInt32 observedHead;
++    bool dumped, sampled;
 +    uint32_t lastX, lastY;
 +    bool waitPending(void);
 +    bool waitIdle(void);
@@ -187,7 +192,8 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +    i2c = gpio = clock = 0; lock = 0; loop = 0; timer = 0; queue = 0; consumer = 0;
 +    opened = lastValid = down = chipReady = false;
 +    t5Addr = t6Addr = t7Addr = t9Addr = 0; t5Size = t9RidMin = t9RidMax = 0; xMax = yMax = 1023;
-+    ticks = logs = emitted = queueErrors = i2cErrors = 0; lastX = lastY = 0;
++    ticks = logs = emitted = queueErrors = i2cErrors = headLogs = 0; lastX = lastY = 0;
++    observedHead = 0; dumped = sampled = false;
 +    bzero(&lastPacket, sizeof(lastPacket));
 +    return true;
 +}
@@ -388,8 +394,28 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +    IOLockLock(lock);
 +    lastPacket = p; lastValid = true;
 +    if (opened) {
++        if (!dumped) {
++            /* Diagnostic (0048b): the first packet as iOS reads it. */
++            const uint8_t *b = (const uint8_t *) &p;
++            dumped = true;
++            for (unsigned o = 0; o < sizeof(p); o += 32)
++                IOLog("[galaxys-touch] pkt %03x: %08x %08x %08x %08x %08x %08x %08x %08x\n", o,
++                      *(const uint32_t *) (b + o), *(const uint32_t *) (b + o + 4), *(const uint32_t *) (b + o + 8),
++                      *(const uint32_t *) (b + o + 12), o + 16 < sizeof(p) ? *(const uint32_t *) (b + o + 16) : 0,
++                      o + 20 < sizeof(p) ? *(const uint32_t *) (b + o + 20) : 0,
++                      o + 24 < sizeof(p) ? *(const uint32_t *) (b + o + 24) : 0,
++                      o + 28 < sizeof(p) ? *(const uint32_t *) (b + o + 28) : 0);
++        }
 +        if (!queue->sane() || !queue->enqueue(&p, sizeof(p))) {
-+            if (queueErrors++ < 8) IOLog("[galaxys-touch] HID queue full, event dropped\n");
++            if (queueErrors++ < 8) IOLog("[galaxys-touch] HID queue full, event dropped (head %u tail %u)\n",
++                                         (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
++            if (!sampled) {
++                /* Diagnostic: where are backboardd's and SpringBoard's threads while nobody reads? */
++                sampled = true;
++                IOLockUnlock(lock);
++                galaxys_sample_now(3000);
++                IOLockLock(lock);
++            }
 +        } else if (isDown != down && emitted++ < 32) {
 +            IOLog("[galaxys-touch] HID %s at panel %u,%u -> ios %u,%u\n", isDown ? "down" : "up",
 +                  panelX, panelY, nx * 640U / 65536U, ny * 960U / 65536U);
@@ -409,6 +435,12 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +void IOHIDEventService::poll(void)
 +{
 +    ++ticks;
++    if (queue && queue->readerHead() != observedHead) {
++        if (headLogs++ < 16)
++            IOLog("[galaxys-touch] HID reader head %u -> %u (tail %u)\n", (unsigned) observedHead,
++                  (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
++        observedHead = queue->readerHead();
++    }
 +    if (!chipReady) return;
 +    if (!chg() && (ticks % 50U)) return;
 +    uint8_t msg[10];
@@ -506,6 +538,7 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +{
 +    if (type || !options || !memory || !queueMemory) return kIOReturnBadArgument;
 +    queueMemory->retain(); *options = 0; *memory = queueMemory;
++    IOLog("[galaxys-touch] HID queue memory mapped, %u bytes\n", (unsigned) queueMemory->getLength());
 +    return kIOReturnSuccess;
 +}
 +

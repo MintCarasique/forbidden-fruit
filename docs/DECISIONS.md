@@ -379,3 +379,14 @@ handle 1. Остальные — ENOPOLICY, как было (патч 0047).
   (поправка Samsung). Отключение: `galaxys_battery=0`.
 - **Почему не Linux-подобный драйвер зарядки.** Запись в CHGR1/CHGR2 MAX8998 — риск для
   аккумулятора; для индикатора хватает чтения.
+
+## D-027 · 2026-12-20 · `BKNoWatchdogs = true` в SD-образе
+- **Контекст.** На телефоне (логи 0047, 0048) backboardd убивает первый запуск Setup.app SIGKILL'ом:
+  сторож запуска приложений рассчитан на iPhone 4 с GPU, а у нас всё рисует CPU. Экран Setup пропадает,
+  SpringBoard запускает Setup повторно. Тем же сторожем убит MobileMail.
+- **Решение.** `tools/make-sdcard.sh` кладёт в p3 (`/private/var`) файл
+  `/mobile/Library/Preferences/com.apple.backboardd.plist` с `BKNoWatchdogs = true` — штатный ключ,
+  который проверяет `_shouldWatchdog` в backboardd. Вне образа ничего не меняется; ядро не трогаем.
+  `GALAXYS_BK_WATCHDOG=1` собирает образ без ключа.
+- **Отказались:** глушить SIGKILL от backboardd в ядре — непрозрачно для backboardd, побочные эффекты.
+- **Вернуть сторож**, когда будет ускорение графики (M10).

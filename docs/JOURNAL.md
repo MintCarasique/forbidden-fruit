@@ -949,3 +949,8 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   U-Boot aries (`battery-max17040.c`, `charger-max8998.c`). Ключи, которые читают SpringBoard и powerd, —
   из строк их бинарников. **Собрано**: бутер `34fd11ba…` (там же диагностика тача 0048b). На телефоне
   не запускалось. Лог ожидается с метками `[galaxys-battery]`.
+- Экран Setup пропадает (вопрос владельца): в логе 0048 `galaxys sigkill: backboardd[39] -> Setup[102]`.
+  Это сторож запуска приложений backboardd. SpringBoard запускает Setup повторно (Setup[115] живёт до
+  конца лога). D-027: `make-sdcard.sh` кладёт `BKNoWatchdogs = true` в настройки backboardd на p3.
+  **Собрано**: `local/flash/sdcard-ios6/galaxys-sd-ios6.img` `d68c8bdf…` (бутер `34fd11ba…`).
+  Проверено чтением p3 из образа: plist на месте (501:501, 644), fsck OK. На телефоне не запускалось.

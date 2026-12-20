@@ -2,7 +2,9 @@
 # M6: образ microSD для Galaxy S — iOS 6.1.3 с корнем на карте (D-014).
 #   MBR: p1 FAT32 256 МиБ (U-Boot читает galaxys/booter.bin с mmc 0:1),
 #        p2 HFS+ rootfs (как есть, кроме /private/etc/fstab: disk0s1→disk0s2, disk0s2→disk0s3),
-#        p3 HFS+ /private/var (var.hfs из make-labroot.sh).
+#        p3 HFS+ /private/var (var.hfs из make-labroot.sh; в настройки backboardd добавлен
+#           BKNoWatchdogs = true — D-027, без GPU приложения не укладываются в сторож запуска;
+#           GALAXYS_BK_WATCHDOG=1 оставляет var.hfs как есть).
 #   make-sdcard.sh <booter.bin> [booter-ramdisk.bin] [out.img]
 # Apple-данные остаются в $WORK и в out.img (он должен лежать в local/, вне git).
 set -euo pipefail
@@ -25,6 +27,25 @@ docker run --rm -v "$T":/t galaxys-ipsw-tools bash -euo pipefail -c "
   python3 -c \"import sys; f=open('/t/rootfs.hfs','r+b'); f.seek(1024); h=f.read(512); f.seek(0,2); f.seek(f.tell()-1024); f.write(h)\"
   fsck.hfsplus -fn /t/rootfs.hfs | tail -1 | grep 'appears to be OK'"
 
+# 1b. /private/var: копия var.hfs; BKNoWatchdogs в com.apple.backboardd (CFPreferences пользователя mobile).
+cp "$LAB/var.hfs" "$T/var.hfs"
+if [ "${GALAXYS_BK_WATCHDOG:-0}" != 1 ]; then
+docker run --rm -v "$T":/t galaxys-ipsw-tools bash -euo pipefail -c "
+  P=/mobile/Library/Preferences/com.apple.backboardd.plist
+  hfsplus /t/var.hfs extract \$P /t/bk.plist 2>/dev/null || rm -f /t/bk.plist
+  python3 -c \"import plistlib, os
+p = plistlib.load(open('/t/bk.plist', 'rb')) if os.path.exists('/t/bk.plist') and os.path.getsize('/t/bk.plist') else {}
+p['BKNoWatchdogs'] = True
+plistlib.dump(p, open('/t/bk.plist', 'wb'), fmt=plistlib.FMT_BINARY); print('backboardd prefs:', p)\"
+  hfsplus /t/var.hfs rm \$P 2>/dev/null || true
+  hfsplus /t/var.hfs add /t/bk.plist \$P
+  hfsplus /t/var.hfs chmod 644 \$P
+  hfsplus /t/var.hfs chown 501 501 \$P 2>/dev/null || true
+  hfsplus /t/var.hfs ls /mobile/Library/Preferences | grep backboardd
+  rm -f /t/bk.plist
+  fsck.hfsplus -fn /t/var.hfs | tail -1 | grep 'appears to be OK'"
+fi
+
 # 2. FAT32 с booter'ом
 P1=2048; P1LEN=$((256*2048))
 rm -f "$T/fat.img"; truncate -s $((P1LEN*512)) "$T/fat.img"
@@ -39,13 +60,13 @@ docker run --rm -v "$T":/t galaxys-ipsw-tools bash -euo pipefail -c "
 
 # 3. сборка образа
 al() { echo $(( ( ($1 + 2047) / 2048 ) * 2048 )); }
-ROOT=$(( $(stat -c %s "$T/rootfs.hfs") / 512 )); VAR=$(( $(stat -c %s "$LAB/var.hfs") / 512 ))
+ROOT=$(( $(stat -c %s "$T/rootfs.hfs") / 512 )); VAR=$(( $(stat -c %s "$T/var.hfs") / 512 ))
 P2=$(al $((P1+P1LEN))); P3=$(al $((P2+ROOT))); TOTAL=$((P3+VAR))
 rm -f "$OUT"; truncate -s $((TOTAL*512)) "$OUT"
 printf 'label: dos\nstart=%d, size=%d, type=c\nstart=%d, size=%d, type=af\nstart=%d, size=%d, type=af\n' \
   $P1 $P1LEN $P2 $ROOT $P3 $VAR | sfdisk -q "$OUT"
 dd if="$T/fat.img"     of="$OUT" bs=4M seek=$((P1*512)) oflag=seek_bytes conv=notrunc status=none
 dd if="$T/rootfs.hfs"  of="$OUT" bs=4M seek=$((P2*512)) oflag=seek_bytes conv=notrunc status=none
-dd if="$LAB/var.hfs"   of="$OUT" bs=4M seek=$((P3*512)) oflag=seek_bytes conv=notrunc status=none
+dd if="$T/var.hfs"     of="$OUT" bs=4M seek=$((P3*512)) oflag=seek_bytes conv=notrunc status=none
 sfdisk -l "$OUT"
 sha256sum "$OUT"

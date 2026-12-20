@@ -369,7 +369,7 @@ handle 1. Остальные — ENOPOLICY, как было (патч 0047).
 **Почему:** минимальный путь к реакции на касание; IRQ GPJ0-5 через GPIO-EINT и мультитач —
 следующими шагами, когда подтвердится, что iOS принимает события.
 
-## D-026 — Батарея: IOPMPowerSource из MAX17040 + MAX8998, только чтение (M9.4)
+## D-026 · 2026-12-20 · Батарея: IOPMPowerSource из MAX17040 + MAX8998, только чтение (M9.4)
 - **Контекст.** SpringBoard и powerd ищут `IOPMPowerSource` (`CurrentCapacity`, `MaxCapacity`,
   `ExternalConnected`, `IsCharging`, `FullyCharged`, `Voltage`). Без него нет индикатора батареи.
 - **Решение.** Встроенный драйвер `GalaxySBattery` (подкласс `IOPMPowerSource`, патч 0049): программный

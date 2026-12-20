@@ -1041,3 +1041,19 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
     (`IOHIDEventCreateDigitizerEvent` создаёт данные размером 0x68; смещения полей в
     `…FingerEventWithQuality`) структура дигитайзера 104 байта: поля до minorRadius совпадают с нашими,
     после них ещё два. 0048: `GalaxySDigitizer` дополнен до 104 байт. **Собрано**: бутер `5136badd…`.
+- Разбор лога 0055-bundle целиком (по просьбе владельца), что можно чинить:
+  - Быстро: метки времени в строках RAM-лога (сейчас хронологию не восстановить: Setup появился на 347 с, но неизвестно,
+    на что ушло время); убрать устаревшие трассы (spawn trace, dyld_slide, exec_mach_imgact, vm_map_pmap_enter,
+    port_context, remap, ool, statusbar, swap/pixels, amfi, ios6 syscall — примерно 1500 из 3400 строк; каждая строка ещё и рисуется
+    на консоли, пока консоль держится); сообщение о префолте «Data/Stack execution» (ложная тревога).
+  - Скорость загрузки: SD в PIO без DMA (CPU ждёт на каждом слове), прокрутка консоли, полная проверка fsck раздела
+    var при каждой загрузке (раздел грязный после выдёргивания батареи). Сначала замерить по меткам времени.
+  - Часы: дата каждый раз 2026-12-19 16:02, RTC не читается. У MAX8998 есть RTC на той же шине I2C.
+  - Подсветка: `UserEventAgent: Error calling IOServiceAddInterestNotification for backlight service`; сервиса подсветки нет.
+  - accountsd падает 5 раз (pc=0, CoreData `_PFMOClassFactoryData`), открыто с D-028.
+  - AppleKeyStore нет: keybagd, securityd (`aes codec not initialized`, `unable to access hwaes key`), installd —
+    связка ключей не работает.
+  - mediaserverd без аудио (падает и висит), voiced убит; D-029 это только обходит.
+  - lockdownd: устройство «Unactivated». Дальше Setup упрётся в активацию — это решать владельцу.
+  - Косметика: SpringBoard не находит FolderSwitcherBG-960h-640w, NewsstandBGWoodTile, BulletinListLinen-960h-640w;
+    CoreAnimation fence timeouts (вероятно, медленный CPU).

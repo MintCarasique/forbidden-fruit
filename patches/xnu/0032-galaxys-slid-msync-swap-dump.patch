@@ -1,0 +1,41 @@
+From: galaxys
+Subject: [PATCH] galaxys: skip msync of the slid shared cache object; dump layer-0-off SwapEnd
+
+On reboot vfs_unmountall -> ubc_msync reached the slid shared cache object and panicked
+"Objects with slid pages not allowed". Slid pages are never written back: report nothing to
+clean. Also dump the iOS 6 SwapEnd words when SpringBoard turns layer 0 off (diagnostic).
+---
+--- a/osfmk/vm/memory_object.c
++++ b/osfmk/vm/memory_object.c
+@@ -540,6 +540,11 @@
+         dw_count = 0;
+ 	dw_limit = DELAYED_WORK_LIMIT(DEFAULT_DELAYED_WORK_LIMIT);
+ 
++#if BOARD_CONFIG_ARMPBA8
++	/* galaxys: slid shared cache pages are modified in memory only; never write them back. */
++	if (object == slide_info.slide_object)
++		return retval;
++#endif
+ 	for (;
+ 	     offset < offset_end && object->resident_page_count;
+ 	     offset += PAGE_SIZE_64) {
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+@@ -995,7 +995,7 @@
+      */
+     if (selector == 5 && args->structureInputSize == 0xd8) {
+         uint32_t w[0xd8 / 4];
+-        static unsigned int logs6, results6;
++        static unsigned int logs6, results6, logs6z;
+         if (args->scalarInputCount || !args->structureInput ||
+             args->scalarOutputCount || args->structureOutputSize)
+             return kIOReturnBadArgument;
+@@ -1004,7 +1004,7 @@
+         bool valid = activeTransaction && w[0] == activeTransaction;
+         activeTransaction = 0;
+         IOLockUnlock(transactionLock);
+-        if (logs6++ < 6) {
++        if (logs6++ < 6 || (!w[1] && logs6z++ < 4)) {
+             IOLog("galaxys swap6: valid=%u words=", (unsigned) valid);
+             for (unsigned i = 0; i < sizeof(w) / sizeof(w[0]); ++i)
+                 IOLog("%08x%s", w[i], i + 1 == sizeof(w) / sizeof(w[0]) ? "\n" : ",");

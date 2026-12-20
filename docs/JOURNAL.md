@@ -778,3 +778,6 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   (memory_object.c:580, msync страниц shared cache со слайдом).
 - Следующий шаг: куда SpringBoard рисует после swap 8 (layer0 = 0 — может, контент в слоях 1–2 или
   в offscreen id 2); падение launchd; пропускать slid-страницы при msync.
+- 0032: при reboot не паниковать на msync slid-объекта shared cache (возвращать «нечего писать»);
+  полный дамп SwapEnd, когда слой 0 выключен (до 4 раз). **Собрано**, телефонный бутер `b0ba34ed…`,
+  на телефоне ещё не запускалось.

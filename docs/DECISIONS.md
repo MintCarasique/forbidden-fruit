@@ -368,3 +368,14 @@ handle 1. Остальные — ENOPOLICY, как было (патч 0047).
 `IOHIDEventService`/IOHIDLib, что лабораторный драйвер QEMU.
 **Почему:** минимальный путь к реакции на касание; IRQ GPJ0-5 через GPIO-EINT и мультитач —
 следующими шагами, когда подтвердится, что iOS принимает события.
+
+## D-026 — Батарея: IOPMPowerSource из MAX17040 + MAX8998, только чтение (M9.4)
+- **Контекст.** SpringBoard и powerd ищут `IOPMPowerSource` (`CurrentCapacity`, `MaxCapacity`,
+  `ExternalConnected`, `IsCharging`, `FullyCharged`, `Voltage`). Без него нет индикатора батареи.
+- **Решение.** Встроенный драйвер `GalaxySBattery` (подкласс `IOPMPowerSource`, патч 0049): программный
+  I2C на GPIO — MAX17040 @0x36 (MP05-1/0) для процента и напряжения, MAX8998 @0x66 (GPJ4-0/3) STATUS2
+  для VBUS/зарядки/полного заряда. Опрос раз в 20 с. В PMIC ничего не пишем: зарядкой
+  он управляет сам, в регистры зарядного тока не лезем. Пересчёт SOC — как в U-Boot aries
+  (поправка Samsung). Отключение: `galaxys_battery=0`.
+- **Почему не Linux-подобный драйвер зарядки.** Запись в CHGR1/CHGR2 MAX8998 — риск для
+  аккумулятора; для индикатора хватает чтения.

@@ -4,7 +4,9 @@
 #        p2 HFS+ rootfs (как есть, кроме /private/etc/fstab: disk0s1→disk0s2, disk0s2→disk0s3),
 #        p3 HFS+ /private/var (var.hfs из make-labroot.sh; в настройки backboardd добавлен
 #           BKNoWatchdogs = true — D-027, без GPU приложения не укладываются в сторож запуска;
-#           GALAXYS_BK_WATCHDOG=1 оставляет var.hfs как есть).
+#           GALAXYS_BK_WATCHDOG=1 оставляет var.hfs как есть; там же BKDataMigratorLastSystemVersion =
+#           сборка rootfs — backboardd считает миграцию первой загрузки выполненной, D-028: DataMigrator
+#           зависает в ожидании accountsd; GALAXYS_RUN_MIGRATION=1 — без этого ключа).
 #   make-sdcard.sh <booter.bin> [booter-ramdisk.bin] [out.img]
 # Apple-данные остаются в $WORK и в out.img (он должен лежать в local/, вне git).
 set -euo pipefail
@@ -33,16 +35,19 @@ if [ "${GALAXYS_BK_WATCHDOG:-0}" != 1 ]; then
 docker run --rm -v "$T":/t galaxys-ipsw-tools bash -euo pipefail -c "
   P=/mobile/Library/Preferences/com.apple.backboardd.plist
   hfsplus /t/var.hfs extract \$P /t/bk.plist 2>/dev/null || rm -f /t/bk.plist
+  hfsplus /t/rootfs.hfs extract /System/Library/CoreServices/SystemVersion.plist /t/sv.plist
   python3 -c \"import plistlib, os
 p = plistlib.load(open('/t/bk.plist', 'rb')) if os.path.exists('/t/bk.plist') and os.path.getsize('/t/bk.plist') else {}
 p['BKNoWatchdogs'] = True
+if '${GALAXYS_RUN_MIGRATION:-0}' != '1':
+    p['BKDataMigratorLastSystemVersion'] = plistlib.load(open('/t/sv.plist', 'rb'))['ProductBuildVersion']
 plistlib.dump(p, open('/t/bk.plist', 'wb'), fmt=plistlib.FMT_BINARY); print('backboardd prefs:', p)\"
   hfsplus /t/var.hfs rm \$P 2>/dev/null || true
   hfsplus /t/var.hfs add /t/bk.plist \$P
   hfsplus /t/var.hfs chmod 644 \$P
   hfsplus /t/var.hfs chown 501 501 \$P 2>/dev/null || true
   hfsplus /t/var.hfs ls /mobile/Library/Preferences | grep backboardd
-  rm -f /t/bk.plist
+  rm -f /t/bk.plist /t/sv.plist
   fsck.hfsplus -fn /t/var.hfs | tail -1 | grep 'appears to be OK'"
 fi
 

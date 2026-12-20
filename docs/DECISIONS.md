@@ -390,3 +390,16 @@ handle 1. Остальные — ENOPOLICY, как было (патч 0047).
   `GALAXYS_BK_WATCHDOG=1` собирает образ без ключа.
 - **Отказались:** глушить SIGKILL от backboardd в ядре — непрозрачно для backboardd, побочные эффекты.
 - **Вернуть сторож**, когда будет ускорение графики (M10).
+
+## D-028 · 2026-12-20 · Миграция первой загрузки помечена выполненной в SD-образе
+- **Контекст.** На свежем `/private/var` backboardd запускает DataMigrator (`DMPerformMigration`).
+  Стеки (лог 0050): плагин DataAccess ждёт ответа accountsd (`Accounts` → `semaphore_wait`), а accountsd
+  падает при каждом запуске (`pc=0`: CoreData вызывает метод `_PFMOClassFactoryData` у класса,
+  созданного во время работы, и попадает на нулевую реализацию). Миграция не кончается, и Setup не запускается.
+- **Решение.** `make-sdcard.sh` пишет в `com.apple.backboardd.plist` (p3, пользователь mobile) ключ
+  `BKDataMigratorLastSystemVersion` = `ProductBuildVersion` из rootfs. По коду backboardd
+  (`CFPreferencesCopyAppValue` в домене приложения `com.apple.backboardd`, сравнение со сборкой
+  системы) при совпадении миграция пропускается. Это то же состояние, что было на старой карте после
+  первой удачной миграции. `GALAXYS_RUN_MIGRATION=1` собирает образ без ключа.
+- **Цена.** Плагины миграции (AddressBook, DataAccess, iMessage…) не выполняются. Их базы создаются
+  при первом обращении. Само падение accountsd — отдельная задача.

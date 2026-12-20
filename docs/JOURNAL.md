@@ -979,3 +979,13 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 - `build-booter-sdcard.sh`: `GALAXYS_EXTRA_BOOTARGS` дописывается к аргументам. Диагностический бутер
   с `galaxys_sample=120 galaxys_sample_name=DataMigrator` (стеки потоков DataMigrator раз в 2 мин),
   ядро то же (0050): **собрано**, `b562fde4…`.
+- **Запущено на телефоне** (бутер `b562fde4…`, `docs/hw/logs/phone-ios6-0050-dmsample.log`): текст ядра
+  виден до первого кадра iOS (0050 работает). Стеки DataMigrator: поток DataAccess ждёт accountsd
+  (`semaphore_wait` из `Accounts`), второй поток — runloop IMDPersistence. accountsd падает на `pc=0` после
+  `objc_registerClassPair` в CoreData (сообщение `_PFMOClassFactoryData` новому классу; реализация
+  метода взята через `class_getClassMethod` и оказалась нулевой). Батарея: опрос живой, при
+  отключении USB STATUS2 `2c` → `00`, 61 → 58 %.
+- Сначала по ошибке положил `LastSystemVersion` в `com.apple.DataMigration.plist`: этот ключ
+  принадлежит DataAccess. Настоящая отметка — `BKDataMigratorLastSystemVersion` в настройках backboardd
+  (найдена в коде backboardd по ссылкам на CFString). D-028. **Собрано**: образ `09b97be3…` (бутер
+  `b562fde4…`), в p3 проверено: `{'BKDataMigratorLastSystemVersion': '10B329', 'BKNoWatchdogs': True}`.

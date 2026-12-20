@@ -726,3 +726,12 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   ответ installd на Lookup так и не приходит. installd к этому моменту уже сохранил карты
   приложений. Попутно у installd: `Could not set protection class … Inappropriate ioctl for device`
   (HFS без классов защиты), `Policy not found` (sandbox), `Unexpected AppleKeyStore error`.
+- **Запущено в QEMU** (`docs/logs/qemu-ios6-sampler-installd.log`): installd в это время стоит в
+  своём обработчике запроса (цикл `CFArrayApplyFunction` по приложениям → MobileCoreServices →
+  `mach_msg` к lsd). Получается взаимная блокировка: installd синхронно ждёт lsd, lsd (запущенный
+  по требованию этим же сообщением) при «Seeding database» синхронно ждёт `MobileInstallationLookup`
+  от installd; у installd всего три потока (main, kevent-менеджер dispatch, заблокированный
+  рабочий) — нового рабочего потока для запроса lsd workqueue не создаёт.
+  Гипотеза: на iPhone запрос lsd обслужил бы второй рабочий поток (workqueue добавляет поток, когда
+  активный блокируется); у нас этого не происходит. Патч `0027-galaxys-workqueue-trace.patch`
+  (`galaxys_wqtrace=<имя>`) — трасса запросов потоков и решения таймера workqueue.

@@ -1030,3 +1030,14 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   проверка чёрных кадров), 0053 (present-ы iOS с временем), 0054 (после первых 8 касаний: mach-сообщения
   backboardd/SpringBoard/Setup за 1,5 с и семплы потоков через 300 мс, Setup добавлен в семплер), 0055 (живой лог
   на карте, D-030). **Собрано**: бутер `9e04e935…`.
+- **Запущено на телефоне** с бутером `9e04e935…`, кабель подключён (`docs/hw/logs/phone-ios6-0055-bundle.log`):
+  - D-029 работает: цикла SpringBoard нет, Setup появился (первый кадр на 347 с, после 185 чёрных кадров).
+  - iOS перерисовывает экран: present-ы примерно 10 раз в секунду, попеременно два буфера (42e41000/41639000).
+  - Живой лог: `galaxys-xnulog.bin at sector 95395 (cluster 85251, 1 sectors/cluster)`, ошибок записи нет.
+    Содержимое на карте перезаписал дамп U-Boot, так что сама запись ещё не проверена.
+  - **Причина нерабочего тача**: backboardd на каждое событие пишет `__IOHIDEventCreate is creating an event
+    that is too small for the data of an event type of 11 (104 > 96)`. После касаний backboardd не шлёт ничего
+    ни Setup, ни SpringBoard (трасса 0054: только syslogd и объекты ядра). В IOKit iOS 6
+    (`IOHIDEventCreateDigitizerEvent` создаёт данные размером 0x68; смещения полей в
+    `…FingerEventWithQuality`) структура дигитайзера 104 байта: поля до minorRadius совпадают с нашими,
+    после них ещё два. 0048: `GalaxySDigitizer` дополнен до 104 байт. **Собрано**: бутер `5136badd…`.

@@ -7,7 +7,7 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 ---
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,642 @@
+@@ -0,0 +1,643 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -96,13 +96,14 @@ iOS 6 IOHIDEvent layout (16-byte header, 24-byte event base with timestamp).
 +    int32_t pressure, auxiliaryPressure, twist;
 +    uint32_t orientationType;
 +    int32_t quality, density, irregularity, majorRadius, minorRadius;
++    int32_t accuracy, reserved2;   /* iOS 6 IOHIDFamily: digitizer data is 104 bytes (0056) */
 +};
 +struct __attribute__((packed)) GalaxySHIDPacket {
 +    GalaxySHIDHeader header;
 +    GalaxySDigitizer hand, finger;
 +};
 +typedef char GalaxySHIDHeaderMustBe16[sizeof(GalaxySHIDHeader) == 16 ? 1 : -1];
-+typedef char GalaxySDigitizerMustBe96[sizeof(GalaxySDigitizer) == 96 ? 1 : -1];
++typedef char GalaxySDigitizerMustBe104[sizeof(GalaxySDigitizer) == 104 ? 1 : -1];
 +typedef char GalaxySDepthOffset[__builtin_offsetof(GalaxySDigitizer, depth) == 20 ? 1 : -1];
 +
 +class GalaxySHIDQueue : public IOSharedDataQueue {

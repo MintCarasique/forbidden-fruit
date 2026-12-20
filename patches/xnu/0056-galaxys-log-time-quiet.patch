@@ -10,7 +10,7 @@ half of all lines. UART still gets every character. galaxys_logall=1 keeps every
 ---
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -111,16 +111,73 @@
+@@ -111,16 +111,75 @@
      return -1;
  }
  
@@ -84,6 +84,8 @@ half of all lines. UART still gets every character. galaxys_logall=1 keeps every
 -            vcputc(0, 0, '\r');
 -        vcputc(0, 0, c);
 -    }
++    if (c == '\r')                    /* printf lines start with \r: keep lines clean for the filter */
++        return;
 +    if (gGalaxySLineLen < sizeof(gGalaxySLine))
 +        gGalaxySLine[gGalaxySLineLen++] = (char) c;
 +    if (c == '\n' || gGalaxySLineLen >= sizeof(gGalaxySLine))
@@ -91,7 +93,7 @@ half of all lines. UART still gets every character. galaxys_logall=1 keeps every
  }
  
  void GalaxyS_uart_init(void)
-@@ -419,6 +476,7 @@
+@@ -419,6 +478,7 @@
      /* No UART jig on the owner's phone: allow mirroring kprintf onto the screen. */
      if (PE_parse_boot_argn("-galaxys-kprintf-fb", tempbuf, sizeof(tempbuf)))
          kprintf_to_fb = TRUE;

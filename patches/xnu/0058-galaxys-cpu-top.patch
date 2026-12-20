@@ -3,13 +3,14 @@ Subject: [PATCH] galaxys: CPU share per process every 10 s
 
 Log 0056: runnable threads wait 0.3-1.3 s for the CPU and timeshare priorities have decayed to 4,
 but nothing tells where the CPU goes. Every 10 s (at most 360 times) print idle, kernel and the 8 busiest
-processes as a share of the interval, from the per-thread timers the scheduler keeps (thread time on ARM
-accrues in system_timer; terminated threads in task totals). If the kernel takes 5% or more, a second
+processes as a share of the interval, from on-CPU time per thread (the thread timers on this ARM port
+do not stop while a thread is blocked, so the per-thread computation_metered of thread_dispatch is used;
+idle is what no thread used). If the kernel takes 5% or more, a second
 line names its 3 busiest threads (thread, continuation, priority). galaxys_top=0 turns it off.
 ---
 --- a/osfmk/kern/thread.c
 +++ b/osfmk/kern/thread.c
-@@ -2067,11 +2067,143 @@
+@@ -2067,11 +2067,142 @@
  	thread_terminate(current_thread());
  }
  
@@ -17,7 +18,8 @@ line names its 3 busiest threads (thread, continuation, priority). galaxys_top=0
 +static uint64_t
 +galaxys_thread_time(thread_t th)
 +{
-+	return timer_grab(&th->user_timer) + timer_grab(&th->system_timer);
++	/* on-CPU time from thread_dispatch (sched_prim.c); thread timers keep running while blocked on this port */
++	return th->computation_metered;
 +}
 +
 +static void
@@ -28,8 +30,7 @@ line names its 3 busiest threads (thread, continuation, priority). galaxys_top=0
 +	static struct { thread_t th; uint64_t last; } kt[NK];
 +	struct { int pid; uint64_t d; char name[20]; } top[TOP];
 +	struct { thread_t th; uint64_t d; void *cont; int pri; } ktop[KTOP];
-+	static uint64_t idle_last;
-+	uint64_t idle = 0, kernel = 0, idle_now;
++	uint64_t idle = 0, kernel = 0, busy = 0;
 +	unsigned ntop = 0, nktop = 0, i;
 +	task_t t;
 +	thread_t th;
@@ -40,7 +41,7 @@ line names its 3 busiest threads (thread, continuation, priority). galaxys_top=0
 +	lck_mtx_lock(&tasks_threads_lock);
 +	queue_iterate(&tasks, t, task_t, tasks) {
 +		void *p = t->bsd_info;
-+		uint64_t now = t->total_user_time + t->total_system_time, d;
++		uint64_t now = 0, d;
 +		int pid = (t == kernel_task || !p) ? 0 : proc_pid(p);
 +		queue_iterate(&t->threads, th, thread_t, task_threads) {
 +			uint64_t v = galaxys_thread_time(th);
@@ -55,7 +56,7 @@ line names its 3 busiest threads (thread, continuation, priority). galaxys_top=0
 +				}
 +				if (slot == NK && freeslot < NK) { slot = freeslot; kt[slot].th = th; kt[slot].last = v; }
 +				if (slot < NK) {
-+					uint64_t kd = v >= kt[slot].last ? v - kt[slot].last : v;
++					uint64_t kd = v >= kt[slot].last ? v - kt[slot].last : 0;
 +					kt[slot].last = v;
 +					unsigned s = nktop < KTOP ? nktop++ : KTOP;
 +					if (s == KTOP) {
@@ -82,7 +83,8 @@ line names its 3 busiest threads (thread, continuation, priority). galaxys_top=0
 +			}
 +			if (slot == NT) continue;
 +			tt[slot].gen = n;
-+			d = now >= tt[slot].last ? now - tt[slot].last : now;
++			d = now >= tt[slot].last ? now - tt[slot].last : 0;   /* a thread exited: skip this interval */
++			busy += d;
 +			tt[slot].last = now;
 +			if (n == 1) continue;           /* first pass only sets the baseline */
 +			if (t == kernel_task) { kernel = d; continue; }
@@ -99,9 +101,7 @@ line names its 3 busiest threads (thread, continuation, priority). galaxys_top=0
 +	lck_mtx_unlock(&tasks_threads_lock);
 +	for (i = 1; i < NT; ++i)                /* forget processes that are gone */
 +		if (tt[i].pid && tt[i].gen != n) { tt[i].pid = 0; tt[i].last = 0; }
-+	idle_now = idle_th ? galaxys_thread_time(idle_th) : 0;
-+	idle = idle_now >= idle_last ? idle_now - idle_last : 0;
-+	idle_last = idle_now;
++	idle = span > busy ? span - busy : 0;     /* what no thread used */
 +	if (n == 1 || !span)
 +		return;
 +	/* sort the top list by share, largest first */

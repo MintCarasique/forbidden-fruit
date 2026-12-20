@@ -4,7 +4,7 @@ Subject: [PATCH] galaxys: trace where touch events go after a down/up
 Touch packets reach backboardd (the queue is drained) but Setup does not react. For 1.5 s after
 each of the first 8 touch edges (set by GalaxySTouch, patch 0048), log the mach messages that
 backboardd, SpringBoard and Setup send (id, size, receiving process, kernel object type), at most
-40 per edge. Thread samples (galaxys_sample_now) now include Setup by default.
+40 per edge, messages to kernel objects left out. Thread samples (galaxys_sample_now) now include Setup by default.
 ---
 --- a/osfmk/ipc/mach_msg.c
 +++ b/osfmk/ipc/mach_msg.c
@@ -18,7 +18,7 @@ backboardd, SpringBoard and Setup send (id, size, receiving process, kernel obje
  static int galaxys_mt_on(void)
  {
      char name[32] = {0};
-@@ -758,6 +761,35 @@
+@@ -758,6 +761,38 @@
                         rname, active, transit, qcount, option);
          }
  #endif
@@ -45,11 +45,14 @@ backboardd, SpringBoard and Setup send (id, size, receiving process, kernel obje
 +                        strlcpy(who, proc_name_address(dst->ip_receiver->is_task->bsd_info), sizeof(who));
 +                    ip_unlock(dst);
 +                }
++                if (kot != 0)           /* kernel objects (IOKit, mach ports) filled the 40 lines */
++                    goto galaxys_tw_done;
 +                galaxys_tw_lines++;
 +                printf("galaxys touchmsg: %s[%d] id %d size %u -> %s kot %u\n", me, proc_selfpid(),
 +                       kmsg->ikm_header->msgh_id, kmsg->ikm_header->msgh_size, who, kot);
 +            }
 +        }
++galaxys_tw_done:
 +#endif
  		mr = ipc_kmsg_send(kmsg, option & MACH_SEND_TIMEOUT, msg_timeout);
  #if BOARD_CONFIG_QSD8250_LEO

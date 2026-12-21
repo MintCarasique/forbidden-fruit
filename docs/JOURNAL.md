@@ -1512,3 +1512,16 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Power** (0x0C/0x30) at 327 s is queued but nothing happens (the blank at 360 s is the auto-lock, ~60 s after the
   last input). Volume keys not pressed. mediaserverd still kills itself once (221 s), as in 0081.
 - Next: why SpringBoard ignores the Power usage (the lock button path in backboardd/SpringBoard 10B329).
+
+## 2026-12-21 — M8 GPU investigation, first pass (`docs/hw/gpu-m8.md`)
+- Owner report after the buttons run: the system works but is very slow. The tick samples show the CPU
+  ~100% in user mode while the phone is used (the `galaxys top` summary line is wrong, it says idle 99%).
+- Extracted IMGSGX535 73.16.1 (+ IOAcceleratorFamily, IOSurface, IOMobileGraphicsFamily) from the 10B329
+  kernelcache (`tools/kc-kext-extract.py`), disassembled and annotated it (`tools/thumb-annotate.py`). Compared it with
+  the SGX540 DDK 1.8 in the aries kernel (CyanogenMod `android_kernel_samsung_aries` @ `5e3dce22`).
+- Result: Apple's kext programs SGX535-only registers (BIF banks, 16 directory lists, the 535 clock-gating
+  layout), and its microkernel and the GL driver's shader compiler target the SGX535. The SGX540 has one memory
+  context, a 28-bit GPU address space, no 2D core, 4 USE pipes and moved ID registers. Reusing Apple's GPU stack
+  on the SGX540 is not feasible; any GPU path is a reimplementation (months).
+- Static analysis only. **[DECISION]** for the owner: options (a)–(d) in the document. Recommended: speed up the
+  software path (write-back cache, 1 GHz, profiling), plus an SGX540 power-up/ID probe in the next booter.

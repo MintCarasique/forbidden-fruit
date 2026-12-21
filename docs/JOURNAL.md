@@ -1202,3 +1202,32 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 - Не закрыто: AppleKeyStore, аудио (mediaserverd сам себя убивает; SpringBoard после `InitializeSystemSoundPorts … kill mediaserverd` тоже убивает себя SIGKILL, backboardd его перезапускает),
   baseband GPS, 3 ожидания MobileGestalt (`udid-version`). Не проверен на телефоне тач и текст паники (0059/0060).
   Они входят в новый бутер.
+
+## 2026-12-21 — mediaserverd висит в VirtualAudio; лог телефона 0066; таймеры потоков (0067, 0068)
+- **Лог телефона** с бутером `26d3780e…` (0059…0066), `docs/hw/logs/phone-ios6-0066.log`. Паник нет,
+  вызовы `vm_deallocate64` и remap у accountsd проходят. Но accountsd всё равно падает 4 раза (pc=0, lr в общем
+  кэше, причина пока не разобрана, в QEMU такого нет).
+- **Тач на телефоне**: чип отдаёт касания, драйвер кладёт события в очередь HID, backboardd их читает (в ASL
+  `[touch] Digitizer: count 1`, `Path index 1`) и шлёт SpringBoard сообщения 0/40002 по 28 байт. До Setup
+  ничего не доходит. backboardd читает очередь с отставанием в секунды, очередь на 4 КБ (17 событий)
+  переполняется (`HID queue full`).
+- **mediaserverd** (QEMU). Отчёты ReportCrash в `/var/logs/CrashReporter` (снято с qcow2): 68 раз клиенты
+  просили его убить по RPC-таймауту: `fig rpc timeout -- FigPlayerRemoteCreate` (19),
+  `AudioSessionSetProperty` (voiced, 43), `InitializeSystemSoundPorts` (SpringBoard, 6). Он не падает, а висит.
+- **0067** (диагностика): при SIGKILL самому себе печатаются стеки пользовательских потоков (цепочка r7) и
+  образы вне общего кэша (`dyld_all_image_infos`). Запущено в QEMU (`docs/logs/qemu-ios6-0067-mediaserverd-ubt.log`):
+  главный поток `FigPlayerCMSessionOneTimeInitialization` → `AudioObjectGetPropertyData` → плагин
+  `/Library/Audio/Plug-Ins/HAL/VirtualAudio.plugin` (без символов). Во втором экземпляре — взаимное ожидание
+  мьютекса плагина (главный поток и поток dispatch через `AudioObjectSetPropertyData`). VirtualAudio строит
+  маршруты поверх физических HAL-устройств, а их CoreAudio берёт из IOKit `IOAudio2Device`
+  (`HAL_IOA2PhysicalDevice`). У нас такого сервиса нет. Чинится только драйвером IOAudio2 (протокол
+  user client надо восстанавливать по CoreAudio), это [РЕШЕНИЕ] владельца.
+- **Таймеры потоков.** В логе телефона все готовые потоки обычных приоритетов стоят на 4 (backboardd `p4/55`,
+  launchd `p4/31`). Причина: `osfmk/arm/etimer.c` `timer_grab/timer_update` читают и пишут первые 8 байт
+  `struct timer`, а это `tstamp`, не накопитель. CPU-время потока = время с последнего запуска, `sched_usage`
+  растёт, приоритет падает до `MAXPRI_THROTTLE`. В сборке Leo уже исправлено. **0068** (та же реализация для
+  ARMPBA8) запущено в QEMU дважды: приоритеты обычных потоков держатся (31), но фоновые демоны с базой 4
+  (backupd, ptpd, softwareupdated, audio_device_arbitrator…) за ~20 мин почти не получают процессор: стоят
+  готовыми на входе dyld (`docs/logs/qemu-ios6-0068-bg-starvation.log`). Одновременно locationd/imagent с p31
+  ждут CPU по 1–3 с при 95% простоя. То есть есть ещё одна ошибка: готовые потоки не запускаются, пока процессор
+  простаивает. Раньше её маскировало то, что все были на 4 и шли по кругу. 0068 из серии убран до её исправления.

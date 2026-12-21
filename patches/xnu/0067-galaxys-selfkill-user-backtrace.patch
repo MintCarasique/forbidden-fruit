@@ -1,0 +1,91 @@
+From: galaxys
+Subject: [PATCH] galaxys: user backtraces of every thread when a process SIGKILLs itself
+
+mediaserverd hangs and is told to terminate by clients ("RPCTimeout message received to terminate ...
+fig rpc timeout -- FigPlayerRemoteCreate", ReportCrash stackshot in /var/logs/CrashReporter), then it
+SIGKILLs itself. Our stackshot has no user frames. At the self-kill, print for each thread of the task its
+state, user pc/lr/sp and the r7 frame chain (copyin from the dying task itself), plus the shared cache
+slide, so the hang can be symbolised against the dyld_shared_cache. At most 8 dumps per boot;
+galaxys_ubt=0 disables. Diagnostic only, read-only.
+---
+--- a/osfmk/arm/trap.c
++++ b/osfmk/arm/trap.c
+@@ -325,6 +325,64 @@
+     galaxys_peek_words("cdlist", 0x393fa0a8 + slide_info.slide, 12);
+     galaxys_peek_words("super", galaxys_peek_word(isa + 4), 6);
+     ml_set_interrupts_enabled(istate);
++}
++
++/* galaxys (0067): user backtraces of all threads of the current task (self-SIGKILL). */
++void galaxys_user_backtrace_self(const char *why);
++void galaxys_user_backtrace_self(const char *why)
++{
++    static int dumps = -1;
++    task_t task = current_task();
++    thread_t th;
++    struct { uint32_t tid, state, pc, lr, sp, r7, wait; } regs[24];
++    int n = 0, i, f;
++    if (dumps < 0) {
++        int v = 1;
++        PE_parse_boot_argn("galaxys_ubt", &v, sizeof(v));
++        dumps = v ? 8 : 0;
++    }
++    if (dumps <= 0) return;
++    dumps--;
++    task_lock(task);
++    queue_iterate(&task->threads, th, thread_t, task_threads) {
++        arm_saved_state_t *u = &th->machine.user_regs;
++        if (n >= 24) break;
++        regs[n].tid = (uint32_t) th->thread_id;
++        regs[n].state = th->state;
++        regs[n].pc = u->pc; regs[n].lr = u->lr; regs[n].sp = u->sp; regs[n].r7 = u->r[7];
++        regs[n].wait = (uint32_t)(uintptr_t) th->wait_event;
++        n++;
++    }
++    task_unlock(task);
++    printf("galaxys ubt %s: %d threads, slide %08x\n", why, n, (unsigned) slide_info.slide);
++    for (i = 0; i < n; i++) {
++        uint32_t fp = regs[i].r7, fr[2];
++        printf("galaxys ubt t%x st %x wait %08x pc %08x lr %08x sp %08x |", regs[i].tid, regs[i].state,
++               regs[i].wait, regs[i].pc, regs[i].lr, regs[i].sp);
++        for (f = 0; f < 14 && fp && !(fp & 3); f++) {
++            if (copyin((user_addr_t) fp, fr, sizeof(fr)) != 0) break;
++            printf(" %08x", fr[1]);
++            if (fr[0] <= fp) break;
++            fp = fr[0];
++        }
++        printf("\n");
++    }
++    /* images outside the shared cache (bundles, plugins): dyld_all_image_infos infoArray */
++    if (task->all_image_info_addr) {
++        uint32_t hdr[3], ent[3], k, cnt;
++        char path[160];
++        if (copyin((user_addr_t) task->all_image_info_addr, hdr, sizeof(hdr)) == 0) {
++            cnt = hdr[1] > 400 ? 400 : hdr[1];
++            for (k = 0; k < cnt; k++) {
++                vm_size_t got = 0;
++                if (copyin((user_addr_t)(hdr[2] + 12 * k), ent, sizeof(ent)) != 0) break;
++                if (ent[0] >= 0x30000000 && ent[0] < 0x40000000) continue;
++                path[0] = 0;
++                if (copyinstr((user_addr_t) ent[1], path, sizeof(path), &got) != 0) path[sizeof(path) - 1] = 0;
++                printf("galaxys ubt image %08x %s\n", ent[0], path);
++            }
++        }
++    }
+ }
+ 
+ #if BOARD_CONFIG_QSD8250_LEO
+--- a/bsd/kern/kern_sig.c
++++ b/bsd/kern/kern_sig.c
+@@ -1460,6 +1460,11 @@
+ 			/* Sample only when one process kills another (not self-kills such as mediaserverd). */
+ 			if (cp != p && galaxys_kill_samples < 6)
+ 				galaxys_sample_now(2000 + galaxys_kill_samples++);
++			/* galaxys (0067): self-kill: where were its threads? */
++			if (cp == p) {
++				extern void galaxys_user_backtrace_self(const char *why);
++				galaxys_user_backtrace_self(p->p_comm);
++			}
+ 		}
+ #endif
+ 		if (uap->signum)

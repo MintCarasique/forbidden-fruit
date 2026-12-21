@@ -1256,3 +1256,23 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   SHA-256 `6d9468014454375cda4147bae5a922bb377f4cc34059be139d888aceaf8b0090`. На карту не положен, на
   телефоне не запускался. Ждём: готовые потоки не на p4, строки `galaxys tick` (куда уходит процессор),
   быстрее появление Setup и отклик тача.
+
+## 2026-12-21 — лог телефона 0071: приоритеты в норме; тач получал x/y = 0 (0072); SpringBoard гаснет из-за звука
+- **Запущено на телефоне** с бутером `6d946801…` (0059…0071), `docs/hw/logs/phone-ios6-0071.log`. Setup
+  появился после top 18 (было 19). Паник нет. Лог кончается в 323 с, когда SpringBoard убил сам себя
+  (экран погас).
+- **0068 на телефоне работает**: готовые потоки на своих приоритетах (backboardd p48/55, launchd p31/31,
+  locationd p26/31), а не на p4. Тики (0070): процессор занят в начале загрузки, после ~200 с в основном
+  простаивает (idle 7481 из 8265 тиков в 304 с).
+- **Тач.** Касание доходит до backboardd (в ASL `[touch] Digitizer: count 1`, `is touching 1/0` верно), но
+  `digitizer point: 0.000000 0.000000`. В пакете x = 0x5582, y = 0xf607 (≈0.334, 0.961). По IOKit из общего
+  кэша iOS 6.1.3: `_IOHIDEventCreateWithData` копирует событие в объект с +0x20, а
+  `_IOHIDEventCreateDigitizerEvent` пишет x/y/z в +0x40/0x44/0x48 объекта, то есть база события 32 байта, и
+  координаты начинаются с +0x20 данных, а не с +0x18. Наша структура (0048/0056) была смещена на 8 байт:
+  backboardd читал x/y из пустых полей. **0072**: 8 запасных байт перенесены с конца на место после depth,
+  смещения закреплены `static assert`. Собрано, на телефоне ещё не проверено.
+- **Почему погас экран.** Стек SpringBoard (0067): `AudioServicesAddSystemSoundCompletion` (из PhotoLibrary)
+  → RPC к mediaserverd → таймаут → `FigRPCTimeout_KillAndForceCrashReport` → SpringBoard убивает себя.
+  Корень всё тот же: mediaserverd висит в VirtualAudio (нет IOAudio2Device).
+- **Бутер телефона** (0059…0072): `local/flash/sdcard-ios6/card/galaxys/booter.bin`, SHA-256
+  `40f6a09611b708502935f8f03c1057ea7bc4b5bc86ecee03c9cb9aec5a48fe3b`. На карту не положен.

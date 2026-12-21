@@ -512,3 +512,21 @@ the next steps, once it is confirmed that iOS accepts the events.
   result reports "Journaled HFS Plus volume … appears to be OK".
 - **Cost.** About 8 MiB for the journal; journaled writes go through our SD driver for the first time (checked in
   QEMU first). Applying it means writing the image to the card again.
+
+## D-038 · 2026-12-21 · GPU: our own SGX540 driver (M8 option (b))
+- **Context.** M8 first pass (`docs/hw/gpu-m8.md`): Apple's IMGSGX535 kext, its microkernel and the GL driver's
+  shader compiler target the SGX535. The SGX540 has one memory context, a 28-bit GPU address space, no 2D core and moved
+  ID registers, so Apple's GPU stack cannot run on it unchanged. The owner chose option (b).
+- **Decision.** Write our own SGX540 driver in the kernel, in steps, each with an observable result:
+  1. Bring-up probe (patch 0083): the G3D power domain and clock come up, ID registers read, the SGX timer counts.
+  2. Port the GPL kernel part of the DDK that matches the userland blobs we have, and boot the SGX540 microkernel
+     under XNU. The microkernel comes from `libsrv_init.so` (`pbuKernelProgram`, `pbuKernelTAProgram`,
+     `pbuKernelSPMProgram`, `pbuKernel3DProgram`, PDS `g_pui32PDSUKERNEL_*`) in the owner's CM 7.2 zip (`local/backup`).
+     It matches the kernel driver DDK 1.6.16.4131 in `android_kernel_samsung_aries` branch `android-samsung-2.6.35`
+     @ `f89c72ddba173d199cb70b2fbead09e52e41d3ed`. The microkernel and other IMG/Samsung blobs stay in `local/`, like
+     Apple material: never in git.
+  3. Then the hard part, a separate decision: make Apple's GL userland (IMGSGX535GLDriver, IOAccelerator user
+     clients) drive it. This needs reverse engineering of Apple's command and shader formats and a translation to
+     the SGX540 / DDK 1.6 microkernel.
+- **Cost / risk.** Steps 1–2 are days to weeks; step 3 is months and may fail on undocumented details. Until step 3
+  works, the UI stays on the software renderer.

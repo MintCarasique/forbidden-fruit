@@ -1525,3 +1525,21 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   on the SGX540 is not feasible; any GPU path is a reimplementation (months).
 - Static analysis only. **[DECISION]** for the owner: options (a)–(d) in the document. Recommended: speed up the
   software path (write-back cache, 1 GHz, profiling), plus an SGX540 power-up/ID probe in the next booter.
+
+## 2026-12-21 — GPU option (b) chosen (D-038); SGX540 probe 0083 built; microkernel source found
+- Owner chose M8 option (b). **D-038**: our own SGX540 driver, in steps.
+- **0083 `GalaxySSGX.cpp`**: 30 s after start it logs CLK_SRC0/2, CLK_DIV0/2, CLK_GATE_IP0, APLL/MPLL/EPLL/VPLL,
+  NORMAL_CFG, BLK_PWR_STAT and the computed G3D clock. Then it switches the g3d clock gate (CLK_GATE_IP0 bit 8) and
+  the G3D power domain (NORMAL_CFG bit 2, waits for BLK_PWR_STAT bit 2) on, in the Linux order. It reads
+  CORE_ID/REVISION/DESIGNER (0x20–0x2C), the clock-gating, power, event and BIF registers, checks the SGX TIMER
+  (0x144) over 1 ms, write/read-backs BIF_DIR_LIST_BASE0 (restored), logs VIC2 bit 10, and switches the GPU off
+  (`galaxys_sgx=2` keeps it on, `=0` disables the probe). It is registered from `galaxys_register_battery()`
+  because AppleARMPE.cpp has CRLF lines.
+- **Built** for the phone: kernel `7736cdf3…`, booter
+  `987266b6e9166665a0f36ea2109798a349c9a6dcdfebaebef19e29a1fbcf5f9b`. Not run. QEMU is not affected (Galaxy S only).
+- **Microkernel**: the owner's `local/backup/cm-7.2.0-galaxysmtd.zip` has the SGX540 userland. `libsrv_init.so`
+  (sha256 `5acc88a0…`, not stripped) holds the microkernel: USSE `pbuKernelProgram` 23752 B, `pbuKernelTAProgram`
+  22072 B, `pbuKernelSPMProgram` 18968 B, `pbuKernel3DProgram` 29064 B, and PDS `g_pui32PDSUKERNEL_*`. The matching
+  kernel part is DDK 1.6.16.4131 (aries `android-samsung-2.6.35` @ `f89c72dd`). Extracted to `/root/rfx/sgx540`
+  outside the repo.
+- Next: the owner runs booter `987266b6…`, then the probe log decides step 2 (port of DDK 1.6.16 services).

@@ -1331,3 +1331,19 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
 - **0076:** `/chosen display-scale = 2`, селектор 7 → 326; AppleKeyStore только с состоянием блокировки = 3.
   **0077:** тач-диагностика (лог статуса, трассы Mach, снимки потоков) выключена, `galaxys_touchdiag=1` возвращает.
 - Собрано: бутер `d164869b9704c7b1867ca1c63684fa4c67228b46b278a843f09c8f90252dc87b` (0059…0077), положен на карту, не запускалось.
+
+## 2026-12-21 — mediaserverd: где именно висит (разбор, без изменений кода)
+- Лог телефона 0075, стеки при самоубийстве (0067, slide 0x02764000): главный поток
+  `FigMediaServerStart → FigPlayerCMSessionOneTimeInitialization (pthread_once) → CoreMedia → pthread_mutex_lock`;
+  поток dispatch `CoreMedia → AudioToolbox → AudioObjectSetPropertyData → VirtualAudio → pthread_mutex_lock`;
+  сторож `FigSemaphoreWaitRelative` → `kill` себе. Два потока ждут два разных мьютекса — взаимная блокировка.
+  Перед каждой: `VirtualAudio_PlugIn.cpp[725]: HALIsInitingOrExitingListener(): CAException thrown: nort`
+  (вероятно, мьютекс плагина остаётся захваченным после исключения на пути «нет физического устройства»).
+- VirtualAudio строит устройства по классам `Device_Codec_Aspen`, `RoutingHandler_*_N90_N92` поверх физических
+  HAL-устройств из IOKit `IOAudio2Device` (код `HAL_IOA2PhysicalDevice` в CoreAudio без символов). Есть и
+  `NullHALPlugin.pdev` (физическое устройство «Null», грузится), и класс `va::Device_Null_Aspen`, но для N90
+  VirtualAudio ждёт кодек.
+- Варианты: (1) ядерный `IOAudio2Device` — «тихий кодек» N90 с таймером вместо DMA (настоящее решение, протокол
+  надо восстанавливать по CoreAudio, несколько сессий; потом на него же ляжет WM8994); (2) быстрый опыт в QEMU:
+  отключить mediaserverd через overrides launchd на `/private/var`; (3) быстрый опыт: скрыть от mediaserverd
+  `VirtualAudio.plugin` (boot-arg в ядре). Выбор — владельца.

@@ -1614,3 +1614,8 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
     HostCtl InterruptFlags 4. The polled LISR does not see or clear it.
 - Next: find why the polled LISR does not fire (counters in the next build), then the first CCB command (SGX
   GetMiscInfo / DDK compatibility check through the microkernel).
+- Later the same day: interrupt counters added for the open LISR question (LISR polls, last EVENT_STATUS seen,
+  handled, MISR and timer runs; logged with the bring-up summary). **Built**, not run: booter
+  `442ce1fd1e48c393dff140e57745d132e99f5cf74c75fa6256b43c63fe54608f`. Owner paused the GPU work here.
+- Note: `srvinit ok` means `PVRSRVFinaliseSystem` passed `SGXGetMiscInfoUkernel`, i.e. the microkernel already
+  answered one kernel CCB command (DDK/build-options compatibility check) by polling, without interrupts.

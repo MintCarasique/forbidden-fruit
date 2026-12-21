@@ -310,7 +310,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
      bool attached = sgx->init() && sgx->attach(platform);
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
-@@ -0,0 +1,863 @@
+@@ -0,0 +1,879 @@
 +/*
 + * Galaxy S SGX540 port (D-038 step 2): the XNU environment of the PowerVR services kernel part (DDK 1.8@869593).
 + *
@@ -332,6 +332,9 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +#include "perproc.h"
 +#include "env_data.h"
 +#include "galaxys_sgx_kern.h"
++#include "sgxdefs.h"
++#include "sgxinfo.h"
++#include "sgxinfokm.h"
 +
 +#define GSGX_KPID 0x4B53u /* "process" id of the in-kernel services client (srvinit) */
 +#define GSGX_EVENT_TIMEOUT_MS 100
@@ -858,8 +861,10 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +	void *pvCall;
 +} GSGX_TIMER;
 +
++static IMG_UINT32 gsgx_timer_runs;
 +static void gsgx_timer_fire(void *arg)
 +{
++	gsgx_timer_runs++;
 +	GSGX_TIMER *t = arg;
 +	if (!t->bActive) return;
 +	t->pfn(t->pvData);
@@ -1039,8 +1044,10 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +static volatile IMG_BOOL gsgx_lisr_on;
 +static IMG_UINT32 gsgx_lisr_hits;
 +
++static IMG_UINT32 gsgx_misr_runs;
 +static void gsgx_misr(void *arg)
 +{
++	gsgx_misr_runs++;
 +	PVRSRVMISR(arg);
 +}
 +
@@ -1066,10 +1073,15 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +	return PVRSRV_OK;
 +}
 +
++static IMG_UINT32 gsgx_lisr_polls, gsgx_lisr_last_status;
++
 +static void gsgx_lisr_poll(void *arg)
 +{
 +	SYS_DATA *psSysData = arg;
 +	if (!gsgx_lisr_on) return;
++	gsgx_lisr_polls++;
++	if (gsgx_lisr_node && gsgx_lisr_node->pvDevice)
++		gsgx_lisr_last_status = OSReadHWReg(((PVRSRV_SGXDEV_INFO *) gsgx_lisr_node->pvDevice)->pvRegsBaseKM, EUR_CR_EVENT_STATUS);
 +	if (PVRSRVDeviceLISR(gsgx_lisr_node)) {
 +		gsgx_lisr_hits++;
 +		OSScheduleMISR(psSysData);
@@ -1103,6 +1115,10 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +
 +IMG_UINT32 galaxys_sgx_lisr_hits(void)
 +{
++	gsgx_log("interrupts: LISR polls %u (on %u, node %p, ISR %p), handled %u, MISR runs %u, timer runs %u, last EVENT_STATUS %08x\n",
++	         gsgx_lisr_polls, (IMG_UINT32) gsgx_lisr_on, gsgx_lisr_node,
++	         gsgx_lisr_node ? (void *) gsgx_lisr_node->pfnDeviceISR : IMG_NULL, gsgx_lisr_hits, gsgx_misr_runs,
++	         gsgx_timer_runs, gsgx_lisr_last_status);
 +	return gsgx_lisr_hits;
 +}
 +

@@ -1502,3 +1502,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   card image `4bfc58627ba7187ddbc8482f80db44af3ceff08d965bc77b60c69c42b2c51250` (journaled var, no Setup, live-log
   file, this booter inside, checked from the FAT). Not yet run on the phone; the GPIO levels and pulls are logged
   (`[galaxys-keys] before/after`).
+
+## 2026-12-21 — **Ran on the phone: buttons, unlock, home screen, Settings** (0082, image `4bfc5862…`)
+- Log `docs/hw/logs/phone-ios6-0082-buttons.log` (live log from the file in the image). Boot: Data quickcheck clean.
+- GPIO at start: GPH2CON 00000313 DAT c5 PUD 4540, GPH3CON 00000003 DAT a6 PUD 5240; all four keys read released.
+- 182 s lock screen shown, 190 s blanked by the idle timer; **197 s Home -> "will unblank", display on**;
+  200–201 s a touch drag 68,704 -> 443,713 (slide to unlock) -> **home screen**; 250 s **Settings
+  (com.apple.Preferences) opened**, 276 s Home -> back to the home screen; 360 s auto-lock, 364 s Home wakes it again.
+- **Power** (0x0C/0x30) at 327 s is queued but nothing happens (the blank at 360 s is the auto-lock, ~60 s after the
+  last input). Volume keys not pressed. mediaserverd still kills itself once (221 s), as in 0081.
+- Next: why SpringBoard ignores the Power usage (the lock button path in backboardd/SpringBoard 10B329).

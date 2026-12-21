@@ -1543,3 +1543,24 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   kernel part is DDK 1.6.16.4131 (aries `android-samsung-2.6.35` @ `f89c72dd`). Extracted to `/root/rfx/sgx540`
   outside the repo.
 - Next: the owner runs booter `987266b6…`, then the probe log decides step 2 (port of DDK 1.6.16 services).
+
+## 2026-12-21 — **Ran on the phone: the SGX540 answers under XNU** (0083); DDK 1.8 source in `local/sgx`
+- Log `docs/hw/logs/phone-ios6-0083-sgxprobe.log` (booter `987266b6…`). At 40 s:
+  - clocks: CLK_SRC2 0 (SCLK_A2M), APLL 800 MHz, A2M /4 → **G3D 200 MHz**; U-Boot leaves every clock gate and power
+    domain on (GATE_IP0 7fffffff, NORMAL_CFG ffffffff, BLK_PWR_STAT bf);
+  - **CORE_ID 01140000, CORE_REVISION 00010200 (1.2.0)**, POWER 1, BIF_CTRL f700;
+  - SGX TIMER counts (0x30f8 ticks per ms = 12.5 MHz = 200 MHz / 16); BIF_DIR_LIST_BASE0 write/read-back works;
+  - then G3D switched off (NORMAL_CFG fffffffb, gate bit 8 cleared). No side effects: the UI came up as before.
+  - Also seen: a long Power press opens "slide to power off", and the slider starts launchd's userspace shutdown at 300 s.
+- Now in `local/sgx` (not ours, not in git):
+  - the PowerVR DDK 1.8@869593, default target
+    **SGX540 rev 120** (OMAP4430), with microkernel sources, USSE/PDS assemblers, prebuilt 540 binaries and the
+    preprocessed sources they were built from;
+  - openpvrsgx `letux/pvrsrvkm-1.8.869593` @ `a675ef48`: its `eurasia_km` is identical to the DDK's kernel part
+    (199 files, only build glue differs), so the GPL kernel side and the microkernel sources are one build.
+- `tools/sgx-ukernel.sh`: builds useasm/uselink/pdsasm natively in WSL (one bison compatibility fix in a copy of
+  cparser.y). The DDK's preprocessed sources reassemble **byte for byte** into its prebuilt SGX540 microkernel (ukernel,
+  TA, SPM, 3D, 2D) and PDS programs. The current sources assemble too (slightly newer `sgx_utils.asm`; the SGXMKIF
+  structures are the same).
+- Next (D-038 step 2): port the DDK 1.8 kernel services + the host-side init (`srvinit` `sgxinit.c`) into XNU and boot
+  this microkernel.

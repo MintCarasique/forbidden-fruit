@@ -1,0 +1,36 @@
+From: galaxys
+Subject: [PATCH] galaxys: refuse system sleep (no sleep/wake path on this port)
+
+With 0065 powerd works and after ~25 min idle asks for system sleep. IOPMrootDomain then runs
+disk_sync_callout -> IOHibernateSystemSleep, which data-aborts (QEMU, night-dealloc.log). Even without
+the hibernation code there is no sleep/wake path here (no wake source, no platform sleep), so the phone
+would just go black for good. Treat it like the user sleep kill switch (SleepDisabled): the system
+stays at full wake; display dimming stays powerd's business. Boot-arg galaxys_sleep=1 allows sleep.
+---
+--- a/iokit/Kernel/IOPMrootDomain.cpp
++++ b/iokit/Kernel/IOPMrootDomain.cpp
+@@ -5423,6 +5423,24 @@
+             break;
+         }
+ 
++#if BOARD_CONFIG_ARMPBA8
++        {
++            /* galaxys (0066, D-032): no sleep/wake path; IOHibernateSystemSleep data-aborts. */
++            static int allow = -1;
++            static unsigned int refused;
++            if (allow < 0) {
++                int v = 0;
++                allow = (PE_parse_boot_argn("galaxys_sleep", &v, sizeof(v)) && v == 1) ? 1 : 0;
++            }
++            if (!allow) {
++                if (refused++ < 4)
++                    IOLog("galaxys: system sleep refused (no sleep/wake path; galaxys_sleep=1 allows)\n");
++                err = 7;    // 7. galaxys port: no sleep/wake path
++                break;
++            }
++        }
++#endif
++
+         if (systemBooting || systemShutdown)
+         {
+             err = 2;        // 2. restart or shutdown in progress

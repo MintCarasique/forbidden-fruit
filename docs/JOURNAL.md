@@ -1169,3 +1169,36 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   кэша. Гипотеза, не проверена. 0064 — трасса неудачных `vm_remap` (и всех у accountsd).
 - Не закрывается ядром (D-031): AppleKeyStore (нужна семантика сумки ключей), аудио (mediaserverd), baseband GPS
   (locationd). IOWatchDogTimer/PMU сознательно не публикуются: включат сторож, который роняет SpringBoard.
+
+## 2026-12-21 (ночь) — accountsd: ловушки mach_vm_deallocate/protect не работали (0064, 0065); сон системы (0066)
+- **0064** (диагностика, запущено в QEMU, `docs/logs/qemu-ios6-0064-remap-fail.log`): все `vm_remap` у accountsd
+  падают с `KERN_NO_SPACE`. Это страница трамплинов libobjc (`imp_implementationWithBlock`): libobjc делает
+  `vm_allocate` на 2 страницы, `vm_deallocate` второй и `vm_remap` текста трамплинов на её место по фиксированному
+  адресу. Вторая версия трассы показала, что целевая страница после `vm_deallocate` **осталась занята**.
+- **Причина.** iOS передаёт Mach-ловушки -12 (`mach_vm_deallocate`) и -14 (`mach_vm_protect`) в регистрах
+  32-битными словами (адрес lo/hi, размер lo/hi). А в этом ядре `mach_vm_address_t`/`mach_vm_size_t` 32-битные, и
+  родная структура аргументов читает **размер = старшее слово адреса = 0**. Отсюда `deallocate(size 0)` и
+  `protect(size 0)` возвращают успех и ничего не делают. На телефоне и в QEMU с самого начала каждый
+  пользовательский `mach_vm_deallocate` протекал, а каждый `mach_vm_protect` игнорировался. Сборка Leo это уже
+  декодировала (`ios7leo_vm_deallocate64`), `vm_allocate` (-10) на ARMPBA8 тоже (`ios7lab_vm_allocate`).
+- **0065**: то же декодирование для -12/-14 при `ios7lab_vmabi=1` (он в аргументах загрузки телефона).
+  Запущено в QEMU: первые вызовы выглядят правильно (например, `vm_deallocate64 addr=000ac000 size=0000000c` —
+  массив портов от `task_threads`). accountsd: было 4 запуска и 3 краша (pc=0) за 25 мин, стало **1 запуск, 0
+  крашей, 0 неудачных remap**. Нарушений NX столько же (7), новых крашей нет.
+- **Паника после 0065** (`docs/logs/qemu-ios6-0065-sleep-panic.log`): powerd, который теперь работает, через
+  ~25 мин простоя попросил сон. Цепочка `PM response took …` → `disk_sync_callout` → `IOHibernateSystemSleep` →
+  data abort. Пути sleep/wake на порту нет, на телефоне был бы вечный чёрный экран. **0066** (D-032):
+  `checkSystemCanSleep` отказывает, как при `SleepDisabled`; `galaxys_sleep=1` возвращает старое поведение.
+  Прогон 2500 с с 0066 (`docs/logs/qemu-ios6-0065-0066-after.log`): паники нет, но **запроса сна в этот раз не
+  было** (момент плавает), то есть сам отказ в работе ещё не виден. Прогон 3600 с (`/root/galaxys-work/logs/night-sleep2.log`
+  в WSL) — тоже ни запроса сна, ни паники, accountsd 0 крашей. 0066 собран и стоит в ядре, срабатывание не наблюдалось.
+- SpringBoard SIGKILL сам себе (fix1b/dealloc/nosleep, в base нет) — не регрессия 0061/0062: идёт после 4–5-й смерти
+  mediaserverd (`InitializeSystemSoundPorts … kill mediaserverd`), base остановился раньше (метка top 258).
+- Сводка прогона 0061…0066 (2500 с): CoreTime 0, syscfg 0, Wi‑Fi 0, ожиданий MobileGestalt 3, accountsd 0
+  крашей, паник 0. backboardd/SpringBoard/Setup на метках top 32/61/181.
+- **Бутер телефона** `local/flash/sdcard-ios6/card/galaxys/booter.bin` SHA-256
+  `26d3780e90de69bed9ded21cee8e5a005947a55edd3ed3fa718d863bf8d3b3f9` (0059…0066). Собрано, на карту **не
+  положено**, на телефоне не запускалось. Бутер `27a0390f…` недействителен (паника 0062).
+- Не закрыто: AppleKeyStore, аудио (mediaserverd сам себя убивает; SpringBoard после `InitializeSystemSoundPorts … kill mediaserverd` тоже убивает себя SIGKILL, backboardd его перезапускает),
+  baseband GPS, 3 ожидания MobileGestalt (`udid-version`). Не проверен на телефоне тач и текст паники (0059/0060).
+  Они входят в новый бутер.

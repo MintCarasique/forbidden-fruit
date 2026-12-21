@@ -1276,3 +1276,15 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   Корень всё тот же: mediaserverd висит в VirtualAudio (нет IOAudio2Device).
 - **Бутер телефона** (0059…0072): `local/flash/sdcard-ios6/card/galaxys/booter.bin`, SHA-256
   `40f6a09611b708502935f8f03c1057ea7bc4b5bc86ecee03c9cb9aec5a48fe3b`. На карту не положен.
+
+## 2026-12-21 — паника телефона из-за диагностики сбоев (0073)
+- **Запущено на телефоне** с бутером `40f6a096…` (0059…0072), `docs/hw/logs/phone-ios6-0072-panic.log`:
+  panic в 147 с, до Setup не дошло, тач 0072 не проверен. `fud` («Nothing left to do, exiting.») на выходе
+  обратился к 0xc0000008 (половина ядра). Наши заметки о сбое (trap.c) затем снимали слова под адресом
+  сбоя: `copyin(0xbfffff08)`. В этом порту `copyin` считает адрес ≥ 0x80000000 адресом ядра
+  (`copyio_kernel` в bcopyinout.s, без восстановления после сбоя), и само чтение дало
+  `Kernel data abort` в `.Lcopyio_copy8_loop` ← `sleh_abort`.
+- **0073**: все диагностические чтения по адресам из регистров/памяти процесса (заметки о сбое, peek 0063,
+  ubt 0067, сообщение dyld, обратная трасса, выборка 0040) идут через `galaxys_ucopyin/ucopyinstr`,
+  которые отказывают вне [0, VM_MAX_ADDRESS). `copyin` не менялся. Собрано (бутер
+  `dcf9fad678e801becb3928ae2f5d94c1069db6c80bc5e4d9838b78b38ee58a2f`, 0059…0073), не запускалось.

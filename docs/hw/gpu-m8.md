@@ -85,3 +85,21 @@ not in either header; the microkernel and the USSE code program them.
 
 Recommendation: (d) now, plus the cheap SGX540 bring-up probe from (b) in the next phone booter, so we know the GPU
 powers up and answers under XNU. Deeper work on (b) can follow later.
+
+## Public sources found (web search, 2026-12-21; "checked" = confirmed on the page)
+Ranked by use for D-038. Nothing was cloned into the repo.
+1. **SGX540 microkernel we can load**: `libsrv_init.so` from the owner's CM 7.2 zip, DDK 1.6.16.4131 (see
+   D-038). Alternative set: the Nexus S DDK 1.8 blobs `imgtec-crespo-jzo54k-c20bd30b.tgz` (sha256
+   `c72b6a55…5b08`, developers.google.com/android/drivers, "personal devices" licence), matching the aries
+   `cm-10.x` kernel part (build 2112805). Checked.
+2. **openpvrsgx (Letux)**, github.com/openpvrsgx-devgroup/linux_openpvrsgx: GPL kernel part, one branch per DDK
+   (1.5.15 … 1.8.869593 … 1.17.4948957), incl. `services4/system/s5pc110/`. Kernel only, no microkernel. Checked.
+3. **DDK 1.17 on the S5PV210**: Jonathan Bakker ran kmscube on an SGX540-120 (openpvrsgx list, 2020-03-29,
+   github.com/xc-racer99/linux `v5.5.1-all-devices-openpvr`), with TI 1.17 blobs. Proof that other DDK microkernels
+   run on our core/revision. Checked.
+4. **USSE ISA**: VelocityRa/usse-decoder-gen (ISC, SGX543 decoder tables, PS Vita); Vita3K's USSE translator;
+   pvrsgx-hwdoc.readthedocs.io (reverse-engineered SGX544 registers). 543/544 are SGX5XT, close to the 540.
+5. **SGX535**: SGX535-reMESA (GMA500, first triangles reported Oct 2026, docs only). No public reverse engineering of
+   Apple's IMGSGX kexts, user-client selectors or command format was found: that part is ours to do.
+6. **iOS without a GPU**: eShard ("Emulating iOS 14 with QEMU") notes older iOS honoured a `gpu=0` boot-arg for
+   software rendering; worth checking how QuartzCore 10B329 chooses its renderer.

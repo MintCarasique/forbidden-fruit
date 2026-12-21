@@ -1438,3 +1438,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Open: method 2 is called with values (0x130–0x140) that are not our control IDs (we answer 0); method 6 sets 0x64
   and 0xc8, which look like the stream IDs 100/200. The meaning of the method arguments still has to be checked
   against CoreAudio `HAL_IOA2PhysicalDevice` before real sound (WM8994).
+
+## 2026-12-21 — **Ran on the phone: Setup stays up and reaches "Connect to iTunes"** (0080, 0081)
+- Booter `3162c00b…` (0059…0081). After the slide and the language/country screens Setup reached the
+  activation screen "Connect to iTunes" and stays on it: no more Apple logo and Setup restart. The audio
+  driver removed the last cause of the SpringBoard restarts (mediaserverd no longer kills itself, so
+  `InitializeSystemSoundPorts` does not kill SpringBoard). Photo: `docs/hw/logs/phone-ios6-0081-connect-itunes.jpg`
+  (status bar "Searching…", battery indicator, the kernel tick square at the top right).
+- The device is "Unactivated" (no baseband, no activation record), so Setup asks for iTunes activation. How to get
+  past activation is a [DECISION] for the owner. No log from this run yet.

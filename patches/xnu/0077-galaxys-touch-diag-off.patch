@@ -1,0 +1,78 @@
+From: galaxys
+Subject: [PATCH] galaxys touch: diagnostics off by default (galaxys_touchdiag=1 brings them back)
+
+Phone 0075: touch works end to end (slide to set up moved, keys pressed). The per-event status log,
+reader-head log, mach message trace windows (0054/0074) and thread samples on edges/queue-full were
+for finding the path; they cost syslog/console time on every touch. Keep the first 4 down/up lines
+and the queue-full warnings; everything else only with galaxys_touchdiag=1.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -37,6 +37,7 @@
+ #include <mach/mach_time.h>
+ extern int proc_selfpid(void);
+ extern void galaxys_sample_now(unsigned n);   /* osfmk/kern/thread.c (patch 0038) */
++static int galaxys_touch_diag;                /* 0077: boot-arg galaxys_touchdiag=1 */
+ extern uint64_t galaxys_touch_window_end;      /* osfmk/ipc/mach_msg.c (patch 0054) */
+ }
+ 
+@@ -355,12 +356,12 @@
+     if (xMax < 1024) x >>= 2;
+     if (yMax < 1024) y >>= 2;
+     if (rid < t9RidMin || rid > t9RidMax) {
+-        if (logs++ < 24) IOLog("[galaxys-touch] msg rid %u: %02x %02x %02x %02x\n", rid, msg[1], msg[2], msg[3], msg[4]);
++        if (galaxys_touch_diag && logs++ < 24) IOLog("[galaxys-touch] msg rid %u: %02x %02x %02x %02x\n", rid, msg[1], msg[2], msg[3], msg[4]);
+         return;
+     }
+     if (rid != t9RidMin) return;           /* single touch: first contact only */
+     bool isDown = (status & T9_DETECT) != 0;
+-    if (logs++ < 64 || (isDown != down && logs < 400))
++    if (galaxys_touch_diag && (logs++ < 64 || (isDown != down && logs < 400)))
+         IOLog("[galaxys-touch] touch status %02x raw %u,%u area %u\n", status, x, y, msg[5]);
+     if (x > xMax) x = xMax;
+     if (y > yMax) y = yMax;
+@@ -419,7 +420,7 @@
+         if (!queue->sane() || !queue->enqueue(&p, sizeof(p))) {
+             if (queueErrors++ < 8) IOLog("[galaxys-touch] HID queue full, event dropped (head %u tail %u)\n",
+                                          (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
+-            if (!sampled) {
++            if (galaxys_touch_diag && !sampled) {
+                 /* Diagnostic: where are backboardd's and SpringBoard's threads while nobody reads? */
+                 sampled = true;
+                 IOLockUnlock(lock);
+@@ -428,11 +429,11 @@
+             }
+         } else {
+             lastEnqueue = now;
+-            if (isDown != down && emitted++ < 32)
++            if (isDown != down && emitted++ < (galaxys_touch_diag ? 32U : 4U))
+                 IOLog("[galaxys-touch] HID %s at panel %u,%u -> ios %u,%u (moves skipped %u)\n", isDown ? "down" : "up",
+                       panelX, panelY, nx * 640U / 65536U, ny * 960U / 65536U, moveSkips);
+         }
+-        if (isDown != down && touchTraces < 8) {
++        if (galaxys_touch_diag && isDown != down && touchTraces < 8) {
+             /* 0054: who does backboardd talk to after this edge, and where are the threads? */
+             uint64_t span;
+             ++touchTraces;
+@@ -459,11 +460,11 @@
+ {
+     ++ticks;
+     if (queue && queue->readerHead() != observedHead) {
+-        if (headLogs++ < 48)
++        if (galaxys_touch_diag && headLogs++ < 48)
+             IOLog("[galaxys-touch] HID reader head %u -> %u (tail %u)\n", (unsigned) observedHead,
+                   (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
+         observedHead = queue->readerHead();
+-        if (readTraces < 12) {
++        if (galaxys_touch_diag && readTraces < 12) {
+             /* 0074: backboardd just read events: whom does it message now? */
+             uint64_t span;
+             ++readTraces;
+@@ -487,6 +488,7 @@
+ bool IOHIDEventService::start(IOService *provider)
+ {
+     if (!IOService::start(provider)) return false;
++    PE_parse_boot_argn("galaxys_touchdiag", &galaxys_touch_diag, sizeof(galaxys_touch_diag));
+     lock = IOLockAlloc(); queue = new GalaxySHIDQueue;
+     if (!lock || !queue || !queue->initWithCapacity(4096)) return false;
+     queueMemory = queue->getMemoryDescriptor();

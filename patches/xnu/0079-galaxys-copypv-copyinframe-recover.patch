@@ -1,0 +1,67 @@
+From: galaxys
+Subject: [PATCH] galaxys: copypv copies user memory with copyin/copyout; copyinframe restores thread->recover
+
+Phone log 0078: panic "Kernel stack memory corruption detected" in copypv (voiced read() of a
+compressed file: decmpfs -> cluster_copy_upl_data -> uiomove64 -> copypv), right after voiced was
+killed. Two bugs meet there:
+1. copypv tests the same condition twice, so a physical source with a user virtual sink (every
+   read() through a UPL) is copied with plain bcopy: no fault recovery, privileged stores that
+   ignore user page protection.
+2. copyinframe (OSBacktrace; a DEBUG kernel calls it on every UPL create/commit) sets
+   thread->recover and never clears it, and its error path does not pop r4. A later kernel fault
+   without its own recovery (here: bcopy to a user page of the dying voiced) "recovers" into
+   _copyinframe_error, which returns with the wrong stack: the canary check in copypv fires.
+copypv now uses copyout/copyin when one side is user virtual (bcopy only for kernel/physical
+pairs) and returns KERN_FAILURE on a fault; copyinframe restores the previous recover on both
+paths and pops r4 on error.
+---
+--- a/osfmk/arm/loose_ends.c
++++ b/osfmk/arm/loose_ends.c
+@@ -434,15 +434,21 @@
+         snk64 = phys_to_virt(snk64);
+ 
+     /*
+-     * If it's a kernel copy, use ovbcopy. 
+-     */
+-    if (!(which & (cppvKmap | cppvPsrc)))
+-        copyout(src64, snk64, size);
+-    else if (!(which & (cppvKmap | cppvPsrc)))
+-        copyin(src64, snk64, size);
+-    else
+-        bcopy(src64, snk64, size);
+-
++     * 0079: both sides kernel (physical or cppvKmap): plain bcopy. One side user virtual: copyout
++     * (physical source) or copyin (physical sink), which use user-privilege accesses and fault
++     * recovery. The old code tested the same condition twice and used bcopy for user addresses.
++     */
++    if (bothphys || (which & cppvKmap)) {
++        bcopy((void *)(uintptr_t) src64, (void *)(uintptr_t) snk64, size);
++        return KERN_SUCCESS;
++    }
++    if (which & cppvPsrc) {
++        if (copyout((const void *)(uintptr_t) src64, (user_addr_t) snk64, size))
++            return KERN_FAILURE;
++    } else {
++        if (copyin((user_addr_t) src64, (void *)(uintptr_t) snk64, size))
++            return KERN_FAILURE;
++    }
+     return KERN_SUCCESS;
+ }
+ 
+--- a/osfmk/arm/bcopyinout.s
++++ b/osfmk/arm/bcopyinout.s
+@@ -1065,10 +1065,14 @@
+ _copyinframe_success:
+ 	mov 	r0, #0
+ 	LoadThreadRegister(r12)
++	str 	r4, [r12, TH_RECOVER]	/* 0079: restore the previous recovery address */
+ 	ldmfd 	sp!, {r4}
+ 	bx 		lr
+ _copyinframe_error:
+ 	mov 	r0, #0xE
++	LoadThreadRegister(r12)
++	str 	r4, [r12, TH_RECOVER]	/* 0079: restore it on the fault path too */
++	ldmfd 	sp!, {r4}		/* 0079: the fault path left r4 on the stack */
+ 	bx 		lr
+ 
+ LOAD_ADDR_GEN_DEF(kernel_pmap)

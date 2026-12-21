@@ -1347,3 +1347,15 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   надо восстанавливать по CoreAudio, несколько сессий; потом на него же ляжет WM8994); (2) быстрый опыт в QEMU:
   отключить mediaserverd через overrides launchd на `/private/var`; (3) быстрый опыт: скрыть от mediaserverd
   `VirtualAudio.plugin` (boot-arg в ядре). Выбор — владельца.
+
+## 2026-12-21 — лог 0077: масштаб исправлен, экран гаснет после слайда (0078)
+- **Запущено на телефоне** с бутером `d164869b…` (0059…0077), `docs/hw/logs/phone-ios6-0077.log` + фото.
+  Масштаб 2× по всему интерфейсу (строка состояния, батарея, ползунок во всю ширину, «линовка»), появилось
+  яблоко при загрузке. Setup на экране с 211.8 с, паник нет.
+- В 226 с владелец сдвинул ползунок (97,861 → 622,869). SpringBoard деактивирует purplebuddy, активирует
+  `com.apple.mobilephone` и сразу гасит экран: `BKHIDSetBacklightFactorPending 0`, `[display] Set Blanked: YES`.
+- AppleKeyStore из 0076 находится (`connect_to_service: Obtained connection`), но MobileKeyBag `initUserClient`
+  сначала вызывает селектор 0 без аргументов и при ошибке бросает соединение (`Can't open user client`).
+  Селектор 17 так ни разу и не вызвали; profiled: `Locking device`. SpringBoard считает, что пароль есть.
+- **0078**: селектор 0 без аргументов → успех (открытие), остальное как в D-034.
+- Собрано: бутер `451890d93617f4a1e1109381048c2178b306867e24e0a66b6c6302630102dc36` (0059…0078), не запускалось.

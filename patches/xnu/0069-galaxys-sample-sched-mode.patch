@@ -1,0 +1,95 @@
+From: galaxys
+Subject: [PATCH] galaxys: cpu samples: scheduling mode, flags, run queue, queue counts
+
+With 0068 (correct thread timers) daemons with base priority 4 stay runnable at the dyld entry for the
+whole QEMU run while the CPU is 95% idle. Print per runnable thread its sched_mode, sched_flags and run
+queue, and per sample the processor state and the processor/fair-share/realtime queue counts.
+galaxys_runq_line() prints the run queue itself (per-priority counts, highq, bitmap, threads whose
+sched_pri differs from their queue); the 10 s top report calls it while 10+ threads wait (at most 20x).
+---
+--- a/osfmk/kern/thread.c
++++ b/osfmk/kern/thread.c
+@@ -1990,12 +1990,43 @@
+ 	}
+ }
+ 
++
++/* galaxys (0069): what the processor run queue holds: per-priority counts, highq, bitmap. */
++static void
++galaxys_runq_line(unsigned n)
++{
++		processor_t pr = master_processor;
++		char qline[240]; int ql = 0, highq, cnt, bm[NRQBM], mis = 0, pri;
++		spl_t sp_s = splsched();
++		pset_lock(pr->processor_set);
++		{
++			run_queue_t rq = &pr->runq;
++			highq = rq->highq; cnt = rq->count;
++			for (pri = 0; pri < NRQBM; ++pri) bm[pri] = rq->bitmap[pri];
++			for (pri = NRQS - 1; pri >= 0; --pri) {
++				queue_t q = rq->queues + pri; queue_entry_t e; int k = 0;
++				for (e = queue_first(q); !queue_end(q, e) && k < 999; e = queue_next(e)) {
++					++k; if (((thread_t) e)->sched_pri != pri) ++mis;
++				}
++				if (k && ql < (int) sizeof(qline) - 16)
++					ql += snprintf(qline + ql, sizeof(qline) - ql, " q%d:%d%s", pri, k,
++					               (pri == IDLEPRI || (bm[(MAXPRI - pri) / 32] & (1 << ((MAXPRI - pri) % 32)))) ? "" : "!nobit");
++			}
++		}
++		pset_unlock(pr->processor_set);
++		splx(sp_s);
++		qline[ql] = 0;
++		printf("galaxys rq %u: cur %s p%d | highq %d count %d bm %08x %08x %08x %08x mis %d |%s\n", n,
++		       (current_thread()->task && current_thread()->task->bsd_info) ? proc_name_address(current_thread()->task->bsd_info) : "kernel",
++		       current_thread()->sched_pri, highq, cnt, bm[0], bm[1], bm[2], bm[3], mis, qline);
++}
++
+ /* galaxys (0040): runnable user threads and the 8 user threads with most CPU time. */
+ static void
+ galaxys_sample_cpu(unsigned n)
+ {
+ 	enum { TOP = 8, RUNMAX = 16 };
+-	struct { uint64_t ms; int pid, state, pri, base; uint32_t pc, sw, usage, cpu; char name[20]; } top[TOP], run[RUNMAX];
++	struct { uint64_t ms; int pid, state, pri, base; uint32_t pc, sw, usage, cpu, mode, flags; void *rq; char name[20]; } top[TOP], run[RUNMAX];
+ 	uint64_t now = mach_absolute_time();
+ 	unsigned ntop = 0, nrun = 0, i;
+ 	thread_t th;
+@@ -2015,6 +2046,7 @@
+ 			run[nrun].pri = th->sched_pri; run[nrun].base = th->priority;
+ 			run[nrun].pc = th->machine.user_regs.pc;
+ 			run[nrun].sw = th->c_switch; run[nrun].usage = th->sched_usage; run[nrun].cpu = th->cpu_usage;
++			run[nrun].mode = th->sched_mode; run[nrun].flags = th->sched_flags; run[nrun].rq = (void *) th->runq;
+ 			strlcpy(run[nrun].name, proc_name_address(p), sizeof(run[nrun].name));
+ 			++nrun;
+ 		}
+@@ -2036,12 +2068,16 @@
+ 	{
+ 		thread_t self = current_thread();
+ 		void *sp = self->task ? self->task->bsd_info : NULL;
+-		printf("galaxys cpu %u: self %s p%d\n", n, sp ? proc_name_address(sp) : "kernel", self->sched_pri);
++		processor_t pr = current_processor();
++		printf("galaxys cpu %u: self %s p%d | proc state %d cur_pri %d fs %d rt %d\n",
++		       n, sp ? proc_name_address(sp) : "kernel", self->sched_pri, pr->state, pr->current_pri,
++		       SCHED(fairshare_runq_count)(), rt_runq.count);
++		galaxys_runq_line(n);
+ 	}
+ 	for (i = 0; i < nrun; ++i)
+-		printf("galaxys cpu %u: run %s[%d] st %x p%d/%d pc %08x idle %llu ms sw %u use %u cpu %u\n", n,
++		printf("galaxys cpu %u: run %s[%d] st %x p%d/%d pc %08x idle %llu ms sw %u use %u cpu %u mode %u fl %x rq %p\n", n,
+ 		       run[i].name, run[i].pid, run[i].state, run[i].pri, run[i].base, run[i].pc, run[i].ms,
+-		       run[i].sw, run[i].usage, run[i].cpu);
++		       run[i].sw, run[i].usage, run[i].cpu, run[i].mode, run[i].flags, run[i].rq);
+ 	for (i = 0; i < ntop; ++i)
+ 		printf("galaxys cpu %u: top %s[%d] st %x p%d/%d pc %08x idle %llu ms sw %u use %u cpu %u\n", n,
+ 		       top[i].name, top[i].pid, top[i].state, top[i].pri, top[i].base, top[i].pc, top[i].ms,
+@@ -2155,6 +2191,10 @@
+ 	for (i = 1; i < NT; ++i)                /* forget processes that are gone */
+ 		if (tt[i].pid && tt[i].gen != n) { tt[i].pid = 0; tt[i].last = 0; }
+ 	idle = span > busy ? span - busy : 0;     /* what no thread used */
++	{	/* galaxys (0069): long run queue? show it (at most 20 times) */
++		static unsigned shown;
++		if (shown < 20 && master_processor->runq.count >= 10) { ++shown; galaxys_runq_line(n); }
++	}
+ 	if (n == 1 || !span)
+ 		return;
+ 	/* sort the top list by share, largest first */

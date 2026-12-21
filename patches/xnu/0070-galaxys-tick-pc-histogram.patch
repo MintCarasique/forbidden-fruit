@@ -1,0 +1,128 @@
+From: galaxys
+Subject: [PATCH] galaxys: clock-tick pc histogram (where the CPU really is)
+
+With 0068 the processor timers say idle 0% from early boot, while thread on-CPU
+times (computation_metered) add up to 5-20%. Count, on every clock interrupt, user vs kernel mode,
+the interrupted kernel pc and the current thread; galaxys_top_report prints a summary every 10 s
+and, while the CPU is mostly busy (at most 20 times), the top kernel pcs and threads.
+---
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -172,6 +172,97 @@
+     return (pop - now);
+ }
+ 
++#if BOARD_CONFIG_ARMPBA8
++/* galaxys (0070): where the CPU is on each clock tick. */
++#include <kern/thread.h>
++#include <kern/processor.h>
++#include <kern/task.h>
++#define GALAXYS_PCS 96
++#define GALAXYS_THS 16
++static struct { uint32_t pc, n; thread_t th; } galaxys_pc_tab[GALAXYS_PCS];
++static struct { thread_t th; uint32_t n, u; } galaxys_th_tab[GALAXYS_THS];
++static uint32_t galaxys_tick_total, galaxys_tick_user, galaxys_tick_idlestate, galaxys_tick_idleth, galaxys_tick_drop;
++extern char *proc_name_address(void *p);
++
++static void
++galaxys_tick_sample(arm_saved_state_t *regs)
++{
++    thread_t th = current_thread();
++    processor_t pr = current_processor();
++    unsigned i, h;
++    int user = regs && (regs->cpsr & 0x1f) == 0x10;
++
++    galaxys_tick_total++;
++    if (user) galaxys_tick_user++;
++    if (PROCESSOR_DATA(pr, current_state) == &PROCESSOR_DATA(pr, idle_state)) galaxys_tick_idlestate++;
++    if (th == pr->idle_thread) galaxys_tick_idleth++;
++    for (i = 0; i < GALAXYS_THS; ++i) {
++        if (galaxys_th_tab[i].th == th) { galaxys_th_tab[i].n++; galaxys_th_tab[i].u += user; break; }
++        if (!galaxys_th_tab[i].th) { galaxys_th_tab[i].th = th; galaxys_th_tab[i].n = 1; galaxys_th_tab[i].u = user; break; }
++    }
++    if (!regs || user)
++        return;
++    h = (regs->pc >> 2) % GALAXYS_PCS;
++    for (i = 0; i < GALAXYS_PCS; ++i) {
++        unsigned k = (h + i) % GALAXYS_PCS;
++        if (galaxys_pc_tab[k].pc == regs->pc) { galaxys_pc_tab[k].n++; galaxys_pc_tab[k].th = th; return; }
++        if (!galaxys_pc_tab[k].pc) { galaxys_pc_tab[k].pc = regs->pc; galaxys_pc_tab[k].n = 1; galaxys_pc_tab[k].th = th; return; }
++    }
++    galaxys_tick_drop++;
++}
++
++static const char *
++galaxys_th_name(thread_t th)
++{
++    if (!th) return "?";
++    if (th->task == kernel_task) return "kernel";
++    if (th->task && th->task->bsd_info) return proc_name_address(th->task->bsd_info);
++    return "?";
++}
++
++void galaxys_tick_report(unsigned n);
++void
++galaxys_tick_report(unsigned n)
++{
++    struct { uint32_t pc, n; thread_t th; } pcs[GALAXYS_PCS];
++    struct { thread_t th; uint32_t n, u; } ths[GALAXYS_THS];
++    uint32_t tot, usr, ist, ith, drop;
++    unsigned i, j;
++    spl_t s = splclock();
++    bcopy(galaxys_pc_tab, pcs, sizeof(pcs)); bcopy(galaxys_th_tab, ths, sizeof(ths));
++    tot = galaxys_tick_total; usr = galaxys_tick_user; ist = galaxys_tick_idlestate; ith = galaxys_tick_idleth; drop = galaxys_tick_drop;
++    bzero(galaxys_pc_tab, sizeof(galaxys_pc_tab)); bzero(galaxys_th_tab, sizeof(galaxys_th_tab));
++    galaxys_tick_total = galaxys_tick_user = galaxys_tick_idlestate = galaxys_tick_idleth = galaxys_tick_drop = 0;
++    splx(s);
++    if (!tot) return;
++    printf("galaxys tick %u: %u ticks, user %u, idle %u, idle-thread %u\n", n, tot, usr, ist, ith);
++    {   /* details only while the CPU is mostly busy, at most 20 times */
++        static unsigned detailed;
++        if (ist * 2 > tot || detailed >= 20) return;
++        ++detailed;
++    }
++    (void) drop;
++    for (j = 0; j < 12; ++j) {          /* top kernel pcs */
++        unsigned best = GALAXYS_PCS;
++        for (i = 0; i < GALAXYS_PCS; ++i)
++            if (pcs[i].n && (best == GALAXYS_PCS || pcs[i].n > pcs[best].n)) best = i;
++        if (best == GALAXYS_PCS) break;
++        printf("galaxys tick %u: kpc %08x %u (%s p%d)\n", n, pcs[best].pc, pcs[best].n, galaxys_th_name(pcs[best].th),
++               pcs[best].th ? pcs[best].th->sched_pri : -1);
++        pcs[best].n = 0;
++    }
++    for (j = 0; j < 8; ++j) {           /* top threads */
++        unsigned best = GALAXYS_THS;
++        for (i = 0; i < GALAXYS_THS; ++i)
++            if (ths[i].n && (best == GALAXYS_THS || ths[i].n > ths[best].n)) best = i;
++        if (best == GALAXYS_THS) break;
++        printf("galaxys tick %u: thread %p %s p%d: %u ticks (user %u)\n", n, ths[best].th, galaxys_th_name(ths[best].th),
++               ths[best].th->sched_pri, ths[best].n, ths[best].u);
++        ths[best].n = 0;
++    }
++}
++#endif
++
+ void rtclock_intr(arm_saved_state_t * regs)
+ {
+     /*
+@@ -179,6 +270,9 @@
+      */
+ 
+     spl_t x = splclock();
++#if BOARD_CONFIG_ARMPBA8
++    galaxys_tick_sample(regs);
++#endif
+     etimer_intr(0, 0);
+     splx(x);
+ 
+--- a/osfmk/kern/thread.c
++++ b/osfmk/kern/thread.c
+@@ -2194,6 +2194,7 @@
+ 	{	/* galaxys (0069): long run queue? show it (at most 20 times) */
+ 		static unsigned shown;
+ 		if (shown < 20 && master_processor->runq.count >= 10) { ++shown; galaxys_runq_line(n); }
++		{ extern void galaxys_tick_report(unsigned n); galaxys_tick_report(n); }   /* galaxys 0070 */
+ 	}
+ 	if (n == 1 || !span)
+ 		return;

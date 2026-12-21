@@ -1,0 +1,25 @@
+From: galaxys
+Subject: [PATCH] galaxys lab: RealView_getc must not spin when the UART is empty
+
+serial=3 starts serial_keyboard_poll (MAXPRI_KERNEL), which calls _serial_getc every 16 ms and expects
+-1 at once when nothing is pending. RealView_getc instead polled the PL011 flag register up to 0x80000
+times; under QEMU every read is an emulated MMIO access, so the thread took ~95% of the CPU (tick
+histogram, 0070: pc in RealView_getc on 450-560 of ~550 ticks per 10 s). Return -1 when RX FIFO is
+empty, like GalaxyS_getc on the phone.
+---
+--- a/pexpert/arm/pe_realview.c
++++ b/pexpert/arm/pe_realview.c
+@@ -101,10 +101,9 @@
+     if (!gRealviewUartBase)
+         return -1;
+ 
+-    int i = 0x80000;
+-    while (AMBA_UART_FR(gRealviewUartBase) & (1 << 4)) {
+-        i--; if(!i) return -1;
+-    }
++    /* galaxys 0071: non-blocking, the callers poll (serial_keyboard_poll every 16 ms) */
++    if (AMBA_UART_FR(gRealviewUartBase) & (1 << 4))
++        return -1;
+ 
+     c = AMBA_UART_DR(gRealviewUartBase);
+     return c;

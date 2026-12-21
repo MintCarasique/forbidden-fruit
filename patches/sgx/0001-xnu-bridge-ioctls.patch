@@ -1,0 +1,14 @@
+XNU has no Linux ioctl encoding: number the bridge calls like the DDK's other non-Linux ports.
+--- a/services4/include/pvr_bridge.h	2026-12-21 15:44:20.255456576 +0100
++++ b/services4/include/pvr_bridge.h	2026-12-21 15:44:20.279439556 +0100
+@@ -45,7 +45,10 @@
+ 
+ #else 
+ 
++	#define PVRSRV_IOC_GID      0
++#if !defined(GALAXYS_XNU)
+ 			#error Unknown platform: Cannot define ioctls
++#endif
+ 
+ 	#define PVRSRV_IO(INDEX)    (PVRSRV_IOC_GID + (INDEX))
+ 	#define PVRSRV_IOW(INDEX)   (PVRSRV_IOC_GID + (INDEX))

@@ -2,7 +2,7 @@
 # sgx-ukernel.sh: build IMG's USSE/PDS host tools natively from the DDK 1.8@869593 tree in local/sgx (D-038; the
 # tree is not ours and never goes into git) and assemble the SGX540 rev 120 microkernel into /root/rfx/sgxbuild.
 #   SGX_DDK=<path to ddk>  (default: local/sgx/ddk of this repo, seen from WSL)
-# Output: host/{useasm,uselink,pdsasm}, uk/<module>.bin; it also checks that the tools reproduce the DDK's own
+# Output: host/{useasm,uselink,pdsasm}, uk/<module>.{bin,h} + _labels.h, uk/<pds>.h + _sizeof.h (what srvinit includes); it also checks that the tools reproduce the DDK's own
 # prebuilt 540 microkernel byte for byte from the DDK's preprocessed sources.
 set -e
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -36,12 +36,29 @@ ref ukernel2D 2d.asm sgx_utils.asm
 # 2. the current sources (same SGXMKIF structures, a slightly newer sgx_utils.asm)
 D=$E/services4/srvinit/devices/sgx; INC="-I$E/hwdefs -I$E/include4 -I$D -I$E/services4/include -I$E/services4/system/omap4"
 mkdir -p $OUT/uk; cd $OUT/uk
+bin2h() { { echo "static const IMG_BYTE pb$2[] ="; echo "{"; od -An -v -tx1 -w8 "$1" | tr a-f A-F | sed -e 's/^ */\t0x/' -e 's/ \+/,0x/g' -e 's/$/,/'; echo "};"; } > "$3"; }
 uk() { n=$1; l=$2; shift 2; o=""; for s in "$@"; do b=$(basename $s)
          gcc -include $B/config.h -DUSE_CODE $INC -x c -E $s -o $n.$b.preproc; sed -i -e 's/# /#line /' $n.$b.preproc
          $H/useasm -quiet -fixpairs -obj -cpp $n.$b.preproc $n.$b.obj >/dev/null; o="$o $n.$b.obj"; done
-       $H/uselink -label_header=${n}_labels.h -label_prefix=$l -out=$n.bin $o >/dev/null; echo "built $n: $(stat -c %s $n.bin) bytes"; }
-uk ukernel UKERNEL_ $D/eventhandler.use.asm $D/sgx_init.use.asm $D/sgx_timer.use.asm $D/sgx_utils.asm
-uk ukernelTA UKERNEL_TA_ $D/ta.asm $D/tacontextswitch.asm $D/sgx_utils.asm
-uk ukernelSPM UKERNEL_SPM_ $D/spm.asm $D/sgx_utils.asm
-uk ukernel3D UKERNEL_3D_ $D/3d.asm $D/3dcontextswitch.asm $D/sgx_utils.asm
-uk ukernel2D UKERNEL_2D_ $D/2d.asm $D/sgx_utils.asm
+       $H/uselink -label_header=${n}_labels.h -label_prefix=$l -out=$n.bin $o >/dev/null; bin2h $n.bin $UKNAME $n.h; echo "built $n: $(stat -c %s $n.bin) bytes"; }
+pds() { n=$1; l=$2; s=$3
+        gcc -include $B/config.h $INC -x c -E $s -o $n.asm.preproc; sed -i -e 's/# /#line /' $n.asm.preproc
+        $H/pdsasm -s $n.asm.preproc $n.h.pds $l >/dev/null; sed -e 's/FORCE_INLINE \(.*\) static/FORCE_INLINE \1/g' $n.h.pds > $n.h
+        cp $n.h_sizeof.pds ${n}_sizeof.h; echo "built $n: $(grep -o '_SIZE\s*([0-9]*' ${n}_sizeof.h | grep -o '[0-9]*$') bytes"; }
+UKNAME=uKernelProgram uk ukernel UKERNEL_ $D/eventhandler.use.asm $D/sgx_init.use.asm $D/sgx_timer.use.asm $D/sgx_utils.asm
+UKNAME=uKernelTAProgram uk ukernelTA UKERNEL_TA_ $D/ta.asm $D/tacontextswitch.asm $D/sgx_utils.asm
+UKNAME=uKernelSPMProgram uk ukernelSPM UKERNEL_SPM_ $D/spm.asm $D/sgx_utils.asm
+UKNAME=uKernel3DProgram uk ukernel3D UKERNEL_3D_ $D/3d.asm $D/3dcontextswitch.asm $D/sgx_utils.asm
+UKNAME=uKernel2DProgram uk ukernel2D UKERNEL_2D_ $D/2d.asm $D/sgx_utils.asm
+pds sgxinit_primary1_pds UKERNEL_INIT_PRIM1 $D/sgxinit_primary.pds.asm
+pds sgxinit_primary2_pds UKERNEL_INIT_PRIM2 $D/sgxinit_primary.pds.asm
+pds sgxinit_secondary_pds UKERNEL_INIT_SEC $D/sgxinit_secondary.pds.asm
+pds eventhandler_pds UKERNEL_EVENTS $D/eventhandler.pds.asm
+pds loopback_pds UKERNEL_LB $D/loopback.pds.asm
+pds vdmcontextstore_pds VDMCONTEXT_STORE $D/pds_vdmcontextstore.asm
+pds tastaterestore_pds TASTATERESTORE $D/tastaterestorepds.asm
+pds tasarestore_pds TASARESTORE $D/tasarestore.pds.asm
+# the reference headers must match what this script generates (array syntax aside, same bytes)
+for m in ukernel ukernelTA ukernelSPM ukernel3D ukernel2D; do cmp -s $m.bin $R/$m/$m.bin || echo "note: $m differs from the prebuilt (newer sgx_utils.asm)"; done
+for m in sgxinit_primary1_pds sgxinit_primary2_pds sgxinit_secondary_pds eventhandler_pds loopback_pds vdmcontextstore_pds tastaterestore_pds tasarestore_pds; do
+  cmp -s $m.h $R/$m/$m.h && echo "pds $m: same as prebuilt" || echo "pds $m: DIFFERS from prebuilt"; done

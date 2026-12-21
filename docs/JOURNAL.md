@@ -1564,3 +1564,29 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   structures are the same).
 - Next (D-038 step 2): port the DDK 1.8 kernel services + the host-side init (`srvinit` `sgxinit.c`) into XNU and boot
   this microkernel.
+
+## 2026-12-21 — D-038 step 2: DDK 1.8 services + srvinit in the kernel (0084); **ran on the phone: the services come up, the microkernel does not start yet**
+- Patch `0084-galaxys-sgx540-services.patch` (D-039): the DDK 1.8@869593 services kernel part (30 files) and the
+  user-side `srvinit` + `srvclient` glue are built into the Galaxy S kernel. Our layers: `sgx/GalaxySSGXOS.c` (XNU OS
+  functions), `sgx/GalaxySSGXSys.c` (S5PV210 system layer), `sgx/GalaxySSGXUM.c` (srvinit's environment; bridge calls
+  go straight to `BridgedDispatchKM`), kernel services in `GalaxySSGX.cpp`. The DDK sources are copied in at build time
+  from `local/sgx` by `tools/sgx-prep.sh` (+ `patches/sgx/`); without them the kernel builds without the services.
+- First phone run was wasted: the `GALAXYS_SGX_DDK` flag went to `IOS7LabHIDTouch.o`, but C++ objects are `.cpo`, so the
+  0083 probe ran instead. The reboot after the lock screen in that run was iOS's own low-battery shutdown (4 %,
+  "Shutting down immediately due to kIOPMPSAtCriticalLevelKey").
+- Second run (log `docs/hw/logs/phone-ios6-0084-sgxsrv.log`, booter `97364466…`), at 40 s:
+  - `core init ok` in 498 ms: services initialised, SGX device registered, clocks on;
+  - srvinit runs to the end of the host side: 244 KiB of GPU memory, MMU (PD at 0x46e99000), init scripts, microkernel
+    loaded, `EUR_CR_EVENT_KICK`;
+  - **the microkernel never reports init**: `PollForValueKM: Timeout` on `ui32InitStatus`, still 0 two seconds later;
+    no SGX interrupt; EVENT_STATUS only TIMER (0x20000000), HOST_ENABLE SW_EVENT. The rest fails from there
+    (`PVRSRVInitSrvDisconnect: KM returned 24`). The system keeps running.
+- Checked since: the KM and srvinit builds agree on the layout of every shared structure (SGX_BRIDGE_INIT_INFO 2060 B,
+  SGXMKIF_HOST_CTL 68 B with InitStatus at 0, init scripts, bridge packages): compiled one probe in both environments.
+- Lead: Samsung's Galaxy S kernel (project-voodoo `linux_gt-i9000` @ `ae936e5e`, `arch/arm/mach-s5pv210/clock.c`) and
+  mainline `s5pv210.dtsi` (xc-racer99, who ran DDK 1.17 on S5PV210) both put the G3D clock on **MPLL / 10 = 66.7 MHz**;
+  U-Boot leaves it on SCLK_A2M at 200 MHz. `EnableSGXClocks` now sets MPLL / 10 before power-up.
+- Also added `galaxys_sgx_diag()` after a failed srvinit: the init scripts, every non-zero SGX register, and an SGX MMU
+  walk for HostCtl / TA3DCtl / kernel CCB / event kicker (does the GPU's PTE point at the page the CPU writes?).
+- **Built**, not run: booter `574c8efcdc9951544463b8a9885b5b31d155bc174001de44df8b8069bc8f73ae`.
+- Next: run it; if the microkernel still does not start, the diag lines decide between clock, MMU and PDS setup.

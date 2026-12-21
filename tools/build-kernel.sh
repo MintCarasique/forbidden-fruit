@@ -43,6 +43,10 @@ if [ ! -d "$DST" ] || [ "${FRESH:-0}" = 1 ]; then
   fi
 fi
 
+SGXDIR="$KDIR/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx"
+if [ "$TREE" = hd2 ] && [ -d "$SGXDIR" ] && [ ! -d "$SGXDIR/ddk" ] && [ -d "$REPO/local/sgx/ddk/eurasia_km" ]; then
+  bash "$REPO/tools/sgx-prep.sh" "$SGXDIR/ddk"   # D-038: PowerVR DDK sources, never in git
+fi
 LOG="$WORK/logs/build-$TREE-$KCONF-$MACH.log"; mkdir -p "$WORK/logs"
 echo "build $TREE $KCONF $MACH -> $LOG"
 set +e

@@ -534,3 +534,23 @@ the next steps, once it is confirmed that iOS accepts the events.
   (`tools/sgx-ukernel.sh`). This pair replaces the CM 7.2 DDK 1.6.16 blob, which stays a fallback.
 - **Cost / risk.** Steps 1–2 are days to weeks; step 3 is months and may fail on undocumented details. Until step 3
   works, the UI stays on the software renderer.
+
+## D-039 · 2026-12-21 · SGX540 services: how the DDK 1.8 is built into XNU
+- **Decision.** The DDK's services kernel part and its host-side init run inside the XNU kernel, unmodified except two
+  tiny patches (`patches/sgx/`). Our code is in three C layers and the C++ driver:
+  - `GalaxySSGXOS.c`: the DDK's OS interface (osfunc.h) over a plain-C helper API (`galaxys_sgx_kern.h`), so XNU
+    headers and DDK headers never meet in one file. GPU memory is physically contiguous (IOMallocContiguous), used
+    through an uncached alias; the cached alias is flushed once at allocation. The LISR is polled every 2 ms; MISR and
+    timers run on thread calls; one bridge mutex, dropped while waiting (Linux `gPVRSRVLock` semantics).
+  - `GalaxySSGXSys.c`: the S5PV210 system layer (clocks, G3D power domain, timing, device map). Active power
+    management is off for now.
+  - `GalaxySSGXUM.c`: srvinit and the client bridge glue run in a kernel thread; `PVRSRVBridgeCall` calls
+    `BridgedDispatchKM` directly with a fixed PID instead of an ioctl.
+  - `GalaxySSGX.cpp`: the helper API (IOKit/Mach) and the bring-up thread (`galaxys_sgx=3`, the default when built in).
+- **Sources.** Nothing from the DDK goes into git. `tools/build-kernel.sh` calls `tools/sgx-prep.sh`, which copies
+  `local/sgx/ddk` (kernel part, GPL; user side, proprietary) into the work tree, applies `patches/sgx/`, and
+  adds the microkernel headers built by `tools/sgx-ukernel.sh`. Wrapper files in the xnu patch `#include` the DDK
+  files and are empty without them, so the kernel still builds without `local/sgx`. The two patches carry a few lines
+  of header context (bridge ioctl numbering, a PDump macro guard), nothing else from the DDK.
+- **Why.** Keeping the DDK unmodified keeps it comparable with the Linux and Android builds that work on the same core,
+  and keeps the proprietary half out of the repository.

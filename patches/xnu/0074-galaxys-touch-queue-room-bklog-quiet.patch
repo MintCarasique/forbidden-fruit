@@ -1,0 +1,100 @@
+From: galaxys
+Subject: [PATCH] galaxys touch: keep queue room for down/up, quiet backboardd touch log, trace when read
+
+Phone log 0073 (after 0072 backboardd sees real points, e.g. 297,913 -> 395,931) but:
+ - backboardd handles a touch 4-10 s late. Its "touch" NSLog category (switched on by 0059) writes
+   six lines per event through syslogd (16% CPU). Drop "touch" and "multitouch-plugin" from
+   BackBoardLogging; the kernel side trace shows the routing.
+ - the 4 KB queue (17 events) overflows on a swipe and the "up" edge was dropped, so backboardd kept
+   "is touching: 1". Moves are now enqueued at most every 40 ms and only while 4 slots stay free.
+ - the 0054 mach message trace ran 1.5 s after the touch, before backboardd read it. Arm a 0.6 s window
+   each time backboardd advances the queue head (12 windows), skip syslogd/notifyd/launchd messages.
+---
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1749,8 +1749,9 @@
+ 	    "\t<key>BKNoWatchdogs</key>\n\t<true/>\n"
+ 	    "\t<key>BKDataMigratorLastSystemVersion</key>\n\t<string>10B329</string>\n"
+ 	    "\t<key>BackBoardLogging</key>\n\t<array>\n"
+-	    "\t\t<string>touch</string>\n\t\t<string>backlight</string>\n\t\t<string>display</string>\n"
+-	    "\t\t<string>workspace</string>\n\t\t<string>keyboard</string>\n\t\t<string>multitouch-plugin</string>\n"
++	    /* 0074: no "touch"/"multitouch-plugin": six syslog lines per event made backboardd seconds late */
++	    "\t\t<string>backlight</string>\n\t\t<string>display</string>\n"
++	    "\t\t<string>workspace</string>\n\t\t<string>keyboard</string>\n"
+ 	    "\t</array>\n</dict>\n</plist>\n";
+ 	static const char target[] = "/private/var/mobile/Library/Preferences/com.apple.backboardd.plist";
+ 	static int on = -1;
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -131,6 +131,8 @@
+     uint32_t lastX, lastY;
+     uint64_t sampleAt;          /* 0054: sample backboardd/SpringBoard/Setup 300 ms after a down/up */
+     unsigned touchTraces;
++    uint64_t lastEnqueue;       /* 0074: moves at most every 40 ms, room kept for down/up */
++    unsigned moveSkips, readTraces;
+     bool waitPending(void);
+     bool waitIdle(void);
+     void clearPending(void) { i2c[IICCON / 4] = i2c[IICCON / 4] & ~IICCON_PEND; }
+@@ -403,6 +405,17 @@
+                       o + 24 < sizeof(p) ? *(const uint32_t *) (b + o + 24) : 0,
+                       o + 28 < sizeof(p) ? *(const uint32_t *) (b + o + 28) : 0);
+         }
++        if (isDown && down && queue->sane()) {
++            /* 0074: a move: skip it while the queue is nearly full or the last event is < 40 ms old */
++            UInt32 used = (queue->writerTail() + 4096U - queue->readerHead()) % 4096U;
++            uint64_t gap;
++            nanoseconds_to_absolutetime(40ULL * 1000000ULL, (AbsoluteTime *) &gap);
++            if (used > 4096U - 4U * (sizeof(p) + 4U) || now - lastEnqueue < gap) {
++                ++moveSkips;
++                IOLockUnlock(lock);
++                return;                 /* lastX/lastY stay: the next move carries the newer point */
++            }
++        }
+         if (!queue->sane() || !queue->enqueue(&p, sizeof(p))) {
+             if (queueErrors++ < 8) IOLog("[galaxys-touch] HID queue full, event dropped (head %u tail %u)\n",
+                                          (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
+@@ -413,9 +426,11 @@
+                 galaxys_sample_now(3000);
+                 IOLockLock(lock);
+             }
+-        } else if (isDown != down && emitted++ < 32) {
+-            IOLog("[galaxys-touch] HID %s at panel %u,%u -> ios %u,%u\n", isDown ? "down" : "up",
+-                  panelX, panelY, nx * 640U / 65536U, ny * 960U / 65536U);
++        } else {
++            lastEnqueue = now;
++            if (isDown != down && emitted++ < 32)
++                IOLog("[galaxys-touch] HID %s at panel %u,%u -> ios %u,%u (moves skipped %u)\n", isDown ? "down" : "up",
++                      panelX, panelY, nx * 640U / 65536U, ny * 960U / 65536U, moveSkips);
+         }
+         if (isDown != down && touchTraces < 8) {
+             /* 0054: who does backboardd talk to after this edge, and where are the threads? */
+@@ -444,10 +459,17 @@
+ {
+     ++ticks;
+     if (queue && queue->readerHead() != observedHead) {
+-        if (headLogs++ < 16)
++        if (headLogs++ < 48)
+             IOLog("[galaxys-touch] HID reader head %u -> %u (tail %u)\n", (unsigned) observedHead,
+                   (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
+         observedHead = queue->readerHead();
++        if (readTraces < 12) {
++            /* 0074: backboardd just read events: whom does it message now? */
++            uint64_t span;
++            ++readTraces;
++            nanoseconds_to_absolutetime(600ULL * 1000000ULL, (AbsoluteTime *) &span);
++            galaxys_touch_window_end = mach_absolute_time() + span;
++        }
+     }
+     if (sampleAt && mach_absolute_time() >= sampleAt) {
+         sampleAt = 0;
+--- a/osfmk/ipc/mach_msg.c
++++ b/osfmk/ipc/mach_msg.c
+@@ -801,6 +801,8 @@
+                 }
+                 if (kot != 0)           /* kernel objects (IOKit, mach ports) filled the 40 lines */
+                     goto galaxys_tw_done;
++                if (!strncmp(who, "syslogd", 7) || !strncmp(who, "notifyd", 7) || !strncmp(who, "launchd", 7))
++                    goto galaxys_tw_done;   /* 0074: log/notify/launchd traffic is noise here */
+                 galaxys_tw_lines++;
+                 printf("galaxys touchmsg: %s[%d] id %d size %u -> %s kot %u\n", me, proc_selfpid(),
+                        kmsg->ikm_header->msgh_id, kmsg->ikm_header->msgh_size, who, kot);

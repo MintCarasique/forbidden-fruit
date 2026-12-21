@@ -1,0 +1,18 @@
+From: galaxys
+Subject: [PATCH] galaxys touch: read the chip every tick while a finger is down
+
+Phone log 0074: during a swipe the T5 messages came in bursts ~0.5 s apart (277.72 -> 278.19 -> 278.77),
+the 50-tick fallback poll, because CHG was not seen low; SpringBoard got 2-3 points per swipe. While a
+contact is down, read T5 on every 10 ms tick whatever CHG says.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -476,7 +476,7 @@
+         galaxys_sample_now(4000 + touchTraces);
+     }
+     if (!chipReady) return;
+-    if (!chg() && (ticks % 50U)) return;
++    if (!chg() && !down && (ticks % 50U)) return;   /* 0075: every tick while a finger is down */
+     uint8_t msg[10];
+     for (unsigned n = 0; n < 8; ++n) {
+         if (!readReg(t5Addr, msg, t5Size - 1) || msg[0] == 0xFF) break;

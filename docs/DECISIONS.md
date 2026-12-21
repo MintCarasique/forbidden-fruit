@@ -528,5 +528,9 @@ the next steps, once it is confirmed that iOS accepts the events.
   3. Then the hard part, a separate decision: make Apple's GL userland (IMGSGX535GLDriver, IOAccelerator user
      clients) drive it. This needs reverse engineering of Apple's command and shader formats and a translation to
      the SGX540 / DDK 1.6 microkernel.
+- **Update (same day).** Step 1 ran on the phone: the SGX540 answers (core 1.2.0, timer counts). Step 2 uses
+  the PowerVR DDK 1.8@869593 (`local/sgx`, not ours, never in git): its GPL kernel part equals openpvrsgx
+  `letux/pvrsrvkm-1.8.869593`, and its microkernel builds from source for SGX540 rev 120 with IMG's own assembler
+  (`tools/sgx-ukernel.sh`). This pair replaces the CM 7.2 DDK 1.6.16 blob, which stays a fallback.
 - **Cost / risk.** Steps 1–2 are days to weeks; step 3 is months and may fail on undocumented details. Until step 3
   works, the UI stays on the software renderer.

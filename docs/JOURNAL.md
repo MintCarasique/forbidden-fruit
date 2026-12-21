@@ -1390,3 +1390,12 @@ appears to be OK», как и в QEMU), `posix_spawn /usr/libexec/getty`, на �
   штатное выключение iOS по данным нашего драйвера батареи; 196 с `Userspace shutdown begun`, SpringBoard и
   backboardd завершились, launchd добивает зависших (ubd). Паники нет. mediaserverd по-прежнему убивает себя.
 - Бутер `eb9f8a5f…` (0059…0079) положен на карту по просьбе владельца, SHA на карте сверен.
+
+## 2026-12-21 — лог 0079: после слайда — выбор языка, затем SpringBoard убивает себя из-за звука
+- **Запущено на телефоне** с бутером `eb9f8a5f…` (0059…0079), на зарядке (49 %), `docs/hw/logs/phone-ios6-0079.log`
+  + фото: после слайда через ~10 с открылся экран выбора языка Setup (keystore 0078 работает), затем яблоко
+  ~1 мин и снова Setup. Паник нет, ядро проработало 300+ с.
+- Причина перезапуска интерфейса: `SpringBoard: InitializeSystemSoundPorts posting message to kill mediaserverd`,
+  через 0,5 с `sigkill SpringBoard -> SpringBoard` (214 с и 299 с). mediaserverd по-прежнему каждые ~20–40 с
+  убивает себя после `HALIsInitingOrExitingListener(): CAException thrown: nort`, voiced тоже. Без рабочего
+  mediaserverd системные звуки SpringBoard не инициализируются — нужен аудио-драйвер (D-035).

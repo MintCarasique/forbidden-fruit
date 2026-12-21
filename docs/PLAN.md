@@ -1,432 +1,432 @@
-# План порта iOS 6.1.3 → Samsung Galaxy S (GT-I9000)
+# Plan: porting iOS 6.1.3 → Samsung Galaxy S (GT-I9000)
 
-Документ написан как техническое задание для исполнителя (человека или агента), который не участвовал
-в обсуждении. Обоснования — в [DECISIONS.md](DECISIONS.md), хронология — в [JOURNAL.md](JOURNAL.md),
-правила работы — в [../AGENTS.md](../AGENTS.md). Редакция: 2026-12-19.
+This document is written as a specification for an executor (a human or an agent) who did not take part
+in the discussion. Rationale is in [DECISIONS.md](DECISIONS.md), chronology in [JOURNAL.md](JOURNAL.md),
+working rules in [../AGENTS.md](../AGENTS.md). Revision: 2026-12-19.
 
-Обозначения:
-- **[АГЕНТ]** — может сделать исполнитель за компьютером.
-- **[ЧЕЛОВЕК]** — нужны руки владельца устройства (прошивка, кнопки, кабель, фото экрана, microSD).
-  Агент готовит инструкцию и команды, сам не выполняет; ждёт отчёта.
-- **[РЕШЕНИЕ]** — точка, где агент останавливается, записывает варианты в DECISIONS.md и спрашивает
-  владельца.
-- «Критерий» — что должно быть показано (лог, скриншот, хеш), чтобы веха считалась закрытой.
-  Статические проверки не считаются запуском (то же правило, что в xnu-hd2).
+Notation:
+- **[AGENT]**: the executor at the computer can do it.
+- **[HUMAN]**: needs the device owner's hands (flashing, buttons, cable, screen photo, microSD).
+  The agent prepares instructions and commands, does not run them itself, and waits for a report.
+- **[DECISION]**: a point where the agent stops, writes the options into DECISIONS.md and asks
+  the owner.
+- "Criterion": what must be shown (log, screenshot, hash) for the milestone to count as closed.
+  Static checks do not count as running (the same rule as in xnu-hd2).
 
 ---
 
-## 0. Контекст, который нужно знать до начала
+## 0. Context to know before starting
 
-### 0.1 Что уже известно о базовом дереве `references/xnu-hd2`
+### 0.1 What is already known about the base tree `references/xnu-hd2`
 
-- Ветка `xnu/hd2-source` @ `8137aa25`, рядом удалённая ветка `origin/xnu/hd2-genericbooter` @ `36b5da2a`
-  (файлы `BOOT-HANDOFF.md`, `AGENTS.md`). Апстрим — `HTC-Leo-Revival-Project/xnu`
-  (`d5c85d9b`, сейчас 404) ← `darwin-on-arm/xnu` ← `winocm/xnu`.
-- **Версия ядра — Darwin 13.0.0** (`xnu/config/MasterVersion`). Это линия iOS 6 (iOS 6.x = Darwin 13,
-  iOS 7 = Darwin 14). HD2-автор поверх неё добавил адаптеры под iOS 7 userland
-  (`osfmk/arm/ios7_compat.h`, `#if BOARD_CONFIG_QSD8250_LEO` в `kern_sig.c`, `pthread_synch.c`,
-  `commpage.c`, `kern_exec.c`, `mach_msg.c`, `IOService.cpp`, `IOUserClient.cpp` и др.).
-  Для iOS 6 часть этих адаптеров, вероятно, **не нужна или вредна** — см. M2.4.
-- Всего `QSD8250_LEO` упоминается в 54 файлах (больше всего: `osfmk/arm/trap.c` и `pmap.c` по 21,
+- Branch `xnu/hd2-source` @ `8137aa25`, next to it the remote branch `origin/xnu/hd2-genericbooter` @ `36b5da2a`
+  (files `BOOT-HANDOFF.md`, `AGENTS.md`). Upstream: `HTC-Leo-Revival-Project/xnu`
+  (`d5c85d9b`, now 404) ← `darwin-on-arm/xnu` ← `winocm/xnu`.
+- **Kernel version: Darwin 13.0.0** (`xnu/config/MasterVersion`). This is the iOS 6 line (iOS 6.x = Darwin 13,
+  iOS 7 = Darwin 14). The HD2 author added adapters for the iOS 7 userland on top of it
+  (`osfmk/arm/ios7_compat.h`, `#if BOARD_CONFIG_QSD8250_LEO` in `kern_sig.c`, `pthread_synch.c`,
+  `commpage.c`, `kern_exec.c`, `mach_msg.c`, `IOService.cpp`, `IOUserClient.cpp` and others).
+  For iOS 6 some of these adapters are probably **unnecessary or harmful**; see M2.4.
+- `QSD8250_LEO` appears in 54 files in total (most: `osfmk/arm/trap.c` and `pmap.c` with 21 each,
   `IOService.cpp` 14, `sched_prim.c` 13, `mach_msg.c` 11, `IOUserClient.cpp` 11).
-- Готовые таргеты в `xnu/makedefs/MakeInc.def:123`: `S5L8920X S5L8922X S5L8930X ARMPBA8 ... QSD8250_LEO`.
-  `xnu/machine_configuration` перечисляет debug/development/release для `armpba8`, `s5l8930x` и др.
-- **Шаблон SoC-кода — `xnu/pexpert/arm/pe_s5l8930x.c`** (Apple A4): самсунговский UART
-  (`ULCON/UCON/UBRDIV/UFCON/UFSTAT/UTXH/URXH`) и 4 VIC PL192 — как у S5PV210 (D-004).
-  Есть также `iokit/.../AppleARMPlatform/AppleS5L8930XIO.cpp` (IOKit-платформа для A4).
-- **Лабораторный таргет `ARMPBA8`** (QEMU `realview-pb-a8`): драйверы `IOS7LabDisplay.cpp` (PL111),
-  `IOS7LabPL181.cpp` (SD), `IOS7LabHIDTouch.cpp`, `IOS7LabPointer.cpp` (PS/2). HD2-автор отлаживал на
-  нём userland до железа — делаем так же (M3).
-- **Контракт входа в ядро** (`osfmk/arm/locore.s`, `pexpert/pexpert/arm/boot.h`):
-  - `r0` = физический адрес `boot_args`; MMU выключен (или в допустимом состоянии, см. `leo_handoff.h`).
-  - `boot_args`: `Revision=1, Version=2`, `virtBase`, `physBase`, `memSize` (кратны 1 МБ),
-    `topOfKernelData` (выровнен на 16 КБ; там locore строит TTB), `Boot_Video{v_baseAddr, v_display,
-    v_rowBytes, v_width, v_height, v_depth}`, `machineType`, `deviceTreeP` (**виртуальный** адрес:
+- Existing targets in `xnu/makedefs/MakeInc.def:123`: `S5L8920X S5L8922X S5L8930X ARMPBA8 ... QSD8250_LEO`.
+  `xnu/machine_configuration` lists debug/development/release for `armpba8`, `s5l8930x` and others.
+- **SoC code template: `xnu/pexpert/arm/pe_s5l8930x.c`** (Apple A4): the Samsung UART
+  (`ULCON/UCON/UBRDIV/UFCON/UFSTAT/UTXH/URXH`) and 4 PL192 VICs, as on the S5PV210 (D-004).
+  There is also `iokit/.../AppleARMPlatform/AppleS5L8930XIO.cpp` (the IOKit platform for the A4).
+- **Lab target `ARMPBA8`** (QEMU `realview-pb-a8`): drivers `IOS7LabDisplay.cpp` (PL111),
+  `IOS7LabPL181.cpp` (SD), `IOS7LabHIDTouch.cpp`, `IOS7LabPointer.cpp` (PS/2). The HD2 author debugged
+  the userland on it before the hardware; we do the same (M3).
+- **Kernel entry contract** (`osfmk/arm/locore.s`, `pexpert/pexpert/arm/boot.h`):
+  - `r0` = physical address of `boot_args`; MMU off (or in an acceptable state, see `leo_handoff.h`).
+  - `boot_args`: `Revision=1, Version=2`, `virtBase`, `physBase`, `memSize` (multiples of 1 MB),
+    `topOfKernelData` (16 KB aligned; locore builds the TTB there), `Boot_Video{v_baseAddr, v_display,
+    v_rowBytes, v_width, v_height, v_depth}`, `machineType`, `deviceTreeP` (a **virtual** address:
     `PA − physBase + virtBase`), `deviceTreeLength`, `CommandLine[256]`.
-  - **Одна непрерывная область RAM** (`physBase`+`memSize`).
-  - locore зашивает identity-map UART `0x7f600000` (это не наш адрес!) — нужен `#ifdef` под S5PV210
-    (`0xE2900000`, секция 1 МБ).
-  - Leo-путь дополнительно требует 128-байтную запись `/chosen/ios7lab-leo-handoff`
-    (`leo_handoff.h`) — **для нашего таргета её не копируем**, пишем свою упрощённую проверку.
-  - Перед прыжком: `DSB; ICIALLU; BPIALL; DSB; ISB`, кеши/MMU в известном состоянии.
-- Диспетчер платформы: `gPESocDispatch.{uart_putc, uart_getc, uart_init, interrupt_init, timebase_init,
-  handle_interrupt, get_timebase, timer_value, timer_enabled}` — именно эти функции реализует наш
+  - **One contiguous RAM region** (`physBase`+`memSize`).
+  - locore hard-codes an identity map of the UART at `0x7f600000` (not our address!); needs an `#ifdef` for the S5PV210
+    (`0xE2900000`, a 1 MB section).
+  - The Leo path additionally requires a 128-byte `/chosen/ios7lab-leo-handoff` record
+    (`leo_handoff.h`); **we do not copy it for our target**, we write our own simplified check.
+  - Before the jump: `DSB; ICIALLU; BPIALL; DSB; ISB`, caches/MMU in a known state.
+- Platform dispatcher: `gPESocDispatch.{uart_putc, uart_getc, uart_init, interrupt_init, timebase_init,
+  handle_interrupt, get_timebase, timer_value, timer_enabled}`: exactly these functions are implemented by our
   `pe_s5pv210_galaxys.c`.
 
-### 0.2 Сборка (по вики darwin-on-arm, единственный задокументированный путь)
+### 0.2 Build (from the darwin-on-arm wiki, the only documented path)
 
-Источник: <https://github.com/darwin-on-arm/wiki/wiki/Building-Darwin>.
-- Хост Linux (Debian/Ubuntu), пакеты:
+Source: <https://github.com/darwin-on-arm/wiki/wiki/Building-Darwin>.
+- Linux host (Debian/Ubuntu), packages:
   `dpkg-dev devscripts debhelper clang-3.4 llvm-dev uuid-dev libssl-dev libblocksruntime-dev
   libc6-dev-i386 gcc-multilib build-essential flex tcsh bison automake autogen libtool gobjc
   libdb-dev u-boot-tools qemu-system-arm`.
 - `git clone https://github.com/darwin-on-arm/darwin-sdk.git && cd darwin-sdk &&
-  dpkg-buildpackage -uc -B && sudo dpkg -i ../darwin-sdk_*.deb` (cctools/ld64/MIG для Linux).
-- `arm-none-eabi-` toolchain — для загрузчика (GenericBooter), не для ядра.
-- Ядро: `cd xnu && make TARGET_CONFIGS="debug arm armpba8" NO_DTRACE_SYMS=YES`
+  dpkg-buildpackage -uc -B && sudo dpkg -i ../darwin-sdk_*.deb` (cctools/ld64/MIG for Linux).
+- The `arm-none-eabi-` toolchain is for the bootloader (GenericBooter), not for the kernel.
+- Kernel: `cd xnu && make TARGET_CONFIGS="debug arm armpba8" NO_DTRACE_SYMS=YES`
   → `BUILD/obj/DEBUG_ARM_ARMPBA8/mach_kernel`.
-- Утилиты: `darwin-on-arm/image3maker`, `darwin-on-arm/dtc-AppleDeviceTree`,
+- Tools: `darwin-on-arm/image3maker`, `darwin-on-arm/dtc-AppleDeviceTree`,
   `darwin-on-arm/DeviceTrees` (`make` → `RealView.devicetree`), `darwin-on-arm/ramdisk`,
-  `darwin-on-arm/GenericBooter` (`make menuconfig; make CROSS_COMPILE=arm-none-eabi-`), запасной
-  генератор Image3 — `planetbeing/xpwn`.
-- Хост владельца — **Windows 11**. clang-3.4 есть в Ubuntu 14.04 (trusty) — используем Docker-образ
-  `ubuntu:14.04` (или WSL2 + chroot). Свежие clang не годятся без правок (старый XNU-код).
+  `darwin-on-arm/GenericBooter` (`make menuconfig; make CROSS_COMPILE=arm-none-eabi-`), fallback
+  Image3 generator: `planetbeing/xpwn`.
+- The owner's host is **Windows 11**. clang-3.4 exists in Ubuntu 14.04 (trusty): we use a Docker image
+  `ubuntu:14.04` (or WSL2 + chroot). Recent clang versions do not work without changes (old XNU code).
 
-### 0.3 Загрузчик на телефоне (U-Boot aries)
+### 0.3 Bootloader on the phone (U-Boot aries)
 
-Источник: <https://github.com/xc-racer99/u-boot-aries> (ветка `v2018.09-aries`) и её wiki.
-- Сборка: `export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-; make s5p_aries_defconfig; make -j8`.
-- Установка: `heimdall flash --KERNEL u-boot.bin` (заменяет ядро Android; IBL/PBL/SBL остаются
-  стоковыми). **SPL Heimdall'ом/Odin'ом не шить — hard brick.**
-- Умеет грузиться с OneNAND/MMC/SD, `extlinux/extlinux.conf` на vfat, есть `vidconsole` (то есть
-  **U-Boot уже инициализирует FIMD и панель s6e63m0**), консоль `ttySAC2,115200`, DRAM 464 MiB.
-  Linux-ядро он кладёт на `0x32000000`, FDT — `0x33000000`.
-- Меню: Power+Home — boot menu на Galaxy S; Power+VolUp — recovery.
-- Стоковый SBL не выключает кеши — U-Boot aries эту проблему не имеет.
+Source: <https://github.com/xc-racer99/u-boot-aries> (branch `v2018.09-aries`) and its wiki.
+- Build: `export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-; make s5p_aries_defconfig; make -j8`.
+- Install: `heimdall flash --KERNEL u-boot.bin` (replaces the Android kernel; IBL/PBL/SBL stay
+  stock). **Never flash SPL with Heimdall/Odin: hard brick.**
+- It can boot from OneNAND/MMC/SD, `extlinux/extlinux.conf` on vfat, and has `vidconsole` (that is,
+  **U-Boot already initialises FIMD and the s6e63m0 panel**), console `ttySAC2,115200`, DRAM 464 MiB.
+  It puts a Linux kernel at `0x32000000`, the FDT at `0x33000000`.
+- Menu: Power+Home is the boot menu on the Galaxy S; Power+VolUp is recovery.
+- The stock SBL does not disable the caches; U-Boot aries does not have this problem.
 
-### 0.4 Карта железа (из `references/linux-s5pv210/*.dts*`; проверять по TRM S5PV210)
+### 0.4 Hardware map (from `references/linux-s5pv210/*.dts*`; verify against the S5PV210 TRM)
 
-| Блок | Физ. адрес | Прерывание (VIC/номер) | Комментарий |
+| Block | Phys. address | Interrupt (VIC/number) | Comment |
 | --- | --- | --- | --- |
-| DRAM bank0 | `0x30000000` +80 МБ | — | вне XNU: framebuffer, загрузчик, DT, ramdisk |
-| DRAM bank1+2 | `0x40000000` +384 МБ | — | **непрерывно** `0x40000000–0x57FFFFFF` → `physBase/memSize` |
-| MFC carveouts | `0x43000000`, `0x51000000` по 32 МБ | — | только для Linux MFC; XNU может игнорировать |
-| OneNAND (контроллер) | `0xB0600000` | — | 512 МБ–1 ГБ: загрузчики, KERNEL, EFS/IMEI (stl3). Не писать |
+| DRAM bank0 | `0x30000000` +80 MB | — | outside XNU: framebuffer, bootloader, DT, ramdisk |
+| DRAM bank1+2 | `0x40000000` +384 MB | — | **contiguous** `0x40000000–0x57FFFFFF` → `physBase/memSize` |
+| MFC carveouts | `0x43000000`, `0x51000000`, 32 MB each | — | only for the Linux MFC; XNU can ignore them |
+| OneNAND (controller) | `0xB0600000` | — | 512 MB–1 GB: bootloaders, KERNEL, EFS/IMEI (stl3). Never write |
 | CHIPID | `0xE0000000` | — | |
-| Clock controller | `0xE0100000` | — | гейты UART/PWM/SDHCI/FIMD/I²C |
+| Clock controller | `0xE0100000` | — | UART/PWM/SDHCI/FIMD/I²C gates |
 | PMU syscon | `0xE0108000` | — | poweroff/reset |
-| GPIO (pinctrl) | `0xE0200000` | — | GPJ0-5 = IRQ тача, GPH3_4 = CD microSD |
-| SPI0/1 | `0xE1300000`/`0xE1400000` | — | панель — **не** через них, а bit-bang GPIO |
-| I²C0 / I²C2 / I²C1 | `0xE1800000` / `0xE1A00000` / `0xFAB00000` | I²C2: VIC1 #19 | тач MXT224 на **I²C2**, адрес `0x4a` |
-| PWM timers | `0xE2500000` | VIC0 #21–25 | таймер ядра (TCNT/TCMP); PWM1 — вибромотор |
-| System Timer | `0xE2600000` (по TRM; в mainline DTS нет) | VIC0 #26 (проверить) | альтернатива PWM |
+| GPIO (pinctrl) | `0xE0200000` | — | GPJ0-5 = touch IRQ, GPH3_4 = microSD CD |
+| SPI0/1 | `0xE1300000`/`0xE1400000` | — | the panel is **not** on them but on bit-banged GPIO |
+| I²C0 / I²C2 / I²C1 | `0xE1800000` / `0xE1A00000` / `0xFAB00000` | I²C2: VIC1 #19 | MXT224 touch on **I²C2**, address `0x4a` |
+| PWM timers | `0xE2500000` | VIC0 #21–25 | kernel timer (TCNT/TCMP); PWM1 is the vibration motor |
+| System Timer | `0xE2600000` (per TRM; not in the mainline DTS) | VIC0 #26 (verify) | alternative to PWM |
 | Watchdog | `0xE2700000` | | |
 | RTC | `0xE2800000` | VIC0 #28/29 | |
-| UART0–3 | `0xE2900000` + `0x400·n` | UART2: VIC1 #12 | **консоль — UART2 `0xE2900800`**, 115200 8N1 |
-| SDHCI0 | `0xEB000000` | | встроенная moviNAND 8/16 ГБ (non-removable) — на первом этапе не трогать |
+| UART0–3 | `0xE2900000` + `0x400·n` | UART2: VIC1 #12 | **console: UART2 `0xE2900800`**, 115200 8N1 |
+| SDHCI0 | `0xEB000000` | | built-in moviNAND 8/16 GB (non-removable): do not touch in the first stage |
 | SDHCI1 | `0xEB100000` | | Wi-Fi BCM4329 |
-| SDHCI2 | `0xEB200000` | VIC1 #28 | **microSD**, 4 бит, CD GPH3_4, питание LDO5 |
-| USB OTG (DWC2) | `0xEC000000` | VIC1 #24 | gadget; позже USBMux |
-| DMC0/1 | `0xF0000000`/`0xF1400000` | | контроллеры памяти, не трогать |
-| VIC0–3 | `0xF2000000` + `0x100000·n` | — | PL192, глобальный номер = 32·vic + n |
-| G3D (SGX540) | `0xF3000000` (по vendor-ядру; проверить) | VIC2 #?? | GPU, M8 |
-| FIMD | `0xF8000000` | VIC2 #0 fifo, #1 vsync, #2 lcd_sys | RGB 24 бит (`lcd_data24`), `invert-vden`, `invert-vclk` |
-| G2D | `0xFA000000` | | 2D-ускоритель — кандидат для композитинга |
+| SDHCI2 | `0xEB200000` | VIC1 #28 | **microSD**, 4 bit, CD GPH3_4, power LDO5 |
+| USB OTG (DWC2) | `0xEC000000` | VIC1 #24 | gadget; USBMux later |
+| DMC0/1 | `0xF0000000`/`0xF1400000` | | memory controllers, do not touch |
+| VIC0–3 | `0xF2000000` + `0x100000·n` | — | PL192, global number = 32·vic + n |
+| G3D (SGX540) | `0xF3000000` (per the vendor kernel; verify) | VIC2 #?? | GPU, M8 |
+| FIMD | `0xF8000000` | VIC2 #0 fifo, #1 vsync, #2 lcd_sys | 24-bit RGB (`lcd_data24`), `invert-vden`, `invert-vclk` |
+| G2D | `0xFA000000` | | 2D accelerator, a candidate for compositing |
 
-Периферия на i2c-gpio (bit-bang): MAX8998 (PMIC), WM8994 (звук), BMA023, MAX17040, FSA9480 (USB-свитч),
-GP2AP002, тачкеи Cypress. Панель s6e63m0: SPI-gpio SCK MP04-1, MOSI MP04-3, CS MP01-1, reset MP05-5,
-питание LDO7 (vdd3) и LDO17 (vci).
-
----
-
-## 1. Стратегия
-
-1. **Сначала воспроизвести эталон в эмуляторе.** Собрать `ARMPBA8` из `xnu-hd2` и загрузить в QEMU
-   с darwin-on-arm ramdisk. Это проверяет toolchain, Image3, DeviceTree и загрузчик без железа.
-2. **iOS 6 userland — сначала в QEMU.** Лабораторные драйверы `IOS7Lab*` уже есть. Так проблемы
-   userland отделяются от проблем железа.
-3. **Параллельно — железо от экрана вверх** (UART-джига нет, D-007). Свой таргет `S5PV210_GALAXYS` по образцу `pe_s5l8930x.c`,
-   загрузка через U-Boot aries → наш booter → XNU.
-4. **Минимум нового кода на старте дисплея:** унаследовать framebuffer, который уже поднял U-Boot
-   (как HD2 наследует MDP DMA), собственный драйвер FIMD/панели — позже.
-5. **GPU — отдельное исследование до попытки SpringBoard** (M8). Без GL UI iOS 6 может не подняться.
-6. Каждая веха — наблюдаемый результат + запись в JOURNAL.md.
-
-Граф зависимостей:
-
-```
-M1 (toolchain, ARMPBA8) ─┬─> M3 (iOS 6 в QEMU) ───────────────┐
-                         └─> M2 (таргет S5PV210, сборка) ─┐   │
-M0.5 (железо, U-Boot, отладка) ──> M4 (booter) ──────────────┴─> M5 (консоль/таймер/IRQ на телефоне)
-                                                              └─> M6 (дисплей) ─> M7 (SD + rootfs) ─> M9 (тач, UI)
-M8 (GPU-исследование) — параллельно с M5–M7, решение до M9
-```
+Peripherals on i2c-gpio (bit-bang): MAX8998 (PMIC), WM8994 (audio), BMA023, MAX17040, FSA9480 (USB switch),
+GP2AP002, Cypress touch keys. s6e63m0 panel: SPI-gpio SCK MP04-1, MOSI MP04-3, CS MP01-1, reset MP05-5,
+power LDO7 (vdd3) and LDO17 (vci).
 
 ---
 
-## 2. Вехи
+## 1. Strategy
 
-### M0. Подготовка — выполнено (2026-12-19)
-- [x] Цель, версия, базовая линия; `references/`; PLAN/DECISIONS/JOURNAL; git в корне.
+1. **First reproduce the reference in an emulator.** Build `ARMPBA8` from `xnu-hd2` and boot it in QEMU
+   with the darwin-on-arm ramdisk. This checks the toolchain, Image3, DeviceTree and bootloader without hardware.
+2. **iOS 6 userland in QEMU first.** The `IOS7Lab*` lab drivers already exist. This separates userland
+   problems from hardware problems.
+3. **In parallel, hardware from the screen up** (no UART jig, D-007). Our own `S5PV210_GALAXYS` target modelled on `pe_s5l8930x.c`,
+   booting through U-Boot aries → our booter → XNU.
+4. **Minimum new code for the first display:** inherit the framebuffer U-Boot already set up
+   (as the HD2 inherits MDP DMA); our own FIMD/panel driver later.
+5. **GPU: a separate investigation before trying SpringBoard** (M8). Without GL the iOS 6 UI may not come up.
+6. Every milestone = an observable result + an entry in JOURNAL.md.
 
-### M0.5. Железо, безопасность и отладка без UART — [ЧЕЛОВЕК] при поддержке [АГЕНТ]
-Цель: телефон с U-Boot aries, рабочие каналы отладки **без UART-джига**, бэкап EFS.
+Dependency graph:
 
-У владельца нет UART-джига (D-007). Каналы отладки, по приоритету:
-- **Экран.** U-Boot aries сам включает панель; booter и ядро пишут в унаследованный framebuffer:
-  цветные полосы-чекпоинты (как Leo checkpoints 1..11) и текстовую консоль `initialize_screen`.
-  Владелец фотографирует экран.
-- **Лог в RAM → microSD.** Ядро/booter пишут текстовый лог в фиксированный буфер в bank0
-  (`0x34F00000`, 1 МБ (D-011; было ошибочно `0x34F00000`), magic + длина). После зависания — сброс (долгое Power / извлечение батареи
-  на 1–2 с) → в U-Boot пункт меню «dump log»: `fatwrite mmc <n>:1 0x34F00000 xnulog.bin 0x100000`.
-  Переживает ли DRAM сброс — проверить экспериментом в M0.5.8 (иначе — только экран).
-- **USB mass storage U-Boot (`ums`)** — читать/писать microSD с ПК без извлечения карты.
-- **USB fastboot в U-Boot** (если удастся включить `CONFIG_USB_FUNCTION_FASTBOOT` с Samsung OTG
-  драйвером) — `fastboot boot`/загрузка файлов в RAM с ПК.
-- Позже: CDC-ACM/USBMux в ядре (M9.5). Опционально владелец может купить UART-джиг
-  (резистор 619 кОм + USB-UART 3.3 В) — это ускорит M4–M5, но план от него не зависит.
+```
+M1 (toolchain, ARMPBA8) ─┬─> M3 (iOS 6 in QEMU) ──────────────┐
+                         └─> M2 (S5PV210 target, build) ──┐   │
+M0.5 (hardware, U-Boot, debugging) ──> M4 (booter) ───────────┴─> M5 (console/timer/IRQ on the phone)
+                                                              └─> M6 (display) ─> M7 (SD + rootfs) ─> M9 (touch, UI)
+M8 (GPU investigation): in parallel with M5–M7, decision before M9
+```
 
-Ввода с клавиатуры в U-Boot нет (только меню кнопками громкости/Home/Power), поэтому все действия в
-U-Boot — заранее заданные пункты меню/скрипты в нашей сборке U-Boot.
+---
 
-1. [АГЕНТ] `docs/hw/device-check.md`: что владелец должен проверить у купленного телефона
-   (модель GT-I9000 в меню «О телефоне» и под батареей, версия прошивки, входит ли в Download mode
-   Vol−+Home+Power, работает ли экран/тач, есть ли microSD-слот и карта ≤32 ГБ).
-2. [АГЕНТ] `docs/hw/backup.md`: бэкап EFS. Нужен root на стоковом Android (CF-Root для конкретной
-   версии прошивки) или кастомный recovery; `dd if=/dev/block/stl3 of=/sdcard/efs.img` (раздел
-   уточнить по `/proc/partitions` и `mount`), PIT (`heimdall download-pit --output i9000.pit`).
-   Хранить вне git. Отметить честно: U-Boot шьётся только в KERNEL и EFS не трогает, но телефон без
-   бэкапа IMEI — риск владельца.
-3. [ЧЕЛОВЕК] Проверка телефона и бэкап → хеши в `docs/hw/backup-hashes.txt`.
-4. [АГЕНТ] `tools/build-uboot.sh` (Docker): `xc-racer99/u-boot-aries@v2018.09-aries`,
-   `s5p_aries_defconfig` + наш фрагмент `tools/uboot/galaxys-xnu.config`: `CMD_GO`, `CMD_MD`, `CMD_FAT`,
-   `FAT_WRITE`, `CMD_EXT4`, `CMD_BOOTM`, `CMD_USB_MASS_STORAGE`, по возможности fastboot. Патч меню
-   (`tools/uboot/patches/`): пункты «XNU boot», «XNU probe», «dump log», «USB mass storage».
-   Записать `CONFIG_SYS_TEXT_BASE`, номер mmc для microSD.
-5. [ЧЕЛОВЕК] `heimdall flash --KERNEL u-boot.bin` (только KERNEL!), проверить меню на экране.
-6. [АГЕНТ+ЧЕЛОВЕК] Пункт «XNU probe»: скрипт U-Boot копирует регистры FIMD и clock в RAM и пишет
-   на SD: `cp.l 0xf8000000 0x34000000 0x100; fatwrite mmc 0:1 0x34000000 fimd.bin 0x400`,
-   то же для `0xe0100000` (clock, 0x1000 байт) → разбор в `docs/hw/fimd-inherit.md`
-   (адрес framebuffer из VIDW00ADD0B0 `+0xA0`, BPPMODE из WINCON0 `+0x20`, VIDTCON0–2, stride).
-7. [АГЕНТ+ЧЕЛОВЕК] `tools/hello-fb/` (arm-none-eabi, bare-metal): закрашивает framebuffer полосами,
-   пишет текст встроенным шрифтом, пишет лог в `0x34F00000`, делает программный сброс
-   (`SWRESET` 0xE0102000 — проверить по TRM). Запуск: пункт меню → `fatload mmc <n>:1 0x40008000
+## 2. Milestones
+
+### M0. Preparation: done (2026-12-19)
+- [x] Goal, version, baseline; `references/`; PLAN/DECISIONS/JOURNAL; git at the root.
+
+### M0.5. Hardware, safety and debugging without UART: [HUMAN] supported by [AGENT]
+Goal: a phone with U-Boot aries, working debug channels **without a UART jig**, an EFS backup.
+
+The owner has no UART jig (D-007). Debug channels, by priority:
+- **Screen.** U-Boot aries switches the panel on itself; the booter and the kernel write into the inherited framebuffer:
+  coloured checkpoint bars (like the Leo checkpoints 1..11) and the `initialize_screen` text console.
+  The owner photographs the screen.
+- **Log in RAM → microSD.** The kernel/booter write a text log into a fixed buffer in bank0
+  (`0x34F00000`, 1 MB (D-011), magic + length). After a hang: reset (long Power / pulling the battery
+  for 1–2 s) → in U-Boot the "dump log" menu item: `fatwrite mmc <n>:1 0x34F00000 xnulog.bin 0x100000`.
+  Whether DRAM survives the reset is to be checked experimentally in M0.5.8 (otherwise, screen only).
+- **U-Boot USB mass storage (`ums`)**: read/write the microSD from the PC without removing the card.
+- **USB fastboot in U-Boot** (if `CONFIG_USB_FUNCTION_FASTBOOT` can be enabled with the Samsung OTG
+  driver): `fastboot boot`/loading files into RAM from the PC.
+- Later: CDC-ACM/USBMux in the kernel (M9.5). Optionally the owner may buy a UART jig
+  (619 kΩ resistor + 3.3 V USB-UART): it would speed up M4–M5, but the plan does not depend on it.
+
+There is no keyboard input in U-Boot (only a menu driven by the volume/Home/Power buttons), so every action in
+U-Boot is a predefined menu item/script in our U-Boot build.
+
+1. [AGENT] `docs/hw/device-check.md`: what the owner should check on the purchased phone
+   (model GT-I9000 in "About phone" and under the battery, firmware version, whether it enters Download mode
+   with Vol−+Home+Power, whether the screen/touch work, whether there is a microSD slot and a card ≤32 GB).
+2. [AGENT] `docs/hw/backup.md`: EFS backup. Needs root on stock Android (CF-Root for the specific
+   firmware version) or a custom recovery; `dd if=/dev/block/stl3 of=/sdcard/efs.img` (confirm the partition
+   from `/proc/partitions` and `mount`), PIT (`heimdall download-pit --output i9000.pit`).
+   Keep it outside git. Be honest: U-Boot is flashed only into KERNEL and does not touch EFS, but a phone without
+   an IMEI backup is the owner's risk.
+3. [HUMAN] Phone check and backup → hashes in `docs/hw/backup-hashes.txt`.
+4. [AGENT] `tools/build-uboot.sh` (Docker): `xc-racer99/u-boot-aries@v2018.09-aries`,
+   `s5p_aries_defconfig` + our fragment `tools/uboot/galaxys-xnu.config`: `CMD_GO`, `CMD_MD`, `CMD_FAT`,
+   `FAT_WRITE`, `CMD_EXT4`, `CMD_BOOTM`, `CMD_USB_MASS_STORAGE`, fastboot if possible. A menu patch
+   (`tools/uboot/patches/`): items "XNU boot", "XNU probe", "dump log", "USB mass storage".
+   Record `CONFIG_SYS_TEXT_BASE` and the mmc number of the microSD.
+5. [HUMAN] `heimdall flash --KERNEL u-boot.bin` (KERNEL only!), check the menu on the screen.
+6. [AGENT+HUMAN] Item "XNU probe": a U-Boot script copies the FIMD and clock registers into RAM and writes them
+   to SD: `cp.l 0xf8000000 0x34000000 0x100; fatwrite mmc 0:1 0x34000000 fimd.bin 0x400`,
+   the same for `0xe0100000` (clock, 0x1000 bytes) → analysis in `docs/hw/fimd-inherit.md`
+   (framebuffer address from VIDW00ADD0B0 `+0xA0`, BPPMODE from WINCON0 `+0x20`, VIDTCON0–2, stride).
+7. [AGENT+HUMAN] `tools/hello-fb/` (arm-none-eabi, bare metal): fills the framebuffer with bars,
+   writes text with a built-in font, writes a log to `0x34F00000`, does a software reset
+   (`SWRESET` 0xE0102000, verify against the TRM). Run: menu item → `fatload mmc <n>:1 0x40008000
    hello.bin; go 0x40008000`.
-8. [ЧЕЛОВЕК] После hello — «dump log», проверить на ПК, сохранился ли буфер (выживание DRAM).
+8. [HUMAN] After hello: "dump log", check on the PC whether the buffer survived (DRAM survival).
 
-Критерий: фото экрана с полосами hello-fb; файлы `fimd.bin`, `xnulog.bin` с SD; известен адрес и
-формат framebuffer. Бэкап EFS — по решению владельца (рекомендуется до первой прошивки).
+Criterion: a photo of the screen with the hello-fb bars; `fimd.bin`, `xnulog.bin` from the SD; the framebuffer address and
+format are known. EFS backup: at the owner's decision (recommended before the first flashing).
 
-### M1. Воспроизводимая сборка ядра (ARMPBA8) и загрузка в QEMU — [АГЕНТ]
-**Статус 2026-12-19: выполнено** (кроме S5L8930X — не нужен). Как воспроизвести — [build.md](build.md);
-лог загрузки — `docs/logs/m1-qemu-armpba8.txt` (launchd, fsck, getty), хеши — `docs/logs/m1-kernels.sha256`.
-Факт: Docker-образ строится в WSL (Docker Desktop не нужен); исходный экспорт xnu-hd2 неполон —
-см. таблицу патчей в build.md.
+### M1. Reproducible kernel build (ARMPBA8) and boot in QEMU: [AGENT]
+**Status 2026-12-19: done** (except S5L8930X, not needed). How to reproduce: [build.md](build.md);
+boot log: `docs/logs/m1-qemu-armpba8.txt` (launchd, fsck, getty), hashes: `docs/logs/m1-kernels.sha256`.
+Fact: the Docker image builds inside WSL (no Docker Desktop needed); the original xnu-hd2 export is incomplete,
+see the patch table in build.md.
 
-1. `tools/docker/Dockerfile` на `ubuntu:14.04`: пакеты из 0.2, `darwin-sdk` (.deb), `arm-none-eabi`,
-   `qemu-system-arm`, `hfsprogs`, `image3maker`, `dtc-AppleDeviceTree`, `xpwn`. Все клоны — с
-   зафиксированными коммитами в `tools/docker/versions.txt`.
-2. `tools/build-kernel.sh <config> <board>`: копирует/монтирует `references/xnu-hd2/xnu` в рабочую
-   копию **вне** `references/` (например, `work/xnu`, в `.gitignore`), запускает
+1. `tools/docker/Dockerfile` on `ubuntu:14.04`: packages from 0.2, `darwin-sdk` (.deb), `arm-none-eabi`,
+   `qemu-system-arm`, `hfsprogs`, `image3maker`, `dtc-AppleDeviceTree`, `xpwn`. All clones with
+   commits pinned in `tools/docker/versions.txt`.
+2. `tools/build-kernel.sh <config> <board>`: copies/mounts `references/xnu-hd2/xnu` into a working
+   copy **outside** `references/` (e.g. `work/xnu`, in `.gitignore`), runs
    `make TARGET_CONFIGS="debug arm armpba8" NO_DTRACE_SYMS=YES`.
-3. Чинить сборку по одной ошибке; все правки — патчами в `patches/xnu/NNNN-*.patch` (наш репозиторий),
-   исходник в `references/` не менять. Типичные проблемы: генерация MIG-заголовков (`osfmk/mach`),
-   `makesyscalls.sh`, `mkioconf`, пути `SDKROOT`, `-DKERNEL`, отсутствующие экспорты.
-4. Проверка артефакта: `file`/`otool -h` (из darwin-sdk) → `Mach-O ... arm, V7`; размер; символы
+3. Fix the build one error at a time; all changes as patches in `patches/xnu/NNNN-*.patch` (our repository),
+   never edit the sources in `references/`. Typical problems: MIG header generation (`osfmk/mach`),
+   `makesyscalls.sh`, `mkioconf`, `SDKROOT` paths, `-DKERNEL`, missing exports.
+4. Artifact check: `file`/`otool -h` (from darwin-sdk) → `Mach-O ... arm, V7`; size; symbols
    `_start`, `arm_init`.
-5. Собрать `DeviceTrees` (`RealView.devicetree`), ramdisk darwin-on-arm, GenericBooter для RealView,
+5. Build `DeviceTrees` (`RealView.devicetree`), the darwin-on-arm ramdisk, GenericBooter for RealView,
    Image3 (`krnl`, `dtre`, `rdsk`).
-6. Запуск: `qemu-system-arm -machine realview-pb-a8 -m 512 -kernel GenericBooter/uImage
-   -append "rd=md0 debug=0x16e serial=3 -v symbolicate_panics=1" -serial stdio` (без `-s -S`,
-   если не нужен gdb).
-7. Затем повторить для `QSD8250_LEO` — только сборка (проверка, что HD2-код компилируется нашим
-   toolchain'ом), запуск не нужен. И для `S5L8930X` — тоже только сборка.
+6. Run: `qemu-system-arm -machine realview-pb-a8 -m 512 -kernel GenericBooter/uImage
+   -append "rd=md0 debug=0x16e serial=3 -v symbolicate_panics=1" -serial stdio` (without `-s -S`
+   unless gdb is needed).
+7. Then repeat for `QSD8250_LEO`: build only (checks that the HD2 code compiles with our
+   toolchain), no run needed. And for `S5L8930X`: also build only.
 
-Критерий: `login:` или хотя бы `launchd` в серийном логе QEMU (`docs/logs/m1-qemu.txt`); три
-`mach_kernel` (ARMPBA8, QSD8250_LEO, S5L8930X) собираются одним скриптом с нуля.
-Тайм-бокс: 4 недели. **[РЕШЕНИЕ]** если не собирается — варианты: (а) macOS-VM с Xcode 4.6/5 + iOS 6
-SDK, (б) современный clang + `cctools-port` (`tpoechtrager/cctools-port`) + `ld64` с патчами,
-(в) запросить рецепт у автора xnu-hd2 / nfzerox (форк для iPod nano собирается — значит, рецепт
-существует).
+Criterion: `login:` or at least `launchd` in the QEMU serial log (`docs/logs/m1-qemu.txt`); three
+`mach_kernel` (ARMPBA8, QSD8250_LEO, S5L8930X) build from scratch with one script.
+Time box: 4 weeks. **[DECISION]** if it does not build, options: (a) a macOS VM with Xcode 4.6/5 + the iOS 6
+SDK, (b) a modern clang + `cctools-port` (`tpoechtrager/cctools-port`) + a patched `ld64`,
+(c) ask the xnu-hd2 author / nfzerox for the recipe (the iPod nano fork builds, so a recipe
+exists).
 
-### M2. Таргет `S5PV210_GALAXYS` в дереве — [АГЕНТ] — собрано (2026-12-19, D-010)
-Работа в `work/xnu` + патчи `patches/xnu/`. Каждый подпункт — отдельный патч.
+### M2. The `S5PV210_GALAXYS` target in the tree: [AGENT], built (2026-12-19, D-010)
+Work in `work/xnu` + patches in `patches/xnu/`. Each sub-item is a separate patch.
 
-1. **Регистрация таргета.** `makedefs/MakeInc.def`: добавить `S5PV210_GALAXYS` в
+1. **Target registration.** `makedefs/MakeInc.def`: add `S5PV210_GALAXYS` to
    `SUPPORTED_ARM_MACHINE_CONFIGS`, `ARCH_FLAGS_ARM_S5PV210_GALAXYS = -arch armv7`;
    `machine_configuration`; `osfmk/arm/PlatformConfigs.h`: `__ARM_PROCESSOR_CLASS_CORTEX_A8__`;
    `pexpert/conf/files.arm`: `pe_s5pv210_galaxys.c`, `galaxys_s5pv210_timer.c`;
-   `pe_identify_machine.c`, `pe_init.c` — ветки `BOARD_CONFIG_S5PV210_GALAXYS`.
-2. **`pexpert/arm/pe_s5pv210_galaxys.c`** — на основе `pe_s5l8930x.c`:
-   - адреса из таблицы 0.4; UART2; клок-гейты через `0xE0100000` (CLK_GATE_IP3 для UART/PWM — по TRM);
-   - VIC0–3: init (все маски, `VICxINTSELECT=0` → IRQ), `handle_interrupt` читает `VICxIRQSTATUS`,
-     вызывает обработчик, пишет `VICxADDRESS` (EOI);
-   - `PE_init_SocSupport_stub()` по образцу Leo заполняет `gPESocDispatch`.
-3. **`galaxys_s5pv210_timer.c`** — PWM timer4 (без выхода на пин) как источник тиков и
-   timebase; частота от PCLK_PSYS (66 МГц, проверить по `CLK_DIV0` в рантайме) с прескалером;
-   `timebase_init`, `get_timebase`, `timer_value`, `timer_enabled`. Свериться с
-   `leo_qsd8250_timer.c` по семантике (decrementer, `rtclock`, `etimer.c`).
-4. **Аудит iOS 7-адаптеров.** Таблица `docs/ios7-compat-audit.md`: для каждого из 54 файлов
-   с `QSD8250_LEO` — что делает блок, нужен ли для iOS 6 userland, для S5PV210 (`да`/`нет`/`проверить`).
-   Правило: железо-специфичное — под свой `BOARD_CONFIG_S5PV210_GALAXYS`; ABI-адаптеры iOS 7 по
-   умолчанию **выключены** (`ios7_compat_vmabi_enabled()` → 0), включаются только по факту поломки
-   в M3.
-5. **locore.** `#ifdef BOARD_CONFIG_S5PV210_GALAXYS`: identity-map секции `0xE2900000` (UART) и
-   секции framebuffer в bank0 вместо `0x7f600000`; убедиться, что код до MMU не трогает
-   несуществующие адреса.
-6. **VM-параметры.** `osfmk/mach/arm/vm_param.h`, `arm_vm_init.c`: `virtBase 0x80000000`,
-   384 МБ RAM, I/O-окна `0xE0000000–0xFBFFFFFF` через `ml_io_map`.
-7. Сборка `debug arm s5pv210_galaxys` тем же скриптом.
+   `pe_identify_machine.c`, `pe_init.c`: `BOARD_CONFIG_S5PV210_GALAXYS` branches.
+2. **`pexpert/arm/pe_s5pv210_galaxys.c`**, based on `pe_s5l8930x.c`:
+   - addresses from table 0.4; UART2; clock gates via `0xE0100000` (CLK_GATE_IP3 for UART/PWM, per the TRM);
+   - VIC0–3: init (mask everything, `VICxINTSELECT=0` → IRQ), `handle_interrupt` reads `VICxIRQSTATUS`,
+     calls the handler, writes `VICxADDRESS` (EOI);
+   - `PE_init_SocSupport_stub()`, modelled on Leo, fills `gPESocDispatch`.
+3. **`galaxys_s5pv210_timer.c`**: PWM timer4 (no pin output) as the tick source and
+   timebase; frequency from PCLK_PSYS (66 MHz, check `CLK_DIV0` at runtime) with a prescaler;
+   `timebase_init`, `get_timebase`, `timer_value`, `timer_enabled`. Match the semantics of
+   `leo_qsd8250_timer.c` (decrementer, `rtclock`, `etimer.c`).
+4. **Audit of the iOS 7 adapters.** A table `docs/ios7-compat-audit.md`: for each of the 54 files
+   with `QSD8250_LEO`, what the block does and whether it is needed for the iOS 6 userland and for the S5PV210 (`yes`/`no`/`verify`).
+   Rule: hardware-specific code goes under our own `BOARD_CONFIG_S5PV210_GALAXYS`; the iOS 7 ABI adapters are
+   **off** by default (`ios7_compat_vmabi_enabled()` → 0) and enabled only when something actually breaks
+   in M3.
+5. **locore.** `#ifdef BOARD_CONFIG_S5PV210_GALAXYS`: identity-map the `0xE2900000` (UART) section and
+   the framebuffer section in bank0 instead of `0x7f600000`; make sure the pre-MMU code does not touch
+   non-existent addresses.
+6. **VM parameters.** `osfmk/mach/arm/vm_param.h`, `arm_vm_init.c`: `virtBase 0x80000000`,
+   384 MB RAM, I/O windows `0xE0000000–0xFBFFFFFF` via `ml_io_map`.
+7. Build `debug arm s5pv210_galaxys` with the same script.
 
-Критерий: `mach_kernel` для `S5PV210_GALAXYS` собирается; `otool -l` показывает сегменты с
-`vmaddr` от `0x80001000`; патчи применяются к чистому `references/xnu-hd2` скриптом
+Criterion: the `mach_kernel` for `S5PV210_GALAXYS` builds; `otool -l` shows segments with
+`vmaddr` from `0x80001000`; the patches apply to a clean `references/xnu-hd2` with the script
 `tools/apply-patches.sh`.
 
-### M3. iOS 6.1.3 userland в QEMU (лаборатория) — [АГЕНТ], IPSW даёт [ЧЕЛОВЕК]
-**Статус 2026-12-19: критерий выполнен.** launchd iOS 6.1.3 стартует, 47 процессов запущены
-(`docs/logs/m3-qemu-ios6.txt`, таблица — `docs/userland/daemons.md`, решения — D-008).
-Как воспроизвести — `docs/build.md` §5. Осталось: разбор судьбы демонов, `backboardd` (вход в M8).
+### M3. iOS 6.1.3 userland in QEMU (lab): [AGENT], the IPSW comes from [HUMAN]
+**Status 2026-12-19: criterion met.** iOS 6.1.3 launchd starts, 47 processes are launched
+(`docs/logs/m3-qemu-ios6.txt`, table: `docs/userland/daemons.md`, decisions: D-008).
+How to reproduce: `docs/build.md` §5. Remaining: analysing what happens to the daemons, `backboardd` (the entry into M8).
 
-1. [ЧЕЛОВЕК] Положить свой `iPhone3,1_6.1.3_10B329_Restore.ipsw` в `local/ipsw/` (вне git).
-2. [АГЕНТ] `tools/extract-rootfs.sh`: распаковать IPSW (zip), найти rootfs DMG, расшифровать ключом
-   из The Apple Wiki (страница прошивки 10B329 для iPhone3,1; ключ записать в `local/keys.txt`, не в
-   git), `dmg extract` (xpwn) → HFS+ образ → `local/rootfs/10B329.hfs`. Записать SHA-256.
-3. [АГЕНТ] `tools/make-labroot.sh`: копия rootfs, правки:
-   - `/etc/fstab` под наш диск; отключить демоны, требующие отсутствующего железа (CommCenter,
-     baseband, BT, Wi-Fi, камеры, `lockdownd` — по одному, с журналом что и зачем);
-   - verbose boot (`-v`), `launchd` с логом в консоль;
-   - `MobileGestalt`/`IODeviceTree`: модель `iPhone3,1`, `N90AP` — проверить, какие ключи читаются
-     из DeviceTree (`/`, `/chosen`, `/product`) и добавить их в наш DeviceTree.
-4. [АГЕНТ] Загрузить в QEMU `realview-pb-a8` с ядром ARMPBA8 (`IOS7Lab*` драйверы, boot-arg
-   `ios7lab_vmabi` пробовать в обоих значениях) и rootfs на PL181 (SD) или ramdisk.
-5. Двигаться вехами: `launchd` стартует → `/bin/sh`/`bash` из своего набора → `configd`,
-   `notifyd` → `backboardd`/`SpringBoard` (ожидаемо падает без GL — это вход в M8).
-6. Проверить подпись кода: в ядре нет AMFI — убедиться, что неподписанные/перепатченные бинарники
-   запускаются; если нет — разобрать `cs_enforcement` в `kern_exec.c`.
+1. [HUMAN] Put your own `iPhone3,1_6.1.3_10B329_Restore.ipsw` into `local/ipsw/` (outside git).
+2. [AGENT] `tools/extract-rootfs.sh`: unpack the IPSW (zip), find the rootfs DMG, decrypt it with the key
+   from The Apple Wiki (the 10B329 firmware page for iPhone3,1; store the key in `local/keys.txt`, not in
+   git), `dmg extract` (xpwn) → HFS+ image → `local/rootfs/10B329.hfs`. Record the SHA-256.
+3. [AGENT] `tools/make-labroot.sh`: a copy of the rootfs, with changes:
+   - `/etc/fstab` for our disk; disable daemons that need missing hardware (CommCenter,
+     baseband, BT, Wi-Fi, cameras, `lockdownd`, one at a time, logging what and why);
+   - verbose boot (`-v`), `launchd` logging to the console;
+   - `MobileGestalt`/`IODeviceTree`: model `iPhone3,1`, `N90AP`; check which keys are read
+     from the DeviceTree (`/`, `/chosen`, `/product`) and add them to our DeviceTree.
+4. [AGENT] Boot in QEMU `realview-pb-a8` with the ARMPBA8 kernel (`IOS7Lab*` drivers, try the boot-arg
+   `ios7lab_vmabi` with both values) and the rootfs on PL181 (SD) or a ramdisk.
+5. Move in steps: `launchd` starts → `/bin/sh`/`bash` from our own set → `configd`,
+   `notifyd` → `backboardd`/`SpringBoard` (expected to fail without GL: this is the entry into M8).
+6. Check code signing: the kernel has no AMFI; make sure unsigned/re-patched binaries
+   run; if not, look into `cs_enforcement` in `kern_exec.c`.
 
-Критерий: лог в `docs/logs/m3-qemu-ios6.txt` до запуска `launchd` и как минимум трёх демонов
-iOS 6; таблица «демон → статус → причина» в `docs/userland/daemons.md`.
+Criterion: a log in `docs/logs/m3-qemu-ios6.txt` up to `launchd` and at least three iOS 6
+daemons; a "daemon → status → reason" table in `docs/userland/daemons.md`.
 
-### M4. Загрузчик: U-Boot aries → наш booter → XNU — [АГЕНТ], прошивка [ЧЕЛОВЕК]
-Решение по умолчанию (D-006): форк `darwin-on-arm/GenericBooter` → `galaxys-booter` (в нашем
-репозитории как submodule или каталог `booter/`), board `S5PV210_GALAXYS`.
+### M4. Bootloader: U-Boot aries → our booter → XNU: [AGENT], flashing by [HUMAN]
+Default decision (D-006): a fork of `darwin-on-arm/GenericBooter` → `galaxys-booter` (in our
+repository as a submodule or the `booter/` directory), board `S5PV210_GALAXYS`.
 
-1. Порт board-слоя GenericBooter: вывод на framebuffer U-Boot (шрифт 8×16) + RAM-лог `0x34F00000`, UART2 putc (на случай джига), таймер-задержка, карта памяти, без инициализации
-   дисплея (наследуем U-Boot).
-2. Загрузка: GenericBooter собирается как ELF/uImage со встроенными `Mach.img3`, `DeviceTree.img3`,
-   `Ramdisk.img3`; U-Boot грузит его `fatload mmc <n> 0x32000000 booter.uimg; bootm 0x32000000`
-   (или `go`), позже — запись в `extlinux.conf`.
-3. Booter раскладывает Mach-O: сегменты по `vmaddr − 0x80000000 + 0x40000000`; DeviceTree и ramdisk —
-   после `topOfKernelData`-резерва (или в bank0, если ядро так умеет — проверить по `arm_vm_init.c`);
-   заполняет `boot_args` (см. 0.1): `physBase=0x40000000`, `memSize=0x18000000`, `virtBase=0x80000000`,
-   `Video` = framebuffer U-Boot из M0.5-6, `machineType` — своё число (записать в DECISIONS),
+1. Port the GenericBooter board layer: output to the U-Boot framebuffer (8×16 font) + RAM log at `0x34F00000`, UART2 putc (in case of a jig), a delay timer, the memory map, no display
+   initialisation (we inherit U-Boot's).
+2. Loading: GenericBooter is built as an ELF/uImage with embedded `Mach.img3`, `DeviceTree.img3`,
+   `Ramdisk.img3`; U-Boot loads it with `fatload mmc <n> 0x32000000 booter.uimg; bootm 0x32000000`
+   (or `go`), later via an `extlinux.conf` entry.
+3. The booter lays out the Mach-O: segments at `vmaddr − 0x80000000 + 0x40000000`; DeviceTree and ramdisk
+   after the `topOfKernelData` reserve (or in bank0 if the kernel can handle that; check `arm_vm_init.c`);
+   fills `boot_args` (see 0.1): `physBase=0x40000000`, `memSize=0x18000000`, `virtBase=0x80000000`,
+   `Video` = the U-Boot framebuffer from M0.5-6, `machineType` = our own number (record it in DECISIONS),
    `CommandLine` = `debug=0x16e serial=3 -v rd=md0 symbolicate_panics=1`.
-4. Перед прыжком: выключить MMU/D-cache U-Boot, `DSB; ICIALLU; BPIALL; DSB; ISB`, прерывания
-   запрещены, режим SVC.
-5. **DeviceTree для Galaxy S** (`devicetree/galaxys.xml` или формат `dtc-AppleDeviceTree`):
+4. Before the jump: disable U-Boot's MMU/D-cache, `DSB; ICIALLU; BPIALL; DSB; ISB`, interrupts
+   disabled, SVC mode.
+5. **DeviceTree for the Galaxy S** (`devicetree/galaxys.xml` or the `dtc-AppleDeviceTree` format):
    `/` (`compatible = "N90AP", "iPhone3,1", "AppleARM"`, `model = "iPhone3,1"`), `/chosen`, `/memory`,
-   `/cpus/cpu0`, `/arm-io` с узлами `uart2`, `vic`, `timer`, `sdhci2`, `fimd`, `i2c2`, `gpio`
-   (по образцу `RealView.devicetree` и Leo `DeviceTree.leo.bin` — его структуру реконструировать
-   по коду, бинарь в репо не класть).
-6. Тест без ядра: booter выводит разобранные сегменты и `boot_args` на экран (и в RAM-лог) и останавливается.
+   `/cpus/cpu0`, `/arm-io` with nodes `uart2`, `vic`, `timer`, `sdhci2`, `fimd`, `i2c2`, `gpio`
+   (modelled on `RealView.devicetree` and Leo's `DeviceTree.leo.bin`; reconstruct its structure
+   from the code, do not put the binary in the repo).
+6. Test without a kernel: the booter prints the parsed segments and `boot_args` to the screen (and the RAM log) and stops.
 
-Критерий: лог booter'а на телефоне с корректными `boot_args`; затем первый символ из `locore`
-(запись в UTXH2 до MMU) — `docs/logs/m4-handoff.txt`.
+Criterion: a booter log from the phone with correct `boot_args`; then the first character from `locore`
+(a write to UTXH2 before the MMU): `docs/logs/m4-handoff.txt`.
 
-### M5. Ядро на телефоне: консоль, таймер, прерывания, память — [АГЕНТ]+[ЧЕЛОВЕК] для запусков
-1. Ранний `kprintf` → RAM-лог + чекпоинт-полосы на framebuffer до MMU, текстовая консоль после; UART2 — опционально.
-2. VIC + PWM-таймер: периодический тик, `kprintf` из IRQ.
-3. Инициализация VM: 384 МБ, `pmap`, `kalloc` — тест-аллокации.
-4. Загрузка до `bsd_init` → поиск root (ramdisk `rd=md0` с минимальным darwin-on-arm ramdisk).
+### M5. Kernel on the phone: console, timer, interrupts, memory: [AGENT]+[HUMAN] for runs
+1. Early `kprintf` → RAM log + checkpoint bars on the framebuffer before the MMU, text console after; UART2 optional.
+2. VIC + PWM timer: a periodic tick, `kprintf` from the IRQ.
+3. VM initialisation: 384 MB, `pmap`, `kalloc`: test allocations.
+4. Boot up to `bsd_init` → root lookup (ramdisk `rd=md0` with a minimal darwin-on-arm ramdisk).
 
-Критерий: на телефоне ядро доходит до `launchd` из минимального ramdisk (или до понятной паники
-после `bsd_init`) — `docs/logs/m5-phone-boot.txt`.
+Criterion: on the phone the kernel reaches `launchd` from the minimal ramdisk (or an understandable panic
+after `bsd_init`): `docs/logs/m5-phone-boot.txt`.
 
-### M6. Дисплей — [АГЕНТ]
-1. **Этап A (наследование).** Использовать framebuffer U-Boot: `Boot_Video` + `initialize_screen`
-   (как в Leo, без проверок MDP). Текстовая консоль ядра на экране.
-2. **Этап B (IOKit).** Сервис по образцу `IOS7LeoDisplay.cpp` (и `IOS7LabDisplay.cpp` как более
-   простого): IOMobileFramebuffer-совместимый интерфейс, `IOSurface`, swap/vsync по FIMD VIC2 #1.
-   Формат пикселя — тот, что даёт FIMD (ожидаемо XRGB8888 24 бит или RGB565; userland iOS 6 ждёт
-   BGRA8888 — проверить и при необходимости перенастроить WINCON0 BPPMODE).
-3. **Этап C (свой драйвер FIMD+панели)** — нужен для suspend/resume и независимости от U-Boot:
-   SPI-gpio последовательность s6e63m0 из `drivers/gpu/drm/panel/panel-samsung-s6e63m0.c` (mainline
-   Linux) и тайминги из mainline (`s6e63m0` 480×800, проверить pixel clock и porch'и там же).
-   Питание LDO7/LDO17 — через MAX8998 на i2c-gpio (поначалу оставить как включил U-Boot).
-4. Масштаб UI (решается в M9): **HD2 уже решил это для 480×800** — iOS рендерит 320×533 pt @1x
-   (`IOS7LeoRenderMode.h`: `LEO_RENDER_WIDTH=320, LEO_RENDER_HEIGHT=533`), ядро масштабирует ×1.5
-   (`leo_scanout_copy_row`: 320 BGRA → 480 RGB565). Экран HD2 тоже 480×800 — берём этот режим
-   по умолчанию. Запасной вариант — 320×480 pt ×1.5 = 480×720 + поля 40 px.
+### M6. Display: [AGENT]
+1. **Stage A (inheritance).** Use the U-Boot framebuffer: `Boot_Video` + `initialize_screen`
+   (as on Leo, without the MDP checks). The kernel text console on the screen.
+2. **Stage B (IOKit).** A service modelled on `IOS7LeoDisplay.cpp` (and the simpler
+   `IOS7LabDisplay.cpp`): an IOMobileFramebuffer-compatible interface, `IOSurface`, swap/vsync on FIMD VIC2 #1.
+   Pixel format: whatever FIMD provides (expected XRGB8888 24-bit or RGB565; the iOS 6 userland expects
+   BGRA8888: check and reconfigure WINCON0 BPPMODE if needed).
+3. **Stage C (our own FIMD + panel driver)**, needed for suspend/resume and independence from U-Boot:
+   the s6e63m0 SPI-gpio sequence from `drivers/gpu/drm/panel/panel-samsung-s6e63m0.c` (mainline
+   Linux) and the timings from mainline (`s6e63m0` 480×800; check the pixel clock and porches there too).
+   Power LDO7/LDO17 via the MAX8998 on i2c-gpio (initially leave it as U-Boot switched it on).
+4. UI scale (decided in M9): **the HD2 already solved this for 480×800**: iOS renders 320×533 pt @1x
+   (`IOS7LeoRenderMode.h`: `LEO_RENDER_WIDTH=320, LEO_RENDER_HEIGHT=533`), the kernel scales ×1.5
+   (`leo_scanout_copy_row`: 320 BGRA → 480 RGB565). The HD2 screen is also 480×800, so we take this mode
+   by default. Fallback: 320×480 pt ×1.5 = 480×720 + 40 px margins.
 
-Критерий: этап A — паника/лог ядра видны на экране; этап B — тестовый клиент рисует через
+Criterion: stage A: kernel panic/log visible on the screen; stage B: a test client draws through
 IOSurface/IOMobileFramebuffer.
 
-### M7. Накопитель microSD и первая загрузка userland на телефоне — [АГЕНТ]
-1. Драйвер SDHCI2 (`0xEB200000`, VIC1 #28): стандартный SDHCI 2.0 (Samsung-расширения: регистры
-   `CONTROL2/3/4`, выбор клока). Шаблон IOKit-обвязки — `IOS7LeoSDCC2.cpp` / `IOS7LabPL181.cpp`
-   (блочное устройство + `IOStorage`), логику контроллера — по mainline `drivers/mmc/host/sdhci-s3c.c`.
-2. Сначала PIO, потом ADMA2.
-3. Разметка карты: p1 vfat (U-Boot/booter, `extlinux`), p2 HFS+ rootfs 10B329 (готовится
-   `tools/make-sdcard.sh` на Linux: `mkfs.hfsplus`, копирование с сохранением прав/флагов).
-4. Загрузка с `rd=disk0s2` (имя уточнить), launchd, демоны — как в M3.
+### M7. microSD storage and the first userland boot on the phone: [AGENT]
+1. SDHCI2 driver (`0xEB200000`, VIC1 #28): standard SDHCI 2.0 (Samsung extensions: registers
+   `CONTROL2/3/4`, clock selection). IOKit glue template: `IOS7LeoSDCC2.cpp` / `IOS7LabPL181.cpp`
+   (block device + `IOStorage`), controller logic per mainline `drivers/mmc/host/sdhci-s3c.c`.
+2. PIO first, then ADMA2.
+3. Card layout: p1 vfat (U-Boot/booter, `extlinux`), p2 HFS+ rootfs 10B329 (prepared by
+   `tools/make-sdcard.sh` on Linux: `mkfs.hfsplus`, copying with permissions/flags preserved).
+4. Boot with `rd=disk0s2` (confirm the name), launchd, daemons as in M3.
 
-Критерий: на телефоне `launchd` iOS 6.1.3 стартует с microSD, лог (экран/RAM-лог) — `docs/logs/m7-userland.txt`.
+Criterion: on the phone iOS 6.1.3 `launchd` starts from microSD, log (screen/RAM log): `docs/logs/m7-userland.txt`.
 
-**Статус (2026-12-19): критерий выполнен.** `GalaxySSDHCI` (PIO, D-013), образ `tools/make-sdcard.sh`
-(D-014: p1 FAT32, p2 rootfs, p3 /var, `rd=disk0s2`); на телефоне launchd стартует с microSD, лог —
-`docs/logs/m7-userland.txt`. Не сделано: ADMA2, IRQ, проверка целостности записи; падает `syslogd`
-(только на телефоне) и `powerd` (как в QEMU). В JOURNAL/D-013/D-014 эта работа ошибочно названа «M6».
+**Status (2026-12-19): criterion met.** `GalaxySSDHCI` (PIO, D-013), image `tools/make-sdcard.sh`
+(D-014: p1 FAT32, p2 rootfs, p3 /var, `rd=disk0s2`); on the phone launchd starts from microSD, log:
+`docs/logs/m7-userland.txt`. Not done: ADMA2, IRQ, write integrity check; `syslogd` crashes
+(phone only) and `powerd` (as in QEMU). In JOURNAL/D-013/D-014 this work is mistakenly called "M6".
 
-### M8. Исследование GPU (параллельно M5–M7, решение до M9) — [АГЕНТ]
-1. Из своего IPSW (`local/`) достать kernelcache iPhone3,1 10B329 (расшифровка ключом из The Apple
-   Wiki, распаковка LZSS), выделить kext `AppleSGX`/`IMGSGX535` и userland
-   `/System/Library/Extensions/IMGSGX535GLDriver.bundle` (из rootfs).
-2. Разобрать (Ghidra/IDA): MMIO-регистры, ревизия ядра (`EUR_CR_CORE_REVISION`), загрузка
-   микроядра (ukernel), MMU GPU, требования к питанию/клокам, IOKit-интерфейс к userland.
-3. Сравнить с SGX540 (vendor-ядро Samsung Galaxy S, драйвер `pvrsrvkm`, DDK 1.5/1.6 —
-   найти исходники ядра GT-I9000 Samsung opensource, например линия CyanogenMod `android_kernel_samsung_aries`):
-   номер ревизии, адрес `0xF3000000`, клоки G3D, питание (MAX8998 LDO/BUCK).
-4. Учесть опыт nano-порта: Apple GLES 1.1 поверх своего `n31_mbx_hw.c` + `AppleMBXDevice.cpp`,
-   GLES 2.0 shim (`n31_gles2_mbx.c`) — подход «свой kext под Apple userland-драйвер».
-5. Варианты результата (оформить как D-007 **[РЕШЕНИЕ]**):
-   (а) «кормить» Apple `IMGSGX535GLDriver` своим kext-ом для SGX540 (если совпадает протокол
-   ukernel и ревизии близки); (б) софтверный `OpenGLES.framework` (Mesa softpipe/llvmpipe под
-   armv7 Mach-O — очень дорого, медленно); (в) отказ от SpringBoard → тестовый UI на 2D (G2D).
-   С оценкой трудоёмкости.
+### M8. GPU investigation (in parallel with M5–M7, decision before M9): [AGENT]
+1. From your own IPSW (`local/`) extract the iPhone3,1 10B329 kernelcache (decrypt with the key from The Apple
+   Wiki, LZSS decompression), isolate the `AppleSGX`/`IMGSGX535` kext and the userland
+   `/System/Library/Extensions/IMGSGX535GLDriver.bundle` (from the rootfs).
+2. Analyse (Ghidra/IDA): MMIO registers, core revision (`EUR_CR_CORE_REVISION`), microkernel (ukernel)
+   loading, the GPU MMU, power/clock requirements, the IOKit interface to the userland.
+3. Compare with the SGX540 (the Samsung Galaxy S vendor kernel, `pvrsrvkm` driver, DDK 1.5/1.6:
+   find the GT-I9000 Samsung opensource kernel sources, e.g. the CyanogenMod `android_kernel_samsung_aries` line):
+   revision number, address `0xF3000000`, G3D clocks, power (MAX8998 LDO/BUCK).
+4. Take the nano port's experience into account: Apple GLES 1.1 on top of its own `n31_mbx_hw.c` + `AppleMBXDevice.cpp`,
+   a GLES 2.0 shim (`n31_gles2_mbx.c`): the "our own kext under Apple's userland driver" approach.
+5. Possible outcomes (to be written up as D-007 **[DECISION]**):
+   (a) "feed" Apple's `IMGSGX535GLDriver` with our own SGX540 kext (if the ukernel protocol
+   matches and the revisions are close); (b) a software `OpenGLES.framework` (Mesa softpipe/llvmpipe as an
+   armv7 Mach-O: very expensive and slow); (c) give up SpringBoard → a test UI on 2D (G2D).
+   With effort estimates.
 
-Критерий: `docs/gpu-research.md` с фактами (адреса, ревизии, протокол), рекомендацией и решением.
+Criterion: `docs/gpu-research.md` with facts (addresses, revisions, protocol), a recommendation and a decision.
 
-### M9. Тач, UI и периферия — [АГЕНТ]
-1. Тач MXT224: I²C2 (`0xE1A00000`, VIC1 #19), адрес `0x4a`, IRQ GPJ0-5 (falling edge, через
-   GPIO-EINT → VIC), reset GPJ1-3. Протокол — mainline `drivers/input/touchscreen/atmel_mxt_ts.c`
-   (object table, T9 multitouch). IOKit HID — по образцу `IOS7LeoHIDTouch.cpp`
-   (+ `IOS7LeoTouchQueueProtocol.h`). Координаты 480×800 → точки iOS с учётом масштаба M6.4.
-2. Кнопки: Power, VolUp/Down, Home (gpio-keys в `s5pv210-galaxys.dts`), тачкеи Cypress.
-3. SpringBoard с выбранным путём GPU (M8).
-4. Питание/батарея: MAX8998 + MAX17040 → `IOPMPowerSource`. RTC. Акселерометр BMA023 →
-   `AppleM68Accelerometer`-подобный HID. Звук WM8994 — позже.
-5. USB OTG DWC2 → gadget + USBMux (опыт nano: `n31_usbmux.c`) — для `ssh`/логов по USB.
-6. Wi-Fi BCM4329, модем, камеры — вне текущих целей.
+### M9. Touch, UI and peripherals: [AGENT]
+1. MXT224 touch: I²C2 (`0xE1A00000`, VIC1 #19), address `0x4a`, IRQ GPJ0-5 (falling edge, through
+   GPIO-EINT → VIC), reset GPJ1-3. Protocol: mainline `drivers/input/touchscreen/atmel_mxt_ts.c`
+   (object table, T9 multitouch). IOKit HID modelled on `IOS7LeoHIDTouch.cpp`
+   (+ `IOS7LeoTouchQueueProtocol.h`). Coordinates 480×800 → iOS points, taking the M6.4 scale into account.
+2. Buttons: Power, VolUp/Down, Home (gpio-keys in `s5pv210-galaxys.dts`), Cypress touch keys.
+3. SpringBoard with the chosen GPU path (M8).
+4. Power/battery: MAX8998 + MAX17040 → `IOPMPowerSource`. RTC. BMA023 accelerometer →
+   an `AppleM68Accelerometer`-like HID. WM8994 audio later.
+5. USB OTG DWC2 → gadget + USBMux (nano experience: `n31_usbmux.c`) for `ssh`/logs over USB.
+6. Wi-Fi BCM4329, modem, cameras: outside the current goals.
 
-Критерий: SpringBoard (или выбранный UI) отображается и реагирует на тач.
+Criterion: SpringBoard (or the chosen UI) is shown and reacts to touch.
 
 ---
 
-## 3. Структура репозитория, которую нужно создать
+## 3. Repository layout to create
 
 ```
-AGENTS.md                правила для исполнителя
+AGENTS.md                rules for the executor
 docs/                    PLAN, DECISIONS, JOURNAL, hw/, logs/, userland/, gpu-research.md
-patches/xnu/             патчи к references/xnu-hd2 (git format-patch), применяются по порядку
-booter/                  galaxys-booter (форк GenericBooter) или submodule
-devicetree/              исходник DeviceTree Galaxy S
+patches/xnu/             patches to references/xnu-hd2 (git format-patch), applied in order
+booter/                  galaxys-booter (GenericBooter fork) or a submodule
+devicetree/              Galaxy S DeviceTree source
 tools/                   docker/, build-kernel.sh, build-uboot.sh, apply-patches.sh,
                          extract-rootfs.sh, make-labroot.sh, make-sdcard.sh, hello-uart/
-work/   (в .gitignore)   рабочие копии деревьев и сборки
-local/  (в .gitignore)   IPSW, ключи, rootfs, kernelcache, бэкапы — только у владельца
+work/   (in .gitignore)  working copies of the trees and builds
+local/  (in .gitignore)  IPSW, keys, rootfs, kernelcache, backups: owner only
 ```
 
-## 4. Риски
+## 4. Risks
 
-| Риск | Вероятность / влияние | Что делаем |
+| Risk | Likelihood / impact | What we do |
 | --- | --- | --- |
-| Не собирается toolchain/ядро (M1) | высокая / блокирующий | Docker trusty + darwin-sdk; запасные пути в M1; тайм-бокс 4 недели |
-| GPU: iOS 6 UI без GL не поднимается | высокая / критичный | M8 до UI; варианты (а)/(б)/(в) |
-| Кирпич / потеря EFS-IMEI | низкая при правилах / критичный | M0.5 бэкап; шить только KERNEL; SPL не трогать; OneNAND не писать |
-| Нет UART-джига (факт) | есть / сильно тормозит M4–M5 | экран-чекпоинты, лог в RAM → SD, ums/fastboot (D-007); джиг — опционально |
-| 512 МБ (доступно 464, ядру 384) | средняя / средний | урезание демонов; позже — bank0 как доп. память; LZ4-компрессия как в nano |
-| iOS 7-адаптеры ломают iOS 6 | средняя / средний | аудит M2.4, по умолчанию выключены |
-| Cortex-A8: нет SDIV/UDIV, VFPv3 | низкая / средний | iOS 6 armv7 под это рассчитан; свой код — `-mcpu=cortex-a8` |
-| MobileGestalt/демоны ждут железа iPhone | высокая / средний | DeviceTree N90AP, стабы IOKit-сервисов, урезание демонов |
-| Юридическое | — | Apple-файлы только в `local/`, не публикуются |
+| Toolchain/kernel does not build (M1) | high / blocking | Docker trusty + darwin-sdk; fallback paths in M1; 4-week time box |
+| GPU: the iOS 6 UI does not come up without GL | high / critical | M8 before the UI; options (a)/(b)/(c) |
+| Brick / loss of EFS-IMEI | low if the rules are followed / critical | M0.5 backup; flash only KERNEL; do not touch SPL; never write OneNAND |
+| No UART jig (a fact) | present / slows M4–M5 a lot | screen checkpoints, RAM log → SD, ums/fastboot (D-007); jig optional |
+| 512 MB (464 available, 384 for the kernel) | medium / medium | trim daemons; later bank0 as extra memory; LZ4 compression as in the nano port |
+| iOS 7 adapters break iOS 6 | medium / medium | M2.4 audit, off by default |
+| Cortex-A8: no SDIV/UDIV, VFPv3 | low / medium | iOS 6 armv7 is built for this; our own code with `-mcpu=cortex-a8` |
+| MobileGestalt/daemons wait for iPhone hardware | high / medium | N90AP DeviceTree, IOKit service stubs, trimmed daemons |
+| Legal | — | Apple files only in `local/`, never published |
 
-## 5. Ближайшие задачи (по порядку)
+## 5. Next tasks (in order)
 
-1. ~~M1~~, ~~M3 (критерий)~~, ~~M2 (сборка)~~ — выполнены. **2026-12-19: XNU запущен на телефоне** — U-Boot v4 → booter → ядро до
-   «Waiting on root device» (M5 по экрану, JOURNAL). С ramdisk darwin-on-arm (D-012) — **userland до `login:`** на телефоне. M0.5.4 (U-Boot) и M4 (booter) — собраны,
-   ждут запуска на телефоне по `docs/hw/uboot.md` (D-011). Далее: M0.5 — сверить U-Boot aries с
-   MTD-раскладкой CM7 до любой прошивки; M4 — booter; M3.5 — демоны (`powerd`/IOPM).
-2. M0.5.1, M0.5.2, M0.5.4: проверка телефона, бэкап, сборка U-Boot с меню отладки — передать владельцу.
-3. M2.4: аудит `QSD8250_LEO`-блоков (можно параллельно с M1, только чтение кода).
-4. M0.5.6–M0.5.8: снять состояние FIMD и проверить hello-fb (как только у владельца будет U-Boot).
-5. M2.1–M2.3: регистрация таргета, `pe_s5pv210_galaxys.c`, таймер.
+1. ~~M1~~, ~~M3 (criterion)~~, ~~M2 (build)~~: done. **2026-12-19: XNU ran on the phone**: U-Boot v4 → booter → kernel up to
+   "Waiting on root device" (M5 by the screen, JOURNAL). With the darwin-on-arm ramdisk (D-012): **userland up to `login:`** on the phone. M0.5.4 (U-Boot) and M4 (booter) are built and
+   wait to be run on the phone per `docs/hw/uboot.md` (D-011). Next: M0.5: check U-Boot aries against
+   the CM7 MTD layout before any flashing; M4: the booter; M3.5: daemons (`powerd`/IOPM).
+2. M0.5.1, M0.5.2, M0.5.4: phone check, backup, U-Boot build with the debug menu: hand over to the owner.
+3. M2.4: audit of the `QSD8250_LEO` blocks (can run in parallel with M1, code reading only).
+4. M0.5.6–M0.5.8: capture the FIMD state and check hello-fb (as soon as the owner has U-Boot).
+5. M2.1–M2.3: target registration, `pe_s5pv210_galaxys.c`, the timer.

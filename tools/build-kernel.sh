@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Сборка XNU в Docker-образе galaxys-darwin-toolchain. Запускать в WSL от root.
+# Build XNU in the galaxys-darwin-toolchain Docker image. Run in WSL as root.
 #   build-kernel.sh <tree> <kernel_config> <machine> [extra make args...]
-#   <tree>: hd2 — references/xnu-hd2 (весь репозиторий: xnu/, nokextd/, network-port/) + patches/xnu
-#           doa — darwin-on-arm/xnu (эталон для проверки toolchain)
-#   FRESH=1 — пересоздать рабочую копию.  Пример: build-kernel.sh hd2 debug armpba8
+#   <tree>: hd2 - references/xnu-hd2 (whole repository: xnu/, nokextd/, network-port/) + patches/xnu
+#           doa - darwin-on-arm/xnu (reference for checking the toolchain)
+#   FRESH=1 - recreate the working copy.  Example: build-kernel.sh hd2 debug armpba8
 set -euo pipefail
 TREE="${1:?tree}"; KCONF="${2:?config}"; MACH="${3:?machine}"; shift 3
 WORK="${GALAXYS_WORK:-/root/galaxys-work}"
@@ -13,22 +13,22 @@ case "$TREE" in
   doa) GITDIR="$WORK/src/darwin-on-arm__xnu"; KSUB="."; PATCHES="" ;;
   *) echo "unknown tree $TREE"; exit 2 ;;
 esac
-DST="$WORK/xnu-$TREE"          # корень рабочей копии
-KDIR="$DST/$KSUB"              # дерево ядра внутри неё
+DST="$WORK/xnu-$TREE"          # root of the working copy
+KDIR="$DST/$KSUB"              # kernel tree inside it
 
 if [ ! -d "$DST" ] || [ "${FRESH:-0}" = 1 ]; then
   rm -rf "$DST"; mkdir -p "$DST"
-  # git archive: содержимое как в репозитории (без CRLF от Windows-клона), в родную ФС WSL
+  # git archive: contents as in the repository (no CRLF from the Windows clone), into the native WSL FS
   git -c core.autocrlf=false -C "$GITDIR" archive --format=tar HEAD | tar -xf - -C "$DST"
   echo "source $(git -C "$GITDIR" rev-parse HEAD)" > "$DST/.galaxys-source"
   if [ "$TREE" = hd2 ]; then
-    # экспорт xnu-hd2 потерял биты исполнения (все файлы 100644) — берём их из эталона darwin-on-arm/xnu
+    # the xnu-hd2 export lost the exec bits (all files 100644): take them from the darwin-on-arm/xnu reference
     git -C "$WORK/src/darwin-on-arm__xnu" ls-files -s | awk '$1=="100755"{print $4}' \
       | grep -v -E '^osfmk/man/|\.(html|h|cpp)$' \
       | while read -r f; do if [ -f "$KDIR/$f" ]; then chmod +x "$KDIR/$f"; fi; done
   fi
   if [ "$TREE" = hd2 ] && ls "$REPO/patches/root"/*.patch >/dev/null 2>&1; then
-    for p in "$REPO/patches/root"/*.patch; do   # патчи к файлам вне xnu/ (nokextd/, network-port/)
+    for p in "$REPO/patches/root"/*.patch; do   # patches to files outside xnu/ (nokextd/, network-port/)
       echo "apply root/$(basename "$p")"
       patch -d "$DST" -p1 --forward --batch < "$p"
       echo "root/$(basename "$p")" >> "$DST/.galaxys-source"

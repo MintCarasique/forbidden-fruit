@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Запуск QEMU-лаборатории: realview-pb-a8, серийная консоль -> файл. Запускать в WSL.
+# Run the QEMU lab: realview-pb-a8, serial console -> file. Run in WSL.
 #   run-lab-qemu.sh [tree=hd2] [seconds=120] [boot-args...]
-#   STOP_RE=<regex> — остановить QEMU, как только строка появится в логе (по умолчанию паника/KDP);
-#     STOP_DELAY=<сек> — сколько ещё дать поработать после совпадения (по умолчанию 3).
-#     SECS остаётся потолком. Пример: STOP_RE="ReportCrash|panic\\("
-#   SD=<образ> — подключить SD-карту (PL181), напр. $WORK/apple/labroot/sd-ios6.img (M3)
-#   SDFMT=qcow2 — образ SD в qcow2 (одноразовый оверлей поверх чистого raw, см. JOURNAL 2026-12-20)
-#   MON=<unix-сокет> — монитор QEMU на сокете (снимок экрана: tools/lab-screendump.sh <сокет> <out.png>)
+#   STOP_RE=<regex> - stop QEMU as soon as the line appears in the log (default: panic/KDP);
+#     STOP_DELAY=<sec> - how long to keep running after the match (default 3).
+#     SECS stays the ceiling. Example: STOP_RE="ReportCrash|panic\\("
+#   SD=<image> - attach an SD card (PL181), e.g. $WORK/apple/labroot/sd-ios6.img (M3)
+#   SDFMT=qcow2 - SD image in qcow2 (a throwaway overlay over the clean raw image, see JOURNAL 2026-12-20)
+#   MON=<unix socket> - QEMU monitor on a socket (screenshot: tools/lab-screendump.sh <socket> <out.png>)
 set -u
 TREE="${1:-hd2}"; SECS="${2:-120}"; shift 2 2>/dev/null || true
 ARGS="${*:-rd=md0 debug=0x16e serial=3 -v symbolicate_panics=1}"

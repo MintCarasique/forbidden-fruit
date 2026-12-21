@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Docker-образ galaxys-ipsw-tools (xpwn). Запускать в WSL от root.
+# Docker image galaxys-ipsw-tools (xpwn). Run in WSL as root.
 set -euo pipefail
 WORK="${GALAXYS_WORK:-/root/galaxys-work}"; HERE="$(cd "$(dirname "$0")" && pwd)"
 CTX="$WORK/docker-ctx-ipsw"; rm -rf "$CTX"; mkdir -p "$CTX"

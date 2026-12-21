@@ -1,28 +1,29 @@
-# Правила для исполнителя (агента)
+# Rules for the executor (agent)
 
-Проект: исследовательский порт XNU + iOS 6.1.3 (iPhone 4) на Samsung Galaxy S GT-I9000.
-Что делать и в каком порядке — [docs/PLAN.md](docs/PLAN.md). Почему так — [docs/DECISIONS.md](docs/DECISIONS.md).
+Project: a research port of XNU + iOS 6.1.3 (iPhone 4) to the Samsung Galaxy S GT-I9000.
+What to do and in what order: [docs/PLAN.md](docs/PLAN.md). Why: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-## Перед началом сессии
-1. Прочитать `docs/PLAN.md` (раздел 0 — обязательно), последние записи `docs/JOURNAL.md`.
-2. Взять следующую незакрытую задачу из «Ближайших задач» или ту, что назвал владелец.
+## Before starting a session
+1. Read `docs/PLAN.md` (section 0 is mandatory) and the latest entries of `docs/JOURNAL.md`.
+2. Take the next open task from "Next tasks", or the one the owner named.
 
-## Жёсткие запреты
-- Не коммитить проприетарное Apple: IPSW, rootfs, kernelcache, dyld_shared_cache, DeviceTree/Image3
-  с устройств Apple, ключи расшифровки. Всё это живёт в `local/` (в `.gitignore`).
-- Не менять `references/` (это эталон). Правки к xnu — патчами в `patches/xnu/`, работа — в `work/`.
-- Ничего не шить и не стирать на устройстве самому. Команды для `heimdall`, `dd`, записи в OneNAND/
-  EFS — только как инструкция владельцу, с явным предупреждением. SPL/IBL/PBL/SBL не трогать вообще.
-- Не публиковать (push, PR, посты) без просьбы владельца.
+## Hard prohibitions
+- Do not commit proprietary Apple material: IPSW, rootfs, kernelcache, dyld_shared_cache, DeviceTree/Image3
+  from Apple devices, decryption keys. All of it lives in `local/` (in `.gitignore`).
+- Do not modify `references/` (the reference). Changes to xnu go as patches in `patches/xnu/`, work happens in `work/`.
+- Never flash or erase anything on the device yourself. Commands for `heimdall`, `dd`, writes to OneNAND/
+  EFS are only given to the owner as instructions, with an explicit warning. Never touch SPL/IBL/PBL/SBL.
+- Do not publish (push, PR, posts) unless the owner asks.
 
-## Как работать
-- Одна веха — минимальный наблюдаемый результат. Лог/скриншот/хеш кладём в `docs/logs/` или `docs/hw/logs/`.
-- Статическая проверка (собралось, `otool` показал Mach-O) — не доказательство запуска. Пишем честно:
-  «собрано», «запущено в QEMU», «запущено на телефоне».
-- После каждого рабочего шага — запись в `docs/JOURNAL.md`: дата, что сделано, чем проверено, что не
-  работает, следующий шаг.
-- Любое архитектурное решение или отклонение от плана — новая запись `D-NNN` в `docs/DECISIONS.md`.
-- Пункты **[РЕШЕНИЕ]** и **[ЧЕЛОВЕК]** в плане — остановиться и спросить владельца.
-- Хост владельца — Windows 11. Сборочные скрипты — для Docker (Linux-контейнер), запускаемые из
-  PowerShell или WSL. Версии всех внешних репозиториев фиксировать коммитом.
-- Коммиты — маленькие, по одной задаче, сообщения на русском или английском, без лишних авторских строк.
+## How to work
+- One milestone = the smallest observable result. Put the log/screenshot/hash in `docs/logs/` or `docs/hw/logs/`.
+- A static check (it built, `otool` shows a Mach-O) is not proof that it runs. Be honest:
+  "built", "ran in QEMU", "ran on the phone".
+- After every working step, add an entry to `docs/JOURNAL.md`: date, what was done, how it was checked, what
+  does not work, next step.
+- Every architectural decision or deviation from the plan gets a new `D-NNN` entry in `docs/DECISIONS.md`.
+- **[DECISION]** and **[HUMAN]** items in the plan: stop and ask the owner.
+- The owner's host is Windows 11. Build scripts target Docker (a Linux container), run from
+  PowerShell or WSL. Pin every external repository to a commit.
+- Everything in git is written in English: docs, journal, decisions, code comments, commit messages.
+- Commits are small, one task each, with no extra authorship lines.

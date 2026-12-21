@@ -1,5 +1,5 @@
-# Сборочное окружение Darwin-on-ARM (XNU armv7) — Ubuntu 14.04 + clang-3.4 + darwin-sdk.
-# Контекст сборки — каталог с клоном darwin-on-arm/darwin-sdk (см. tools/build-toolchain-image.sh).
+# Darwin-on-ARM build environment (XNU armv7): Ubuntu 14.04 + clang-3.4 + darwin-sdk.
+# Build context: a directory with a clone of darwin-on-arm/darwin-sdk (see tools/build-toolchain-image.sh).
 FROM ubuntu:14.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -9,14 +9,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       unifdef xz-utils bzip2 cpio file hfsprogs gcc-arm-none-eabi libnewlib-arm-none-eabi \
       libncurses5-dev zlib1g-dev libbz2-dev libpng-dev wget \
  && rm -rf /var/lib/apt/lists/*
-# clang-3.4 в trusty сам ставит /usr/bin/clang — симлинки не нужны.
+# clang-3.4 in trusty installs /usr/bin/clang itself: no symlinks needed.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY darwin-sdk /build/darwin-sdk
-# cctools несёт ltmain.sh от libtool 2.4.6, в trusty 2.4.2 — перегенерировать autotools-файлы.
+# cctools ships ltmain.sh from libtool 2.4.6, trusty has 2.4.2: regenerate the autotools files.
 RUN cd /build/darwin-sdk/cctools && rm -f ltmain.sh aclocal.m4 m4/libtool.m4 m4/lt*.m4 \
  && libtoolize --force --copy --install && autoreconf -fi > /build/autoreconf.log 2>&1 || (tail -40 /build/autoreconf.log; exit 1)
 RUN cd /build/darwin-sdk && make install DESTDIR=/ > /build/darwin-sdk-install.log 2>&1 || (tail -80 /build/darwin-sdk-install.log; exit 1)
-# cctools as (prefix=/usr) ищет бэкенды в /usr/libexec/as/<arch>/as
+# cctools as (prefix=/usr) looks for backends in /usr/libexec/as/<arch>/as
 RUN mkdir -p /usr/libexec && ln -s /opt/Developer/Toolchains/DarwinARM.toolchain/usr/libexec/as /usr/libexec/as
 ENV DEVELOPER_DIR=/opt/Developer
 ENV PATH=/opt/Developer/Toolchains/DarwinARM.toolchain/usr/bin:/opt/Developer/usr/bin:$PATH

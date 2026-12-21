@@ -1,68 +1,68 @@
-# Сборка: окружение, ядро, QEMU-лаборатория
+# Build: environment, kernel, QEMU lab
 
-Проверено 2026-12-19 на Windows 11 + WSL2 Ubuntu 24.04 (root, Docker в WSL).
-Все скрипты запускаются **из WSL** от root; рабочие копии и сборки — в `/root/galaxys-work`
-(родная ФС WSL: регистрозависимость и скорость; на `/mnt/d` XNU собирать не надо).
+Checked 2026-12-19 on Windows 11 + WSL2 Ubuntu 24.04 (root, Docker inside WSL).
+All scripts run **from WSL** as root; working copies and builds live in `/root/galaxys-work`
+(the native WSL FS: case sensitivity and speed; do not build XNU on `/mnt/d`).
 
-Из PowerShell/Git Bash вызывать так (иначе Git Bash исказит пути):
+From PowerShell/Git Bash call them like this (otherwise Git Bash mangles the paths):
 
 ```powershell
 wsl -d Ubuntu-24.04 -- bash tools/fetch-sources.sh
 ```
 
-## 1. Внешние исходники
-`tools/fetch-sources.sh` — клонирует darwin-on-arm (darwin-sdk, xnu, GenericBooter, DeviceTrees,
+## 1. External sources
+`tools/fetch-sources.sh` clones darwin-on-arm (darwin-sdk, xnu, GenericBooter, DeviceTrees,
 dtc-AppleDeviceTree, ramdisk, image3maker), HTC-Leo GenericBooter, u-boot-aries, xpwn, cctools-port
-в `/root/galaxys-work/src`. Версии — `tools/docker/versions.txt`.
+into `/root/galaxys-work/src`. Versions: `tools/docker/versions.txt`.
 
-## 2. Toolchain (Docker-образ `galaxys-darwin-toolchain`)
-`tools/build-toolchain-image.sh` — `tools/docker/Dockerfile`: Ubuntu 14.04, clang-3.4,
+## 2. Toolchain (Docker image `galaxys-darwin-toolchain`)
+`tools/build-toolchain-image.sh` builds `tools/docker/Dockerfile`: Ubuntu 14.04, clang-3.4,
 darwin-sdk (cctools 895/ld64, mig, xcrun, image3maker), arm-none-eabi-gcc 4.8.
-Особенности, уже учтённые в Dockerfile:
-- clang-3.4 в trusty сам ставит `/usr/bin/clang` (симлинки ломают его);
-- cctools несёт ltmain.sh от libtool 2.4.6 → перегенерация autotools;
-- cctools `as` ищет бэкенды в `/usr/libexec/as/<arch>/as` → симлинк;
-- нужен `DEVELOPER_DIR=/opt/Developer`; SDK называется `DarwinARM` (не `iphoneos`).
-- `cc`/`as` в PATH образа — **Darwin-кросс**; хостовые утилиты собирать с `CC=gcc` и PATH без toolchain.
+Quirks already handled in the Dockerfile:
+- clang-3.4 in trusty installs `/usr/bin/clang` itself (symlinks break it);
+- cctools ships ltmain.sh from libtool 2.4.6 → autotools are regenerated;
+- cctools `as` looks for backends in `/usr/libexec/as/<arch>/as` → symlink;
+- `DEVELOPER_DIR=/opt/Developer` is required; the SDK is called `DarwinARM` (not `iphoneos`).
+- `cc`/`as` in the image PATH are the **Darwin cross tools**; build host tools with `CC=gcc` and a PATH without the toolchain.
 
-## 3. Ядро
-`tools/build-kernel.sh <hd2|doa> <debug|development|release> <machine>`; `FRESH=1` — пересоздать копию.
-- `hd2` — `references/xnu-hd2` целиком через `git archive` (без CRLF Windows-клона) + биты исполнения
-  из эталона darwin-on-arm/xnu + `patches/root/*.patch` (вне `xnu/`) + `patches/xnu/*.patch`.
-- Результат: `/root/galaxys-work/xnu-hd2/xnu/BUILD/obj/DEBUG_ARM_<MACHINE>/mach_kernel`, лог в
+## 3. Kernel
+`tools/build-kernel.sh <hd2|doa> <debug|development|release> <machine>`; `FRESH=1` recreates the copy.
+- `hd2`: all of `references/xnu-hd2` via `git archive` (no CRLF from the Windows clone) + exec bits
+  from the darwin-on-arm/xnu reference + `patches/root/*.patch` (outside `xnu/`) + `patches/xnu/*.patch`.
+- Output: `/root/galaxys-work/xnu-hd2/xnu/BUILD/obj/DEBUG_ARM_<MACHINE>/mach_kernel`, log in
   `/root/galaxys-work/logs/`.
 
-Собираются (2026-12-19): `doa armpba8`, `hd2 armpba8`, `hd2 qsd8250_leo` (с заглушками диагностики).
-`s5l8930x` из дерева hd2 не собирается (nokextd-барьер, не нужен — свой таргет делаем в M2).
+Builds (2026-12-19): `doa armpba8`, `hd2 armpba8`, `hd2 qsd8250_leo` (with diagnostic stubs).
+`s5l8930x` from the hd2 tree does not build (nokextd barrier; not needed, our own target is done in M2).
 
-## 4. QEMU-лаборатория
-`tools/build-lab-booter.sh hd2` — RealView DeviceTree (dtc-AppleDeviceTree), Image3 `krnl/dtre/rdsk`
-(ramdisk darwin-on-arm), GenericBooter (RealView) → `lab-hd2/GenericBooter/uImage`.
-`tools/run-lab-qemu.sh hd2 120 [boot-args]` — `qemu-system-arm -machine realview-pb-a8 -m 512`,
-серийная консоль в `/root/galaxys-work/logs/qemu-hd2-last.log`.
+## 4. QEMU lab
+`tools/build-lab-booter.sh hd2`: RealView DeviceTree (dtc-AppleDeviceTree), Image3 `krnl/dtre/rdsk`
+(darwin-on-arm ramdisk), GenericBooter (RealView) → `lab-hd2/GenericBooter/uImage`.
+`tools/run-lab-qemu.sh hd2 120 [boot-args]`: `qemu-system-arm -machine realview-pb-a8 -m 512`,
+serial console to `/root/galaxys-work/logs/qemu-hd2-last.log`.
 
-## Патчи к xnu-hd2 (зачем)
-| Патч | Что чинит |
+## Patches to xnu-hd2 (why)
+| Patch | What it fixes |
 | --- | --- |
-| `root/0001-nokextd-allow-lab-and-galaxys` | режим no-kextd разрешён для ARMPBA8 и S5PV210_GALAXYS, не только LEO |
-| `0001-iokit-storage-makefile` | в экспорте нет Makefile для `iokit/IOKit/storage` |
-| `0002-libkern-hd2-notice-as-comment` | строка-уведомление `# HTC HD2 ...` ломает C/yacc |
-| `0003-hd2-fix-cross-directory-includes` | 5 include по голому имени из чужих каталогов |
-| `0004-hd2-complete-leo-source-lists` | HD2-файлы не в `files.arm`; своя `leo_scanout_row.c`; no-op заглушки 5 неопубликованных диагностик |
-| `0005-decmpfs-builtin-zlib-types-3-4` | HFS+-сжатие zlib (типы 3/4) в ядре: без него не читается даже `/sbin/launchd` |
-| `0006-pmap-ios6-commpage-alias` | commpage read-only по `0xffff1000` для dyld/Libc iOS 6 |
-| `0007-trap-print-dyld-halt-message` | лаборатория: сообщение dyld (`r0`), стек пользовательского потока по `r7`, дамп prefetch abort ядра перед KDP |
-| `0008-shared-region-lab-trace` | лаборатория: результаты map/slide общего кэша |
-| `0009-galaxys-ios6-address-layout` | boot-arg `galaxys_ios6=1`: раскладка адресов iOS 6 при ABI `ios7lab_vmabi=1` |
-| `0010-arm-resume-after-kernel-bkpt` | после `bkpt` в ядре (снимок стеков `stack_snapshot`) продолжать со следующей инструкции — иначе система зависает в ожидании отладчика; возврат из prefetch abort ядра через `return_to_kernel` |
-| `0011-pmap-saturate-wired-count` | обход: `wired_count` в pmap ограничивается нулём вместо assert (D-009) |
-| `0012-galaxys-register-s5pv210-target` | machine config `S5PV210_GALAXYS`, наследование ARMPBA8-ABI, исключение RealView (D-010) |
-| `0013-galaxys-s5pv210-platform-expert` | платформа Galaxy S: UART2, VIC0–3, PWM-таймеры, экран U-Boot (исходники `work/galaxys/`) |
-| `0014-galaxys-cp15-isb-barriers` | `isb` после CSSELR/CPACR для реального Cortex-A8 |
+| `root/0001-nokextd-allow-lab-and-galaxys` | no-kextd mode allowed for ARMPBA8 and S5PV210_GALAXYS, not only LEO |
+| `0001-iokit-storage-makefile` | the export has no Makefile for `iokit/IOKit/storage` |
+| `0002-libkern-hd2-notice-as-comment` | the `# HTC HD2 ...` notice line breaks C/yacc |
+| `0003-hd2-fix-cross-directory-includes` | 5 includes by bare name from other directories |
+| `0004-hd2-complete-leo-source-lists` | HD2 files missing from `files.arm`; our own `leo_scanout_row.c`; no-op stubs for 5 unpublished diagnostics |
+| `0005-decmpfs-builtin-zlib-types-3-4` | HFS+ zlib compression (types 3/4) in the kernel: without it not even `/sbin/launchd` can be read |
+| `0006-pmap-ios6-commpage-alias` | read-only commpage at `0xffff1000` for iOS 6 dyld/Libc |
+| `0007-trap-print-dyld-halt-message` | lab: dyld message (`r0`), user thread stack via `r7`, kernel prefetch abort dump before KDP |
+| `0008-shared-region-lab-trace` | lab: shared cache map/slide results |
+| `0009-galaxys-ios6-address-layout` | boot-arg `galaxys_ios6=1`: iOS 6 address layout under the `ios7lab_vmabi=1` ABI |
+| `0010-arm-resume-after-kernel-bkpt` | after a `bkpt` in the kernel (`stack_snapshot`) continue with the next instruction, otherwise the system hangs waiting for a debugger; return from a kernel prefetch abort via `return_to_kernel` |
+| `0011-pmap-saturate-wired-count` | workaround: pmap `wired_count` is clamped at zero instead of asserting (D-009) |
+| `0012-galaxys-register-s5pv210-target` | machine config `S5PV210_GALAXYS`, inherits the ARMPBA8 ABI, excludes RealView (D-010) |
+| `0013-galaxys-s5pv210-platform-expert` | Galaxy S platform: UART2, VIC0–3, PWM timers, U-Boot screen (sources in `work/galaxys/`) |
+| `0014-galaxys-cp15-isb-barriers` | `isb` after CSSELR/CPACR for a real Cortex-A8 |
 
-## 5. iOS 6.1.3 в QEMU (M3)
-Нужен IPSW владельца в `local/ipsw/` и ключи в `local/keys/` (The Apple Wiki, кодовое имя
-BrightonMaps). Всё Apple-содержимое остаётся в `/root/galaxys-work/apple` (WSL, вне git).
+## 5. iOS 6.1.3 in QEMU (M3)
+Needs the owner's IPSW in `local/ipsw/` and keys in `local/keys/` (The Apple Wiki, codename
+BrightonMaps). All Apple content stays in `/root/galaxys-work/apple` (WSL, outside git).
 ```powershell
 wsl -d Ubuntu-24.04 -- bash tools/build-ipsw-image.sh
 wsl -d Ubuntu-24.04 -- bash tools/extract-rootfs.sh
@@ -70,38 +70,38 @@ wsl -d Ubuntu-24.04 -- bash tools/make-labroot.sh
 wsl -d Ubuntu-24.04 -- bash tools/build-kernel.sh hd2 debug armpba8
 wsl -d Ubuntu-24.04 -- bash tools/build-lab-booter.sh hd2
 ```
-Запуск (из WSL; SD-образ копировать перед каждым прогоном — система пишет в `/private/var`):
+Run (from WSL; copy the SD image before every run, the system writes to `/private/var`):
 ```
 cp /root/galaxys-work/apple/labroot/sd-ios6.img /root/galaxys-work/apple/labroot/sd-run.img
 SD=/root/galaxys-work/apple/labroot/sd-run.img bash tools/run-lab-qemu.sh hd2 300 \
   "rd=disk0s1 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 debug=0x8 serial=3 -v"
 ```
-- `tools/img3_lzss.py` — распаковка kernelcache (xpwn ломается на хвосте LZSS);
-- `tools/hfs_tree_tar.py` + `hdutil untar` — перенос `/private/var` с владельцами (xpwn `extractall`
-  падает на сжатых файлах и теряет uid/gid); `tools/docker/xpwn-readlink.patch` — `hfsplus readlink`.
+- `tools/img3_lzss.py`: kernelcache decompression (xpwn breaks on the LZSS tail);
+- `tools/hfs_tree_tar.py` + `hdutil untar`: moves `/private/var` with owners (xpwn `extractall`
+  fails on compressed files and loses uid/gid); `tools/docker/xpwn-readlink.patch` adds `hfsplus readlink`.
 
-### Автоостановка QEMU
-`tools/run-lab-qemu.sh` останавливает QEMU, когда в логе появляется `STOP_RE` (по умолчанию
-паника / ожидание отладчика / recursive abort), через `STOP_DELAY` секунд (по умолчанию 3).
-`SECS` — верхний предел. Пример: дать системе 4 минуты после первого снимка стеков —
+### QEMU auto-stop
+`tools/run-lab-qemu.sh` stops QEMU when `STOP_RE` appears in the log (default:
+panic / waiting for the debugger / recursive abort), `STOP_DELAY` seconds later (default 3).
+`SECS` is the upper limit. Example: give the system 4 minutes after the first stack snapshot:
 `STOP_RE='bkpt handled by KDP|panic\(' STOP_DELAY=240 SECS=1200`.
 
-## Ядро для Galaxy S (M2)
+## Kernel for the Galaxy S (M2)
 ```
 wsl -d Ubuntu-24.04 -- bash tools/build-kernel.sh hd2 debug s5pv210_galaxys
 ```
 → `/root/galaxys-work/xnu-hd2/xnu/BUILD/obj/DEBUG_ARM_S5PV210_GALAXYS/mach_kernel`.
-Исходники платформы правятся в `work/galaxys/`, патч 0013 пересобирается генератором
-(`mkpatch` с новыми файлами).
+Platform sources are edited in `work/galaxys/`; patch 0013 is regenerated by a generator
+(`mkpatch` with new files).
 
-## U-Boot и booter для телефона (M0.5, M4)
+## U-Boot and the booter for the phone (M0.5, M4)
 
 ```powershell
 wsl -d Ubuntu-24.04 -- bash tools/build-uboot.sh
 wsl -d Ubuntu-24.04 -- bash tools/build-booter.sh
 ```
-- `build-uboot.sh` — безопасный U-Boot aries (D-011) → `/root/galaxys-work/uboot/u-boot.bin`.
-- `build-booter.sh` — после `build-kernel.sh hd2 debug s5pv210_galaxys`; GenericBooter + `booter/` →
-  `/root/galaxys-work/booter-galaxys/out/{booter.bin,booter-dry.bin}`. Переменные: `RAMDISK=<файл>`,
-  `BOOTARGS="..."` (по умолчанию `-v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb`).
-  Образ должен быть ≤ 32 МиБ (проверяется). Прошивка и запуск — `docs/hw/uboot.md`.
+- `build-uboot.sh`: the safe U-Boot aries (D-011) → `/root/galaxys-work/uboot/u-boot.bin`.
+- `build-booter.sh`: after `build-kernel.sh hd2 debug s5pv210_galaxys`; GenericBooter + `booter/` →
+  `/root/galaxys-work/booter-galaxys/out/{booter.bin,booter-dry.bin}`. Variables: `RAMDISK=<file>`,
+  `BOOTARGS="..."` (default `-v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb`).
+  The image must be ≤ 32 MiB (checked). Flashing and running: `docs/hw/uboot.md`.

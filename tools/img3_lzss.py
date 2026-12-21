@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Достать DATA из (уже расшифрованного xpwntool -decrypt) img3 и распаковать complzss.
+"""Extract DATA from an img3 (already decrypted with xpwntool -decrypt) and decompress complzss.
    img3_lzss.py in.img3 out.bin"""
 import struct, sys
 
@@ -38,7 +38,7 @@ assert d[:8] == b'complzss', d[:16]
 adler, ulen, clen = struct.unpack_from('>III', d, 8)
 raw = lzss(d[0x180:0x180 + clen], ulen)
 import zlib
-if len(raw) < ulen:   # бывает: поток кончается раньше заявленного размера — хвост добиваем нулями
+if len(raw) < ulen:   # happens: the stream ends before the declared size; pad the tail with zeros
     print(f'note: stream short by {ulen - len(raw)} bytes, zero-padding')
     raw = raw + bytes(ulen - len(raw))
 ok = zlib.adler32(raw) & 0xffffffff

@@ -1,16 +1,16 @@
-# Userland iOS 6.1.3 в QEMU: демоны (M3)
+# iOS 6.1.3 userland in QEMU: daemons (M3)
 
-Источник: `docs/logs/m3-qemu-ios6.txt` (2026-12-19), ядро xnu-hd2 ARMPBA8 + патчи 0001–0009,
-boot-args `rd=disk0s1 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 -v`, rootfs 10B329 без правок.
+Source: `docs/logs/m3-qemu-ios6.txt` (2026-12-19), xnu-hd2 ARMPBA8 kernel + patches 0001–0009,
+boot-args `rd=disk0s1 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 -v`, unmodified 10B329 rootfs.
 
-«exec OK» значит: ядро выполнило `posix_spawn`/exec (dyld + общий кэш отработали). Дальнейшая
-судьба процесса (работает / упал / ждёт железо) в этом прогоне ещё не разбиралась — см. «Дальше».
+"exec OK" means the kernel completed `posix_spawn`/exec (dyld + the shared cache worked). What happened to the
+process afterwards (running / crashed / waiting for hardware) was not analysed in this run; see "Next".
 
-| Процесс | Запуск | Примечание |
+| Process | Launch | Note |
 | --- | --- | --- |
-| `/sbin/launchd` | **работает** | `*** launchd[1] has started up ***`, verbose → /dev/console |
-| `/sbin/fsck_hfs` (×2) | работает | disk0s1, disk0s2: QUICKCHECK, FILESYSTEM CLEAN |
-| `/sbin/mount` | работает | `/` ro, journaled; `/private/var` rw |
+| `/sbin/launchd` | **running** | `*** launchd[1] has started up ***`, verbose → /dev/console |
+| `/sbin/fsck_hfs` (×2) | running | disk0s1, disk0s2: QUICKCHECK, FILESYSTEM CLEAN |
+| `/sbin/mount` | running | `/` ro, journaled; `/private/var` rw |
 | `/Applications/kbd.app/kbd` | exec OK |  |
 | `/System/Library/CoreServices/AppleIDAuthAgent` | exec OK |  |
 | `/System/Library/CoreServices/DumpPanic` | exec OK |  |
@@ -29,14 +29,14 @@ boot-args `rd=disk0s1 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 -v`, rootf
 | `/System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Versions/A/Resources/softwareupdated` | exec OK |  |
 | `/System/Library/PrivateFrameworks/WirelessDiagnostics.framework/Support/awdd` | exec OK |  |
 | `/bin/launchctl` | exec OK |  |
-| `/sbin/mount_nfs` | ошибка exec 2 | ENOENT — нет в rootfs, ожидаемо |
+| `/sbin/mount_nfs` | exec error 2 | ENOENT: not in the rootfs, expected |
 | `/usr/libexec/CrashHousekeeping` | exec OK |  |
 | `/usr/libexec/UserEventAgent` | exec OK |  |
 | `/usr/libexec/accessory_device_arbitrator` | exec OK |  |
 | `/usr/libexec/atc` | exec OK |  |
 | `/usr/libexec/atwakeup` | exec OK |  |
 | `/usr/libexec/audio_device_arbitrator` | exec OK |  |
-| `/usr/libexec/backboardd` | exec OK | последний в логе; дальше — GPU/дисплей (M8) |
+| `/usr/libexec/backboardd` | exec OK | last in the log; next comes GPU/display (M8) |
 | `/usr/libexec/configd` | exec OK |  |
 | `/usr/libexec/deleted` | exec OK |  |
 | `/usr/libexec/fseventsd` | exec OK |  |
@@ -56,38 +56,38 @@ boot-args `rd=disk0s1 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 -v`, rootf
 | `/usr/sbin/BTServer` | exec OK |  |
 | `/usr/sbin/mDNSResponder` | exec OK |  |
 | `/usr/sbin/mediaserverd` | exec OK |  |
-| `/usr/sbin/syslogd` | exec OK | стартовал, открывает /dev/dtracehelper → ENOENT (норма) |
+| `/usr/sbin/syslogd` | exec OK | started, opens /dev/dtracehelper → ENOENT (normal) |
 | `/usr/sbin/wifid` | exec OK |  |
 
-## Длинный прогон (600 с) — `docs/logs/m3-qemu-ios6-long.txt`
-- 61 запуск: дополнительно `notifyd`, `securityd`, `daily`, `mstreamd`, `profiled` и
+## Long run (600 s): `docs/logs/m3-qemu-ios6-long.txt`
+- 61 launches: additionally `notifyd`, `securityd`, `daily`, `mstreamd`, `profiled` and
   **`/System/Library/CoreServices/SpringBoard.app/SpringBoard` (exec OK)**.
-- `powerd`: EXC_BAD_INSTRUCTION в общем кэше (pc `0x33f855d4`) → launchd перезапускает его.
-  Подозрение: инструкция/копроцессор, не поддержанный лабораторным ядром — разобрать.
-- `mediaserverd`: «Data/Stack execution not permitted … read-write» (JIT/исполнение из данных).
-- `mDNSResponder`, `imagent` перезапускаются (падают — причина не разобрана).
-- Около 8-й минуты — **паника ядра**; текст паники в серийный лог не попал (только «Waiting for
-  remote debugger»). Следующий шаг — убрать `debug=0x16e`-ожидание и вывести строку паники.
+- `powerd`: EXC_BAD_INSTRUCTION in the shared cache (pc `0x33f855d4`) → launchd restarts it.
+  Suspicion: an instruction/coprocessor not supported by the lab kernel; to be analysed.
+- `mediaserverd`: "Data/Stack execution not permitted … read-write" (JIT/execution from data).
+- `mDNSResponder`, `imagent` restart (they crash; cause not analysed).
+- Around minute 8: a **kernel panic**; the panic text did not reach the serial log (only "Waiting for
+  remote debugger"). Next step: remove the `debug=0x16e` wait and print the panic string.
 
-## Разбор (D-009) и стабильный прогон — `docs/logs/m3-qemu-ios6-stable.txt`
-- **Паника на 8–13-й минуте** — не авария, а зависание: `ReportCrash` вызывает
-  `stack_snapshot` → `bkpt` → KDP; после снимка возврат шёл на тот же `bkpt`, второй вход ждал
-  отладчика. Исправлено патчем 0010 (по пути найдены и исправлены неверный `__abort_count`
-  и порча SVC `sp` при возврате из prefetch abort ядра — проявлялась как срабатывание
-  stack protector в `stack_snapshot2`).
-- После этого — assert `pmap->pm_stats.wired_count >= 1` в `launchd` (ошибка учёта wired
-  в pmap xnu-hd2) → патч 0011 (ограничение нулём).
-- Итог: ~17 минут без паники, 82 запуска процессов, снимок стеков проходит.
-- **`powerd`** — не ошибка эмуляции: `udf` (`__builtin_trap`) в `_CFBasicHashAddValue+0x28`,
-  стек `CFDictionaryAddValue ← _addDefaultEnergySettings ← IOPMCopyPowerProfiles ←
-  _copyActivePMPreferences` (IOKitUser). CF останавливает процесс при добавлении в
-  неизменяемый словарь или словарь с испорченным типом — вероятно, ответ IOPM/IORegistry
-  отличается от iPhone (нет PMU/драйвера питания). Падает в цикле, систему не роняет.
-  Следующий шаг — посмотреть, какие свойства IOPMrootDomain/батареи читает `IOPMCopyPowerProfiles`.
-- `mediaserverd`, `mDNSResponder`, `imagent` — по-прежнему перезапускаются, не разобраны.
+## Analysis (D-009) and a stable run: `docs/logs/m3-qemu-ios6-stable.txt`
+- **The panic at minutes 8–13** is not a crash but a hang: `ReportCrash` calls
+  `stack_snapshot` → `bkpt` → KDP; after the snapshot the return went to the same `bkpt`, and the second entry waited for
+  the debugger. Fixed by patch 0010 (along the way a wrong `__abort_count`
+  and a corrupted SVC `sp` on return from a kernel prefetch abort were found and fixed; the latter showed up as the
+  stack protector firing in `stack_snapshot2`).
+- After that: assert `pmap->pm_stats.wired_count >= 1` in `launchd` (a wired accounting bug
+  in the xnu-hd2 pmap) → patch 0011 (clamp at zero).
+- Result: ~17 minutes without a panic, 82 process launches, the stack snapshot works.
+- **`powerd`** is not an emulation bug: `udf` (`__builtin_trap`) in `_CFBasicHashAddValue+0x28`,
+  stack `CFDictionaryAddValue ← _addDefaultEnergySettings ← IOPMCopyPowerProfiles ←
+  _copyActivePMPreferences` (IOKitUser). CF stops the process when adding to an
+  immutable dictionary or a dictionary with a corrupted type; most likely the IOPM/IORegistry answer
+  differs from an iPhone (no PMU/power driver). It crashes in a loop but does not bring the system down.
+  Next step: see which IOPMrootDomain/battery properties `IOPMCopyPowerProfiles` reads.
+- `mediaserverd`, `mDNSResponder`, `imagent` still restart, not analysed.
 
-## Дальше
-- Тестовая служба, вызывающая `stack_snapshot` сразу после загрузки (проверка 0010 за ~2 минуты).
-- Длинный прогон: что делает `backboardd` (ожидаемо ждёт IOMobileFramebuffer/IOSurface/GPU).
-- Отключать по одному демоны, ждущие отсутствующее железо (baseband/CommCenter, BT, Wi-Fi) —
-  через `launchctl unload`/правку `/System/Library/LaunchDaemons` в lab-копии rootfs, с записью здесь.
+## Next
+- A test service that calls `stack_snapshot` right after boot (checks 0010 in ~2 minutes).
+- Long run: what `backboardd` does (expected to wait for IOMobileFramebuffer/IOSurface/GPU).
+- Disable one by one the daemons waiting for missing hardware (baseband/CommCenter, BT, Wi-Fi):
+  via `launchctl unload`/editing `/System/Library/LaunchDaemons` in the lab copy of the rootfs, recording it here.

@@ -1,11 +1,11 @@
-# Скрипты и патчи исполняются в WSL/Linux — всегда LF (у владельца core.autocrlf=true)
+# Scripts and patches run in WSL/Linux: always LF (the owner has core.autocrlf=true)
 *.sh text eol=lf
 *.py text eol=lf
 *.patch text eol=lf
 Dockerfile text eol=lf
 *.md text eol=lf
 docs/logs/** -text
-# Эти патчи правят CRLF-файл xnu (AppleARMPE.cpp): тела хунков с CRLF, хранить байт в байт
+# These patches edit a CRLF xnu file (AppleARMPE.cpp): hunk bodies have CRLF, keep them byte for byte
 patches/xnu/0012-galaxys-register-s5pv210-target.patch -text
 patches/xnu/0025-galaxys-amfi-entitlements.patch -text
 patches/xnu/0028-galaxys-calendar-floor.patch -text

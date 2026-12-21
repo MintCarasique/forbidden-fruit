@@ -1,112 +1,112 @@
-# U-Boot aries и booter на телефоне — инструкция владельцу (M0.5.5, M4)
+# U-Boot aries and the booter on the phone: instructions for the owner (M0.5.5, M4)
 
-Статус: **собрано, на телефоне не запускалось.** QEMU для S5PV210 нет — первая проверка будет
-на телефоне. Решения — D-011.
+Status at the time of writing: **built, not yet run on the phone.** There is no QEMU for the S5PV210, so the first check happens
+on the phone. Decisions: D-011.
 
-## Что прошивается и куда
+## What is flashed and where
 
-| Файл | Куда | Хеш (sha256) |
+| File | Where | Hash (sha256) |
 |---|---|---|
-| `local/flash/u-boot.bin` (429 584 байт, v5) | раздел **KERNEL** (тот же, куда CM7 кладёт `boot.img`) | `146b65a938ba24e69a26c36ecee216da3d14922995966f6a14440e13f4b204b6` (v5, booter на 0x30800000, D-012) |
-| `local/flash/sdcard/galaxys/booter.bin` | **файл** на microSD (FAT32), не прошивка | см. `local/flash/SHA256SUMS` |
-| `local/flash/cm7-boot.img` | возврат к CM7: снова в KERNEL | `8fd5c310d4b587a6f8e823c78cc29adac7cb40e330c6a06f38d4c9ef45bbdd4d` |
+| `local/flash/u-boot.bin` (429 584 bytes, v5) | partition **KERNEL** (the one CM7 puts `boot.img` into) | `146b65a938ba24e69a26c36ecee216da3d14922995966f6a14440e13f4b204b6` (v5, booter at 0x30800000, D-012) |
+| `local/flash/sdcard/galaxys/booter.bin` | a **file** on microSD (FAT32), not flashed | see `local/flash/SHA256SUMS` |
+| `local/flash/cm7-boot.img` | back to CM7: into KERNEL again | `8fd5c310d4b587a6f8e823c78cc29adac7cb40e330c6a06f38d4c9ef45bbdd4d` |
 
-На SD сейчас лежит **dry-run** booter: проходит всю подготовку (ядро, DeviceTree, boot_args),
-печатает всё на экран и в RAM-лог и **останавливается перед прыжком в ядро**. Боевой
-(`local/flash/booter-full.bin`) кладём вместо него после успешного dry-run.
+The SD card currently holds the **dry-run** booter: it does all the preparation (kernel, DeviceTree, boot_args),
+prints everything to the screen and the RAM log and **stops before jumping into the kernel**. The real one
+(`local/flash/booter-full.bin`) replaces it after a successful dry run.
 
-## Чем наша сборка U-Boot безопаснее стоковой aries
+## Why our U-Boot build is safer than the stock aries one
 
-Стоковый U-Boot aries рассчитан на свою UBI-разметку: его пункт меню по умолчанию (Fastboot,
-через 20 с) делает `ubi part ubi` на области `0x2380000–0x1EB00000`, а там у CM7 лежат
-system/cache/datadata/**EFS**/radio; он хранит env в OneNAND (`saveenv` по `0x1940000`) и имеет
-пункты «Update u-boot» / «Update SPL». У нас (`tools/uboot/`, `tools/build-uboot.sh`):
-- env только в RAM (`ENV_IS_NOWHERE`), команд OneNAND/UBI/mtdparts/fastboot/DFU/thor нет вообще;
-- меню из 5 пунктов, ни один не пишет во внутреннюю память:
-  1. **XNU boot** — `galaxys/booter.bin` с microSD → `0x30800000`, `go` (D-012);
-  2. **XNU probe** — дампы регистров экрана/тактирования/таймера/VIC в `galaxys/*.bin` на microSD;
-  3. **Dump RAM log** — `0x34F00000` (1 МиБ) → `galaxys/xnulog.bin`;
-  4. **microSD — USB Mass Storage** — карта видна на ПК как флешка;
+The stock U-Boot aries expects its own UBI layout: its default menu item (Fastboot,
+after 20 s) runs `ubi part ubi` over `0x2380000–0x1EB00000`, where CM7 keeps
+system/cache/datadata/**EFS**/radio; it stores env in OneNAND (`saveenv` at `0x1940000`) and has
+"Update u-boot" / "Update SPL" items. Ours (`tools/uboot/`, `tools/build-uboot.sh`):
+- env only in RAM (`ENV_IS_NOWHERE`), no OneNAND/UBI/mtdparts/fastboot/DFU/thor commands at all;
+- a 5-item menu, none of which writes to internal storage:
+  1. **XNU boot**: `galaxys/booter.bin` from microSD → `0x30800000`, `go` (D-012);
+  2. **XNU probe**: dumps of the display/clock/timer/VIC registers to `galaxys/*.bin` on microSD;
+  3. **Dump RAM log**: `0x34F00000` (1 MiB) → `galaxys/xnulog.bin`;
+  4. **microSD — USB Mass Storage**: the card shows up on the PC as a USB drive;
   5. **Reboot**.
-- сборка проверяет, что опасных опций и строк стокового меню в образе нет.
+- the build checks that the dangerous options and stock menu strings are absent from the image.
 
-Пишет U-Boot только на microSD (FAT), и только в пунктах 2–3.
+U-Boot writes only to microSD (FAT), and only in items 2–3.
 
-## ⚠ Перед прошивкой
+## ⚠ Before flashing
 
-- Прошивается **только KERNEL**. Никогда не трогать SPL/PBL/SBL (`--PRIMARY_BOOT`, `--SECONDARY_BOOT`,
-  `--IBL+PBL`, `--SBL`), `--EFS`, `--PARAM`, не ставить галочку re-partition, не шить PIT.
-- Бэкап EFS уже снят (`docs/hw/backup.md`) — убедитесь, что копия лежит вне телефона.
-- Пока стоит U-Boot, CM7 не загрузится, а recovery по кнопкам не откроется (у U-Boot своя
-  комбинация). Download mode (Vol− + Home + Power) остаётся — он в SBL, U-Boot его не касается.
-- Батарея заряжена > 50 %, кабель не дёргать во время прошивки.
+- Flash **only KERNEL**. Never touch SPL/PBL/SBL (`--PRIMARY_BOOT`, `--SECONDARY_BOOT`,
+  `--IBL+PBL`, `--SBL`), `--EFS`, `--PARAM`, do not tick re-partition, do not flash a PIT.
+- The EFS backup is already taken (`docs/hw/backup.md`): make sure a copy lives off the phone.
+- While U-Boot is installed, CM7 will not boot and recovery will not open from the buttons (U-Boot has its own
+  combination). Download mode (Vol− + Home + Power) stays: it lives in SBL, U-Boot does not touch it.
+- Battery charged > 50 %, do not pull the cable during flashing.
 
-## Шаги
+## Steps
 
-1. microSD (до 32 ГБ) отформатировать в FAT32, создать каталог `galaxys`, скопировать туда
-   `local/flash/sdcard/galaxys/booter.bin`. Вставить карту в телефон.
-2. Выключить телефон, войти в Download mode: **Vol− + Home + Power**, подключить USB.
-3. Проверить связь (ничего не пишет):
+1. Format a microSD (up to 32 GB) as FAT32, create a `galaxys` directory, copy
+   `local/flash/sdcard/galaxys/booter.bin` there. Insert the card into the phone.
+2. Power the phone off, enter Download mode: **Vol− + Home + Power**, connect USB.
+3. Check the connection (writes nothing):
    ```powershell
    heimdall detect
    ```
-4. **Это запись во внутреннюю память телефона (раздел KERNEL).**
+4. **This writes to the phone's internal storage (the KERNEL partition).**
    ```powershell
    heimdall flash --KERNEL local\flash\u-boot.bin --no-reboot
    ```
-   Дождаться «Upload successful», затем перезагрузить телефон долгим Power (или батарея на 2 с).
-5. Меню U-Boot: **Power + Home** при включении (у Galaxy S). Перемещение — громкость, выбор — Power
-   (если не так — сфотографируйте экран, разберёмся). Без кнопок U-Boot сам идёт по distro boot
-   с microSD (карта без `extlinux.conf` — ничего не произойдёт, останется в консоли).
-6. Пункт **XNU probe** → затем **microSD — USB Mass Storage** → на ПК забрать из `galaxys/`
-   файлы `fimd.bin clock.bin pwm.bin vic0.bin` → положить в `docs/hw/logs/`.
-7. Пункт **XNU boot** (dry-run): на экране текст booter'а и цветные полосы внизу:
-   синяя (booter запустился) → зелёная (ядро разложено) → жёлтая (DeviceTree и boot_args) →
-   фиолетовая (dry-run, стоп). Красная — panic booter'а. Сфотографировать экран.
-8. Перезагрузка (долгий Power) → меню → **Dump RAM log** → USB Mass Storage → забрать
-   `galaxys/xnulog.bin` (проверяем, переживает ли RAM перезагрузку; начинается с `GSLG`).
+   Wait for "Upload successful", then reboot the phone with a long Power press (or pull the battery for 2 s).
+5. U-Boot menu: **Power + Home** at power-on (on the Galaxy S). Volume moves, Power selects
+   (if not, take a photo of the screen and we will sort it out). Without buttons U-Boot falls through to distro boot
+   from microSD (a card without `extlinux.conf`: nothing happens, it stays in the console).
+6. Item **XNU probe** → then **microSD — USB Mass Storage** → on the PC take from `galaxys/`
+   the files `fimd.bin clock.bin pwm.bin vic0.bin` → put them in `docs/hw/logs/`.
+7. Item **XNU boot** (dry run): the screen shows the booter's text and coloured bars at the bottom:
+   blue (booter started) → green (kernel laid out) → yellow (DeviceTree and boot_args) →
+   purple (dry run, stop). Red: booter panic. Take a photo of the screen.
+8. Reboot (long Power) → menu → **Dump RAM log** → USB Mass Storage → take
+   `galaxys/xnulog.bin` (checks whether RAM survives a reboot; starts with `GSLG`).
 
-Если экран после «XNU boot» чёрный — значит booter не узнал состояние экрана и не трогал его
-(текст всё равно в RAM-логе, шаг 8).
+If the screen is black after "XNU boot", the booter did not recognise the display state and left it alone
+(the text is in the RAM log anyway, step 8).
 
-## Кнопки меню (2026-12-19)
+## Menu buttons (2026-12-19)
 
-В U-Boot v1–v3 кнопки не работали: автоопределение выбирало плату «aries» без gpio-keys. С v4
-(патч 0003, принудительно galaxys) кнопки работают: громкость — перемещение, Power — выбор.
+In U-Boot v1–v3 the buttons did not work: auto-detection picked the "aries" board without gpio-keys. Since v4
+(patch 0003, forced galaxys) the buttons work: volume moves, Power selects.
 
-### Автосохранение (с v2)
+### Auto-save (since v2)
 
-На телефоне владельца меню не реагирует на кнопки; по таймауту (20 с) выполняется первый пункт
-«XNU boot». Поэтому с v2 этот пункт сам, до запуска booter: показывает `coninfo` (список устройств
-ввода, 5 с — можно сфотографировать), сохраняет **в корень карты** прошлый RAM-лог `galaxys-xnulog-prev.bin`
-(если пережил сброс), дампы `galaxys-{fimd,clock,pwm}.bin` (VIC и GPIO читает booter: U-Boot на чтении VIC0 падает)
-(fatwrite U-Boot 2018.09 не пишет в подкаталоги), печатает выбранный DT платы.
-Всё пишется только на microSD. Карту читать на ПК (кард-ридер), USB Mass Storage без кнопок
-недоступен.
+On the owner's phone the menu did not react to buttons; on timeout (20 s) the first item
+"XNU boot" runs. So since v2 that item itself, before starting the booter: shows `coninfo` (the list of input
+devices, 5 s, can be photographed), saves **to the card root** the previous RAM log `galaxys-xnulog-prev.bin`
+(if it survived the reset), the dumps `galaxys-{fimd,clock,pwm}.bin` (VIC and GPIO are read by the booter: U-Boot crashes reading VIC0)
+(fatwrite in U-Boot 2018.09 cannot write into subdirectories), and prints the selected board DT.
+Everything is written only to microSD. Read the card on the PC (card reader); USB Mass Storage is unreachable
+without buttons.
 
-## Возврат к CM7
+## Back to CM7
 
-Download mode → **запись в KERNEL**:
+Download mode → **write to KERNEL**:
 ```powershell
 heimdall flash --KERNEL local\flash\cm7-boot.img
 ```
-Данные CM7 при этом не затрагиваются (U-Boot их не трогал).
+CM7 data is not affected (U-Boot never touched it).
 
-## microSD с iOS 6 (M6, D-014)
+## microSD with iOS 6 (M6, D-014)
 
-Образ: `local\flash\sdcard-ios6\galaxys-sd-ios6.img` (2,28 ГБ; хеши в `SHA256SUMS` рядом).
-Разделы: 1 — FAT32 `GALAXYS` (`galaxys\booter.bin` — корень на карте, `galaxys\booter-ramdisk.bin` —
-старая загрузка Darwin из ramdisk), 2 — HFS+ корень iOS, 3 — HFS+ `/private/var`.
+Image: `local\flash\sdcard-ios6\galaxys-sd-ios6.img` (2.28 GB; hashes in `SHA256SUMS` next to it).
+Partitions: 1: FAT32 `GALAXYS` (`galaxys\booter.bin`: root on the card, `galaxys\booter-ramdisk.bin`:
+the old Darwin boot from a ramdisk), 2: HFS+ iOS root, 3: HFS+ `/private/var`.
 
-> ⚠ Запись образа **стирает всю microSD**. Сначала скопируйте с карты нужные файлы.
-> В программе записи проверьте, что выбран именно картридер с microSD (≈32 ГБ), а не другой диск.
-> Во внутреннюю память телефона ничего не пишется; U-Boot в разделе KERNEL остаётся прежним.
+> ⚠ Writing the image **erases the whole microSD**. Copy the files you need off the card first.
+> In the imaging tool, check that the card reader with the microSD (≈32 GB) is selected and not another disk.
+> Nothing is written to the phone's internal storage; U-Boot in the KERNEL partition stays as it is.
 
-1. Записать образ на карту: balenaEtcher (Flash from file) или Rufus (режим DD-образа).
-2. Windows покажет только диск `GALAXYS`; на предложения отформатировать другие разделы — **отказаться**.
-3. Карту в телефон → меню U-Boot → **XNU boot**. Экран: строки `[galaxys-sd]`, `BSD root: disk0s2`,
-   монтирование `/` и `/private/var`, дальше запуск служб iOS (приглашения `login:` у iOS нет).
-4. Через 3–5 минут: зажать Power → U-Boot → **Dump RAM log** → прислать `galaxys-xnulog.bin` и фото экрана.
+1. Write the image to the card: balenaEtcher (Flash from file) or Rufus (DD image mode).
+2. Windows shows only the `GALAXYS` drive; **decline** any offer to format the other partitions.
+3. Card into the phone → U-Boot menu → **XNU boot**. Screen: lines `[galaxys-sd]`, `BSD root: disk0s2`,
+   mounting `/` and `/private/var`, then iOS services start (iOS has no `login:` prompt).
+4. After 3–5 minutes: hold Power → U-Boot → **Dump RAM log** → send `galaxys-xnulog.bin` and a photo of the screen.
 
-Вернуть загрузку из ramdisk: на диске `GALAXYS` переименовать `galaxys\booter.bin` → `booter-sdroot.bin`,
+To go back to booting from the ramdisk: on the `GALAXYS` drive rename `galaxys\booter.bin` → `booter-sdroot.bin`,
 `galaxys\booter-ramdisk.bin` → `booter.bin`.

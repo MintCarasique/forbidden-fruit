@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Снять поддерево HFS+ образа (через xpwn `hfsplus`) в ustar с сохранением mode/uid/gid/симлинков.
+"""Dump a subtree of an HFS+ image (via xpwn `hfsplus`) into ustar, keeping mode/uid/gid/symlinks.
    hfs_tree_tar.py <image.hfs> <path-in-image> <out.tar>
-xpwn extractall падает на decmpfs-сжатых файлах и теряет владельцев — поэтому поштучно."""
+xpwn extractall fails on decmpfs-compressed files and loses owners, hence file by file."""
 import io, os, re, subprocess, sys, tarfile, tempfile
 
 IMG, ROOT, OUT = sys.argv[1], sys.argv[2].rstrip('/'), sys.argv[3]

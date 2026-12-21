@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# QEMU-лаборатория (M1): DeviceTree RealView + Image3 (ядро, DT, ramdisk) + GenericBooter для realview-pb-a8.
-# Запускать в WSL от root после build-kernel.sh hd2 debug armpba8.
+# QEMU lab (M1): RealView DeviceTree + Image3 (kernel, DT, ramdisk) + GenericBooter for realview-pb-a8.
+# Run in WSL as root after build-kernel.sh hd2 debug armpba8.
 #   build-lab-booter.sh [kernel_tree=hd2] [ramdisk.dmg]
 set -euo pipefail
 TREE="${1:-hd2}"
@@ -24,7 +24,7 @@ if [ "${LAB_N90AP:-1}" = 1 ]; then
 fi
 docker run --rm -v "$LAB":/lab -w /lab -e PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/Developer/usr/bin \
   galaxys-darwin-toolchain bash -euo pipefail -c '
-  # cc в PATH образа — кросс-компилятор Darwin; хостовые утилиты собираем gcc
+  # cc in the image PATH is the Darwin cross compiler; host tools are built with gcc
   make -C dtc-AppleDeviceTree -j"$(nproc)" CC=gcc dtc >/lab/dtc.log 2>&1 || { tail -30 /lab/dtc.log; exit 1; }
   make -C DeviceTrees RealView.devicetree CPP=clang DTC=/lab/dtc-AppleDeviceTree/dtc
   cd GenericBooter

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Добавить плату Samsung Galaxy S (S5PV210) в копию darwin-on-arm/GenericBooter.
-Запускается tools/build-booter.sh на распакованной копии: apply_galaxys.py <GenericBooter dir>.
-Каждая правка проверяет, что исходный текст найден ровно один раз."""
+"""Add the Samsung Galaxy S (S5PV210) board to a copy of darwin-on-arm/GenericBooter.
+Run by tools/build-booter.sh on an unpacked copy: apply_galaxys.py <GenericBooter dir>.
+Every edit checks that the original text is found exactly once."""
 import sys, os
 G = sys.argv[1]
 def edit(rel, old, new):

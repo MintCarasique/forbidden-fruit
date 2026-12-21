@@ -1,4 +1,4 @@
-# count-hw-spam.sh <log>...: счётчики повторяющихся ошибок от отсутствующего железа + время ключевых запусков (по "galaxys top N")
+# count-hw-spam.sh <log>...: counters of repeated errors from missing hardware + times of key launches (from "galaxys top N")
 P=(
  "no mib to monotonic clock|CoreTime monotonic"
  "giving up waiting for match|MG wait 5s timeout"

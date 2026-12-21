@@ -1,485 +1,484 @@
-# Журнал решений
+# Decision log
 
-## D-001 · 2026-12-19 · целевая ОС: iOS 6.1.3 (10B329), userland iPhone 4
+## D-001 · 2026-12-19 · target OS: iOS 6.1.3 (10B329), iPhone 4 userland
 
-**Решение.** Основной userland — iPhone 4 (iPhone3,1 / N90AP), **iOS 6.1.3 build 10B329**, 32-bit armv7.
-Ядро — XNU из линии `xnu-hd2`, адаптированное под S5PV210.
+**Decision.** The main userland is the iPhone 4 (iPhone3,1 / N90AP), **iOS 6.1.3 build 10B329**, 32-bit armv7.
+The kernel is XNU from the `xnu-hd2` line, adapted to the S5PV210.
 
-**Почему именно это:**
+**Why exactly this:**
 
-- iPhone 4 — эталон, на котором `xnu-hd2` уже показал iOS 7 userland на HD2 (твит автора: «iOS 7 for
-  iPhone 4 running on HD2»). Значит, iPhone-4-семейство userland и XNU-линия уже совместимы.
-- 6.1.3 — последняя и самая отлаженная iOS 6 для iPhone 4; 32-битный armv7, без armv7s и 64-бит.
-- iPhone 4 — младший A4-смартфон с 512 МБ RAM: ровно как у i9000. Нагрузка на память сопоставима.
-- iOS 6 легче и холоднее iOS 7 (у iPhone 4 iOS 7 славится тормозами), UI классический, а
-  совместимых 32-битных приложений для iOS 6 много.
-- iPhone 4S/armv7s и всё 64-битное не подходит: Cortex-A8 не умеет armv7s.
+- The iPhone 4 is the reference on which `xnu-hd2` already showed the iOS 7 userland on the HD2 (the author's tweet: "iOS 7 for
+  iPhone 4 running on HD2"). So the iPhone 4 family userland and this XNU line are already compatible.
+- 6.1.3 is the last and most polished iOS 6 for the iPhone 4; 32-bit armv7, no armv7s and no 64-bit.
+- The iPhone 4 is the junior A4 smartphone with 512 MB RAM: exactly as on the i9000. Memory load is comparable.
+- iOS 6 is lighter and cooler than iOS 7 (iOS 7 is notoriously sluggish on the iPhone 4), the UI is classic, and
+  there are many compatible 32-bit apps for iOS 6.
+- The iPhone 4S/armv7s and everything 64-bit do not fit: the Cortex-A8 cannot run armv7s.
 
-**Запасные варианты (не основной):**
+**Fallbacks (not the main option):**
 
-- iPhone 3GS, iOS 6.1.6 (10B500) — userland, рассчитанный на 256 МБ и 600 МГц Cortex-A8; легче по
-  памяти, но разрешение 320×480 и другой набор ресурсов. Брать, если iPhone 4-й userland не влезет.
-- iPhone 4, iOS 7.1.2 (11D257) — ровно то, что уже демонстрировал xnu-hd2; брать, если с 6.1.3
-  окажутся несовместимы какие-то ожидания XNU-линии.
-- iPhone OS 3.x (iPod touch 2G-стиль) — только как совсем лёгкий отладочный userland, не цель.
+- iPhone 3GS, iOS 6.1.6 (10B500): a userland made for 256 MB and a 600 MHz Cortex-A8; lighter on
+  memory, but 320×480 and a different set of resources. Take it if the iPhone 4 userland does not fit.
+- iPhone 4, iOS 7.1.2 (11D257): exactly what xnu-hd2 already demonstrated; take it if 6.1.3
+  turns out to be incompatible with some expectations of this XNU line.
+- iPhone OS 3.x (iPod touch 2G style): only as a very light debugging userland, not a goal.
 
-**Чего не берём:** iOS 6.0.x (сырее), iOS 7.0.x, любые 64-битные сборки, armv7s (4S), iPad-userland.
+**What we do not take:** iOS 6.0.x (rawer), iOS 7.0.x, any 64-bit builds, armv7s (4S), iPad userland.
 
-**Важно:** Apple не разрешает iOS на не-Apple железе; userland собираем сами из собственного IPSW и
-не распространяем. Проект — исследовательский, не для повседневного использования.
+**Important:** Apple does not allow iOS on non-Apple hardware; we build the userland ourselves from our own IPSW and
+do not distribute it. The project is a research one, not for everyday use.
 
-## D-002 · 2026-12-19 · база — xnu-hd2, ветка xnu/hd2-source
+## D-002 · 2026-12-19 · base: xnu-hd2, branch xnu/hd2-source
 
-**Решение.** Стартуем с `Garysss123/xnu-hd2` @ `xnu/hd2-source` (8137aa25, 2026-10-08) и её предка
-`HTC-Leo-Revival-Project/xnu`. Ветка `xnu/hd2-genericbooter` (36b5da2a) даёт описание контракта
-загрузки (raw Mach-O + DeviceTree handoff), её держим рядом как документацию.
+**Decision.** We start from `Garysss123/xnu-hd2` @ `xnu/hd2-source` (8137aa25, 2026-10-08) and its ancestor
+`HTC-Leo-Revival-Project/xnu`. The `xnu/hd2-genericbooter` branch (36b5da2a) describes the boot
+contract (raw Mach-O + DeviceTree handoff); we keep it nearby as documentation.
 
-**Что известно по README репозитория (проверять по коду):**
+**What is known from the repository README (to verify against the code):**
 
-- Это **не** готовый билд-пакет: нужен внешний Darwin/Mach-O ARM toolchain, сгенерированные
-  заголовки XNU и совпадающая target-конфигурация.
-- Исходники включают HD2-специфичные CPU/interrupt/timer, RAM, SDCC, MDP-дисплей и Type2A-тач,
-  IOKit display/HID сервисы. Цель — ARMv7 Thumb.
-- Аудит репозитория проверяет только целостность дерева, не сборку и не запуск.
+- It is **not** a ready-made build package: it needs an external Darwin/Mach-O ARM toolchain, generated
+  XNU headers and a matching target configuration.
+- The sources include HD2-specific CPU/interrupt/timer, RAM, SDCC, MDP display and Type2A touch code,
+  IOKit display/HID services. Target: ARMv7 Thumb.
+- The repository audit checks only the integrity of the tree, not the build or the boot.
 
-## D-003 · 2026-12-19 · твёрдая цель по железу
+## D-003 · 2026-12-19 · fixed hardware target
 
-- CPU: S5PV210 Cortex-A8, ARMv7-A, NEON/VFPv3. Нет `SDIV/UDIV` (они есть только у ARMv7VE+):
-  нельзя использовать целочисленное деление из ARM-режима, чужой код с ним не взлетит.
-- UART-консоль: UART2 (`serial@e2900800`), ttySAC2 115200 (mainline `chosen/stdout-path`).
-- Прерывания: VIC0–VIC3, PL192 (не GIC, в отличие от более новых ARM).
-- Таймеры: PWM-таймеры (`pwm@e2500000`) и System Timer. MCT у S5PV210 нет (он есть только в Exynos4).
-- Память (mainline DTS `memory@30000000`, суммарно 464 МБ доступно ядру):
+- CPU: S5PV210 Cortex-A8, ARMv7-A, NEON/VFPv3. No `SDIV/UDIV` (only ARMv7VE+ has them):
+  integer division instructions cannot be used from ARM mode, foreign code using them will not run.
+- UART console: UART2 (`serial@e2900800`), ttySAC2 115200 (mainline `chosen/stdout-path`).
+- Interrupts: VIC0–VIC3, PL192 (not a GIC, unlike newer ARM SoCs).
+- Timers: PWM timers (`pwm@e2500000`) and the System Timer. The S5PV210 has no MCT (only Exynos4 has one).
+- Memory (mainline DTS `memory@30000000`, 464 MB available to the kernel in total):
   `0x30000000+0x05000000`, `0x40000000+0x10000000`, `0x50000000+0x08000000`.
-- Дисплей: FIMD (`fimd@f8000000`) → параллельный RGB → панель Samsung `s6e63m0`; MIPI-DSI не
-  используется. Управление панелью — SPI bit-bang через GPIO (mainline DTS, `s5pv210-aries.dtsi`).
-  *Исправлено 2026-12-19: в первой редакции ошибочно было «FIMD + MIPI-DSI».*
-- Тач: Atmel MXT224 (`atmel,maxtouch`, I²C-адрес 0x4a, IRQ GPJ0-5).
-- Звук: WM8994; PMIC: MAX8998; заряд: MAX17040; акселерометр: BMA023; свет/приближение: GP2AP002.
-- Wi-Fi/BT: BCM4329; модем: XMM6160 (Samsung IPC); камеры: CE147 / S5KA3DFX.
-- Накопители: OneNAND (контроллер `0xB0600000`; загрузчики, KERNEL, EFS) — не трогаем; встроенная
-  moviNAND 8/16 ГБ на sdhci0 (non-removable); microSD на sdhci2 (bus-width 4, CD — GPH3_4,
-  питание LDO5); sdhci1 занят BCM4329 Wi-Fi. Для первого этапа rootfs — на microSD.
+- Display: FIMD (`fimd@f8000000`) → parallel RGB → Samsung `s6e63m0` panel; MIPI-DSI is not
+  used. The panel is controlled by bit-banged SPI over GPIO (mainline DTS, `s5pv210-aries.dtsi`).
+  *Corrected 2026-12-19: the first revision wrongly said "FIMD + MIPI-DSI".*
+- Touch: Atmel MXT224 (`atmel,maxtouch`, I²C address 0x4a, IRQ GPJ0-5).
+- Audio: WM8994; PMIC: MAX8998; fuel gauge: MAX17040; accelerometer: BMA023; light/proximity: GP2AP002.
+- Wi-Fi/BT: BCM4329; modem: XMM6160 (Samsung IPC); cameras: CE147 / S5KA3DFX.
+- Storage: OneNAND (controller `0xB0600000`; bootloaders, KERNEL, EFS): we do not touch it; built-in
+  moviNAND 8/16 GB on sdhci0 (non-removable); microSD on sdhci2 (bus-width 4, CD on GPH3_4,
+  power LDO5); sdhci1 is taken by the BCM4329 Wi-Fi. For the first stage the rootfs lives on microSD.
 
-## D-004 · 2026-12-19 · шаблон board-кода — pe_s5l8930x.c (Apple A4), а не pe_qsd8250_leo.c
+## D-004 · 2026-12-19 · board code template: pe_s5l8930x.c (Apple A4), not pe_qsd8250_leo.c
 
-**Решение.** Для M2/M3 (UART, VIC, таймер) за основу берём
-`references/xnu-hd2/xnu/pexpert/arm/pe_s5l8930x.c` (и `pe_s5l8900x.c` для сравнения). Из HD2-кода
-(`pe_qsd8250_leo.c`, `leo_*`, `IOS7Leo*`) берём загрузку/handoff и IOKit-сервисы дисплея, тача,
-накопителя.
+**Decision.** For M2/M3 (UART, VIC, timer) we base on
+`references/xnu-hd2/xnu/pexpert/arm/pe_s5l8930x.c` (and `pe_s5l8900x.c` for comparison). From the HD2 code
+(`pe_qsd8250_leo.c`, `leo_*`, `IOS7Leo*`) we take the boot/handoff and the IOKit display, touch and
+storage services.
 
-**Почему:**
+**Why:**
 
-- S5L8930X — это Apple A4, SoC самого iPhone 4, и близкий родственник S5PV210 (общая самсунговская
-  линия, Cortex-A8).
-- UART в A4-коде того же типа, что у S5PV210: регистры `ULCON/UCON/UBRDIV/UFCON/UFSTAT/UTXH/URXH`.
-- У A4 — 4 PL192-совместимых VIC, как VIC0–VIC3 у S5PV210.
-- Таргет `S5L8930X` уже прописан в `xnu/makedefs/MakeInc.def` (`-arch armv7`).
-- QSD8250 (HD2) — Qualcomm с совсем другими UART, контроллером прерываний и таймерами.
+- The S5L8930X is the Apple A4, the SoC of the iPhone 4 itself, and a close relative of the S5PV210 (the same Samsung
+  line, Cortex-A8).
+- The UART in the A4 code is the same type as the S5PV210's: registers `ULCON/UCON/UBRDIV/UFCON/UFSTAT/UTXH/URXH`.
+- The A4 has 4 PL192-compatible VICs, like VIC0–VIC3 on the S5PV210.
+- The `S5L8930X` target is already defined in `xnu/makedefs/MakeInc.def` (`-arch armv7`).
+- The QSD8250 (HD2) is a Qualcomm part with completely different UART, interrupt controller and timers.
 
-**Оговорки:** адреса, номера прерываний и клок-гейты у A4 другие — сверяем с TRM S5PV210 и
-mainline DTS. `timer_configure()` в A4-коде — заглушка (`DUMMY`, жёсткие 24 МГц), таймер пишем
-сами на PWM/System Timer.
+**Caveats:** the A4's addresses, interrupt numbers and clock gates differ: check against the S5PV210 TRM and
+the mainline DTS. `timer_configure()` in the A4 code is a stub (`DUMMY`, hard-coded 24 MHz); we write the timer
+ourselves on PWM/System Timer.
 
-## D-005 · 2026-12-19 · лаборатория в QEMU до железа
+## D-005 · 2026-12-19 · a QEMU lab before the hardware
 
-**Решение.** Перед работой на телефоне воспроизводим сборку и загрузку в QEMU `realview-pb-a8`
-(таргет `ARMPBA8`), а затем гоняем там iOS 6.1.3 userland (M1, M3).
+**Decision.** Before working on the phone we reproduce the build and boot in QEMU `realview-pb-a8`
+(target `ARMPBA8`), and then run the iOS 6.1.3 userland there (M1, M3).
 
-**Почему:** в xnu-hd2 уже есть лабораторные драйверы `IOS7Lab*` (PL111 дисплей, PL181 SD, PS/2,
-HID) — HD2-автор отлаживал userland в QEMU. darwin-on-arm документирует ровно этот путь
-(`make TARGET_CONFIGS="debug arm armpba8"`, GenericBooter, QEMU). Так проблемы toolchain/userland
-отделяются от проблем железа, и работа идёт без телефона и UART.
+**Why:** xnu-hd2 already has the `IOS7Lab*` lab drivers (PL111 display, PL181 SD, PS/2,
+HID): the HD2 author debugged the userland in QEMU. darwin-on-arm documents exactly this path
+(`make TARGET_CONFIGS="debug arm armpba8"`, GenericBooter, QEMU). This separates toolchain/userland problems
+from hardware problems, and the work proceeds without the phone and without a UART.
 
-## D-006 · 2026-12-19 · цепочка загрузки: U-Boot aries → galaxys-booter → XNU
+## D-006 · 2026-12-19 · boot chain: U-Boot aries → galaxys-booter → XNU
 
-**Решение.** На телефоне стоят стоковые IBL/PBL/SBL; вместо ядра Android в раздел KERNEL шьётся
-U-Boot aries (`xc-racer99/u-boot-aries`, `v2018.09-aries`, `s5p_aries_defconfig`). Он грузит с
-microSD наш booter — форк `darwin-on-arm/GenericBooter` с board `S5PV210_GALAXYS`, который раскладывает
-Mach-O ядро, DeviceTree и ramdisk (Image3) и передаёт управление с `boot_args` в `r0`.
+**Decision.** The phone keeps the stock IBL/PBL/SBL; instead of the Android kernel the KERNEL partition gets
+U-Boot aries (`xc-racer99/u-boot-aries`, `v2018.09-aries`, `s5p_aries_defconfig`). It loads from
+microSD our booter, a fork of `darwin-on-arm/GenericBooter` with the `S5PV210_GALAXYS` board, which lays out
+the Mach-O kernel, DeviceTree and ramdisk (Image3) and hands over control with `boot_args` in `r0`.
 
-**Почему:** U-Boot aries уже умеет microSD/extlinux и инициализирует дисплей (`vidconsole`) —
-framebuffer можно унаследовать, как HD2 наследует MDP. GenericBooter уже умеет Image3/DeviceTree/
-`boot_args`. Прямой raw-Mach-O-handoff (как `xnu/hd2-genericbooter`) возможен позже.
+**Why:** U-Boot aries already handles microSD/extlinux and initialises the display (`vidconsole`):
+the framebuffer can be inherited, as the HD2 inherits MDP. GenericBooter already handles Image3/DeviceTree/
+`boot_args`. A direct raw-Mach-O handoff (as in `xnu/hd2-genericbooter`) is possible later.
 
-**Память:** XNU получает одну непрерывную область `0x40000000`+384 МБ (`physBase/memSize`);
-bank0 `0x30000000`+80 МБ — под framebuffer, booter, DeviceTree, ramdisk.
+**Memory:** XNU gets one contiguous region `0x40000000`+384 MB (`physBase/memSize`);
+bank0 `0x30000000`+80 MB is for the framebuffer, booter, DeviceTree, ramdisk.
 
-## D-007 · 2026-12-19 · отладка без UART-джига
+## D-007 · 2026-12-19 · debugging without a UART jig
 
-**Факт.** У владельца нет UART-джига (телефон куплен на барахолке).
+**Fact.** The owner has no UART jig (the phone was bought at a flea market).
 
-**Решение.** Основные каналы отладки: (1) экран — framebuffer, который оставляет U-Boot aries:
-чекпоинт-полосы и текстовая консоль ядра, владелец фотографирует; (2) текстовый лог в RAM bank0
-(`0x37F00000`, 1 МБ), после сброса выгружается пунктом меню U-Boot на microSD (`fatwrite`);
-(3) USB mass storage / fastboot в U-Boot для обмена файлами без извлечения карты. Все действия в
-U-Boot — пункты меню нашей сборки (клавиатурного ввода нет). UART2 в коде оставляем как опциональный
-вывод. Джиг — желателен, но не обязателен.
+**Decision.** Main debug channels: (1) the screen, the framebuffer U-Boot aries leaves behind:
+checkpoint bars and the kernel text console, which the owner photographs; (2) a text log in RAM bank0
+(`0x37F00000`, 1 MB; corrected to `0x34F00000` in D-011), dumped to microSD after a reset by a U-Boot menu item (`fatwrite`);
+(3) USB mass storage / fastboot in U-Boot to exchange files without removing the card. All actions in
+U-Boot are menu items of our build (no keyboard input). UART2 stays in the code as an optional
+output. A jig is desirable but not required.
 
-## D-008 · 2026-12-19 · iOS 6 userland на ядре xnu-hd2: ABI, раскладка, сжатие, диск
+## D-008 · 2026-12-19 · iOS 6 userland on the xnu-hd2 kernel: ABI, layout, compression, disk
 
-**Решение.**
-1. Userland iOS 6 запускается с `ios7lab_vmabi=1` (64-битные «проводные» структуры вызовов
-   `mach_vm_*`, shared region, kernelrpc — общие для iOS 6 и iOS 7) **плюс** новый boot-arg
-   `galaxys_ios6=1` (патч 0009): раскладка Apple iOS 6 — dyld `0x2fe00000`, стек ниже,
-   shared region `0x30000000–0x40000000`. Раскладка iOS 7 (`0x2c000000`) пересекается с dyld iOS 6.
-2. Commpage дублируется read-only по `0xffff1000` (патч 0006) — адрес, который читает iOS 6 dyld/Libc.
-3. HFS+-сжатие (decmpfs типы 3/4, zlib) поддерживается **встроенно в ядро** (патч 0005, своя
-   реализация) вместо Apple-kext `AppleFSCompressionTypeZlib`. Нужно и в QEMU, и на телефоне.
-4. Rootfs не правится: SD-образ с MBR, `disk0s1` = оригинальный rootfs, `disk0s2` = `/private/var`
-   (как в стоковом `fstab`). Сборка — `tools/make-labroot.sh`.
+**Decision.**
+1. The iOS 6 userland runs with `ios7lab_vmabi=1` (64-bit "wire" structures of the `mach_vm_*` calls,
+   shared region, kernelrpc: common to iOS 6 and iOS 7) **plus** a new boot-arg
+   `galaxys_ios6=1` (patch 0009): the Apple iOS 6 layout: dyld at `0x2fe00000`, stack below it,
+   shared region `0x30000000–0x40000000`. The iOS 7 layout (`0x2c000000`) overlaps the iOS 6 dyld.
+2. The commpage is duplicated read-only at `0xffff1000` (patch 0006), the address the iOS 6 dyld/Libc reads.
+3. HFS+ compression (decmpfs types 3/4, zlib) is supported **built into the kernel** (patch 0005, our own
+   implementation) instead of Apple's `AppleFSCompressionTypeZlib` kext. Needed both in QEMU and on the phone.
+4. The rootfs is not edited: an SD image with an MBR, `disk0s1` = the original rootfs, `disk0s2` = `/private/var`
+   (as in the stock `fstab`). Built by `tools/make-labroot.sh`.
 
-**Почему:** минимум отличий от оригинала — всё, что отличает iOS 6 от iOS 7-лаборатории HD2,
-собрано в явные патчи с понятной причиной; пользовательские файлы Apple не модифицируются.
+**Why:** minimum differences from the original: everything that distinguishes iOS 6 from the HD2 iOS 7 lab
+is gathered in explicit patches with a clear reason; Apple's user files are not modified.
 
-## D-009 · 2026-12-19 · ошибки ядра, найденные долгим прогоном iOS 6
+## D-009 · 2026-12-19 · kernel bugs found by a long iOS 6 run
 
-**Решение.**
-1. Возврат после `bkpt` в ядре (патч 0010): обработчик prefetch abort, если на `pc` стоит
-   `bkpt` и KDP активен, отдаёт его KDP и продолжает со следующей инструкции; выход —
-   через `return_to_kernel` (как у data abort). Без этого `stack_snapshot` (его вызывает
-   `ReportCrash`) зацикливался, и второй вход в KDP ждал внешнего отладчика вечно.
-2. `wired_count` в pmap **ограничивается нулём** вместо assert/panic (патч 0011). Настоящая
-   причина — признак WIRED хранится на физической странице, а счётчик ведётся отдельно для
-   каждого pmap; правильное исправление — признак wired на каждом отображении (программный
-   бит PTE). Отложено: счётчик — только статистика, а переписывание pmap лучше делать в M2
-   на целевом SoC.
-3. В лабораторных прогонах `debug=0x8` (без ожидания отладчика при старте) и автоостановка
-   QEMU по регулярному выражению (`STOP_RE`/`STOP_DELAY` в `tools/run-lab-qemu.sh`).
+**Decision.**
+1. Return after a `bkpt` in the kernel (patch 0010): if `pc` points at a `bkpt` and KDP is active, the
+   prefetch abort handler hands it to KDP and continues with the next instruction; the exit goes
+   through `return_to_kernel` (as for a data abort). Without this `stack_snapshot` (called by
+   `ReportCrash`) looped, and the second KDP entry waited for an external debugger forever.
+2. pmap `wired_count` is **clamped at zero** instead of an assert/panic (patch 0011). The real
+   cause: the WIRED flag is stored on the physical page, while the counter is kept separately for
+   each pmap; the right fix is a wired flag on every mapping (a software
+   PTE bit). Deferred: the counter is only statistics, and a pmap rewrite is better done in M2
+   on the target SoC.
+3. Lab runs use `debug=0x8` (no wait for a debugger at startup) and QEMU auto-stop
+   on a regular expression (`STOP_RE`/`STOP_DELAY` in `tools/run-lab-qemu.sh`).
 
-**Почему:** обе ошибки есть и в исходном xnu-hd2 и проявятся на телефоне; 0010 — правильное
-исправление, 0011 — осознанный обход с записанной причиной.
+**Why:** both bugs exist in the original xnu-hd2 and will show up on the phone; 0010 is the right
+fix, 0011 a deliberate workaround with the reason recorded.
 
-## D-010 · 2026-12-19 · таргет S5PV210_GALAXYS наследует путь ARMPBA8
+## D-010 · 2026-12-19 · the S5PV210_GALAXYS target inherits the ARMPBA8 path
 
-**Решение.**
-1. Новый machine config `S5PV210_GALAXYS` (патч 0012). Сборка дополнительно определяет
-   `BOARD_CONFIG_ARMPBA8=1`: ~150 блоков ARMPBA8 вне кода RealView — это ABI-адаптеры iOS и
-   трассировка, на которых userland iOS 6 проверен в QEMU (M3). Железо RealView
-   (`pe_realview.c`, драйверы `IOS7Lab*`, их регистрация) исключено `!BOARD_CONFIG_S5PV210_GALAXYS`.
-   Аудит — `docs/ios7-compat-audit.md`.
-2. Платформа (патч 0013, исходники в `work/galaxys/`): консоль UART2 с настройками U-Boot
-   (без перепрограммирования делителя), VIC0–3 в невекторном режиме, timebase — PWM3
-   (32-бит, расширение до 64 как у Leo), тик 1 кГц — PWM4 (VIC0 #25), частота — из регистров
-   тактирования (переопределение `galaxys_pclk_hz=`), экран — буфер U-Boot из `boot_args.Video`,
-   перезагрузка — SWRESET. Вывод kprintf на экран — `-galaxys-kprintf-fb` (нет UART-джига, D-007).
-3. Барьеры `isb` после CSSELR/CPACR, как у Leo (патч 0014).
+**Decision.**
+1. A new machine config `S5PV210_GALAXYS` (patch 0012). The build additionally defines
+   `BOARD_CONFIG_ARMPBA8=1`: the ~150 ARMPBA8 blocks outside the RealView code are the iOS ABI adapters and
+   tracing on which the iOS 6 userland was checked in QEMU (M3). The RealView hardware
+   (`pe_realview.c`, the `IOS7Lab*` drivers, their registration) is excluded by `!BOARD_CONFIG_S5PV210_GALAXYS`.
+   Audit: `docs/ios7-compat-audit.md`.
+2. Platform (patch 0013, sources in `work/galaxys/`): UART2 console with U-Boot's settings
+   (no reprogramming of the divider), VIC0–3 in non-vectored mode, timebase on PWM3
+   (32-bit, extended to 64 as on Leo), a 1 kHz tick on PWM4 (VIC0 #25), the frequency from the clock
+   registers (override `galaxys_pclk_hz=`), the screen is U-Boot's buffer from `boot_args.Video`,
+   reboot via SWRESET. kprintf to the screen: `-galaxys-kprintf-fb` (no UART jig, D-007).
+3. `isb` barriers after CSSELR/CPACR, as on Leo (patch 0014).
 
-**Почему:** меньше всего правок и единственный путь, проверенный на userland iOS 6;
-отдельный макрос вместо ARMPBA8 потребовал бы ~150 правок поверх патчей 0006–0011.
-**Цена:** имя ARMPBA8 в общих файлах значит «ABI iOS-лаборатории», а не «RealView».
+**Why:** fewest changes and the only path checked with the iOS 6 userland;
+a separate macro instead of ARMPBA8 would need ~150 changes on top of patches 0006–0011.
+**Cost:** the name ARMPBA8 in shared files means "iOS lab ABI", not "RealView".
 
-## D-011 · 2026-12-19 · безопасный U-Boot, разметка bank0, booter на GenericBooter
+## D-011 · 2026-12-19 · a safe U-Boot, the bank0 layout, a booter on GenericBooter
 
-**Решение.**
-1. U-Boot: `xc-racer99/u-boot-aries` @`8a1e975f` (v2018.09-aries) с нашим фрагментом
-   `tools/uboot/galaxys-xnu.config` и патчами меню/env. Env только в RAM, команд OneNAND/UBI/
-   mtdparts/fastboot/DFU нет; меню из 5 пунктов (XNU boot, XNU probe, Dump RAM log, UMS, Reboot).
-   Причина: стоковая сборка рассчитана на UBI поверх `0x2380000–0x1EB00000` — у CM7 galaxysmtd там
-   system…**EFS** (`0x1D880000–0x1E500000`)…radio, а её пункт по умолчанию через 20 с делает
-   `ubi part ubi`; env пишется в OneNAND (`0x1940000`); есть «Update SPL». U-Boot шьётся только в
-   KERNEL (`0x1200000`, слот 0xC0000 из 0x780000).
-2. Bank0 (`0x30000000–0x34FFFFFF`) — наш, XNU его не видит: booter `0x32000000` (с образами не больше
-   32 МиБ), framebuffer `0x34000000` (2 МиБ), heap booter'а `0x34200000` (12 МиБ), RAM-лог
-   `0x34F00000` (1 МиБ, magic `GSLG`). Адрес `0x37F00000` из PLAN ошибочен (вне bank0, 80 МиБ).
-   XNU: `0x40000000`, 384 МиБ.
-3. Экран: booter читает окно 0 из FIMD (WINCON0/VIDTCON2/VIDW00ADD*), копирует картинку U-Boot в
-   свой буфер в bank0 (565 → 32 bpp) и перенастраивает окно на него; иначе буфер U-Boot (он
-   релоцирует себя и fb к верху RAM, `0x4C…`) оказался бы внутри памяти ядра. Если состояние FIMD
-   не узнано — экран не трогаем, работает только RAM-лог.
-4. Booter: GenericBooter @`b2f0298c` + плата `BOARD_SAMSUNG_GALAXYS` (`booter/`, накладывается
-   `booter/apply_galaxys.py` при сборке; эталон не меняется). Сырой бинарь для `go`, без ATAG;
-   при входе — clean+invalidate D-cache по set/way, MMU/кэши/BP выключены. DeviceTree —
-   `booter/devicetree/galaxys.dtsi` (compatible `AppleARM` для AppleARMPE; узлы S5PV210).
-   `machineType = 0x5210`. Есть dry-run сборка (стоп перед прыжком) — первый запуск на телефоне.
+**Decision.**
+1. U-Boot: `xc-racer99/u-boot-aries` @`8a1e975f` (v2018.09-aries) with our fragment
+   `tools/uboot/galaxys-xnu.config` and menu/env patches. Env only in RAM, no OneNAND/UBI/
+   mtdparts/fastboot/DFU commands; a 5-item menu (XNU boot, XNU probe, Dump RAM log, UMS, Reboot).
+   Reason: the stock build expects UBI over `0x2380000–0x1EB00000`, where CM7 galaxysmtd keeps
+   system…**EFS** (`0x1D880000–0x1E500000`)…radio, and its default item runs
+   `ubi part ubi` after 20 s; env is written to OneNAND (`0x1940000`); there is "Update SPL". U-Boot is flashed only into
+   KERNEL (`0x1200000`, a 0xC0000 slot out of 0x780000).
+2. Bank0 (`0x30000000–0x34FFFFFF`) is ours, XNU does not see it: booter at `0x32000000` (with images no larger than
+   32 MiB), framebuffer at `0x34000000` (2 MiB), booter heap at `0x34200000` (12 MiB), RAM log at
+   `0x34F00000` (1 MiB, magic `GSLG`). The address `0x37F00000` from PLAN is wrong (outside bank0, 80 MiB).
+   XNU: `0x40000000`, 384 MiB.
+3. Screen: the booter reads window 0 from FIMD (WINCON0/VIDTCON2/VIDW00ADD*), copies U-Boot's picture into
+   its own buffer in bank0 (565 → 32 bpp) and points the window at it; otherwise U-Boot's buffer (U-Boot
+   relocates itself and the fb to the top of RAM, `0x4C…`) would end up inside kernel memory. If the FIMD state
+   is not recognised, the screen is left alone and only the RAM log works.
+4. Booter: GenericBooter @`b2f0298c` + the `BOARD_SAMSUNG_GALAXYS` board (`booter/`, applied by
+   `booter/apply_galaxys.py` at build time; the reference is not modified). A raw binary for `go`, no ATAGs;
+   on entry it does a clean+invalidate of the D-cache by set/way, MMU/caches/BP off. DeviceTree:
+   `booter/devicetree/galaxys.dtsi` (compatible `AppleARM` for AppleARMPE; S5PV210 nodes).
+   `machineType = 0x5210`. There is a dry-run build (stops before the jump) for the first run on the phone.
 
-**Цена:** ramdisk iOS (24 МиБ) + ядро не влезают в 32 МиБ при загрузке на `0x32000000` — для
-userland понадобится загрузка ramdisk отдельным файлом или корень на microSD (M6).
+**Cost:** the iOS ramdisk (24 MiB) + kernel do not fit in 32 MiB when loaded at `0x32000000`, so for the
+userland we will need to load the ramdisk as a separate file or put the root on microSD (M6).
 
-## D-012 · 2026-12-19 · booter грузится на 0x30800000 (место под ramdisk)
+## D-012 · 2026-12-19 · the booter is loaded at 0x30800000 (room for a ramdisk)
 
-**Решение.** U-Boot (v5) грузит `galaxys/booter.bin` на `0x30800000` и делает `go` туда же; booter
-слинкован с этим адресом. Образ booter'а с ядром и ramdisk — до `0x34000000` (56 МиБ, проверяется
-сборкой); framebuffer `0x34000000`, heap `0x34200000`, RAM-лог `0x34F00000` — без изменений (D-011).
-Первый корень — ramdisk darwin-on-arm (24 МиБ, HFS+, открытый userland Darwin; в QEMU с ядром
-xnu-hd2 доходит до launchd), командная строка `rd=md0 -v debug=0x8 serial=3 -galaxys-kprintf-fb`
+**Decision.** U-Boot (v5) loads `galaxys/booter.bin` at `0x30800000` and does `go` there; the booter
+is linked at that address. The booter image with kernel and ramdisk may extend up to `0x34000000` (56 MiB, checked by
+the build); framebuffer `0x34000000`, heap `0x34200000`, RAM log `0x34F00000` unchanged (D-011).
+The first root is the darwin-on-arm ramdisk (24 MiB, HFS+, an open Darwin userland; in QEMU with the
+xnu-hd2 kernel it reaches launchd), command line `rd=md0 -v debug=0x8 serial=3 -galaxys-kprintf-fb`
 (`RAMDISK=darwin tools/build-booter.sh`).
-**Почему:** ядро 8,6 МиБ + ramdisk 24 МиБ не влезают в 32 МиБ от `0x32000000`. Низ bank0 после
-релокации U-Boot (он уходит к верху RAM, `0x4C…`) свободен.
-**Цена:** ещё одна перепрошивка KERNEL. iOS-ramdisk/rootfs по-прежнему не влезет — это M6 (SDHCI).
+**Why:** a 8.6 MiB kernel + 24 MiB ramdisk do not fit in 32 MiB from `0x32000000`. The bottom of bank0 after
+U-Boot relocates (it moves to the top of RAM, `0x4C…`) is free.
+**Cost:** one more KERNEL reflash. The iOS ramdisk/rootfs still will not fit: that is M6 (SDHCI).
 
-## D-013 · 2026-12-19 · драйвер microSD: SDHCI2, PIO, сначала только чтение
+## D-013 · 2026-12-19 · microSD driver: SDHCI2, PIO, read-only at first
 
-**Решение.** `GalaxySSDHCI` (`work/galaxys/GalaxySSDHCI.cpp`, патч 0015) — IOBlockStorageDevice по
-образцу `IOS7LabPL181` (те же IOStorage-персоналии: IOBlockStorageDriver, IOFDiskPartitionScheme
-(MBR), IOMediaBSDClient). Контроллер SDHCI2 `0xEB200000` (microSD на aries), стандарт SDHCI 2.0.
-PIO с опросом, без DMA и прерываний; питание/пины/источник частоты — от U-Boot; карта заново
-идентифицируется с CMD0 на SDCLK = base/256, передачи — на делителе U-Boot (/2, если U-Boot держал
-high-speed); 4-бит; CMD18/CMD25 до 64 блоков. Запись — только с `galaxys_sd_rw=1`; `galaxys_sd=0`
-выключает драйвер. Сборка без новых строк в `files.arm`: файл включается в конец `IOS7LabPL181.cpp`,
-регистрация — из `AppleARMPE::start` (оба через патч 0012).
-**Почему:** минимум нового кода и проверенный в M3 путь IOKit→IOMedia→корень HFS; PIO/опрос
-не требуют IRQ SDHCI и DMA, которые ещё не проверены на железе.
-**Цена:** медленно (PIO), карта видна как несъёмная; card-detect GPH3(4) только печатается.
-Раскладка карты для iOS: p1 FAT32 (U-Boot, booter), p2 HFS+ корень, p3 HFS+ /var → `rd=disk0s2`.
+**Decision.** `GalaxySSDHCI` (`work/galaxys/GalaxySSDHCI.cpp`, patch 0015) is an IOBlockStorageDevice modelled on
+`IOS7LabPL181` (the same IOStorage personalities: IOBlockStorageDriver, IOFDiskPartitionScheme
+(MBR), IOMediaBSDClient). The SDHCI2 controller at `0xEB200000` (microSD on aries), standard SDHCI 2.0.
+Polled PIO, no DMA or interrupts; power/pins/clock source come from U-Boot; the card is
+re-identified with CMD0 at SDCLK = base/256, transfers use U-Boot's divider (/2 if U-Boot kept
+high-speed); 4-bit; CMD18/CMD25 up to 64 blocks. Writes only with `galaxys_sd_rw=1`; `galaxys_sd=0`
+disables the driver. Built without new lines in `files.arm`: the file is included at the end of `IOS7LabPL181.cpp`,
+registered from `AppleARMPE::start` (both via patch 0012).
+**Why:** minimum new code and the IOKit→IOMedia→HFS root path proven in M3; PIO/polling
+do not need SDHCI IRQs and DMA, which have not been checked on the hardware yet.
+**Cost:** slow (PIO), the card appears non-removable; card-detect GPH3(4) is only printed.
+Card layout for iOS: p1 FAT32 (U-Boot, booter), p2 HFS+ root, p3 HFS+ /var → `rd=disk0s2`.
 
-## D-014 · 2026-12-19 · microSD для iOS: FAT32 + два HFS+, правленый fstab, запись только в HFS+
+## D-014 · 2026-12-19 · microSD for iOS: FAT32 + two HFS+, edited fstab, writes only to HFS+
 
-**Решение.** Образ карты собирает `tools/make-sdcard.sh`: p1 FAT32 256 МиБ (`galaxys/booter.bin`,
-`galaxys/booter-ramdisk.bin`), p2 rootfs iOS 6.1.3, p3 `/private/var` (из `make-labroot.sh`).
-U-Boot читает booter только с `mmc 0:1`, поэтому FAT32 — раздел 1, а корень сдвигается на `disk0s2`.
-Единственная правка rootfs — `/private/etc/fstab` (`disk0s2 /`, `disk0s3 /private/var`). Файл в rootfs
-сжат, поэтому меняется через `hdutil grow` (+32 МиБ), `hfsplus rm/add/chmod`, плюс копия запасного
-заголовка тома, которую `grow` не пишет; fsck_hfs (Linux) — «appears to be OK».
-Booter: `rd=disk0s2 galaxys_sd_rw=1 … galaxys_ios6=1`. Драйвер пишет **только внутрь MBR-разделов типа
-0xAF**: FAT32 с booter'ом защищён от ошибок записи.
-**Почему:** не перешивать U-Boot ради другого номера раздела; правка одного файла rootfs меньше, чем
-вложенные таблицы или виртуальный диск в драйвере.
-**Цена:** rootfs уже не байт-в-байт стоковый; при поломке HFS+ образ записывается на карту заново.
+**Decision.** The card image is built by `tools/make-sdcard.sh`: p1 FAT32 256 MiB (`galaxys/booter.bin`,
+`galaxys/booter-ramdisk.bin`), p2 the iOS 6.1.3 rootfs, p3 `/private/var` (from `make-labroot.sh`).
+U-Boot reads the booter only from `mmc 0:1`, so FAT32 is partition 1 and the root moves to `disk0s2`.
+The only rootfs change is `/private/etc/fstab` (`disk0s2 /`, `disk0s3 /private/var`). The file in the rootfs
+is compressed, so it is replaced via `hdutil grow` (+32 MiB), `hfsplus rm/add/chmod`, plus a copy of the alternate
+volume header, which `grow` does not write; fsck_hfs (Linux) says "appears to be OK".
+Booter: `rd=disk0s2 galaxys_sd_rw=1 … galaxys_ios6=1`. The driver writes **only inside MBR partitions of type
+0xAF**: the FAT32 with the booter is protected from write bugs.
+**Why:** no U-Boot reflash for a different partition number; editing one rootfs file is smaller than
+nested tables or a virtual disk in the driver.
+**Cost:** the rootfs is no longer byte-for-byte stock; if the HFS+ breaks, the image is written to the card again.
 
-## D-015 · 2026-12-19 · экран для iOS (M6 этап B): лабораторный IOMobileFramebuffer + масштаб 3/4 на панель
+## D-015 · 2026-12-19 · screen for iOS (M6 stage B): the lab IOMobileFramebuffer + 3/4 scaling onto the panel
 
-**Решение.** На телефоне включается тот же `IOS7LabDisplay.cpp` (AppleCLCD/IOMobileFramebuffer +
-IOSurfaceRoot), что работает в QEMU, через адаптер `work/galaxys/GalaxySLabDisplay.h` (патчи 0012,
-0015). iOS по-прежнему получает родной экран iPhone 4 — 640×960 BGRA. Слоты поверхностей и основная
-поверхность лежат в одном физически непрерывном кэшируемом пуле (9 × 0x301000 ≈ 27 МиБ,
-`IOBufferMemoryDescriptor` при регистрации), а не по фиксированным адресам QEMU. «Показ» кадра
-(`ios7lab_realview_present_framebuffer` в `pe_s5pv210_galaxys.c`) копирует поверхность с масштабом 3/4
-(ближайший пиксель) в буфер FIMD: 480×720 по центру, поля по 40 px; vblank — сразу после копии.
-После первого кадра текстовая консоль ядра перестаёт рисовать (паники рисуют), RAM-лог пишет всё.
-**Почему:** userland iOS 6 для n90 рассчитан на 640×960; лабораторный драйвер уже проверен с
-backboardd в QEMU. Пул в обычной памяти: память вне XNU отображалась бы strongly-ordered
-(невыровненные обращения рендерера → alignment fault); Cortex-A8 кэширует по физическим адресам,
-поэтому запись пользователя и чтение ядром когерентны.
-**Цена:** копия ~1,4 МиБ на кадр силами CPU; качество масштаба — ближайший пиксель; сенсора нет.
-Этап C (свой драйвер FIMD/панели) — позже.
+**Decision.** The phone enables the same `IOS7LabDisplay.cpp` (AppleCLCD/IOMobileFramebuffer +
+IOSurfaceRoot) that works in QEMU, through the adapter `work/galaxys/GalaxySLabDisplay.h` (patches 0012,
+0015). iOS still gets the native iPhone 4 screen: 640×960 BGRA. The surface slots and the main
+surface live in one physically contiguous cacheable pool (9 × 0x301000 ≈ 27 MiB,
+an `IOBufferMemoryDescriptor` at registration), not at QEMU's fixed addresses. "Presenting" a frame
+(`ios7lab_realview_present_framebuffer` in `pe_s5pv210_galaxys.c`) copies the surface scaled 3/4
+(nearest pixel) into the FIMD buffer: 480×720 centred, 40 px margins; vblank right after the copy.
+After the first frame the kernel text console stops drawing (panics still draw), the RAM log records everything.
+**Why:** the iOS 6 userland for n90 expects 640×960; the lab driver was already checked with
+backboardd in QEMU. The pool is in ordinary memory: memory outside XNU would be mapped strongly-ordered
+(the renderer's unaligned accesses → alignment fault); the Cortex-A8 caches by physical address,
+so user writes and kernel reads are coherent.
+**Cost:** a ~1.4 MiB CPU copy per frame; nearest-pixel scaling quality; no touch sensor.
+Stage C (our own FIMD/panel driver) later.
 
-## D-016 · 2026-12-19 · ядро телефона: сбои процессов не роняют систему; свойства питания iPhone
+## D-016 · 2026-12-19 · phone kernel: process faults do not bring the system down; iPhone power properties
 
-**Решение.**
-1. Alignment fault из режима пользователя → `EXC_BAD_ACCESS`/`EXC_ARM_DA_ALIGN` процессу, а не
-   паника; `bkpt` из `Debugger()` во время фатального abort перешагивается (патч 0017).
-2. «Грязная» страница объекта общего кэша (slide object) при нехватке памяти не отправляется на
-   запись в файл кэша, а остаётся в памяти (возвращается в активную очередь, патч 0018). Первый
-   вариант — выбрасывать её как чистую — на телефоне ломал процессы (syslogd/notifyd прыгали на 0
-   сразу после выброса), поэтому отменён. Откуда бит «изменена» (ложный бит pmap или настоящая
-   запись в объект файла) — не выяснено.
-3. Платформенный драйвер телефона публикует на IOPMrootDomain пустой
-   `SystemPowerProfileOverrideDict`, как это делает платформа iPhone (0012): без него
-   `IOPMCopyPowerProfiles` в powerd идёт запасным путём и падает в CoreFoundation.
-4. `ERESTART` из BSD-вызова — повтор вызова (pc назад на `svc`), а не паника (патч 0019).
+**Decision.**
+1. An alignment fault from user mode → `EXC_BAD_ACCESS`/`EXC_ARM_DA_ALIGN` to the process, not a
+   panic; a `bkpt` from `Debugger()` during a fatal abort is stepped over (patch 0017).
+2. A "dirty" page of a shared cache object (slide object) under memory pressure is not sent for
+   writing to the cache file but stays in memory (returned to the active queue, patch 0018). The first
+   variant, discarding it as clean, broke processes on the phone (syslogd/notifyd jumped to 0
+   right after the discard), so it was reverted. Where the "modified" bit comes from (a false pmap bit or a real
+   write to the file object) is not known.
+3. The phone platform driver publishes an empty `SystemPowerProfileOverrideDict` on IOPMrootDomain,
+   as the iPhone platform does (0012): without it
+   `IOPMCopyPowerProfiles` in powerd takes a fallback path and crashes in CoreFoundation.
+4. `ERESTART` from a BSD call restarts the call (pc back to the `svc`) instead of panicking (patch 0019).
 
-**Почему:** все три — места, где ядро xnu-hd2 расходится с поведением iOS-ядра, проявившиеся только
-на телефоне (реальная нехватка памяти, реальные сбои процессов) или по отсутствию драйверов iPhone.
-Все правки только под `BOARD_CONFIG_S5PV210_GALAXYS`; лабораторное ядро QEMU не меняется.
+**Why:** these are all places where the xnu-hd2 kernel diverges from the iOS kernel's behaviour, which showed up only
+on the phone (real memory pressure, real process faults) or because of missing iPhone drivers.
+All changes are only under `BOARD_CONFIG_S5PV210_GALAXYS`; the QEMU lab kernel does not change.
 
-## D-017 · 2026-12-20 · правки для userland iOS 6 — общие для телефона и QEMU; минимальный AMFI
+## D-017 · 2026-12-20 · iOS 6 userland fixes are shared by the phone and QEMU; a minimal AMFI
 
-**Решение.**
-1. Патчи, которые чинят поведение iOS 6 userland (0012: разбор XML createOffscreen и
-   `SystemPowerProfileOverrideDict`; 0016–0021, 0024), включены под `BOARD_CONFIG_ARMPBA8`, т. е.
-   и в лабораторном ядре QEMU, и на телефоне (ядро телефона определяет `BOARD_CONFIG_ARMPBA8`
-   по D-010). Аппаратный код телефона остаётся под `BOARD_CONFIG_S5PV210_GALAXYS`. Пункт D-016
-   «лабораторное ядро не меняется» этим отменён: сбой SpringBoard надо воспроизводить в QEMU
-   тем же ядром, иначе отладка идёт только через прогоны на телефоне.
-2. Лабораторный DeviceTree (RealView) представляется как N90AP/iPhone3,1 (корневой
-   `compatible`/`model`/`target-type`, как в `booter/devicetree/galaxys.dtsi`); `LAB_N90AP=0`
-   возвращает исходный вид.
-3. В ядро добавлен минимальный сервис `AppleMobileFileIntegrity` (патч 0025,
-   `work/galaxys/GalaxySAMFI.cpp`): только выдача entitlements процесса из уже загруженной
-   ядром подписи (selector 0 — pid, selector 1 — audit token), без проверки подписи и без
-   политики. iOS 6 Security.framework читает entitlements только так (не через csops); без
-   сервиса backboardd отказывает SpringBoard в check-in (`com.apple.backboard.client`), и
-   launchd останавливает SpringBoard.
+**Decision.**
+1. Patches that fix iOS 6 userland behaviour (0012: XML createOffscreen parsing and
+   `SystemPowerProfileOverrideDict`; 0016–0021, 0024) are enabled under `BOARD_CONFIG_ARMPBA8`, i.e.
+   both in the QEMU lab kernel and on the phone (the phone kernel defines `BOARD_CONFIG_ARMPBA8`
+   per D-010). Phone hardware code stays under `BOARD_CONFIG_S5PV210_GALAXYS`. This cancels the D-016 clause
+   "the lab kernel does not change": the SpringBoard failure must be reproduced in QEMU
+   with the same kernel, otherwise debugging goes only through phone runs.
+2. The lab DeviceTree (RealView) presents itself as N90AP/iPhone3,1 (root
+   `compatible`/`model`/`target-type`, as in `booter/devicetree/galaxys.dtsi`); `LAB_N90AP=0`
+   restores the original.
+3. A minimal `AppleMobileFileIntegrity` service is added to the kernel (patch 0025,
+   `work/galaxys/GalaxySAMFI.cpp`): it only hands out a process's entitlements from the signature the kernel
+   has already loaded (selector 0: pid, selector 1: audit token), with no signature checks and no
+   policy. The iOS 6 Security.framework reads entitlements only this way (not via csops); without the
+   service backboardd refuses SpringBoard's check-in (`com.apple.backboard.client`), and
+   launchd stops SpringBoard.
 
-**Почему:** причина остановки SpringBoard найдена в QEMU по syslog (JOURNAL 2026-12-20). Настоящий
-AMFI — закрытый kext Apple; повторяем только видимый userland интерфейс.
+**Why:** the cause of SpringBoard being stopped was found in QEMU from syslog (JOURNAL 2026-12-20). The real
+AMFI is a closed Apple kext; we reproduce only the interface visible to the userland.
 
-## D-018 · 2026-12-20 · календарь не раньше даты сборки ядра
+## D-018 · 2026-12-20 · the calendar is never earlier than the kernel build date
 
-**Решение.** Пока нет драйвера RTC (ни PL031 в QEMU, ни RTC S5PV210 на телефоне),
-`AppleARMPE::getGMTTimeOfDay` возвращает дату сборки ядра (по `__DATE__`) или
-`galaxys_time=<unix-секунды>`, если она позже (патч 0028).
+**Decision.** Until there is an RTC driver (neither PL031 in QEMU nor the S5PV210 RTC on the phone),
+`AppleARMPE::getGMTTimeOfDay` returns the kernel build date (from `__DATE__`) or
+`galaxys_time=<unix seconds>` if that is later (patch 0028).
 
-**Почему:** с часами на 1970 installd на каждой загрузке считает `/Applications` (2013) новее
-своего кэша и перестраивает его; при регистрации приложений в LaunchServices он синхронно ждёт lsd,
-а lsd, запущенный этим же сообщением, ждёт installd («Seeding database») — SpringBoard ждёт обоих,
-картинки нет. Со временем ≥ 2013 кэш, сохранённый на прошлой загрузке, считается свежим.
-Ограничение: на самой первой загрузке (кэша ещё нет) блокировка остаётся — нужна вторая загрузка.
-Настоящий RTC — отдельная задача.
+**Why:** with the clock at 1970, installd on every boot considers `/Applications` (2013) newer than
+its cache and rebuilds it; while registering apps with LaunchServices it synchronously waits for lsd,
+and lsd, launched by that very message, waits for installd ("Seeding database"); SpringBoard waits for both,
+no picture. With a time ≥ 2013 the cache saved on the previous boot counts as fresh.
+Limitation: on the very first boot (no cache yet) the deadlock remains; a second boot is needed.
+A real RTC is a separate task.
 
-## D-019 · 2026-12-20 · workqueue: добавлять поток, если все потоки уровня заблокированы
+## D-019 · 2026-12-20 · workqueue: add a thread if all threads of a level are blocked
 
-**Решение.** В `workqueue_add_timer` (bsd/kern/pthread_synch.c) при отсутствии активных потоков
-на уровне приоритета новый поток добавляется сразу, даже если какой-то поток заблокировался меньше
-200 мкс назад (патч 0029). **Почему:** у installd запрос lsd ждал третьего рабочего потока;
-таймер отказался его создавать по этой эвристике и после перевзвода не сработал (причина
-несрабатывания не найдена). Отказ от эвристики только чуть увеличивает число потоков.
+**Decision.** In `workqueue_add_timer` (bsd/kern/pthread_synch.c), when there are no active threads
+at a priority level, a new thread is added right away even if some thread blocked less than
+200 µs ago (patch 0029). **Why:** in installd, lsd's request waited for a third worker thread;
+the timer refused to create it because of this heuristic and did not fire after being re-armed (the reason
+it did not fire was not found). Dropping the heuristic only slightly increases the number of threads.
 
-## D-020 · 2026-12-20 · MACH_PORT_TEMPOWNER: принимать без importance donation
+## D-020 · 2026-12-20 · MACH_PORT_TEMPOWNER: accept without importance donation
 
-**Решение.** `mach_port_set_attributes` под ARMPBA8 принимает flavor 4 (TEMPOWNER) и 5
-(IMPORTANCE_RECEIVER) для валидного receive-права и возвращает `KERN_SUCCESS`, ничего не делая
-(патч 0031). **Почему:** libxpc iOS 6 (xnu-2107) ставит TEMPOWNER на порт каждого нового соединения;
-отказ ядра xnu-2050 ломал все XPC-соединения (lsd → installd, SpringBoard «Connection invalid»).
-Importance donation в этом ядре нет, приоритеты не наследуются — для порта это допустимо.
+**Decision.** `mach_port_set_attributes` under ARMPBA8 accepts flavor 4 (TEMPOWNER) and 5
+(IMPORTANCE_RECEIVER) for a valid receive right and returns `KERN_SUCCESS` without doing anything
+(patch 0031). **Why:** the iOS 6 libxpc (xnu-2107) sets TEMPOWNER on the port of every new connection;
+the xnu-2050 kernel's refusal broke all XPC connections (lsd → installd, SpringBoard "Connection invalid").
+This kernel has no importance donation and priorities are not inherited; that is acceptable for a port.
 
-## D-021 · 2026-12-20 · Ленивое переключение VFP: FPEXC.EN = 0 при старте и при каждом переключении
+## D-021 · 2026-12-20 · Lazy VFP switching: FPEXC.EN = 0 at startup and on every switch
 
-**Решение.** Под ARMPBA8 `init_vfp` сбрасывает FPEXC, `save_vfp_context` выключает VFP и для потока
-без живого VFP-состояния, а trap загружает регистры и ставит `vfp_enable` атомарно (патч 0035).
-**Почему:** схема winocm предполагает FPEXC.EN = 0 на входе; на телефоне его оставляет загрузчик, и
-VFP-регистры не переключались вовсе (launchd получал чужие данные в q4 → бесконечный лог → падение
-pid 1). Энергично сохранять VFP на каждом переключении дороже; ленивую схему достаточно сделать
-корректной.
+**Decision.** Under ARMPBA8 `init_vfp` clears FPEXC, `save_vfp_context` disables VFP also for a thread
+without live VFP state, and the trap loads the registers and sets `vfp_enable` atomically (patch 0035).
+**Why:** the winocm scheme assumes FPEXC.EN = 0 on entry; on the phone the bootloader leaves it set, and
+the VFP registers were not switched at all (launchd got someone else's data in q4 → an endless log → pid 1
+crashed). Eagerly saving VFP on every switch is more expensive; making the lazy scheme correct is enough.
 
-## D-022 · 2026-12-20 · maxproc 512 на 32-битном ARM
+## D-022 · 2026-12-20 · maxproc 512 on 32-bit ARM
 
-**Решение.** Под ARMPBA8 `bsd_scale_setup` поднимает maxproc до 512 и maxprocperuid до 2/3 от него
-(патч 0044), а не меняет maxusers в MASTER.arm (тот влияет и на другие таблицы).
-**Почему:** bsmall даёт 52 процесса и 26 на uid; iOS 6 запускает больше, и почти все демоны и
-приложения — от mobile. fork/spawn отказывали, launchd без конца перезапускал задания.
+**Decision.** Under ARMPBA8 `bsd_scale_setup` raises maxproc to 512 and maxprocperuid to 2/3 of it
+(patch 0044), instead of changing maxusers in MASTER.arm (which affects other tables too).
+**Why:** bsmall gives 52 processes and 26 per uid; iOS 6 launches more, and almost all daemons and
+apps run as mobile. fork/spawn failed, launchd kept restarting jobs.
 
-## D-023 · 2026-12-20 · Системные вызовы iOS 6 440–444 без fd-guard и jetsam
+## D-023 · 2026-12-20 · iOS 6 system calls 440–444 without fd-guard and jetsam
 
-**Решение.** В `unix_syscall` под ARMPBA8: 440 `memorystatus_control` — успех без действия;
-441/442 `guarded_open_np`/`guarded_close_np` — обычные open/close; 444 `change_fdguard_np` — успех
-(патч 0045). 443 уже обрабатывается iOS7-совместимым кодом.
-**Почему:** дерево xnu 10.8 кончается на 439; демоны iOS 6 получали SIGSYS на первом же guarded
-open и бесконечно перезапускались, перегружая систему. Защита дескрипторов и jetsam для
-исследовательского порта не нужны; при необходимости — перенос из xnu-2422.
+**Decision.** In `unix_syscall` under ARMPBA8: 440 `memorystatus_control` succeeds without action;
+441/442 `guarded_open_np`/`guarded_close_np` are ordinary open/close; 444 `change_fdguard_np` succeeds
+(patch 0045). 443 is already handled by the iOS 7 compatibility code.
+**Why:** the xnu 10.8 tree ends at 439; iOS 6 daemons got SIGSYS on the very first guarded
+open and restarted endlessly, overloading the system. Descriptor guards and jetsam are not needed for a
+research port; if needed, port them from xnu-2422.
 
-## D-024 · 2026-12-20 · Заглушка Sandbox в `__mac_syscall`
+## D-024 · 2026-12-20 · A Sandbox stub in `__mac_syscall`
 
-**Решение.** Под ARMPBA8, если политики «Sandbox» нет, `__mac_syscall` отвечает на вызовы
-libsystem_sandbox успехом: 1/3/7/8/10/13 — просто 0; 2 (`sandbox_check`) пишет результат 0
-(«разрешено»); 5 (выдача extension) кладёт фиктивный токен в буфер вызывающего; 6 (consume) пишет
-handle 1. Остальные — ENOPOLICY, как было (патч 0047).
-**Почему:** Sandbox.kext у нас нет; tccd делает abort, mDNSResponder выходит с 71, launchd их
-бесконечно перезапускает. Без политики ничего и так не ограничивается; заглушка только убирает
-ложные отказы. Записывать выходные данные обязательно: при «успехе» без них launchd читал мусор
-из `sandbox_check` и останавливал загрузку.
+**Decision.** Under ARMPBA8, if there is no "Sandbox" policy, `__mac_syscall` answers the
+libsystem_sandbox calls with success: 1/3/7/8/10/13 simply return 0; 2 (`sandbox_check`) writes a result of 0
+("allowed"); 5 (issue extension) puts a dummy token into the caller's buffer; 6 (consume) writes
+handle 1. The rest return ENOPOLICY as before (patch 0047).
+**Why:** we have no Sandbox.kext; tccd aborts, mDNSResponder exits with 71, launchd restarts them
+endlessly. Without a policy nothing is restricted anyway; the stub only removes
+false refusals. Writing the output data is mandatory: on "success" without it launchd read garbage
+from `sandbox_check` and stopped the boot.
 
-## D-025 · 2026-12-20 · Тач mXT224: опрос по таймеру, одно касание, формат iOS 6
+## D-025 · 2026-12-20 · mXT224 touch: timer polling, single touch, iOS 6 format
 
-**Решение.** Первый драйвер тача (патч 0048) работает без прерываний: таймер work loop 10 мс,
-чтение T5 при низком CHG (и раз в 500 мс без условия), I²C2 — опрос флага pending. Только первый
-контакт T9. События — в формате iOS 6 (база события с timestamp), через тот же протокол
-`IOHIDEventService`/IOHIDLib, что лабораторный драйвер QEMU.
-**Почему:** минимальный путь к реакции на касание; IRQ GPJ0-5 через GPIO-EINT и мультитач —
-следующими шагами, когда подтвердится, что iOS принимает события.
+**Decision.** The first touch driver (patch 0048) works without interrupts: a 10 ms work loop timer,
+reading T5 when CHG is low (and every 500 ms unconditionally), I²C2 polling the pending flag. Only the first
+T9 contact. Events use the iOS 6 format (event base with timestamp), through the same
+`IOHIDEventService`/IOHIDLib protocol as the QEMU lab driver.
+**Why:** the minimal path to reacting to a touch; the GPJ0-5 IRQ through GPIO-EINT and multitouch are
+the next steps, once it is confirmed that iOS accepts the events.
 
-## D-026 · 2026-12-20 · Батарея: IOPMPowerSource из MAX17040 + MAX8998, только чтение (M9.4)
-- **Контекст.** SpringBoard и powerd ищут `IOPMPowerSource` (`CurrentCapacity`, `MaxCapacity`,
-  `ExternalConnected`, `IsCharging`, `FullyCharged`, `Voltage`). Без него нет индикатора батареи.
-- **Решение.** Встроенный драйвер `GalaxySBattery` (подкласс `IOPMPowerSource`, патч 0049): программный
-  I2C на GPIO — MAX17040 @0x36 (MP05-1/0) для процента и напряжения, MAX8998 @0x66 (GPJ4-0/3) STATUS2
-  для VBUS/зарядки/полного заряда. Опрос раз в 20 с. В PMIC ничего не пишем: зарядкой
-  он управляет сам, в регистры зарядного тока не лезем. Пересчёт SOC — как в U-Boot aries
-  (поправка Samsung). Отключение: `galaxys_battery=0`.
-- **Почему не Linux-подобный драйвер зарядки.** Запись в CHGR1/CHGR2 MAX8998 — риск для
-  аккумулятора; для индикатора хватает чтения.
+## D-026 · 2026-12-20 · Battery: IOPMPowerSource from MAX17040 + MAX8998, read-only (M9.4)
+- **Context.** SpringBoard and powerd look for `IOPMPowerSource` (`CurrentCapacity`, `MaxCapacity`,
+  `ExternalConnected`, `IsCharging`, `FullyCharged`, `Voltage`). Without it there is no battery indicator.
+- **Decision.** A built-in driver `GalaxySBattery` (an `IOPMPowerSource` subclass, patch 0049): software
+  I2C on GPIO: MAX17040 @0x36 (MP05-1/0) for percentage and voltage, MAX8998 @0x66 (GPJ4-0/3) STATUS2
+  for VBUS/charging/full. Polled every 20 s. Nothing is written to the PMIC: it manages charging
+  itself, we do not touch the charge current registers. SOC recalculation as in U-Boot aries
+  (the Samsung correction). Disable with `galaxys_battery=0`.
+- **Why not a Linux-like charger driver.** Writing MAX8998 CHGR1/CHGR2 is a risk for the
+  battery; reading is enough for an indicator.
 
-## D-027 · 2026-12-20 · `BKNoWatchdogs = true` в SD-образе
-- **Контекст.** На телефоне (логи 0047, 0048) backboardd убивает первый запуск Setup.app SIGKILL'ом:
-  сторож запуска приложений рассчитан на iPhone 4 с GPU, а у нас всё рисует CPU. Экран Setup пропадает,
-  SpringBoard запускает Setup повторно. Тем же сторожем убит MobileMail.
-- **Решение.** `tools/make-sdcard.sh` кладёт в p3 (`/private/var`) файл
-  `/mobile/Library/Preferences/com.apple.backboardd.plist` с `BKNoWatchdogs = true` — штатный ключ,
-  который проверяет `_shouldWatchdog` в backboardd. Вне образа ничего не меняется; ядро не трогаем.
-  `GALAXYS_BK_WATCHDOG=1` собирает образ без ключа.
-- **Отказались:** глушить SIGKILL от backboardd в ядре — непрозрачно для backboardd, побочные эффекты.
-- **Вернуть сторож**, когда будет ускорение графики (M10).
+## D-027 · 2026-12-20 · `BKNoWatchdogs = true` in the SD image
+- **Context.** On the phone (logs 0047, 0048) backboardd kills the first launch of Setup.app with SIGKILL:
+  the app launch watchdog is designed for an iPhone 4 with a GPU, while here the CPU draws everything. The Setup screen disappears,
+  SpringBoard launches Setup again. The same watchdog killed MobileMail.
+- **Decision.** `tools/make-sdcard.sh` puts into p3 (`/private/var`) the file
+  `/mobile/Library/Preferences/com.apple.backboardd.plist` with `BKNoWatchdogs = true`, a standard key
+  checked by `_shouldWatchdog` in backboardd. Nothing changes outside the image; the kernel is not touched.
+  `GALAXYS_BK_WATCHDOG=1` builds the image without the key.
+- **Rejected:** suppressing backboardd's SIGKILL in the kernel: opaque to backboardd, side effects.
+- **Restore the watchdog** once there is graphics acceleration (M10).
 
-## D-028 · 2026-12-20 · Миграция первой загрузки помечена выполненной в SD-образе
-- **Контекст.** На свежем `/private/var` backboardd запускает DataMigrator (`DMPerformMigration`).
-  Стеки (лог 0050): плагин DataAccess ждёт ответа accountsd (`Accounts` → `semaphore_wait`), а accountsd
-  падает при каждом запуске (`pc=0`: CoreData вызывает метод `_PFMOClassFactoryData` у класса,
-  созданного во время работы, и попадает на нулевую реализацию). Миграция не кончается, и Setup не запускается.
-- **Решение.** `make-sdcard.sh` пишет в `com.apple.backboardd.plist` (p3, пользователь mobile) ключ
-  `BKDataMigratorLastSystemVersion` = `ProductBuildVersion` из rootfs. По коду backboardd
-  (`CFPreferencesCopyAppValue` в домене приложения `com.apple.backboardd`, сравнение со сборкой
-  системы) при совпадении миграция пропускается. Это то же состояние, что было на старой карте после
-  первой удачной миграции. `GALAXYS_RUN_MIGRATION=1` собирает образ без ключа.
-- **Цена.** Плагины миграции (AddressBook, DataAccess, iMessage…) не выполняются. Их базы создаются
-  при первом обращении. Само падение accountsd — отдельная задача.
+## D-028 · 2026-12-20 · The first-boot migration is marked done in the SD image
+- **Context.** On a fresh `/private/var` backboardd runs DataMigrator (`DMPerformMigration`).
+  Stacks (log 0050): the DataAccess plugin waits for an answer from accountsd (`Accounts` → `semaphore_wait`), and accountsd
+  crashes on every launch (`pc=0`: CoreData calls the `_PFMOClassFactoryData` method on a class
+  created at runtime and lands on a null implementation). The migration never ends, and Setup does not start.
+- **Decision.** `make-sdcard.sh` writes into `com.apple.backboardd.plist` (p3, user mobile) the key
+  `BKDataMigratorLastSystemVersion` = `ProductBuildVersion` from the rootfs. Per the backboardd code
+  (`CFPreferencesCopyAppValue` in the `com.apple.backboardd` app domain, compared with the system
+  build) the migration is skipped when they match. This is the same state the old card had after
+  the first successful migration. `GALAXYS_RUN_MIGRATION=1` builds the image without the key.
+- **Cost.** The migration plugins (AddressBook, DataAccess, iMessage…) do not run. Their databases are created
+  on first access. The accountsd crash itself is a separate task.
 
-## D-029 · 2026-12-20 · Внешнее питание не показывается iOS
-- **Контекст.** С драйвером батареи (0049) iOS видит подключённое зарядное. SpringBoard при старте
-  готовит системные звуки (`InitializeSystemSoundPorts`), ждёт mediaserverd (аудио у нас нет, mediaserverd
-  падает или висит), через ~30 с пишет `posting message to kill mediaserverd` и убивает себя.
-  backboardd перезапускает его, и так по кругу (лог 0050-sbloop). Без USB-кабеля (лог 0051-nousb) этого нет:
-  дошло до Setup.
-- **Решение.** `GalaxySBattery` по умолчанию сообщает `ExternalConnected`/`ExternalChargeCapable`/
-  `IsCharging`/`FullyCharged` = false. Ёмкость и напряжение остаются настоящими. Настоящее состояние
-  MAX8998 по-прежнему пишется в лог. `galaxys_battery_ac=1` возвращает честные значения.
-- **Цена.** iOS не показывает зарядку. Убрать, когда появится аудио (или заглушка для mediaserverd).
+## D-029 · 2026-12-20 · External power is not shown to iOS
+- **Context.** With the battery driver (0049) iOS sees a connected charger. At startup SpringBoard
+  prepares system sounds (`InitializeSystemSoundPorts`), waits for mediaserverd (we have no audio, mediaserverd
+  crashes or hangs), after ~30 s logs `posting message to kill mediaserverd` and kills itself.
+  backboardd restarts it, round and round (log 0050-sbloop). Without a USB cable (log 0051-nousb) this does not happen:
+  it reached Setup.
+- **Decision.** By default `GalaxySBattery` reports `ExternalConnected`/`ExternalChargeCapable`/
+  `IsCharging`/`FullyCharged` = false. Capacity and voltage stay real. The real MAX8998 state
+  is still written to the log. `galaxys_battery_ac=1` restores honest values.
+- **Cost.** iOS does not show charging. Remove once there is audio (or a stub for mediaserverd).
 
-## D-030 · 2026-12-20 · Живой лог: ядро пишет RAM-лог в файл на FAT-разделе карты
-- **Контекст.** Каждый лог требовал перезагрузки в U-Boot и «Dump RAM log», то есть лишний цикл
-  с батареей и картой.
-- **Решение.** Драйвер SD (0055) при старте ищет в корне FAT32 существующий `galaxys-xnulog.bin`
-  (длинное имя, ровно 1 MiB, непрерывные кластеры, внутри раздела 1) и каждые 5 с пишет в его секторы область
-  RAM-лога: заголовок, новые секторы текста, кольцо crumbs. Формат тот же, что у дампа U-Boot.
-  Запись разрешена только в эти 2048 секторов. Если хоть одна проверка не прошла, живой лог выключен
-  и пишется причина. Нужен `galaxys_sd_rw=1`; `galaxys_livelog=0` выключает.
-- **Проверено** только алгоритм поиска файла (Python-копия на тестовом FAT32-образе, mkfs.vfat + mcopy: сектор
-  совпал с содержимым файла). На телефоне ещё не запускалось.
-- **Цена.** Запись на FAT-раздел карты владельца из ядра. Риск ограничен проверками. Dump в U-Boot
-  по-прежнему работает и перезаписывает файл.
+## D-030 · 2026-12-20 · Live log: the kernel writes the RAM log to a file on the card's FAT partition
+- **Context.** Every log required rebooting into U-Boot and "Dump RAM log", i.e. an extra cycle
+  with the battery and the card.
+- **Decision.** At startup the SD driver (0055) looks in the FAT32 root for an existing `galaxys-xnulog.bin`
+  (long name, exactly 1 MiB, contiguous clusters, inside partition 1) and every 5 s writes the RAM log area into its sectors:
+  the header, new text sectors, the crumbs ring. Same format as the U-Boot dump.
+  Writes are allowed only to these 2048 sectors. If any check fails, the live log is disabled
+  and the reason is logged. Needs `galaxys_sd_rw=1`; `galaxys_livelog=0` disables it.
+- **Checked** only the file lookup algorithm (a Python copy on a test FAT32 image, mkfs.vfat + mcopy: the sector
+  matched the file contents). Not yet run on the phone.
+- **Cost.** The kernel writes to the owner's card FAT partition. The risk is limited by the checks. The U-Boot dump
+  still works and overwrites the file.
 
-## D-031 · 2026-12-20 · Заглушки для сервисов, которых ждёт userland iOS 6: пустые, без выдуманных данных
-- **Контекст.** В логах телефона и QEMU повторяются ошибки от отсутствующих драйверов iPhone. Часть из них —
-  не просто шум, а ожидания: libMobileGestalt на каждый запрос syscfg ждёт сервис
-  `AppleDiagnosticDataAccess` до 5 с (`giving up waiting for match`, 6–10 раз за загрузку, в locationd,
-  atc, backupd…). MobileWiFi и MobileGestalt считают, что Wi‑Fi есть, пока в реестре нет
-  `no-sdio-devices`. CoreTime ищет `kern.monotonicclock` (на iPhone его публикует драйвер PMU).
-- **Решение.** Публиковать только то, что честно описывает это железо или пусто:
-  `kern.monotonicclock` = аптайм ядра (0061); `AppleDiagnosticDataAccess` с syscfg из одного заголовка
-  без ключей (серийный номер, регион и прочие идентификаторы не придумываются) и `no-sdio-devices = 1` (драйвера
-  Wi‑Fi нет) — 0062, `galaxys_stubs=0` выключает.
-- **Сознательно не делаем.** `IOWatchDogTimer` и сервис PMU: UserEventAgent (AppleAwatchd) с ними включает
-  сторожевой таймер, который принудительно роняет SpringBoard/backboardd, если они не отвечают, — на медленной
-  загрузке это вред. AppleKeyStore: клиенты (securityd, keybagd, installd) ждут настоящей семантики сумки ключей
-  (классы, wrap/unwrap) — пустой сервис только сменит код ошибки. Аудио (mediaserverd `nort` и самоубийство по
-  своему сторожу со stackshot) и baseband (locationd открывает `/dev/dlci.spi-baseband.cl1`) — нужны драйверы
-  или эмуляция модема, ядерной заглушкой не закрываются.
-- **Цена.** Если когда-то появится настоящий Wi‑Fi, `no-sdio-devices` надо убрать. Пустой syscfg может дать
-  новые сообщения «ключ не найден» вместо таймаутов — проверяется в QEMU по логу.
+## D-031 · 2026-12-20 · Stubs for services the iOS 6 userland waits for: empty, no made-up data
+- **Context.** Phone and QEMU logs repeat errors from missing iPhone drivers. Some of them are
+  not just noise but waits: on every syscfg request libMobileGestalt waits for the
+  `AppleDiagnosticDataAccess` service for up to 5 s (`giving up waiting for match`, 6–10 times per boot, in locationd,
+  atc, backupd…). MobileWiFi and MobileGestalt assume Wi‑Fi exists as long as the registry has no
+  `no-sdio-devices`. CoreTime looks for `kern.monotonicclock` (on an iPhone the PMU driver publishes it).
+- **Decision.** Publish only what honestly describes this hardware or is empty:
+  `kern.monotonicclock` = kernel uptime (0061); `AppleDiagnosticDataAccess` with a syscfg of a header only,
+  no keys (serial number, region and other identifiers are not made up) and `no-sdio-devices = 1` (there is no
+  Wi‑Fi driver) in 0062; `galaxys_stubs=0` disables them.
+- **Deliberately not done.** `IOWatchDogTimer` and a PMU service: with them UserEventAgent (AppleAwatchd) enables
+  a watchdog that forcibly kills SpringBoard/backboardd if they do not respond, which is harmful on a slow
+  boot. AppleKeyStore: its clients (securityd, keybagd, installd) expect real key bag semantics
+  (classes, wrap/unwrap); an empty service would only change the error code. Audio (mediaserverd `nort` and suicide by
+  its own watchdog with a stackshot) and baseband (locationd opens `/dev/dlci.spi-baseband.cl1`) need drivers
+  or modem emulation; a kernel stub does not cover them.
+- **Cost.** If real Wi‑Fi ever appears, `no-sdio-devices` must be removed. An empty syscfg may produce
+  new "key not found" messages instead of timeouts; checked in QEMU from the log.
 
-## D-032 · 2026-12-21 · Сон системы на порту запрещён, пока нет пути sleep/wake
-- **Контекст.** После 0065 (ловушки `mach_vm_deallocate`/`mach_vm_protect` наконец делают свою работу) powerd
-  дорабатывает до запроса сна системы. В QEMU примерно через 25 мин простоя IOPMrootDomain разослал уведомления
-  о сне (`PM response took …`), затем `disk_sync_callout` → `IOHibernateSystemSleep`, и ядро упало с data abort
-  (`docs/logs/qemu-ios6-0065-sleep-panic.log`). Но и без кода гибернации пути sleep/wake на этом порту нет:
-  платформенного сна нет, источника пробуждения нет. На телефоне это был бы навсегда чёрный экран.
-- **Решение.** 0066: `IOPMrootDomain::checkSystemCanSleep` на `BOARD_CONFIG_ARMPBA8` отказывает (код 7), так же
-  как при выключателе сна от пользователя (`SleepDisabled`). Система всегда остаётся в полном рабочем
-  состоянии. Подсветку и гашение экрана powerd/backboardd делают сами, это не сон системы. Boot-arg
-  `galaxys_sleep=1` возвращает старое поведение, для экспериментов.
-- **Цена.** Батарея на телефоне не экономится сном. Это вернётся только вместе с настоящим suspend (DRAM в
-  self-refresh, пробуждение по кнопке/PMIC), отдельной вехой.
+## D-032 · 2026-12-21 · System sleep is forbidden on the port until there is a sleep/wake path
+- **Context.** After 0065 (the `mach_vm_deallocate`/`mach_vm_protect` traps finally do their job) powerd
+  gets as far as requesting system sleep. In QEMU after about 25 min idle IOPMrootDomain sent out sleep
+  notifications (`PM response took …`), then `disk_sync_callout` → `IOHibernateSystemSleep`, and the kernel died with a data abort
+  (`docs/logs/qemu-ios6-0065-sleep-panic.log`). But even without the hibernation code there is no sleep/wake path
+  on this port: no platform sleep, no wake source. On the phone it would mean a permanently black screen.
+- **Decision.** 0066: `IOPMrootDomain::checkSystemCanSleep` on `BOARD_CONFIG_ARMPBA8` refuses (code 7), just
+  as with the user's sleep switch (`SleepDisabled`). The system always stays fully
+  awake. Backlight and screen blanking are done by powerd/backboardd themselves; that is not system sleep. The boot-arg
+  `galaxys_sleep=1` restores the old behaviour for experiments.
+- **Cost.** The phone battery is not saved by sleeping. That comes back only together with a real suspend (DRAM in
+  self-refresh, wake on button/PMIC), as a separate milestone.
 
-## D-034 · 2026-12-21 · AppleKeyStore отвечает только на «состояние блокировки»: пароля нет
-- **Контекст.** D-031 отказался от заглушки AppleKeyStore: её клиентам (securityd, keybagd, installd) нужна
-  настоящая сумка ключей. Лог телефона 0075 + фото: после «slide to set up» SpringBoard показывает «Enter
-  Passcode». MobileKeyBag `MKBGetDeviceLockState` (10B329) = `IOConnectCallScalarMethod(AppleKeyStore, 17,
-  0 вход, 1 выход)`; без сервиса возвращает -1, и SpringBoard считает, что пароль установлен.
-- **Решение (0076).** Сервис `AppleKeyStore`, чей user client отвечает только на селектор 17 значением 3
-  (`kMobileKeyBagDisabled`: пароль не задан — так и есть, на этом устройстве его никто не ставил). Все остальные
-  селекторы — `kIOReturnError`, тот же код, что клиенты получают сейчас («Unexpected AppleKeyStore error:
-  -536870212»): сумок ключей и классов защиты по-прежнему нет. Первые вызовы каждого селектора пишутся в лог.
-  `galaxys_stubs=0` выключает вместе с остальными заглушками.
-- **Цена.** Клиенты теперь находят сервис и могут пойти по другой ветке (keybagd, backupd) — проверяется по логу.
+## D-034 · 2026-12-21 · AppleKeyStore answers only "lock state": no passcode
+- **Context.** D-031 rejected an AppleKeyStore stub: its clients (securityd, keybagd, installd) need a
+  real key bag. Phone log 0075 + photo: after "slide to set up" SpringBoard shows "Enter
+  Passcode". MobileKeyBag `MKBGetDeviceLockState` (10B329) = `IOConnectCallScalarMethod(AppleKeyStore, 17,
+  0 in, 1 out)`; without the service it returns -1, and SpringBoard assumes a passcode is set.
+- **Decision (0076).** An `AppleKeyStore` service whose user client answers only selector 17, with the value 3
+  (`kMobileKeyBagDisabled`: no passcode set, which is true; nobody ever set one on this device). All other
+  selectors return `kIOReturnError`, the same code clients get now ("Unexpected AppleKeyStore error:
+  -536870212"): there are still no key bags or protection classes. The first calls of each selector are logged.
+  `galaxys_stubs=0` disables it together with the other stubs.
+- **Cost.** Clients now find the service and may take a different branch (keybagd, backupd); checked from the log.
 
-## D-035 · 2026-12-21 · Звук: ядерный «тихий кодек» IOAudio2Device вместо обходов
-- **Контекст.** mediaserverd на каждой загрузке взаимно блокируется в VirtualAudio (нет физического
-  аудиоустройства, `CAException nort`), сам себя убивает, клиенты (SpringBoard, voiced) ждут RPC и умирают.
-  Варианты: (1) драйвер IOAudio2Device; (2) не запускать mediaserverd; (3) спрятать VirtualAudio.plugin.
-- **Решение (владелец, 2026-12-21).** Вариант 1: ядерный драйвер, который выглядит для CoreAudio
-  (`HAL_IOA2PhysicalDevice`) как кодек N90: вывод и ввод PCM в общий кольцевой буфер, отсчёт времени таймером,
-  звук никуда не идёт, ввод — тишина. Протокол восстанавливается по коду CoreAudio/VirtualAudio 10B329 и
-  записывается в журнал; данные Apple не копируются.
-- **Почему.** Обходы оставляют систему без медиа и без маршрутов звука; драйвер чинит корень, и на него же
-  потом ложится настоящий кодек телефона (WM8994) вместо таймера.
-- **Цена.** Несколько сессий обратной разработки; до готовности экран по-прежнему гаснет примерно через 5 минут.
+## D-035 · 2026-12-21 · Audio: a kernel "silent codec" IOAudio2Device instead of workarounds
+- **Context.** On every boot mediaserverd deadlocks in VirtualAudio (no physical
+  audio device, `CAException nort`), kills itself, and its clients (SpringBoard, voiced) wait on RPC and die.
+  Options: (1) an IOAudio2Device driver; (2) do not run mediaserverd; (3) hide VirtualAudio.plugin.
+- **Decision (owner, 2026-12-21).** Option 1: a kernel driver that looks to CoreAudio
+  (`HAL_IOA2PhysicalDevice`) like the N90 codec: PCM output and input through a shared ring buffer, time kept by a timer,
+  the sound goes nowhere, the input is silence. The protocol is recovered from the CoreAudio/VirtualAudio 10B329 code and
+  recorded in the journal; no Apple data is copied.
+- **Why.** The workarounds leave the system without media and without audio routes; the driver fixes the root cause, and the
+  phone's real codec (WM8994) can later replace the timer in the same driver.
+- **Cost.** Several reverse engineering sessions; until it is ready the screen still goes dark after about 5 minutes.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Снимок экрана QEMU-лаборатории (PL111) через монитор: lab-screendump.sh <unix-сокет MON> <out.png|ppm>
-# Запускать в WSL рядом с run-lab-qemu.sh, запущенным с MON=<сокет>.
+# Screenshot of the QEMU lab (PL111) via the monitor: lab-screendump.sh <MON unix socket> <out.png|ppm>
+# Run in WSL next to run-lab-qemu.sh started with MON=<socket>.
 set -eu
 SOCK="$1"; OUT="$2"; PPM="${OUT%.*}.ppm"
 python3 - "$SOCK" "$PPM" <<'P'

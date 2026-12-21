@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Собирает Docker-образ galaxys-darwin-toolchain. Запускать в WSL (Ubuntu) от root.
+# Builds the galaxys-darwin-toolchain Docker image. Run in WSL (Ubuntu) as root.
 set -euo pipefail
 WORK="${GALAXYS_WORK:-/root/galaxys-work}"
 HERE="$(cd "$(dirname "$0")" && pwd)"

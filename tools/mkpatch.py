@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Сделать патч к файлу дерева xnu-hd2 из функции-правки.
-Использование из Python: mkpatch(out, subject, body, [(path_in_repo, edit_fn), ...], strip_prefix)
-path_in_repo — путь в references/xnu-hd2 (например 'xnu/makedefs/MakeInc.def');
-strip_prefix — 'xnu/' для patches/xnu, '' для patches/root.
-Новый файл: путь, которого нет в HEAD; edit_fn получает '' и возвращает содержимое."""
+"""Make a patch to a file of the xnu-hd2 tree from an edit function.
+Usage from Python: mkpatch(out, subject, body, [(path_in_repo, edit_fn), ...], strip_prefix)
+path_in_repo - path in references/xnu-hd2 (e.g. 'xnu/makedefs/MakeInc.def');
+strip_prefix - 'xnu/' for patches/xnu, '' for patches/root.
+New file: a path missing from HEAD; edit_fn gets '' and returns the contents."""
 import subprocess, difflib, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def blob(path):
     r = subprocess.run(['git', '-c', 'core.autocrlf=false', '-C', os.path.join(ROOT, 'references/xnu-hd2'),
                         'show', 'HEAD:' + path], capture_output=True)
     if r.returncode != 0:
-        return None  # новый файл
+        return None  # new file
     return r.stdout.decode('utf-8')
 def mkpatch(out, subject, body, edits, strip_prefix='xnu/'):
     text = f"From: galaxys port\nSubject: [PATCH] {subject}\n\n{body.rstrip()}\n---\n"

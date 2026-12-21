@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Клонирует внешние репозитории (darwin-on-arm и др.) в рабочий каталог WSL и пишет версии.
+# Clones external repositories (darwin-on-arm etc.) into the WSL work dir and records versions.
 set -u
 WORK="${GALAXYS_WORK:-/root/galaxys-work}"
 mkdir -p "$WORK/src"; cd "$WORK/src"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Booter для Galaxy S (M4): GenericBooter + плата galaxys + DeviceTree + Image3 (ядро, DT, ramdisk).
-# Запускать в WSL от root после build-kernel.sh hd2 debug s5pv210_galaxys.
-#   build-booter.sh                 — booter.bin (прыгает в XNU) и booter-dry.bin (останавливается перед прыжком)
-#   RAMDISK=<файл> BOOTARGS="..."    — свой ramdisk / командная строка XNU
-# Результат: $WORK/booter-galaxys/out/{booter.bin,booter-dry.bin,SHA256SUMS}. На microSD: galaxys/booter.bin.
+# Booter for the Galaxy S (M4): GenericBooter + galaxys board + DeviceTree + Image3 (kernel, DT, ramdisk).
+# Run in WSL as root after build-kernel.sh hd2 debug s5pv210_galaxys.
+#   build-booter.sh                 - booter.bin (jumps into XNU) and booter-dry.bin (stops before the jump)
+#   RAMDISK=<file> BOOTARGS="..."    - custom ramdisk / XNU command line
+# Output: $WORK/booter-galaxys/out/{booter.bin,booter-dry.bin,SHA256SUMS}. On microSD: galaxys/booter.bin.
 set -euo pipefail
 WORK="${GALAXYS_WORK:-/root/galaxys-work}"; REPO="$(cd "$(dirname "$0")/.." && pwd)"
 KERN="$WORK/xnu-hd2/xnu/BUILD/obj/DEBUG_ARM_S5PV210_GALAXYS/mach_kernel"
@@ -50,6 +50,6 @@ docker run --rm -v "$B":/b -w /b \
 '
 for f in booter booter-dry; do
   sz=$(stat -c %s "$B/out/$f.bin")
-  [ "$sz" -le $((0x34000000-0x30800000)) ] || { echo "$f.bin = $sz байт > 56 МиБ: залезет на framebuffer/heap в bank0"; exit 1; }
+  [ "$sz" -le $((0x34000000-0x30800000)) ] || { echo "$f.bin = $sz bytes > 56 MiB: would overlap the framebuffer/heap in bank0"; exit 1; }
 done
 ( cd "$B/out"; sha256sum booter.bin booter-dry.bin > SHA256SUMS; ls -la; cat SHA256SUMS )

@@ -1471,3 +1471,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Card image built: `local/flash/sdcard-ios6/galaxys-sd-ios6.img`
   `e32722297c66b9556de61735bfc92eccdc523e08125f3485996a8f3d4c78df0e` (booter `3162c00b…` inside). Applying it
   means writing the whole image to the card (fresh `/private/var`). Not yet run on the phone.
+
+## 2026-12-21 — **Ran on the phone: iOS 6 lock screen** (D-036 image)
+- The owner wrote image `e3272229…` to the card. After boot the phone shows the **iOS 6 lock screen with the stock
+  wallpaper**, then the display goes dark. Matches QEMU (unblank, then the idle timer blanks it). The port has no
+  Home/Power button driver yet, so once blanked there is nothing that wakes the display; a touch on a blanked
+  display does not wake iOS.
+- No log: the new image's FAT had no `galaxys-xnulog.bin`, and the live log (D-030) writes only into an existing
+  1 MiB file. `make-sdcard.sh` now creates it (image `067d26b7a161ad4c075619c2eb1bcdd5add9bb4dd6c5fb288c317cd5cefbd8f1`,
+  only the FAT differs); on the card already written the owner can create the file by hand.
+- Next: GPIO buttons (Home, Power, volume) as an iOS HID button service, so the display can be woken and unlocked.

@@ -82,6 +82,9 @@ docker run --rm -v "$T":/t galaxys-ipsw-tools bash -euo pipefail -c "
   mmd -i /t/fat.img ::/galaxys
   mcopy -i /t/fat.img /t/booter.bin ::/galaxys/booter.bin
   [ -f /t/booter-ramdisk.bin ] && mcopy -i /t/fat.img /t/booter-ramdisk.bin ::/galaxys/booter-ramdisk.bin || true
+  # D-030: the kernel live log writes only into an existing 1 MiB galaxys-xnulog.bin in the FAT root
+  head -c 1048576 /dev/zero > /t/galaxys-xnulog.bin && mcopy -i /t/fat.img /t/galaxys-xnulog.bin ::/galaxys-xnulog.bin && rm -f /t/galaxys-xnulog.bin
+  mdir -i /t/fat.img :: | grep -i xnulog
   hfsplus /t/rootfs.hfs cat /private/etc/fstab
   mdir -i /t/fat.img ::/galaxys"
 

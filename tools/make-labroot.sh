@@ -15,7 +15,7 @@ docker run --rm -v "$SRC":/src -v "$OUT":/o -v "$(cd "$(dirname "$0")/.." && pwd
   rm -f var.tar var.hfs
   python3 /repo/tools/hfs_tree_tar.py /src/rootfs.hfs /private/var var.tar
   truncate -s $((P2LEN*512)) var.hfs
-  mkfs.hfsplus -v Data var.hfs >/dev/null
+  mkfs.hfsplus -J -v Data var.hfs >/dev/null   # D-037: journaled, survives a power cut
   hdutil var.hfs untar var.tar >/dev/null
   hfsplus var.hfs ls / | head -30
 "

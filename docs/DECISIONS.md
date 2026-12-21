@@ -500,3 +500,15 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Cost.** A second rootfs change (after fstab). Setup does not set the language and region (defaults stay).
   The device stays Unactivated: whatever SpringBoard limits on an unactivated phone stays limited. Applying it
   means writing the whole image to the card again (a fresh `/private/var`).
+
+## D-037 · 2026-12-21 · `/private/var` on the card is a journaled HFS+ volume
+- **Context.** `make-labroot.sh` created `var.hfs` without a journal. With the lock screen (D-036) the display goes dark
+  and there is no button to wake it, so the owner cut the power. On the next boot fsck found the Data volume dirty
+  with overlapped extents (Calendar WAL, mobilecal and mobilephone preferences), iOS fsck_hfs could not repair it
+  in its limited mode, and launchd rebooted at 67 s (`docs/hw/logs/phone-ios6-0082-lockscreen.log`). A phone
+  has no clean shutdown path yet, so every power cut risks this.
+- **Decision.** `mkfs.hfsplus -J` for `var.hfs`: XNU replays the journal at mount, as it does for the stock
+  iPhone `/private/var`. xpwn `hdutil untar` and `hfsplus add` write into it with an empty journal; fsck of the
+  result reports "Journaled HFS Plus volume … appears to be OK".
+- **Cost.** About 8 MiB for the journal; journaled writes go through our SD driver for the first time (checked in
+  QEMU first). Applying it means writing the image to the card again.

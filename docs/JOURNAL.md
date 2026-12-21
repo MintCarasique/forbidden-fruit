@@ -1481,3 +1481,24 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   1 MiB file. `make-sdcard.sh` now creates it (image `067d26b7a161ad4c075619c2eb1bcdd5add9bb4dd6c5fb288c317cd5cefbd8f1`,
   only the FAT differs); on the card already written the owner can create the file by hand.
 - Next: GPIO buttons (Home, Power, volume) as an iOS HID button service, so the display can be woken and unlocked.
+
+## 2026-12-21 — power cut broke `/private/var` (D-037); buttons (0082)
+- **Phone log** (`docs/hw/logs/phone-ios6-0082-lockscreen.log`, created by hand on the card as 1 MiB
+  `galaxys-xnulog.bin`): the boot after the lock-screen run. The owner had to cut the power (dark display, no
+  buttons). fsck: root OK; Data "QUICKCHECK ONLY; FILESYSTEM DIRTY", then the full check finds overlapped extents
+  (Calendar.sqlitedb-wal, com.apple.mobilecal.plist, com.apple.mobilephone.plist), bitmap under-allocation, wrong
+  counts; "Limited repair mode … could not be repaired", launchd reboots at 67 s. The Data volume had no journal.
+- **D-037**: `make-labroot.sh` makes `var.hfs` with `mkfs.hfsplus -J`. **Ran in QEMU**: `/dev/disk0s3 on
+  /private/var (hfs, … journaled …)`, "hfs: Initializing the journal", fsck quickcheck clean.
+- **0082 buttons**: the touch service polls GPH2-6 Power, GPH3-5 Home, GPH3-2/GPH3-1 volume (active low,
+  inputs with pull-up, 20 ms debounce) and enqueues iOS 6 keyboard events, Consumer page: Menu 0x40, Power 0x30,
+  Volume 0xE9/0xEA. The event layout is from IOKit 10B329 `_IOHIDEventCreateKeyboardEvent` (40 bytes, usagePage and
+  usage 16-bit at +0x20/+0x22, down at +0x24). The service also lists the Consumer Control usage pair.
+  `galaxys_keys=0` disables it. The QEMU build gets `galaxys_keytest=N` (Home through the PL050 service).
+- **Ran in QEMU** (`galaxys_keytest=60`, 900 s, `docs/logs/qemu-ios6-0082-homekey.log`): with the display blanked
+  by the idle timer, "keytest: home down -> queued", backboardd reads the queue, SpringBoard sets the backlight to
+  1.0, "[display] will unblank", "Set Blanked: NO". The Home key wakes the display. Setup is still skipped.
+- **Built** for the phone: kernel `97328493…`, booter `7c7cff4c762a5aa4f9a87267d63888a080b762d74f831211cdab0a303023afa1`,
+  card image `4bfc58627ba7187ddbc8482f80db44af3ceff08d965bc77b60c69c42b2c51250` (journaled var, no Setup, live-log
+  file, this booter inside, checked from the FAT). Not yet run on the phone; the GPIO levels and pulls are logged
+  (`[galaxys-keys] before/after`).

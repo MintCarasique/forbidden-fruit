@@ -7,6 +7,8 @@
 #           GALAXYS_BK_WATCHDOG=1 leaves var.hfs as is); also BKDataMigratorLastSystemVersion =
 #           the rootfs build, so backboardd treats the first-boot migration as done (D-028: DataMigrator
 #           hangs waiting for accountsd; GALAXYS_RUN_MIGRATION=1 omits this key).
+#        Setup Assistant is skipped (D-036): p2 /Applications/Setup.app is renamed to Setup.app.off and p3 gets
+#           com.apple.purplebuddy SetupDone/SetupVersion 3/SetupFinishedAllSteps; GALAXYS_KEEP_SETUP=1 keeps Setup.
 #   make-sdcard.sh <booter.bin> [booter-ramdisk.bin] [out.img]
 # Apple data stays in $WORK and in out.img (which must live in local/, outside git).
 set -euo pipefail
@@ -25,6 +27,15 @@ docker run --rm -v "$T":/t galaxys-ipsw-tools bash -euo pipefail -c "
   hfsplus /t/rootfs.hfs add /t/fstab /private/etc/fstab
   hfsplus /t/rootfs.hfs chmod 644 /private/etc/fstab
   hfsplus /t/rootfs.hfs ls /private/etc | grep fstab
+  if [ '${GALAXYS_KEEP_SETUP:-0}' != 1 ]; then   # D-036: without Setup.app SpringBoard has no setup application
+    hfsplus /t/rootfs.hfs mv /Applications/Setup.app /Applications/Setup.app.off
+    hfsplus /t/rootfs.hfs ls /Applications | grep Setup
+  fi
+  # xpwn mv leaves the parent folder valence one too high (fsck: Invalid directory item count): fsck repairs it;
+  # the first pass leaves "Volume header needs minor repair", the second one finishes
+  if [ '${GALAXYS_KEEP_SETUP:-0}' != 1 ]; then
+    fsck.hfsplus -fy /t/rootfs.hfs | tail -1; fsck.hfsplus -fy /t/rootfs.hfs | tail -1
+  fi
   # hdutil grow does not write the alternate volume header (alternate VHB = size-1024): copy the primary (offset 1024)
   python3 -c \"import sys; f=open('/t/rootfs.hfs','r+b'); f.seek(1024); h=f.read(512); f.seek(0,2); f.seek(f.tell()-1024); f.write(h)\"
   fsck.hfsplus -fn /t/rootfs.hfs | tail -1 | grep 'appears to be OK'"
@@ -48,6 +59,17 @@ plistlib.dump(p, open('/t/bk.plist', 'wb'), fmt=plistlib.FMT_BINARY); print('bac
   hfsplus /t/var.hfs chown 501 501 \$P 2>/dev/null || true
   hfsplus /t/var.hfs ls /mobile/Library/Preferences | grep backboardd
   rm -f /t/bk.plist /t/sv.plist
+  if [ '${GALAXYS_KEEP_SETUP:-0}' != 1 ]; then   # D-036: Setup Assistant done (keys and version as Setup 10B329 writes them)
+    B=/mobile/Library/Preferences/com.apple.purplebuddy.plist
+    python3 -c \"import plistlib
+plistlib.dump({'SetupDone': True, 'SetupVersion': 3, 'SetupFinishedAllSteps': True}, open('/t/pb.plist', 'wb'), fmt=plistlib.FMT_BINARY)\"
+    hfsplus /t/var.hfs rm \$B 2>/dev/null || true
+    hfsplus /t/var.hfs add /t/pb.plist \$B
+    hfsplus /t/var.hfs chmod 600 \$B
+    hfsplus /t/var.hfs chown 501 501 \$B 2>/dev/null || true
+    hfsplus /t/var.hfs ls /mobile/Library/Preferences | grep purplebuddy
+    rm -f /t/pb.plist
+  fi
   fsck.hfsplus -fn /t/var.hfs | tail -1 | grep 'appears to be OK'"
 fi
 

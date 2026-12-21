@@ -482,3 +482,21 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Why.** The workarounds leave the system without media and without audio routes; the driver fixes the root cause, and the
   phone's real codec (WM8994) can later replace the timer in the same driver.
 - **Cost.** Several reverse engineering sessions; until it is ready the screen still goes dark after about 5 minutes.
+
+## D-036 · 2026-12-21 · Setup Assistant is skipped in the SD image; activation is not touched
+- **Context.** With 0080 Setup stays up and reaches "Connect to iTunes": the device is Unactivated (no baseband,
+  no activation record), so Setup asks for iTunes activation and goes no further. SpringBoard 10B329 (+0xc3ad4)
+  decides to run Setup when Setup.app exists (`setupApplication` / `fileExistsAtPath:/Applications/Setup.app`)
+  and either `PSSetupAssistantNeedsToRun()` (Preferences: `com.apple.purplebuddy` `SetupDone`, `SetupVersion`) or
+  `brickedDevice` (lockdown `BrickState`, true on an unactivated device) holds. Preferences alone cannot skip it.
+- **Decision (owner, 2026-12-21: "skip Setup").** `tools/make-sdcard.sh` renames `/Applications/Setup.app` in p2 to
+  `Setup.app.off` (installd and SpringBoard no longer see an app with the purplebuddy identifier), and writes
+  `/mobile/Library/Preferences/com.apple.purplebuddy.plist` in p3 with `SetupDone = true`, `SetupVersion = 3`
+  (the value Setup 10B329 writes) and `SetupFinishedAllSteps = true`. xpwn `mv` leaves the parent folder count one
+  too high; two `fsck.hfsplus -fy` passes repair it before the usual alternate header copy. `GALAXYS_KEEP_SETUP=1`
+  builds the old image.
+- **Rejected.** Making lockdownd report an activated device or forging activation records; hiding the path in the
+  kernel (opaque, as in D-027).
+- **Cost.** A second rootfs change (after fstab). Setup does not set the language and region (defaults stay).
+  The device stays Unactivated: whatever SpringBoard limits on an unactivated phone stays limited. Applying it
+  means writing the whole image to the card again (a fresh `/private/var`).

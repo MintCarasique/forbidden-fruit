@@ -1447,3 +1447,27 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   (status bar "Searching…", battery indicator, the kernel tick square at the top right).
 - The device is "Unactivated" (no baseband, no activation record), so Setup asks for iTunes activation. How to get
   past activation is a [DECISION] for the owner. No log from this run yet.
+
+## 2026-12-21 — phone log 0081; Setup Assistant skipped in the SD image (D-036)
+- **Phone log** (booter `3162c00b…`, `docs/hw/logs/phone-ios6-0081.log` + `-crumbs.log`): the same run as the
+  "Connect to iTunes" photo. No `nort`; mediaserverd reads the controls, sets the volume and, unlike QEMU, **starts
+  IO** at 208 s (`goin`, method 0, maps the status page and both 64 KB buffers). 26 s later it kills itself
+  (`sigkill 2000`, no ASL message before it); the second instance comes up and only sets the volume. voiced also
+  kills itself once. Setup is not affected. Why mediaserverd dies after StartIO is the next audio task (the timer
+  timestamps are the first suspect).
+- **SpringBoard and Setup** (static, SpringBoard 10B329 +0xc3ad4, +0x983d8): Setup runs when the purplebuddy app
+  exists and `PSSetupAssistantNeedsToRun()` or `brickedDevice` holds; `brickedDevice` is lockdown `BrickState`, true
+  while the device is Unactivated, so preferences alone cannot skip Setup. Setup 10B329 writes `SetupDone`,
+  `SetupVersion = 3`, `SetupFinishedAllSteps`.
+- **D-036** (owner: "skip Setup"): `tools/make-sdcard.sh` renames `/Applications/Setup.app` to `Setup.app.off` in p2
+  and writes `com.apple.purplebuddy.plist` (user mobile) in p3. xpwn `mv` leaves the `/Applications` item count at 49
+  instead of 48; two `fsck.hfsplus -fy` passes repair it, then the alternate volume header is copied as before;
+  fsck of p2 and p3 "appears to be OK". `GALAXYS_KEEP_SETUP=1` builds the old image.
+- **Ran in QEMU** twice (900 s `docs/logs/qemu-ios6-0082-nosetup.log`, 600 s `night-q0082ns2`): installd
+  `Ignoring Setup.app.off`, Setup is never spawned, SpringBoard stays up (no exits, no panics), launches MobilePhone
+  and MobileMail in the background, the display is unblanked with a full-screen non-black frame (centre pixel
+  `ff55809f`, not the Setup linen) and is blanked again by the idle timer. The QEMU screendump shows only the kernel
+  console (the lab PL111 does not show iOS surfaces), so what exactly is on screen is not confirmed.
+- Card image built: `local/flash/sdcard-ios6/galaxys-sd-ios6.img`
+  `e32722297c66b9556de61735bfc92eccdc523e08125f3485996a8f3d4c78df0e` (booter `3162c00b…` inside). Applying it
+  means writing the whole image to the card (fresh `/private/var`). Not yet run on the phone.

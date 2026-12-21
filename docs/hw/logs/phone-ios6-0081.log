@@ -1,0 +1,1878 @@
+galaxys booter: FIMD WINCON0=00010015 VIDTCON2=0018f9df VIDW00ADD2=000003c0 old fb=4cb00000 -> relocated to 0x34000000, 32 bpp
+[checkpoint 0] booter entered, caches/MMU off
+hw probe: cpsr 600001d3, U-Boot VBAR 4ca72000, ID_PFR1 00000011
+  SCR = 00000000 -> secure world (NS bit 0)
+  NSACR = 00000000
+  VIC0 IRQSTAT f2000000 = 00000000
+  VIC0 INTEN f2000010 = 00000000
+  VIC0 PERIPH0 f2000fe0 = 00000092
+  VIC1 IRQSTAT f2100000 = 00000000
+  VIC1 INTEN f2100010 = 00000000
+  VIC1 PERIPH0 f2100fe0 = 00000092
+  VIC2 IRQSTAT f2200000 = 00000000
+  VIC2 INTEN f2200010 = 00000000
+  VIC2 PERIPH0 f2200fe0 = 00000092
+  VIC3 IRQSTAT f2300000 = 00000000
+  VIC3 INTEN f2300010 = 00000000
+  VIC3 PERIPH0 f2300fe0 = 00000092
+  TZIC0 +0 f2800000 = 00000000
+  TZIC0 PERIPH0 f2800fe0 = 00000090
+  TZPC0 DECPROT0 e0600804 = 00000000
+  GPH2 DAT e0200c44 = 000000c5
+  GPH3 DAT e0200c64 = 000000a6
+  PWM TCFG0 e2500000 = 00000f00
+  UART2 ULCON e2900800 = 00000003
+  CHIPID e0000000 = 43110222
+=======================================
+::
+:: GenericBooter for Galaxy-S, Copyright 2013, winocm.
+::
+::	BUILD_TAG: 
+::
+::	BUILD_STYLE: DEVELOPMENT
+::
+::	COMPILE_DATE: Dec 21 2026 11:08:52
+::
+=======================================
+- Preparing system...
+image3_get_tag_data: data at 0x30810040 of size 0x008e5640 for image type 'krnl'
+Loading kernel at 0x40001000
+Slidden address at 0x80001000
+[checkpoint 1] kernel Mach-O mapped
+image3_get_tag_data: data at 0x310f6700 of size 0x0000166c for image type 'dtre'
+image3_get_tag_data: data at 0x310f56c0 of size 0x00001000 for image type 'rdsk'
+creating ramdisk at 0x40932000 of size 0x1000, from image at 0x310f56c0
+creating device tree at 0x40933000 of size 0x1a84
+gBootArgs.commandLine = [rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb]
+[checkpoint 2] device tree and boot_args ready
+boot_args @40934c00: Rev 1 Ver 2 virt 80000000 phys 40000000 mem 18000000 top 40a00000
+  video 34000000 480x800 rb 1920 d 32, machine 5210, DT 80933000+1a84
+  entry 401348e0, cmdline [rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb]
+[checkpoint 3] jumping to XNU
+kernel prepped at 0x401348e0, transferring control out of booter now!
+[      0.000] PE_GalaxyS: UART2 up (ULCON=00000003 UCON=00000245 UBRDIV=00000023 UDIVSLOT=00000808)
+[      0.000] PE_GalaxyS: framebuffer pa=34000000 480x800 depth=32 rowbytes=1920
+[      0.000] initialize_screen: b=34000000, w=000001E0, h=00000320, r=00000780, d=00000000
+[      0.000] PE_GalaxyS: VIC0-3 initialized, all sources masked
+[      0.000] cache: initializing i+dcache ... done
+[      0.000] Serial mode specified: 00000003
+[      0.000] CPU: Cortex A8-r2 rev 2 (Cortex-A core)
+[      0.000]  Supported features: ARM_ISA THUMB2 JAZELLE THUMBEE ARMv4 Security_Ext
+[      0.000]  WB enabled LABT branch prediction enabled
+[      0.000] LoUU:2 LoC:2 LoUIS:1 
+[      0.000] Cache level 1: 
+[      0.000]  32KB/64B 4-way data cache WT WB Read-Alloc
+[      0.000]  32KB/64B 4-way instruction cache Read-Alloc
+[      0.000] Cache level 2: 
+[      0.000]  512KB/64B 8-way unified cache WT WB Read-Alloc Write-Alloc
+[      0.000] Darwin Kernel Version 13.0.0: Mon Dec 21 11:08:46 UTC 2026; root:xnu/BUILD/obj//DEBUG_ARM_S5PV210_GALAXYS
+[      0.000] pmap_steal_memory: C03F6000 - C03F8000; size=00002000
+[      0.000] pmap_steal_memory: C03F8000 - C03F9000; size=00001000
+[      0.000] pmap_steal_memory: C03F9000 - C03FF000; size=00006000
+[      0.000] pmap_steal_memory: C03FF000 - C047F000; size=00080000
+[      0.000] pmap_steal_memory: C047F000 - C04CF000; size=00050000
+[      0.000] pmap_steal_memory: C04CF000 - C08C2634; size=003F3634
+[      0.000] Filling vm_pages with pattern: 0xdeb8f177
+[      0.000] vm_page_bootstrap: 94151 free pages and 4153 wired pages
+[      0.000] [ASID configuration start]
+[      0.000] PMAP: enabled ASID support
+[      0.000] All ASID/asids enabled: real_ncpus: 1, pmap_asid_ncpus: 1
+[      0.000] kext submap [0x80000000 - 0xfffeffff], kernel text [0x80001000 - 0x80722000]
+[      0.000] zone leak detection disabled
+[      0.000] Scheduler: Default of traditional
+[      0.000] standard timeslicing quantum is 10000 us
+[      0.000] standard background quantum is 2500 us
+[      0.000] mig_table_max_displ = 74
+[      0.000] PE_GalaxyS timer: CLK_SRC0=10001111 CLK_DIV0=14131330 -> PCLK_PSYS 66700000 Hz
+[      0.007] PE_GalaxyS timer: timebase 33350000 Hz (PWM3), tick 1000 Hz (PWM4, reload 33349)
+[      0.011] rtclock_bus_configure: Configuring RTCLOCK...
+[      0.019] [RTCLOCK] Frequency =     33.350000MHz, cvtt2n = 0000001D.FC297386, cvtn2t = 00000000.0889A027
+[      0.022] Initializing serial KDP
+[      0.032] Kernel boot args: 'rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb'
+[      0.035] iBoot version: iBoot-1234.56.7
+[      0.038] PE_init_iokit: starting IOKit now!
+[      0.045] COLOR video console at 0xc027b000 (480x800x32)
+[      0.052] COLOR video console at 0xc027b000 (480x800x32)
+[      0.215] Copyright (c) 1982, 1986, 1989, 1991, 1993
+[      0.223] 	The Regents of the University of California. All rights reserved.
+[      0.230] 
+[      0.233] MAC Framework successfully initialized
+[      0.252] using 1966 buffer headers and 1966 cluster IO buffer headers
+[      0.262] galaxys tick 1: 4 ticks, user 0, idle 0, idle-thread 0
+[      0.270] galaxys tick 1: kpc 80136cf1 4 (kernel p80)
+[      0.279] galaxys tick 1: thread 0xc0d1fe74 kernel p95: 1 ticks (user 0)
+[      0.289] galaxys tick 1: thread 0xc0d209cc kernel p95: 1 ticks (user 0)
+[      0.300] galaxys tick 1: thread 0xc0d1d6c0 kernel p95: 1 ticks (user 0)
+[      0.310] galaxys tick 1: thread 0xc0d1dc6c kernel p80: 1 ticks (user 0)
+[      0.320] AppleARMPE::start: Welcome to the NeXT generation.
+[      0.332] îÒüúþÿÿê
+[      0.340] Backtrace 0x80636643 0x8063878b 0x8060640d 0x80579fcf 0x805798cd 0x8057af37 0x8057aae5
+[      0.352]          can't perform kext scan: no kext summaryîÒüúþÿÿê
+[      0.365] Backtrace 0x80636651 0x8063878b 0x8060640d 0x80579fcf 0x805798cd 0x8057af37 0x8057aae5
+[      0.383]          can't perform kext scan: no kext summary[galaxys-sd] U-Boot state: ctl2 c00f4120 ctl3 00008080 ctl4 00030000 blk 00007200
+[      0.404] [galaxys-sd] SDHCI2 version 2401 caps 05e80080 present 01fa0000 clk 020f host 00000e02 cd-gpio low (card)
+[      0.432] [galaxys-sd] MBR signature 55aa
+[      0.439] [galaxys-sd]   part 1 type 0c start 2048 sectors 524288
+[      0.451] [galaxys-sd]   part 2 type af start 526336 sectors 2548296 (writable with galaxys_sd_rw=1)
+[      0.466] [galaxys-sd]   part 3 type af start 3076096 sectors 1708032 (writable with galaxys_sd_rw=1)
+[      0.481] [galaxys-sd] SDHC/SDXC card, 60440576 sectors (29512 MiB), clk 020f, read-write
+[      0.503] [galaxys-sd] live log: galaxys-xnulog.bin at sector 95395 (cluster 85251, 1 sectors/cluster), written every 5 s
+[      0.574] îÒüúþÿÿê
+[      0.610] Backtrace 0x80636b29 0x8063878b 0x8060640d 0x80579fcf 0x805798cd 0x8057af37 0x8057aae5
+[      0.709]          can't perform kext scan: no kext summaryAppleARMCPU::start: Starting ARM CPU IOKit provider...
+[      0.783] AppleARMCPU::initCPU(0xc0d422e0): we are here to serve!
+[      0.822] AppleARMCPU::start: registered processor with Mach subsystem.
+[      0.895] AppleARMIO::start: Publishing device tree entries to IOService plane...
+[      7.888] galaxys display: 640x960 BGRA pool phys 41639000 size 28348416 -> panel scaled 3/4
+[      7.972] àXHGUIUJh
+[      8.003] F
+[      8.034] 	F	GTHUIFhRiFGF
+[      8.073] Backtrace 0x80616e85 0x8061661f 0x80617b55 0x80606425 0x80579fcf 0x805798cd 0x8057af37
+[      8.146]          can't perform kext scan: no kext summaryàXHGUIUJh
+[      8.212] F
+[      8.243] 	F	GTHUIFhRiFGF
+[      8.282] Backtrace 0x80616e85 0x80616645 0x80617b55 0x80606425 0x80579fcf 0x805798cd 0x8057af37
+[      8.353]          can't perform kext scan: no kext summaryàXHGUIUJh
+[      8.419] F
+[      8.449] 	F	GTHUIFhRiFGF
+[      8.487] Backtrace 0x80616e85 0x8061666b 0x80617b55 0x80606425 0x80579fcf 0x805798cd 0x8057af37
+[      8.566]          can't perform kext scan: no kext summary[galaxys-touch] before: GPD1CON 00000000 GPJ0CON 00000000 GPJ0DAT 9f GPJ1CON 00000000 GPJ1DAT 00 IP3 fffffffc
+[      8.821] [galaxys-touch] TOUCH_EN switched on, CHG low
+[      8.861] [galaxys-touch] mXT family 80 variant 01 version 1.6 build ab matrix 19x11 objects 17
+[      8.935] [galaxys-touch]   T5 at 00f2 size 9 x1 report ids 0..0
+[      8.973] [galaxys-touch]   T6 at 00fb size 6 x1 report ids 1..1
+[      9.010] [galaxys-touch]   T38 at 0101 size 8 x1 report ids 0..0
+[      9.046] [galaxys-touch]   T7 at 0109 size 3 x1 report ids 0..0
+[      9.082] [galaxys-touch]   T8 at 010c size 8 x1 report ids 0..0
+[      9.118] [galaxys-touch]   T9 at 0114 size 31 x1 report ids 2..11
+[      9.154] [galaxys-touch]   T15 at 0133 size 11 x1 report ids 12..12
+[      9.191] [galaxys-touch]   T18 at 013e size 2 x1 report ids 0..0
+[      9.226] [galaxys-touch]   T19 at 0140 size 16 x1 report ids 13..13
+[      9.262] [galaxys-touch]   T20 at 0150 size 12 x1 report ids 14..14
+[      9.297] [galaxys-touch]   T22 at 015c size 17 x1 report ids 15..15
+[      9.332] [galaxys-touch]   T23 at 016d size 15 x1 report ids 16..16
+[      9.366] [galaxys-touch]   T24 at 017c size 19 x1 report ids 17..20
+[      9.399] [galaxys-touch]   T25 at 018f size 14 x1 report ids 21..21
+[      9.432] [galaxys-touch]   T27 at 019d size 7 x1 report ids 22..22
+[      9.465] [galaxys-touch]   T28 at 01a4 size 6 x1 report ids 23..23
+[      9.496] [galaxys-touch]   T37 at 0070 size 130 x1 report ids 0..0
+[      9.531] [galaxys-touch] T9 ctrl 8b orient 01 xrange 0 yrange 0 -> using 1023 x 1023
+[      9.584] [galaxys-touch] T7 idle 64 active 255 timeout 50
+[      9.616] [galaxys-touch] drained 2 old messages, CHG high
+[      9.645] [galaxys-touch] HID event service ready (chip ok)
+[      9.675] [galaxys-battery] external power shown to iOS: no (D-029)
+[      9.702] îÒüúþÿÿê
+[      9.730] Backtrace 0x8061812b 0x80619313 0x80606431 0x80579fcf 0x805798cd 0x8057af37 0x8057aae5
+[      9.792]          can't perform kext scan: no kext summary[galaxys-battery] before: MP05CON 02122201 DAT a3 PUD 0000, GPJ4CON 00001000 DAT 09 PUD 0114
+[      9.876] [galaxys-battery] MAX17040 found, version 0002
+[      9.912] [galaxys-battery] MAX8998 RTC (start): 2005-01-01 02:44:11 (raw 11 44 02 01 01 01 05 20)
+[      9.973] [galaxys-battery] 35% (raw 1f43) 3741 mV, MAX8998 STATUS2 00: battery
+[     10.035] galaxys stubs: AppleDiagnosticDataAccess published
+[     10.066] galaxys stubs: no-sdio-devices = 1 (no Wi-Fi driver)
+[     10.097] galaxys stubs: /chosen display-scale = 2
+[     10.126] galaxys stubs: AppleKeyStore published
+[     10.159] galaxys stubs: IOAudio2Device published
+[     10.190] MAC Framework enabling singlelabel support:  ->  ()
+[     10.223] mcache_create: bkt_1 (i) arg 0 bufsize 8 align 8 chunksize 24 bktsize 47
+[     10.281] mcache_create: bkt_3 (i) arg 0 bufsize 16 align 8 chunksize 32 bktsize 47
+[     10.338] mcache_create: bkt_7 (i) arg 0 bufsize 32 align 8 chunksize 48 bktsize 47
+[     10.395] mcache_create: bkt_15 (i) arg 0 bufsize 64 align 8 chunksize 80 bktsize 31
+[     10.453] mcache_create: bkt_31 (i) arg 0 bufsize 128 align 8 chunksize 144 bktsize 31
+[     10.510] mcache_create: bkt_47 (i) arg 0 bufsize 192 align 8 chunksize 208 bktsize 31
+[     10.569] mcache_create: bkt_63 (i) arg 0 bufsize 256 align 8 chunksize 272 bktsize 15
+[     10.629] mcache_create: bkt_95 (i) arg 0 bufsize 384 align 8 chunksize 400 bktsize 15
+[     10.690] mcache_create: bkt_143 (i) arg 0 bufsize 576 align 8 chunksize 592 bktsize 15
+[     10.753] mcache_create: bkt_165 (i) arg 0 bufsize 664 align 8 chunksize 680 bktsize 15
+[     10.817] mcache_create: audit (i) arg 0 bufsize 168 align 8 chunksize 184 bktsize 31
+[     10.885] mcache_create: mcl_audit_contents (i) arg 0 bufsize 120 align 8 chunksize 136 bktsize 31
+[     10.979] mcache_create: mext_ref (i) arg 0 bufsize 8 align 8 chunksize 24 bktsize 47
+[     11.049] mcache_create: mbuf (e) arg 0 bufsize 256 align 1 chunksize 256 bktsize 31
+[     11.119] mcache_create: cl (e) arg 0x1 bufsize 2048 align 1 chunksize 2048 bktsize 7
+[     11.191] mcache_create: bigcl (e) arg 0x2 bufsize 4096 align 1 chunksize 4096 bktsize 3
+[     11.263] mcache_create: 16kcl (e) arg 0x3 bufsize 16384 align 1 chunksize 16384 bktsize 1
+[     11.336] mcache_create: mbuf_cl (e) arg 0x4 bufsize 2048 align 1 chunksize 2048 bktsize 7
+[     11.409] mcache_create: mbuf_bigcl (e) arg 0x5 bufsize 4096 align 1 chunksize 4096 bktsize 3
+[     11.482] mcache_create: mbuf_16kcl (e) arg 0x6 bufsize 16384 align 1 chunksize 16384 bktsize 1
+[     11.552] mbinit: done [24 MB total pool size, (16/8) split]
+[     11.591] Pthread support ABORTS when sync kernel primitives misused
+[     11.635] bsd_autoconf: calling kminit
+[     11.671] lo0: attached
+[     11.702] lo0: attached v2 protocol 30
+[     11.735] gif0: attached
+[     11.765] stf0: attached
+[     11.802] Added memory device md0/rmd0 (02000000/0D000000) at 0000000080932000 for 0000000000001000
+[     11.880] Waiting on <dict ID="0"><key>IOProviderClass</key><string ID="1">IOService</string><key>BSD Name</key><string ID="2">disk0s2</string></dict>
+[     11.992] galaxys rq 2: cur kernel_task p81 | highq 80 count 12 bm 00000000 00008000 00000000 80000000 mis 0 | q80:12
+[     12.065] galaxys tick 2: 32 ticks, user 0, idle 0, idle-thread 0
+[     12.104] galaxys tick 2: kpc 80136cf1 18 (kernel p81)
+[     12.141] galaxys tick 2: kpc 806460f1 3 (kernel p81)
+[     12.177] galaxys tick 2: kpc 8006fa0b 1 (kernel p80)
+[     12.213] galaxys tick 2: kpc 805792cf 1 (kernel p80)
+[     12.248] galaxys tick 2: kpc 8063346d 1 (kernel p81)
+[     12.283] galaxys tick 2: kpc 8052bc29 1 (kernel p81)
+[     12.318] galaxys tick 2: kpc 80564929 1 (kernel p81)
+[     12.352] galaxys tick 2: kpc 8059f2e9 1 (kernel p81)
+[     12.385] galaxys tick 2: kpc 8050bfe9 1 (kernel p80)
+[     12.418] galaxys tick 2: kpc 80042819 1 (kernel p80)
+[     12.450] galaxys tick 2: kpc 8050994f 1 (kernel p80)
+[     12.481] galaxys tick 2: kpc 805085d5 1 (kernel p80)
+[     12.514] galaxys tick 2: thread 0xc0d1d114 kernel p81: 9 ticks (user 0)
+[     12.572] galaxys tick 2: thread 0xc0d1c5bc kernel p80: 2 ticks (user 0)
+[     12.630] galaxys tick 2: thread 0xc0d1c010 kernel p81: 2 ticks (user 0)
+[     12.688] galaxys tick 2: thread 0xc0d5a31c kernel p80: 2 ticks (user 0)
+[     12.746] galaxys tick 2: thread 0xc0d57b68 kernel p80: 2 ticks (user 0)
+[     12.804] galaxys tick 2: thread 0xc0d6a6c0 kernel p81: 2 ticks (user 0)
+[     12.862] galaxys tick 2: thread 0xc0d1cb68 kernel p81: 1 ticks (user 0)
+[     12.919] galaxys tick 2: thread 0xc0d575bc kernel p81: 1 ticks (user 0)
+[     12.975] galaxys top 2: idle 5% kernel 94% |
+[     13.011] galaxys top 2: kernel threads | 0xc0d209cc cont 0 p95 13% | 0xc0d1dc6c cont 0 p80 78% | 0xc0d1f8c8 cont 0x80061ab9 p80 0%
+[     13.110] Got boot device = IOService:/AppleARMPE/GalaxySSDHCI/IOBlockStorageDriver/Samsung S5PV210 SDHCI2 microSD Media/IOFDiskPartitionScheme/Untitled 2@2
+[     13.196] BSD root: disk0s2, major 14, minor 2
+[     13.230] MAC Framework enabling multilabel support: root_device -> / (hfs)
+[     13.449] disk0s2: ioctl(_IOW,'d',198,256) is unsupported.
+[     13.484] HFS: Vol: BrightonMaps10B329.N90OS Very Low Disk: freeblks: 4095, dangerlimit: 7960
+[     13.544] disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+[     13.581] MAC Framework enabling multilabel support:  -> /dev (devfs)
+[     13.630] ml_static_mfree: Released 0x198 pages at VA 0x8079a000, size:0x197640, last ppn: 0x40931
+[     13.706] Serial keyboard started
+[     13.736] attempting to start init of /sbin/launchd
+[     14.195] galaxys: shared_region map: count=4 slide=0xf32000 slide_size=0x62000 -> kr=0
+[     14.363] galaxys: probe mapping 0 [0x30f32000..+0x9320000): first=0 last=0 vm_fault=0
+[     14.545] galaxys: probe mapping 1 [0x3a252000..+0x1a76000): first=0 last=0 vm_fault=0
+[     14.699] galaxys: probe mapping 2 [0x3bcc8000..+0x1b0f000): first=0 last=0 vm_fault=0
+[     14.765] galaxys: probe mapping 3 [0x3d7d7000..+0x122000): first=0 last=0 vm_fault=0
+[     14.914] galaxys: slide copyin from 0x3d775000 size 0x62000 entry 0xd263f000 -> 0
+[     14.988] Succesfully init slide_info with start_address: 0x9320000 region_size: 27746304 slide_header_size: 401408
+[     15.065] galaxys: shared_region slide: off=0x9320000 size=0x1a76000 -> kr=0
+[     22.869] galaxys vm_deallocate64 addr=00000000:000e0000 size=00000000:0000000c -> 0
+[     23.034] com.apple.launchd                1        com.apple.launchd                                                1         *** [     23.112] galaxys tick 3: 830 ticks, user 26, idle 290, idle-thread 0
+[     23.153] galaxys tick 3: kpc 80136cf1 442 (launchd p31)
+[     23.191] galaxys tick 3: kpc 8004ff8b 290 (kernel p93)
+[     23.230] galaxys tick 3: kpc 806460f1 42 (launchd p31)
+[     23.268] galaxys tick 3: kpc 80637a19 7 (kernel p93)
+[     23.305] galaxys tick 3: kpc 806460ed 3 (launchd p31)
+[     23.342] galaxys tick 3: kpc 80137985 1 (kernel p93)
+[     23.378] galaxys tick 3: kpc 80140b0b 1 (launchd p31)
+[     23.415] galaxys tick 3: kpc 80153107 1 (launchd p31)
+[     23.450] galaxys tick 3: kpc 80136db1 1 (kernel p93)
+[     23.485] galaxys tick 3: kpc 8050c59d 1 (kernel p81)
+[     23.520] galaxys tick 3: kpc 8050f429 1 (kernel p81)
+[     23.555] galaxys tick 3: kpc 806475ad 1 (launchd p31)
+[     23.591] galaxys tick 3: thread 0xc0d5b9cc launchd p31: 485 ticks (user 26)
+[     23.655] galaxys tick 3: thread 0xc0d586c0 kernel p93: 308 ticks (user 0)
+[     23.719] galaxys tick 3: thread 0xc0d1dc6c kernel p95: 12 ticks (user 0)
+[     23.783] galaxys tick 3: thread 0xc0eb09cc kernel p93: 11 ticks (user 0)
+[     23.846] galaxys tick 3: thread 0xc0d1fe74 kernel p95: 3 ticks (user 0)
+[     23.910] galaxys tick 3: thread 0xc0d6b7c4 kernel p81: 2 ticks (user 0)
+[     23.973] galaxys tick 3: thread 0xc0d1c5bc kernel p81: 2 ticks (user 0)
+[     24.037] galaxys tick 3: thread 0xc0d5a8c8 kernel p92: 2 ticks (user 0)
+[     24.099] galaxys top 3: idle 59% kernel 0% | launchd[1] 40%
+launchd[1] has started up. ***
+[     24.175] com.apple.launchd                1        com.apple.launchd                                                1         *** Verbose boot, will log to /dev/console. ***
+[     24.403] galaxys vm_deallocate64 addr=00000000:000e0000 size=00000000:0000000c -> 0
+[     24.528] IOS7LAB spawn trace parent=10 child=10 preferences=0 stage=activate error=0 flags=0 path=/bin/launchctl
+[     24.716] galaxys vm_deallocate64 addr=00000000:00061000 size=00000000:0000000c -> 0
+[     25.067] lo0: attached v2 protocol 2
+[     25.097] lo0: attached v2 protocol 30
+[     25.182] galaxys vm_deallocate64 addr=00000000:00079000 size=00000000:0000000c -> 0
+[     25.267] galaxys vm_deallocate64 addr=00000000:00079000 size=00000000:0000000c -> 0
+[     25.413] galaxys vm_deallocate64 addr=00000000:0005b000 size=00000000:0000000c -> 0
+[     25.531] ** /dev/rdisk0s2 (NO WRITE)
+[     25.562] disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+[     25.621] ** Root file system
+[     25.653]    Executing fsck_hfs (version diskdev_cmds-558.1~378).
+[     25.715] galaxys vm_deallocate64 addr=00000000:0205b000 size=00000000:0000000c -> 0
+[     25.780] galaxys exit: fsck_hfs[12] status 0 sig 0 code 0
+[     25.849] galaxys vm_deallocate64 addr=00000000:00079000 size=00000000:0000000c -> 0
+[     25.965] galaxys vm_deallocate64 addr=00000000:00104000 size=00000000:0000000c -> 0
+[     26.058] ** /dev/rdisk0s3 (NO WRITE)
+[     26.093] disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+[     26.159]    Executing fsck_hfs (version diskdev_cmds-558.1~378).
+[     26.212] QUICKCHECK ONLY; FILESYSTEM DIRTY
+[     26.257] galaxys vm_deallocate64 addr=00000000:02104000 size=00000000:0000000c -> 0
+[     26.331] galaxys exit: fsck_hfs[14] status 300 sig 0 code 3
+[     26.398] galaxys exit: fsck[11] status 300 sig 0 code 3
+[     26.494] galaxys vm_deallocate64 addr=00000000:00106000 size=00000000:0000000c -> 0
+[     26.588] galaxys vm_deallocate64 addr=00000000:00106000 size=00000000:0000000c -> 0
+[     26.741] ** /dev/rdisk0s2
+[     26.795] 	Using cacheBlockSize=32K cacheTotalBlock=6144 cacheSize=196608K.
+[     27.020] ** Root file system
+[     27.057]    Executing fsck_hfs (version diskdev_cmds-558.1~378).
+[     27.105] ** Checking Journaled HFS Plus volume.
+[     27.157] ** Detected a case-sensitive volume.
+[     27.216]    The volume name is BrightonMaps10B329.N90OS
+[     27.261] ** Checking extents overflow file.
+[     28.194] ** Checking catalog file.
+[     30.039] [galaxys-battery] MAX8998 RTC (+20 s): 2005-01-01 02:44:31 (raw 31 44 02 01 01 01 05 20)
+[     33.116] ** Checking multi-linked files.
+[     33.151] ** Checking catalog hierarchy.
+[     34.137] galaxys tick 4: 3544 ticks, user 2450, idle 243, idle-thread 0
+[     34.205] galaxys tick 4: kpc 80136cf1 644 (fsck_hfs p31)
+[     34.242] galaxys tick 4: kpc 8004ff8b 243 (kernel p93)
+[     34.278] galaxys tick 4: kpc 806460f1 84 (fsck_hfs p31)
+[     34.314] galaxys tick 4: kpc 80637a19 6 (kernel p93)
+[     34.350] galaxys tick 4: kpc 801367d1 4 (fsck_hfs p31)
+[     34.386] galaxys tick 4: kpc 806428af 3 (fsck_hfs p31)
+[     34.421] galaxys tick 4: kpc 806428bf 3 (fsck_hfs p31)
+[     34.455] galaxys tick 4: kpc 80642903 3 (fsck_hfs p31)
+[     34.489] galaxys tick 4: kpc 804877c1 2 (fsck_hfs p31)
+[     34.522] galaxys tick 4: kpc 806428f9 2 (fsck_hfs p31)
+[     34.554] galaxys tick 4: kpc 80642907 2 (fsck_hfs p31)
+[     34.586] galaxys tick 4: kpc 806428fb 2 (fsck_hfs p31)
+[     34.619] galaxys tick 4: thread 0xc0d6c31c fsck_hfs p31: 2987 ticks (user 2379)
+[     34.679] galaxys tick 4: thread 0xc0eb09cc kernel p93: 165 ticks (user 0)
+[     34.737] galaxys tick 4: thread 0xc0d586c0 kernel p93: 114 ticks (user 0)
+[     34.796] galaxys tick 4: thread 0xc0d5b9cc launchd p31: 84 ticks (user 10)
+[     34.854] galaxys tick 4: thread 0xc0d6d420 launchctl p31: 83 ticks (user 25)
+[     34.912] galaxys tick 4: thread 0xc0d6ce74 fsck p28: 68 ticks (user 29)
+[     34.970] galaxys tick 4: thread 0xc0d1dc6c kernel p95: 17 ticks (user 0)
+[     35.028] galaxys tick 4: thread 0xc0eb0420 fsck_hfs p31: 11 ticks (user 3)
+[     35.085] galaxys top 4: idle 58% kernel 0% | fsck_hfs[17] 40%
+[     45.119] galaxys tick 5: 10002 ticks, user 9991, idle 0, idle-thread 0
+[     45.174] galaxys tick 5: kpc 80637a19 8 (kernel p93)
+[     45.205] galaxys tick 5: kpc 80136cf1 2 (fsck_hfs p31)
+[     45.234] galaxys tick 5: kpc 80501cd7 1 (fsck_hfs p31)
+[     45.266] galaxys tick 5: thread 0xc0d6c31c fsck_hfs p31: 9994 ticks (user 9991)
+[     45.322] galaxys tick 5: thread 0xc0eb09cc kernel p93: 8 ticks (user 0)
+[     45.376] galaxys top 5: idle 10% kernel 0% | fsck_hfs[17] 89%
+[     50.122] [galaxys-battery] MAX8998 RTC (+20 s): 2005-01-01 02:44:51 (raw 51 44 02 01 01 01 05 20)
+[     52.498] ** Checking extended attributes file.
+[     55.412] galaxys tick 6: 7798 ticks, user 7628, idle 0, idle-thread 0
+[     55.445] galaxys tick 6: kpc 80136cf1 111 (fsck_hfs p31)
+[     55.475] galaxys tick 6: kpc 80637a19 7 (kernel p93)
+[     55.505] galaxys tick 6: kpc 80642901 2 (fsck_hfs p31)
+[     55.535] galaxys tick 6: kpc 806460f1 2 (fsck_hfs p31)
+[     55.565] galaxys tick 6: kpc 80642845 2 (fsck_hfs p31)
+[     55.594] galaxys tick 6: kpc 80041681 1 (fsck_hfs p31)
+[     55.623] galaxys tick 6: kpc 80114703 1 (fsck_hfs p31)
+[     55.651] galaxys tick 6: kpc 80502493 1 (fsck_hfs p31)
+[     55.680] galaxys tick 6: kpc 801a57ab 1 (fsck_hfs p31)
+[     55.707] galaxys tick 6: kpc 806428ad 1 (fsck_hfs p31)
+[     55.735] galaxys tick 6: kpc 806428af 1 (fsck_hfs p31)
+[     55.763] galaxys tick 6: kpc 80121341 1 (fsck_hfs p31)
+[     55.792] galaxys tick 6: thread 0xc0d6c31c fsck_hfs p31: 7763 ticks (user 7628)
+[     55.845] galaxys tick 6: thread 0xc0d586c0 kernel p93: 13 ticks (user 0)
+[     55.900] galaxys tick 6: thread 0xc0eb09cc kernel p93: 12 ticks (user 0)
+[     55.957] galaxys tick 6: thread 0xc0d1dc6c kernel p95: 8 ticks (user 0)
+[     56.014] galaxys tick 6: thread 0xc0d1fe74 kernel p95: 2 ticks (user 0)
+[     56.070] galaxys top 6: idle 4% kernel 0% | fsck_hfs[17] 95%
+[     59.182] ** Checking volume bitmap.
+[     59.210] ** Checking volume information.
+[     59.250] ** The volume BrightonMaps10B329.N90OS appears to be OK.
+[     59.315] galaxys exit: fsck_hfs[17] status 0 sig 0 code 0
+[     59.491] ** /dev/rdisk0s3
+[     59.524] 	Using cacheBlockSize=32K cacheTotalBlock=1536 cacheSize=49152K.
+[     59.619]    Executing fsck_hfs (version diskdev_cmds-558.1~378).
+[     59.666] ** Checking non-journaled HFS Plus Volume.
+[     59.717]    The volume name is Data
+[     59.752] ** Checking extents overflow file.
+[     61.407] ** Checking catalog file.
+[     62.923] ** Checking multi-linked files.
+[     62.950] ** Checking catalog hierarchy.
+[     63.017]    Invalid directory item count
+[     63.043]    (It should be 1 instead of 2)
+[     63.083] ** Checking extended attributes file.
+[     64.593] ** Checking volume bitmap.
+[     64.621]    Volume bitmap needs minor repair for orphaned blocks
+[     64.652]    Volume bitmap needs minor repair for under-allocation
+[     64.680] ** Checking volume information.
+[     64.706]    Volume header needs minor repair
+[     64.731] (2, 0)
+[     64.753] ** Repairing volume.
+[     64.778]    Limited repair mode, not all repairs available
+[     64.833] ** Rechecking volume.
+[     64.858] ** Checking non-journaled HFS Plus Volume.
+[     64.884]    The volume name is Data
+[     64.909] ** Checking extents overflow file.
+[     64.960] ** Checking catalog file.
+[     65.020] ** Checking multi-linked files.
+[     65.046] ** Checking catalog hierarchy.
+[     65.125] ** Checking extended attributes file.
+[     65.176] ** Checking volume bitmap.
+[     65.202] ** Checking volume information.
+[     65.230] ** The volume Data was repaired successfully.
+[     65.283] galaxys exit: fsck_hfs[19] status 0 sig 0 code 0
+[     65.347] galaxys exit: fsck[16] status 0 sig 0 code 0
+[     65.555] galaxys exit: mount_hfs[22] status 0 sig 0 code 0
+[     65.612] /dev/disk0s2 on / (hfs, local, read-only, journaled, noatime)
+[     65.754] MAC Framework enabling multilabel support: /dev/disk0s3 -> /private/var (hfs)
+[     65.819] disk0s3: ioctl(_IOW,'d',198,256) is unsupported.
+[     65.853] disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+[     65.887] galaxys exit: mount_hfs[23] status 0 sig 0 code 0
+[     65.944] /dev/disk0s3 on /private/var (hfs, local, nodev, nosuid, noatime)
+[     65.996] galaxys exit: mount[21] status 0 sig 0 code 0
+[     66.105] galaxys tick 7: 2721 ticks, user 1624, idle 288, idle-thread 0
+[     66.159] galaxys tick 7: kpc 80136cf1 531 (FinishRestoreFro p31)
+[     66.190] galaxys tick 7: kpc 8004ff8b 288 (kernel p93)
+[     66.220] galaxys tick 7: kpc 806460f1 111 (FinishRestoreFro p31)
+[     66.250] galaxys tick 7: kpc 80637a19 6 (kernel p93)
+[     66.279] galaxys tick 7: kpc 8064290d 4 (fsck_hfs p31)
+[     66.308] galaxys tick 7: kpc 806460ed 3 (FinishRestoreFro p31)
+[     66.338] galaxys tick 7: kpc 80647657 2 (FinishRestoreFro p31)
+[     66.365] galaxys tick 7: kpc 806428ad 2 (? p14)
+[     66.391] galaxys tick 7: kpc 806428cb 2 (? p14)
+[     66.417] galaxys tick 7: kpc 806428db 2 (? p14)
+[     66.442] galaxys tick 7: kpc 80642901 2 (? p14)
+[     66.468] galaxys tick 7: kpc 8064290b 2 (? p14)
+[     66.495] galaxys tick 7: thread 0xc0d6c31c ? p14: 2223 ticks (user 1589)
+[     66.544] galaxys tick 7: thread 0xc0d586c0 kernel p93: 307 ticks (user 0)
+[     66.596] galaxys tick 7: thread 0xc0d6ce74 FinishRestoreFro p31: 99 ticks (user 26)
+[     66.648] galaxys tick 7: thread 0xc0d1dc6c kernel p95: 20 ticks (user 0)
+[     66.701] galaxys tick 7: thread 0xc0d5b9cc launchd p31: 17 ticks (user 4)
+[     66.754] galaxys tick 7: thread 0xc0eb09cc kernel p93: 12 ticks (user 0)
+[     66.808] galaxys tick 7: thread 0xc0eafe74 fsck_hfs p31: 10 ticks (user 1)
+[     66.862] galaxys tick 7: thread 0xc0d1fe74 kernel p95: 6 ticks (user 0)
+[     66.918] galaxys top 7: idle 99% kernel 0% | FinishRestoreFro[24] 0%
+[     66.952] galaxys exit: FinishRestoreFro[24] status 0 sig 0 code 0
+[     67.206] galaxys exit: fsck_hfs[15] status 300 sig 0 code 3
+[     67.265] galaxys exit: fsck_hfs[13] status 0 sig 0 code 0
+[     67.329] galaxys exit: fsck_hfs[20] status 0 sig 0 code 0
+[     67.403] galaxys exit: fsck_hfs[18] status 0 sig 0 code 0
+[     67.597] FIPS User Space Integrity Check Success
+[     69.584] FIPS USER Space POST Success!
+[     69.613] galaxys exit: cc_fips_test[25] status 0 sig 0 code 0
+[     70.191] [galaxys-battery] MAX8998 RTC (+20 s): 2005-01-01 02:45:11 (raw 11 45 02 01 01 01 05 20)
+[     70.946] IOS7LAB spawn trace parent=26 child=26 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/UserEventAgent
+[     71.947] IOS7LAB spawn trace parent=27 child=27 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/wifid
+[     72.092] IOS7LAB spawn trace parent=28 child=28 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/WirelessDiagnostics.framework/Support/awdd
+[     72.278] IOS7LAB spawn trace parent=45 child=45 preferences=0 stage=activate error=2 flags=0 path=/sbin/mount_nfs
+[     72.427] galaxys exit: launchd[45] status 200 sig 0 code 2
+[     72.568] IOS7LAB spawn trace parent=29 child=29 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/timed
+[     72.678] IOS7LAB spawn trace parent=34 child=34 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mtmergeprops
+[     72.798] IOS7LAB spawn trace parent=64 child=64 preferences=0 stage=activate error=0 flags=0 path=/Applications/kbd.app/kbd
+[     72.905] IOS7LAB spawn trace parent=65 child=65 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptp_device_arbitrator
+[     73.058] IOS7LAB spawn trace parent=68 child=68 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/fseventsd
+[     73.201] IOS7LAB spawn trace parent=33 child=33 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+[     73.379] IOS7LAB spawn trace parent=35 child=35 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IAP.framework/Support/iaptransportd
+[     73.549] IOS7LAB spawn trace parent=38 child=38 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Versions/A/Resources/softwareupdated
+[     73.766] IOS7LAB spawn trace parent=62 child=62 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+[     73.927] IOS7LAB spawn trace parent=37 child=37 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/prdaily
+[     74.093] IOS7LAB spawn trace parent=42 child=42 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/hpfd
+[     74.228] IOS7LAB spawn trace parent=44 child=44 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+[     74.380] IOS7LAB spawn trace parent=46 child=46 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/OTACrashCopier
+[     74.565] IOS7LAB spawn trace parent=72 child=72 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/AppleIDAuthAgent
+[     74.723] IOS7LAB spawn trace parent=40 child=40 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/CrashHousekeeping
+[     74.855] IOS7LAB spawn trace parent=49 child=49 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/USBDeviceArbitrator.app/USBDeviceArbitrator
+[     75.044] IOS7LAB spawn trace parent=53 child=53 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/powerd.bundle/powerd
+[     75.204] IOS7LAB spawn trace parent=57 child=57 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/DumpPanic
+[     75.364] IOS7LAB spawn trace parent=54 child=54 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/wifiFirmwareLoader
+[     75.491] IOS7LAB spawn trace parent=56 child=56 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atwakeup
+[     75.634] IOS7LAB spawn trace parent=43 child=43 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/HomeSharing.framework/Support/itunescloudd
+[     75.813] IOS7LAB spawn trace parent=61 child=61 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/configd
+[     75.969] IOS7LAB spawn trace parent=59 child=59 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/locationd
+[     76.101] IOS7LAB spawn trace parent=51 child=51 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/keybagd
+[     76.261] IOS7LAB spawn trace parent=50 child=50 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+[     76.467] IOS7LAB spawn trace parent=48 child=48 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/syslogd
+[     76.608] IOS7LAB spawn trace parent=67 child=67 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/installd
+[     76.762] IOS7LAB spawn trace parent=73 child=73 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lskdd
+[     76.912] IOS7LAB spawn trace parent=74 child=74 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atc
+[     77.052] IOS7LAB spawn trace parent=36 child=36 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptpd
+[     77.187] IOS7LAB spawn trace parent=39 child=39 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/backboardd
+[     77.299] galaxys bklog: /private/var/mobile/Library/Preferences/com.apple.backboardd.plist 453 bytes -> err 0 resid 0
+[     77.389] galaxys rq 8: cur kernel_task p81 | highq 31 count 44 bm 00000000 00000000 00000000 8830110d mis 0 | q31:4 q29:1 q28:3 q23:1 q19:2 q11:1 q10:1 q4:31
+[     77.509] galaxys tick 8: 3761 ticks, user 2585, idle 136, idle-thread 0
+[     77.587] galaxys tick 8: kpc 80136cf1 563 (wifiFirmwareLoad p4)
+[     77.629] galaxys tick 8: kpc 8004ff8b 136 (kernel p93)
+[     77.670] galaxys tick 8: kpc 806460f1 61 (? p17)
+[     77.710] galaxys tick 8: kpc 806428bf 9 (launchd p19)
+[     77.750] galaxys tick 8: kpc 806428bb 8 (launchd p19)
+[     77.789] galaxys tick 8: kpc 801367d1 7 (launchd p19)
+[     77.828] galaxys tick 8: kpc 80637a19 7 (kernel p93)
+[     77.866] galaxys tick 8: kpc 806428bd 6 (awdd p10)
+[     77.904] galaxys tick 8: kpc 806428ff 6 (launchd p19)
+[     77.941] galaxys tick 8: kpc 806428fb 6 (launchd p19)
+[     77.978] galaxys tick 8: kpc 806428f9 5 (launchd p19)
+[     78.014] galaxys tick 8: kpc 8064290d 5 (launchd p19)
+[     78.052] galaxys tick 8: thread 0xc0d6ce74 UserEventAgent p23: 2127 ticks (user 2003)
+[     78.120] galaxys tick 8: thread 0xc0d6d420 launchctl p31: 499 ticks (user 285)
+[     78.188] galaxys tick 8: thread 0xc0d5b9cc launchd p19: 497 ticks (user 198)
+[     78.255] galaxys tick 8: thread 0xc0d586c0 kernel p93: 155 ticks (user 0)
+[     78.321] galaxys tick 8: thread 0xc0eaf8c8 awdd p10: 46 ticks (user 18)
+[     78.387] galaxys tick 8: thread 0xc0eafe74 wifid p19: 39 ticks (user 17)
+[     78.452] galaxys tick 8: thread 0xc0d6b7c4 timed p4: 26 ticks (user 3)
+[     78.517] galaxys tick 8: thread 0xc0eb0420 launchd p28: 25 ticks (user 2)
+[     78.593] galaxys top 8: idle 56% kernel 0% | backboardd[39] 2% softwareupdated[38] 1% CommCenterClassi[50] 1% AppleIDAuthAgent[72] 1% OTACrashCopier[46] 1% powerd[53] 1% imagent[62] 1% itunescloudd[43] 1%
+[     78.796] IOS7LAB spawn trace parent=58 child=58 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockdownd
+[     78.932] IOS7LAB spawn trace parent=69 child=69 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/PassKit.framework/passd
+[     79.087] IOS7LAB spawn trace parent=52 child=52 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mediaserverd
+[     79.162] galaxys valog: /private/var/mobile/Library/Preferences/com.apple.audio.virtualaudio.plist -> err 0 resid 0
+[     79.234] galaxys valog: /private/var/root/Library/Preferences/com.apple.audio.virtualaudio.plist -> err 13 resid 0
+[     79.390] IOS7LAB spawn trace parent=55 child=55 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/fairplayd.N90
+[     79.530] IOS7LAB spawn trace parent=70 child=70 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/deleted
+[     79.667] IOS7LAB spawn trace parent=31 child=31 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/misd
+[     79.807] IOS7LAB spawn trace parent=47 child=47 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Resources/fud
+[     79.971] IOS7LAB spawn trace parent=75 child=75 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaStream.framework/Support/mstreamd
+[     80.146] IOS7LAB spawn trace parent=32 child=32 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted
+[     80.301] IOS7LAB spawn trace parent=30 child=30 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/audio_device_arbitrator
+[     80.471] IOS7LAB spawn trace parent=66 child=66 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/BTServer
+[     80.589] IOS7LAB spawn trace parent=60 child=60 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/vendor_device_arbitrator
+[     80.750] IOS7LAB spawn trace parent=63 child=63 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/accessory_device_arbitrator
+[     80.927] IOS7LAB spawn trace parent=71 child=71 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/MobileStorageMounter.app/MobileStorageMounter
+[     83.005] IOS7LAB spawn trace parent=76 child=76 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/notifyd
+[     85.080] galaxys exit: launchctl[10] status 0 sig 0 code 0
+[     88.614] galaxys keystore: selector 0 from keybagd (open)
+[     88.662] galaxys keystore: selector 14 from keybagd -> unsupported
+[     88.753] galaxys rq 9: cur kernel_task p81 | highq 21 count 36 bm 00000000 00000000 00000000 8818a400 mis 0 | q21:1 q18:3 q16:1 q12:1 q11:1 q4:29
+[     88.869] galaxys tick 9: 2073 ticks, user 843, idle 0, idle-thread 0
+[     88.911] galaxys tick 9: kpc 80136cf1 912 (passd p21)
+[     88.951] galaxys tick 9: kpc 806460f1 204 (syslogd p4)
+[     88.991] galaxys tick 9: kpc 806460ed 6 (syslogd p4)
+[     89.030] galaxys tick 9: kpc 80637a19 3 (kernel p93)
+[     89.068] galaxys tick 9: kpc 806428bf 2 (fud p4)
+[     89.106] galaxys tick 9: kpc 801317c1 2 (atc p24)
+[     89.144] galaxys tick 9: kpc 80645fd3 2 (UserEventAgent p4)
+[     89.182] galaxys tick 9: kpc 80644f81 1 (syslogd p4)
+[     89.219] galaxys tick 9: kpc 80638981 1 (kernel p93)
+[     89.256] galaxys tick 9: kpc 80073bfd 1 (wifiFirmwareLoad p31)
+[     89.294] galaxys tick 9: kpc 80660b81 1 (installd p24)
+[     89.330] galaxys tick 9: kpc 800ca191 1 (backboardd p25)
+[     89.368] galaxys tick 9: thread 0xc11c0114 BTServer p4: 83 ticks (user 40)
+[     89.435] galaxys tick 9: thread 0xc1204d70 mstreamd p21: 68 ticks (user 37)
+[     89.501] galaxys tick 9: thread 0xc0d6b7c4 timed p31: 68 ticks (user 34)
+[     89.567] galaxys tick 9: thread 0xc0eafe74 wifid p18: 63 ticks (user 20)
+[     89.632] galaxys tick 9: thread 0xc11c0c6c kbd p4: 63 ticks (user 27)
+[     89.671] galaxys tick 9: thread 0xc0d6ce74 UserEventAgent p4: 59 ticks (user 31)
+[     89.737] galaxys tick 9: thread 0xc0eaf8c8 awdd p18: 54 ticks (user 19)
+[     89.801] galaxys tick 9: thread 0xc0eaf31c mediaremoted p31: 52 ticks (user 25)
+[     89.875] galaxys top 9: idle 75% kernel 0% | fairplayd.N90[55] 2% passd[69] 2% BTServer[66] 2% awdd[28] 1% wifid[27] 1% MobileStorageMou[71] 1% fud[47] 1% mediaserverd[52] 1%
+[     90.398] galaxys exit: hpfd[42] status 0 sig 0 code 0
+[     93.954] galaxys keystore: selector 0 from imagent (open)
+[     94.375] IOS7LAB spawn trace parent=41 child=41 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/daily
+[     94.637] galaxys keystore: selector 17 from imagent (lock state -> 3, no passcode)
+[     94.706] galaxys keystore: selector 7 from imagent -> unsupported
+[     94.903] IOS7LAB spawn trace parent=77 child=77 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+[     98.250] galaxys asl: keybagd: 3bcb8b88 connect_to_service: Falling back to slow lookup
+[     98.773] galaxys asl: keybagd: 3bcb8b88 connect_to_service: Obtained connection
+[     99.198] galaxys exit: BTServer[66] status 0 sig 0 code 0
+[     99.301] galaxys asl: hpfd: Error: libhpd condition "hpDriverFound" FAILED, hpd_deviceCheck() line 114, status: (os/kern) successful(0x0)
+[     99.989] galaxys rq 10: cur kernel_task p81 | highq 31 count 26 bm 00000000 00000000 00000000 8a000001 mis 0 | q31:1 q6:1 q4:24
+[    100.057] galaxys tick 10: 3185 ticks, user 1509, idle 0, idle-thread 0
+[    100.121] galaxys tick 10: kpc 80136cf1 1118 (SpringBoard p6)
+[    100.158] galaxys tick 10: kpc 806460f1 321 (itunescloudd p4)
+[    100.194] galaxys tick 10: kpc 806460ed 13 (imagent p5)
+[    100.230] galaxys tick 10: kpc 801367d1 7 (mediaserverd p11)
+[    100.266] galaxys tick 10: kpc 800713fb 4 (installd p20)
+[    100.302] galaxys tick 10: kpc 806428fb 3 (UserEventAgent p20)
+[    100.339] galaxys tick 10: kpc 80131471 3 (mDNSResponder p4)
+[    100.376] galaxys tick 10: kpc 806428d3 2 (notifyd p30)
+[    100.412] galaxys tick 10: kpc 80644fe3 2 (mDNSResponder p33)
+[    100.449] galaxys tick 10: kpc 80642837 2 (audio_device_arb p4)
+[    100.485] galaxys tick 10: kpc 801344c1 2 (itunescloudd p4)
+[    100.521] galaxys tick 10: kpc 8015235d 2 (installd p20)
+[    100.558] galaxys tick 10: thread 0xc11bf010 passd p11: 149 ticks (user 82)
+[    100.623] galaxys tick 10: thread 0xc0eaf8c8 awdd p4: 130 ticks (user 64)
+[    100.689] galaxys tick 10: thread 0xc1110420 itunescloudd p4: 130 ticks (user 56)
+[    100.756] galaxys tick 10: thread 0xc110d114 mediaserverd p11: 125 ticks (user 67)
+[    100.822] galaxys tick 10: thread 0xc11c0c6c kbd p27: 114 ticks (user 41)
+[    100.888] galaxys tick 10: thread 0xc11c1d70 configd p24: 85 ticks (user 65)
+[    100.954] galaxys tick 10: thread 0xc12036c0 notifyd p30: 83 ticks (user 55)
+[    101.020] galaxys tick 10: thread 0xc11c17c4 imagent p9: 58 ticks (user 36)
+[    101.092] galaxys top 10: idle 81% kernel 0% | SpringBoard[77] 4% wifid[27] 3% fairplayd.N90[55] 3% syslogd[48] 1% atc[74] 1% daily[41] 1% awdd[28] 1%
+[    101.232] galaxys asl: wifiFirmwareLoader: [    83.476 sec] Waiting for AppleBCMWLANCore to enumerate...
+[    101.474] galaxys asl: fseventsd: failed to make the directory /.fseventsd (30/Read-only file system)
+[    102.030] galaxys keystore: selector 0 from wifid (open)
+[    102.177] galaxys asl: fseventsd: could not open <</tmp/fseventsd-uuid>> (No such file or directory)
+[    102.357] IOS7LAB spawn trace parent=78 child=78 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[    102.570] galaxys keystore: selector 17 from wifid (lock state -> 3, no passcode)
+[    102.704] galaxys asl: com.apple.misd: allowing special port forwarding for test fixtures
+[    102.786] galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+[    103.412] galaxys asl: lockdownd: 3bcb8b88 main: Starting Up
+[    104.049] IOS7LAB spawn trace parent=79 child=79 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/AggregateDictionary.framework/Support/aggregated
+[    104.233] galaxys asl: mstreamd: (Note ) mstreamd: mstreamd starting up.
+[    104.552] galaxys asl: installd: 0x3bcb8b88 main: Initializing once-per-boot data
+[    104.657] galaxys keystore: selector 17 from securityd (lock state -> 3, no passcode)
+[    104.885] IOS7LAB spawn trace parent=80 child=80 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/iTunesStore.framework/Support/itunesstored
+[    105.115] galaxys asl: iaptransportd: ERROR - /SourceCache/iapd/iapd-1065.38/iaptransportd/IAP/link/IapPortBT.mm:AttachToBTServer - 684 failed attaching to BT server
+[    105.480] galaxys asl: imagent: Unexpected AppleKeyStore error: -536870212
+[    105.640] IOS7LAB spawn trace parent=81 child=81 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponderHelper
+[    105.930] galaxys asl: UserEventAgent: Error calling IOServiceAddInterestNotification for backlight service (0x10000003)
+[    106.110] galaxys exit: DumpPanic[57] status 0 sig 0 code 0
+[    106.191] galaxys asl: kbd: Timed out trying to acquire capabilities data.
+[    106.388] galaxys asl: fseventsd: log dir: /tmp getting new uuid: 1F3BA0ED-8298-40EB-B5DF-A56F67D3BE9A
+[    106.594] galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not get software behavior data from the registry
+[    106.785] galaxys asl: mDNSResponder: Note: SetDomainSecrets: no keychain support
+[    107.030] galaxys asl: timed: (Warn ) CoreTime: Current PMU RTC older than cache. Complete power drain likely. Cache invalid.
+[    107.279] galaxys asl: installd: 0x3bcb8b88 __install_sandbox_container_map_block_invoke_0: Set container path for signing id com.apple.WebViewService to "/private/var/mobile/Applications/75E4EFA8-2EFC-46C3-A703-893B7DFE1B84"
+[    107.581] galaxys asl: imagent: WiFi:[819504093.436783]: bootstrap_look_up of WiFiManager server failed
+[    107.785] galaxys asl: com.apple.misd: checking for carrier provisioning
+[    107.962] galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not convert region code
+[    108.105] galaxys asl: securityd: aes codec not initialized
+[    108.164] galaxys keystore: selector 7 from wifid -> unsupported
+[    108.282] IOS7LAB spawn trace parent=82 child=82 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mobileassetd
+[    108.444] galaxys asl: mDNSResponder: Note: Compiled without SnowLeopard Fine-Grained Power Management support
+[    108.640] galaxys exit: ptp_device_arbit[65] status 0 sig 0 code 0
+[    108.910] galaxys exit: USBDeviceArbitra[49] status 0 sig 0 code 0
+[    108.995] galaxys exit: vendor_device_ar[60] status 0 sig 0 code 0
+[    109.165] galaxys asl: installd: 0x3bcb8b88 __install_sandbox_container_map_block_invoke_0: Set container path for signing id com.apple.weather to "/private/var/mobile/Applications/5EF52912-8DB3-4289-AE4C-9364C4B0DEF7"
+[    109.485] galaxys exit: audio_device_arb[30] status 0 sig 0 code 0
+[    109.573] galaxys exit: accessory_device[63] status 0 sig 0 code 0
+[    109.669] galaxys asl: imagent: WiFi:[819504096.723544]: bootstrap_look_up of WiFiManager server failed
+[    109.908] galaxys asl: com.apple.misd: entitlement returned is NULL
+[    110.036] galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region CH
+[    110.230] IOS7LAB spawn trace parent=83 child=83 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/networkd
+[    110.474] galaxys asl: securityd: unable to access hwaes key
+[    110.724] galaxys asl: awdd: CoreLocation: CLClient is deprecated. Will be obsolete soon.
+[    110.808] galaxys keystore: selector 7 from wifid -> unsupported
+[    111.011] galaxys asl: softwareupdated: 3bcb8b88 : Cleaning up unused prepared updates
+[    111.088] galaxys asl: mDNSResponder: D2DInitialize succeeded
+[    111.200] galaxys rq 11: cur kernel_task p81 | highq 4 count 15 bm 00000000 00000000 00000000 88000000 mis 0 | q4:15
+[    111.276] galaxys tick 11: 2892 ticks, user 1393, idle 0, idle-thread 0
+[    111.347] galaxys tick 11: kpc 80136cf1 1150 (mstreamd p4)
+[    111.386] galaxys tick 11: kpc 806460f1 64 (itunesstored p16)
+[    111.424] galaxys tick 11: kpc 80637a19 7 (kernel p93)
+[    111.461] galaxys tick 11: kpc 80642827 3 (awdd p25)
+[    111.498] galaxys tick 11: kpc 8012c28f 2 (SpringBoard p4)
+[    111.535] galaxys tick 11: kpc 806428bf 2 (launchd p28)
+[    111.571] galaxys tick 11: kpc 806428df 2 (awdd p25)
+[    111.607] galaxys tick 11: kpc 806428ff 2 (launchd p28)
+[    111.642] galaxys tick 11: kpc 8064290d 2 (syslogd p31)
+[    111.677] galaxys tick 11: kpc 8048717d 1 (mediaremoted p27)
+[    111.711] galaxys tick 11: kpc 80040007 1 (wifid p31)
+[    111.745] galaxys tick 11: kpc 80501581 1 (launchd p28)
+[    111.780] galaxys tick 11: thread 0xc13f8c6c SpringBoard p4: 256 ticks (user 77)
+[    111.843] galaxys tick 11: thread 0xc0d5b9cc launchd p28: 134 ticks (user 72)
+[    111.906] galaxys tick 11: thread 0xc110dc6c CommCenterClassi p31: 121 ticks (user 62)
+[    111.970] galaxys tick 11: thread 0xc13f7b68 securityd p15: 89 ticks (user 53)
+[    112.033] galaxys tick 11: thread 0xc110fe74 mDNSResponder p25: 65 ticks (user 36)
+[    112.095] galaxys tick 11: thread 0xc13e65bc syslogd p4: 56 ticks (user 7)
+[    112.158] galaxys tick 11: thread 0xc13a831c syslogd p31: 54 ticks (user 38)
+[    112.221] galaxys tick 11: thread 0xc13bd010 wifid p31: 54 ticks (user 26)
+[    112.287] galaxys top 11: idle 69% kernel 0% | syslogd[48] 23% itunesstored[80] 1% itunescloudd[43] 1%
+[    112.486] galaxys asl: prdaily: BTA job doesn't exist
+[    112.557] galaxys exit: CrashHousekeepin[40] status 0 sig 0 code 0
+[    112.659] IOS7LAB spawn trace parent=84 child=84 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/networkd_privileged
+[    112.997] galaxys asl: CrashHousekeeping: Failed to locate PMU service
+[    113.034] galaxys asl: com.apple.misd: carrier service is not available
+[    113.339] galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region KH
+[    113.641] galaxys asl: lockdownd: 3bcb8b88 _load_activation_keypair: Creating activation keypair
+[    113.832] disk0s1: ioctl(_IOR,'d',80,8) is unsupported.
+[    113.929] galaxys asl: deleted: 0x3bcb8b88 main: entering dispatch_main
+[    114.126] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[    114.574] galaxys asl: mDNSResponder: SCNetworkReachability fallback status not available, timeout
+[    114.979] galaxys asl: com.apple.misd: cellular data plan is enabled
+[    115.077] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    115.431] galaxys asl: fud: Initializing fud...
+[    115.588] galaxys asl: prdaily: Woke up before 30.000000 seconds from due time, so not resetting planned wake up time
+[    116.013] galaxys asl: com.apple.misd: unable to read plist for gettingmax wireless hosts
+[    116.086] galaxys asl: com.apple.misd: maximum number of wireless tethered hosts is 3
+[    116.500] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    116.748] galaxys exit: MobileStorageMou[71] status 0 sig 0 code 0
+[    116.999] galaxys asl: mediaserverd: 2026-12-20 04:01:46.677506 PM [AirPlay] HAL plugin initializing
+[    117.077] galaxys asl: mediaserverd: 2026-12-20 04:01:46.703353 PM [AirPlay] HAL plugin initialized
+[    117.625] galaxys asl: prdaily: wakeupstatus was wakeupstatus too early
+[    117.787] galaxys exit: lskdd[73] status 0 sig 0 code 0
+[    117.975] galaxys exit: mediaremoted[32] status 0 sig 0 code 0
+[    118.316] galaxys asl: mediaserverd: <LEAudio> BTAudioXpcServer.cpp[51]: Start(): Starting Audio Plugin XPC Server
+[    118.651] galaxys asl: prdaily: rescheduling current trigger and not dumping the log
+[    118.726] galaxys asl: lockdownd: 3bcb8b88 lockstart_local: Build= 10B329
+[    119.138] galaxys asl: lockdownd: 3bcb8b88 getDeviceTreeInt: no class property of IODeviceTree:/baseband
+[    119.430] galaxys exit: securityd[78] status 0 sig 0 code 0
+[    119.561] IOS7LAB spawn trace parent=85 child=85 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+[    119.712] galaxys asl: lockdownd: 3bcb8b88 getDeviceTreeInt: no lockdown-certtype property of IODeviceTree:/product
+[    120.049] galaxys asl: lockdownd: 3bcb8b88 __get_device_type_internal_block_invoke_0: product_type: iPhone3,1
+[    120.422] galaxys asl: lockdownd: 3bcb8b88 __get_device_type_internal_block_invoke_0: has_telephony: false, should_hactivate: false
+[    120.637] galaxys asl: lockdownd: 3bcb8b88 __get_device_type_internal_block_invoke_0: baseband_class: -1, cert_type -1
+[    120.909] galaxys asl: lockdownd: 3bcb8b88 _load_product_type: old school Certs
+[    121.031] galaxys exit: keybagd[51] status 0 sig 0 code 0
+[    121.219] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    121.550] galaxys exit: prdaily[37] status 0 sig 0 code 0
+[    121.699] galaxys asl: AppleIDAuthAgent: Unexpected AppleKeyStore error: -536870212
+[    121.977] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    122.215] galaxys asl: lockdownd: 3bcb8b88 _load_dict: Could not open /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist: No such file or directory
+[    122.359] galaxys rq 12: cur kernel_task p81 | highq 29 count 10 bm 00000000 00000000 00000000 88002044 mis 0 | q29:1 q25:1 q18:1 q4:7
+[    122.471] galaxys tick 12: 2916 ticks, user 1850, idle 0, idle-thread 0
+[    122.544] galaxys tick 12: kpc 80136cf1 696 (syslogd p30)
+[    122.584] galaxys tick 12: kpc 806460f1 52 (itunesstored p25)
+[    122.624] galaxys tick 12: kpc 80637a19 7 (kernel p93)
+[    122.663] galaxys tick 12: kpc 801367d1 6 (itunesstored p25)
+[    122.702] galaxys tick 12: kpc 806428db 4 (configd p31)
+[    122.741] galaxys tick 12: kpc 801344c9 3 (CommCenterClassi p31)
+[    122.780] galaxys tick 12: kpc 8013796d 3 (mobileassetd p31)
+[    122.818] galaxys tick 12: kpc 80137985 2 (kernel p93)
+[    122.856] galaxys tick 12: kpc 805014b5 2 (launchd p31)
+[    122.893] galaxys tick 12: kpc 8013084d 2 (itunesstored p25)
+[    122.930] galaxys tick 12: kpc 8001fa81 1 (notifyd p31)
+[    122.966] galaxys tick 12: kpc 80502481 1 (networkd p33)
+[    123.005] galaxys tick 12: thread 0xc14cbc6c itunesstored p25: 150 ticks (user 89)
+[    123.073] galaxys tick 12: thread 0xc0d5b9cc launchd p31: 68 ticks (user 27)
+[    123.140] galaxys tick 12: thread 0xc13e98c8 syslogd p31: 45 ticks (user 34)
+[    123.207] galaxys tick 12: thread 0xc12036c0 notifyd p31: 37 ticks (user 20)
+[    123.273] galaxys tick 12: thread 0xc0eadc6c ptpd p4: 37 ticks (user 22)
+[    123.340] galaxys tick 12: thread 0xc14ef114 imagent p31: 36 ticks (user 19)
+[    123.406] galaxys tick 12: thread 0xc13bd5bc syslogd p33: 25 ticks (user 8)
+[    123.472] galaxys tick 12: thread 0xc0eb09cc kernel p93: 21 ticks (user 0)
+[    123.536] galaxys top 12: idle 94% kernel 0% | mediaserverd[52] 5%
+[    123.752] galaxys asl: mobileassetd: mobileassetd - _MobileAssetHTTPGetFile: Couldn't open read stream for URL com_apple_MobileAsset_AppleKeyServicesCRL/com_apple_MobileAsset_AppleKeyServicesCRL.xml -- http://mesu.apple.com/assets/ 26
+[    124.011] galaxys asl: fud: There are no plugins with group name 'Modal UI'
+[    124.159] galaxys asl: imagent: SCNetworkReachability fallback status not available, timeout
+[    124.514] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    124.847] galaxys asl: lockdownd: 3bcb8b88 : Can't stat /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist: No such file or directory
+[    125.068] IOS7LAB spawn trace parent=86 child=86 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/ApplePushService.framework/apsd
+[    125.299] galaxys asl: mDNSResponder: SCNetworkReachability fallback status not available, timeout
+[    125.429] galaxys asl: locationd: SCNetworkReachability fallback status not available, timeout
+[    125.534] galaxys asl: imagent: [Warning] GS is not yet ready, we'll wait for it to come alive
+[    125.648] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    125.923] galaxys asl: lockdownd: 3bcb8b88 : stat /System/Library/PrivateFrameworks/Preferences.framework uid=0 gid=0 p=40755
+[    126.132] galaxys audio: user client for mediaserverd (type 0)
+[    126.173] galaxys audio: notification port c15fae94 type 0 refcon 21
+[    126.239] galaxys asl: fud: Failed to register: Error Domain=com.apple.MobileAccessoryUpdater.fud Code=1 "Failed to register client:com.apple.fud.defaultmodalclient for group:Modal UI" UserInfo=0x1f529a50 {NSLocalizedDescription=Failed to register client:com.apple.f[    126.393] ud.defaultmodalclient for group:Modal UI}
+[    126.584] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    126.735] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    126.936] galaxys asl: lockdownd: 3bcb8b88 load_additional_languages: Could not load /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist
+[    127.103] galaxys asl: fud: Failed to register default client: Error Domain=com.apple.MobileAccessoryUpdater Code=1 "Failed to initialize with identifier: Modal UI" UserInfo=0x1f528b00 {NSLocalizedDescription=Failed to initialize with identifier: Modal UI}
+[    127.510] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    127.610] galaxys asl: fud: Failed to create default modal client
+[    127.677] galaxys asl: apsd: PCLogging cleanup - Error reading /var/mobile/Library/Logs/CrashReporter/PersistentConnection: Error Domain=NSCocoaErrorDomain Code=260 "The operation couldnM-bM^@M^Yt be completed. (Cocoa error 260.)" UserInfo=0x1e585010 {NSUnderlyingEr[    127.838] ror=0x1e584f40 "The operation couldnM-bM^@M^Yt be completed. No
+[    127.946] galaxys exit: daily[41] status 0 sig 0 code 0
+[    128.027] galaxys asl: networkd: notifying connection 2 (connect-by hostname ax.init.itunes.apple.com-80)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    128.243] galaxys asl: mediaserverd: Couldn't open shared capabilities memory GSCapabilities (No such file or directory)
+[    128.344] galaxys asl: fud: Default client failed to register with group. Maybe no plugins match registration group?!?
+[    128.429] galaxys exit: atwakeup[56] status 0 sig 0 code 0
+[    128.515] galaxys audio: method 2 from mediaserverd in 2 [133 1 0] struct 0 out 1/0 -> 0
+[    128.595] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    128.695] galaxys audio: method 2 from mediaserverd in 2 [135 1 0] struct 0 out 1/0 -> 0
+[    128.778] galaxys audio: method 2 from mediaserverd in 2 [137 1 0] struct 0 out 1/0 -> 0
+[    128.865] galaxys asl: mediaserverd: >vad< WARNING:  16:01:57.404 [tid 0x3bcb8b88] Device_Codec_Aspen.cpp[1194]: CreatePorts(): Could not retrieve localized device name
+[    128.992] galaxys audio: method 2 from mediaserverd in 2 [13b 1 0] struct 0 out 1/0 -> 0
+[    129.126] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    129.276] galaxys audio: method 2 from mediaserverd in 2 [13f 0 0] struct 0 out 1/0 -> 0
+[    129.371] galaxys asl: mediaserverd: <vad> DETAILS:  16:01:58.142 [tid 0x3bcb8b88] RoutingManager.cpp[1801]: ActivateRoute(): Calling RoutingHandler to process route for [ Category: 'csav'; Mode: 'imdf' ] (from [ Category: '0'; Mode: 'imdf' ] ) with reason 'rplc' an[    129.528] d ConcreteRoute(s) { { [source: 'pap '; Application Processor; Applicat
+[    129.642] galaxys audio: method 2 from mediaserverd in 2 [140 0 0] struct 0 out 1/0 -> 0
+[    129.719] galaxys audio: method 2 from mediaserverd in 2 [130 0 0] struct 0 out 1/0 -> 0
+[    129.800] galaxys audio: method 2 from mediaserverd in 2 [13b 0 0] struct 0 out 1/0 -> 0
+[    129.887] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    130.088] galaxys asl: networkd: notifying connection 3 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    130.215] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[    130.399] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    130.594] IOS7LAB spawn trace parent=87 child=87 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[    130.674] galaxys exit: CommCenterRootHe[85] status 0 sig 0 code 0
+[    130.743] galaxys audio: method 6 from mediaserverd in 2 [64 1 0] struct 0 out 0/0 -> 0
+[    130.857] galaxys asl: networkd: notifying connection 4 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    131.129] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    131.278] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[    131.367] galaxys asl: networkd: notifying connection 4 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    131.487] galaxys audio: method 6 from mediaserverd in 2 [c8 1 0] struct 0 out 0/0 -> 0
+[    131.590] galaxys asl: networkd: notifying connection 4 (connect-by hostname phobos.apple.com-80)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    131.864] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    131.952] galaxys asl: networkd: notifying connection 5 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    132.078] galaxys asl: securityd: aes codec not initialized
+[    132.207] galaxys asl: securityd: unable to access hwaes key
+[    132.360] galaxys asl: lockdownd: 3bcb8b88 special_case_get: MGCopyAnswer(kMGQUniqueDeviceIDData) returned NULL
+[    132.440] galaxys asl: lockdownd: 3bcb8b88 create_cesm_context: Could not retrieve necessary ID
+[    132.564] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    132.751] galaxys asl: mediaserverd: 16:02:02.331266 com.apple.AVConference: /SourceCache/GameKitServices/GameKitServices-490.5/AVConference.subproj/Sources/AVConferenceServer.m:109: AVConferenceServerStart
+[    133.575] galaxys tick 13: 2673 ticks, user 1365, idle 447, idle-thread 0
+[    133.648] galaxys tick 13: kpc 80136cf1 565 (mstreamd p4)
+[    133.688] galaxys tick 13: kpc 806460f1 50 (itunescloudd p25)
+[    133.728] galaxys tick 13: kpc 80637a19 6 (kernel p93)
+[    133.767] galaxys tick 13: kpc 801367d1 4 (CommCenterClassi p31)
+[    133.806] galaxys tick 13: kpc 803e35a5 2 (? p29)
+[    133.843] galaxys tick 13: kpc 80637a09 2 (kernel p93)
+[    133.880] galaxys tick 13: kpc 80073be9 2 (apsd p31)
+[    133.917] galaxys tick 13: kpc 8013796d 1 (locationd p31)
+[    133.953] galaxys tick 13: kpc 80654ffd 1 (? p29)
+[    133.988] galaxys tick 13: kpc 8042687f 1 (apsd p31)
+[    134.023] galaxys tick 13: kpc 8001af8d 1 (launchd p31)
+[    134.058] galaxys tick 13: kpc 80070a91 1 (? p29)
+[    134.094] galaxys tick 13: thread 0xc110d114 mediaserverd p14: 268 ticks (user 170)
+[    134.161] galaxys tick 13: thread 0xc0eb09cc kernel p93: 230 ticks (user 0)
+[    134.226] galaxys tick 13: thread 0xc13f7010 itunesstored p27: 58 ticks (user 44)
+[    134.292] galaxys tick 13: thread 0xc13e98c8 syslogd p31: 54 ticks (user 46)
+[    134.358] galaxys tick 13: thread 0xc13fb9cc itunesstored p31: 48 ticks (user 27)
+[    134.423] galaxys tick 13: thread 0xc12036c0 notifyd p31: 37 ticks (user 17)
+[    134.488] galaxys tick 13: thread 0xc151a31c itunesstored p31: 33 ticks (user 6)
+[    134.554] galaxys tick 13: thread 0xc1555010 aggregated p4: 26 ticks (user 8)
+[    134.617] galaxys top 13: idle 58% kernel 0% | syslogd[48] 40%
+[    134.801] galaxys asl: mstreamd: PSDLog: Can't return photoStreamsPublishStreamID because no Apple Account has Photo Streams enabled
+[    134.901] galaxys asl: mstreamd: (Note ) PS: Not listening to push notifications.
+[    134.984] galaxys asl: mstreamd: PSDLog: Can't return photoStreamsPublishStreamID because no Apple Account has Photo Streams enabled
+[    135.084] galaxys asl: mstreamd: (Note ) PS: Not listening to push notifications.
+[    137.150] galaxys asl: lockdownd: 3bcb8b88 special_case_get: MGCopyAnswer(kMGQUniqueDeviceIDData) returned NULL
+[    137.278] IOS7LAB spawn trace parent=88 child=88 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockbot
+[    137.347] galaxys exit: mobileassetd[82] status 0 sig 0 code 0
+[    137.416] galaxys asl: lockdownd: 3bcb8b88 extract_cesm_certificate: Could not retrieve necessary ID
+[    137.487] galaxys asl: lockdownd: 3bcb8b88 _load_cesm_certificate: Could not extract necessary certificate
+[    137.948] galaxys asl: lockdownd: 3bcb8b88 _load_cached_activation_state: No cached activation state
+[    138.016] galaxys asl: apsd: Could not lookup device certification
+[    138.433] galaxys asl: lockdownd: 3bcb8b88 ping_configd: Not setting host name, it already has one: iPhone
+[    138.560] [galaxys-touch] HID user client type 0 caller pid 39
+[    138.597] [galaxys-touch] HID queue memory mapped, 4136 bytes
+[    138.679] galaxys asl: networkd: notifying connection 5 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    138.854] galaxys asl: lockdownd: 3bcb8b88 lookup_baseband_info_old: _CTServerConnectionCopyFirmwareVersion() error: 1.45
+[    138.961] galaxys asl: networkd: notifying connection 6 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    139.229] galaxys asl: backboardd: Posting 'com.apple.iokit.hid.displayStatus' notifyState=1
+[    139.309] galaxys asl: CLTM: CLTM: could not find IOPMPowerSource
+[    139.368] galaxys asl: lockdownd: 3bcb8b88 lookup_baseband_info_old: _CTServerConnectionCopyBootloaderVersion() error: 1.45
+[    139.456] galaxys asl: apsd: Could not lookup device certification
+[    139.595] galaxys asl: locationd: Could not get ideal gyro update interval, assuming 0.005000 s
+[    139.726] galaxys exit: mDNSResponderHel[81] status 0 sig 0 code 0
+[    139.995] galaxys asl: UserEventAgent: watchdog: could not find IOWatchDogTimer service
+[    140.249] galaxys asl: lockdownd: 3bcb8b88 dealwith_activation: There are no activation records
+[    140.382] galaxys asl: backboardd: void __IOHIDLoadBundles(): Loaded 3 HID plugins
+[    140.596] galaxys asl: locationd: could not attach bluetooth session
+[    140.656] galaxys asl: com.apple.AppleHDQGasGauge: could not find AppleHDQGasGaugeControl service
+[    140.733] [galaxys-touch] HID notification port registered
+[    140.774] [galaxys-touch] HID method 0 sin 1 stin 0 sout 0 stout 0
+[    140.813] [galaxys-touch] HID reader opened
+[    140.868] [galaxys-touch] HID method 2 sin 2 stin 56 sout 0 stout 56
+[    140.978] galaxys asl: lockdownd: 3bcb8b88 dealwith_activation: Could not find an activation record
+[    141.098] galaxys asl: mstreamd: (Note ) PS: Retrieved push tokens. Dev: 0, Prod: 0
+[    141.228] galaxys asl: ptpd: ptpd: startResponder
+[    141.309] galaxys asl: backboardd: ALS: open: legacy auto brightness plugin _plugInEnabled=false
+[    141.547] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    141.988] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    142.111] galaxys exit: itunescloudd[43] status 0 sig 0 code 0
+[    142.360] galaxys asl: mstreamd: (Note ) PS: Media stream daemon starting...
+[    142.561] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    142.654] galaxys asl: backboardd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    142.880] galaxys asl: networkd: notifying connection 1 (connect-by hostname configuration.apple.com-443)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    143.060] IOS7LAB spawn trace parent=89 child=89 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/TCC.framework/tccd
+[    143.231] galaxys asl: timed: (Note ) CoreTime: Received source unavailable from "Location"
+[    143.394] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 64, bundleIdentifier Unknown
+[    143.522] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    143.651] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[    143.743] galaxys asl: locationd: Location icon should now be in state 'Inactive'
+[    143.950] galaxys asl: UserEventAgent: Factory called
+[    144.349] IOS7LAB spawn trace parent=90 child=90 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/distnoted
+[    144.434] galaxys asl: networkd: notifying connection 2 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    144.662] galaxys rq 14: cur kernel_task p81 | highq 4 count 14 bm 00000000 00000000 00000000 88000000 mis 0 | q4:14
+[    144.738] galaxys tick 14: 5018 ticks, user 2072, idle 1980, idle-thread 0
+[    144.810] galaxys tick 14: kpc 8004ff8b 1980 (kernel p93)
+[    144.850] galaxys tick 14: kpc 80136cf1 541 (SpringBoard p4)
+[    144.890] galaxys tick 14: kpc 801367d1 8 (syslogd p31)
+[    144.928] galaxys tick 14: kpc 806460f1 8 (tccd p6)
+[    144.966] galaxys tick 14: kpc 80637a19 7 (kernel p93)
+[    145.004] galaxys tick 14: kpc 80041659 4 (locationd p29)
+[    145.043] galaxys tick 14: kpc 80642831 3 (UserEventAgent p29)
+[    145.080] galaxys tick 14: kpc 806428b7 2 (awdd p4)
+[    145.117] galaxys tick 14: kpc 80473e69 2 (locationd p28)
+[    145.154] galaxys tick 14: kpc 80642903 2 (backboardd p4)
+[    145.191] galaxys tick 14: kpc 8050161b 2 (locationd p28)
+[    145.227] galaxys tick 14: kpc 805629a1 2 (locationd p14)
+[    145.264] galaxys tick 14: thread 0xc0eb09cc kernel p93: 702 ticks (user 0)
+[    145.331] galaxys tick 14: thread 0xc0d5b9cc launchd p18: 334 ticks (user 261)
+[    145.397] galaxys tick 14: thread 0xc0d1dc6c kernel p95: 288 ticks (user 0)
+[    145.464] galaxys tick 14: thread 0xc1204d70 mstreamd p4: 86 ticks (user 63)
+[    145.530] galaxys tick 14: thread 0xc13e65bc syslogd p4: 56 ticks (user 25)
+[    145.596] galaxys tick 14: thread 0xc13a831c syslogd p31: 46 ticks (user 30)
+[    145.662] galaxys tick 14: thread 0xc0d1fe74 kernel p95: 44 ticks (user 0)
+[    145.727] galaxys tick 14: thread 0xc12036c0 notifyd p31: 38 ticks (user 16)
+[    145.791] galaxys top 14: idle 95% kernel 0% | distnoted[90] 1%
+[    145.880] galaxys asl: fud: Nothing left to do, exiting.
+[    145.947] galaxys asl: locationd: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+[    146.060] galaxys mem: free 41088 active 10627 inactive 2492 wired 18280 pages
+[    146.127] galaxys fault: fud code=1 dfsr=5 no entry; prev 40001000-40002000 next 00000000-00000000
+[    146.190] galaxys fault frame 0: 3203d2af
+[    146.221] galaxys fault frame 1: 31fb45e7
+[    146.251] galaxys fault frame 2: 328cddcf
+[    146.281] galaxys fault frame 3: 3639cdf3
+[    146.311] galaxys fault frame 4: 3639cd87
+[    146.340] galaxys fault frame 5: 0005e58b
+[    146.368] galaxys fault frame 6: 3a11911f
+[    146.395] galaxys fault frame 7: 3a11899b
+[    146.423] galaxys fault frame 8: 3a118895
+[    146.449] galaxys fault frame 9: 3a127215
+[    146.475] galaxys fault frame 10: 3a1273b9
+[    146.500] galaxys fault frame 11: 3a14da11
+[    146.531] galaxys fault sp+000: ffffffff 1f527ab0 00000000 00000000 20113e00 20114e94 3203d2af 00000000
+[    146.588] galaxys fault sp+020: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[    146.647] galaxys fault sp+040: 00000000 00000000 3bcb8608 00000000 00000000 00000000 3a36bfd4 3a36c094
+[    146.708] galaxys fault sp+060: 3a36bf74 3a36c024 3a36bff4 3a36c134 3a375530 3a36bf94 3a36c114 3a36bc74
+[    146.771] galaxys fault sp+080: 3a375238 20114010 00000004 00000016 20114325 20114326 00000001 3a375100
+[    146.836] galaxys fault sp+0a0: 3a3794c0 00000000 328c3bc5 3a36c004 20113f1c 201142ec 1f526830 00000002
+[    146.904] galaxys fault sp+0c0: 00000000 3a375100 3a36c084 00000000 20114dcb 20114327 3a378c44 37b079e3
+[    146.972] galaxys fault sp+0e0: 3a37a4d0 3a37b4d0 20114324 20114318 20114010 00000000 2011430e 00000000
+[    147.045] fud[47]: usermode data abort, EXC_BAD_ACCESS at 0xf1f528a4 in map 0xc03f8330 (pmap 0xc0d4847c) (Translation fault on section)
+[    147.145] Thread has ARM register state:
+[    147.182]     r0: 0x1f527ab0  r1: 0x37b092ae  r2: 0x320c6b3a  r3: 0xffffffff
+[    147.252]     r4: 0xf1f5289c  r5: 0x00000000  r6: 0x320c6b3a  r7: 0x20113df8
+[    147.321]     r8: 0x2011430c  r9: 0x0dec24ab r10: 0x20113ef4 r11: 0x1f526830
+[    147.391]    r12: 0x3a429704  sp: 0x20113de4  lr: 0x328c3bf9  pc: 0x39cfc5b0
+[    147.456]   cpsr: 0x20000030
+[    147.492] dyld_all_image_info_addr: 0x2fe7cbf0   dyld_all_image_info_size: 0x00000054
+[    147.609] galaxys asl: backboardd: -[BKSystemAppSentinel lock_bootstrapEmbedded]: Telling the system app that it can start
+[    147.893] galaxys asl: OTACrashCopier: libMobileGestalt copyInverseDeviceID: CrashReporter-ID is not the expected length.
+[    148.055] galaxys exit: fud[47] status a sig 10 code -1
+[    148.133] galaxys asl: UserEventAgent: (Note ) PIH: MCUEAPlugin initialized.
+[    148.275] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    148.544] IOS7LAB spawn trace parent=91 child=91 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/ManagedConfiguration.framework/Support/profiled
+[    148.822] galaxys asl: locationd: libMobileGestalt getDeviceTreeInt: value for udid-version property of IODeviceTree:/product is invalid ((null))
+[    149.169] galaxys asl: passd: Could not download configuration data Error Domain=NSURLErrorDomain Code=-1009 "The Internet connection appears to be offline." UserInfo=0x1fd71050 {NSErrorFailingURLStringKey=https://configuration.apple.com/configurations/pep/config/pe[    149.343] pconfig.plist, NSErrorFailingURLKey=https://configuration.apple.
+[    149.518] galaxys asl: lockdownd: 3bcb8b88 determine_activation_state_old: The original activation state is Unactivated
+[    149.843] IOS7LAB spawn trace parent=92 child=92 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/librariand
+[    149.930] galaxys exit: securityd[87] status 0 sig 0 code 0
+[    150.185] galaxys exit: awdd[28] status 0 sig 0 code 0
+[    150.337] galaxys asl: UserEventAgent: Querying interface
+[    150.399] galaxys asl: backupd: SCNetworkReachability fallback status not available, timeout
+[    150.766] galaxys asl: locationd: locationd was started after an unclean shutdown
+[    151.007] IOS7LAB spawn trace parent=93 child=93 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/Ubiquity.framework/Versions/A/Support/ubd
+[    151.392] galaxys asl: distnoted: # distnote server daemon  absolute time: 147.593391124   civil time: Sun Dec 20 16:02:17 2026   pid: 90 uid: 0  root: yes
+[    151.640] IOS7LAB spawn trace parent=94 child=94 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/filecoordinationd
+[    151.804] galaxys asl: lockdownd: 3bcb8b88 determine_activation_state_old: SIM status: kCTSIMSupportSIMStatusReady
+[    151.922] galaxys asl: backboardd: [display] Setting display is inverted: 0
+[    152.228] galaxys asl: locationd: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+[    152.493] galaxys asl: lockdownd: 3bcb8b88 determine_activation_state_old: There is no activation record?
+[    152.634] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    152.767] disk0s1: ioctl(_IOR,'d',80,8) is unsupported.
+[    152.818] galaxys asl: lockdownd: 3bcb8b88 determine_activation_state_old: The activation state has not changed.
+[    152.917] galaxys asl: profiled: (Note ) profiled: Service starting...
+[    152.986] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    153.151] galaxys asl: softwareupdated: 3bcb8b88 : Cleaning up unused prepared updates
+[    153.256] galaxys asl: lockdownd: WiFi: Consulting "no-sdio-devices" property.
+[    153.396] galaxys asl: profiled: (Note ) profiled: Performing boot time checks.
+[    153.520] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    153.683] galaxys asl: lockdownd: WiFi: no WiFi Hardware!
+[    153.930] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    154.070] galaxys exit: softwareupdated[38] status 0 sig 0 code 0
+[    154.246] galaxys asl: lockdownd: 3bcb8b88 notification_worker: now listening for CT notifications
+[    154.355] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    154.619] galaxys asl: profiled: (Note ) MC: Checking for MDM installation...
+[    154.716] galaxys asl: lockdownd: 3bcb8b88 notification_worker: we've registered for notifications, now make sure we didn't miss one...
+[    155.167] galaxys asl: profiled: (Note ) MC: ...finished checking for MDM installation.
+[    155.384] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,80000007,80000007,ff000000,00000000,00000000,00000000,00000000,000000[    155.539] 00
+[    155.575] PE_GalaxyS: iOS display: keep console until a non-black frame: yes
+[    155.688] PE_GalaxyS: iOS display: black frame 1 from 42e41000 (or 00000000), kernel console kept
+[    155.839] galaxys tick 15: 2612 ticks, user 1425, idle 0, idle-thread 0
+[    155.910] galaxys tick 15: kpc 80136cf1 774 (SpringBoard p7)
+[    155.949] galaxys tick 15: kpc 806460f1 11 (distnoted p31)
+[    155.988] galaxys tick 15: kpc 801367d1 9 (UserEventAgent p33)
+[    156.026] galaxys tick 15: kpc 80637a19 7 (kernel p93)
+[    156.064] galaxys tick 15: kpc 806428cb 4 (UserEventAgent p30)
+[    156.102] galaxys tick 15: kpc 806428ad 3 (UserEventAgent p30)
+[    156.140] galaxys tick 15: kpc 806428f5 3 (UserEventAgent p30)
+[    156.177] galaxys tick 15: kpc 8064290b 3 (locationd p6)
+[    156.212] galaxys tick 15: kpc 80642903 3 (notifyd p31)
+[    156.247] galaxys tick 15: kpc 80642827 3 (UserEventAgent p30)
+[    156.283] galaxys tick 15: kpc 80642831 3 (UserEventAgent p31)
+[    156.318] galaxys tick 15: kpc 806428d7 2 (UserEventAgent p30)
+[    156.354] galaxys tick 15: thread 0xc13f7010 ubd p4: 77 ticks (user 43)
+[    156.415] galaxys tick 15: thread 0xc12036c0 notifyd p31: 62 ticks (user 42)
+[    156.477] galaxys tick 15: thread 0xc15695bc kbd p29: 61 ticks (user 44)
+[    156.539] galaxys tick 15: thread 0xc11c1218 distnoted p31: 45 ticks (user 25)
+[    156.601] galaxys tick 15: thread 0xc13a831c syslogd p31: 42 ticks (user 29)
+[    156.663] galaxys tick 15: thread 0xc14cb6c0 SpringBoard p31: 26 ticks (user 4)
+[    156.725] galaxys tick 15: thread 0xc161eb68 profiled p28: 25 ticks (user 15)
+[    156.788] galaxys tick 15: thread 0xc11c2e74 lockdownd p31: 18 ticks (user 15)
+[    156.850] galaxys top 15: idle 67% kernel 0% | syslogd[48] 26% backboardd[39] 3%
+[    156.983] galaxys asl: SpringBoard: ERROR: _xpc_handle_outgoing_request error: Connection invalid
+[    157.257] galaxys asl: lockdownd: 3bcb8b88 dealwith_activation: There are no activation records
+[    157.546] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[    157.617] galaxys asl: mstreamd: (Note ) AS: <MSASDaemonModel: 0x1e574a30>: Database ready.
+[    157.769] galaxys asl: backupd: INFO: Account changed (enabled=0, accountID=(null))
+[    157.883] galaxys asl: lockdownd: 3bcb8b88 dealwith_activation: Could not find an activation record
+[    158.004] galaxys asl: UserEventAgent: hidd died. Reestablishing connection.
+[    158.078] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[    158.168] galaxys bkhid: SpringBoard[77] id 6000013 size 24 | 00000000 00000000 00000000 00000000
+[    158.236] galaxys bkhid: SpringBoard[77] id 6000014 size 24 | 00000000 00000000 00000000 00000000
+[    158.394] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[    158.529] 00
+[    158.601] PE_GalaxyS: iOS display: black frame 2 from 42e41000 (or 00000000), kernel console kept
+[    158.781] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[    158.926] 00
+[    159.001] PE_GalaxyS: iOS display: black frame 3 from 42e41000 (or 00000000), kernel console kept
+[    159.172] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[    159.318] 00
+[    159.392] PE_GalaxyS: iOS display: black frame 4 from 42e41000 (or 00000000), kernel console kept
+[    159.534] galaxys asl: locationd: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+[    159.675] galaxys exit: OTACrashCopier[46] status 0 sig 0 code 0
+[    159.755] galaxys asl: locationd: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+[    159.859] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[    159.947] galaxys asl: mstreamd: (Note ) AS: Shared Streams daemon starting.
+[    160.037] galaxys exit: passd[69] status 0 sig 0 code 0
+[    160.132] galaxys asl: SpringBoard: No AppleBaseband service detected. Cellular data disabled.
+[    160.257] galaxys bkhid: SpringBoard[77] id 6000003 size 24 | 00000000 00000000 00000000 00000000
+[    160.465] IOS7LAB spawn trace parent=95 child=95 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[    160.549] galaxys asl: mstreamd: (Note ) AS: Loading Shared Streams plugin...
+[    160.651] galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+[    160.843] galaxys asl: SpringBoard: WiFi: no WiFi Hardware!
+[    161.253] IOS7LAB spawn trace parent=96 child=96 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lsd
+[    161.330] galaxys asl: backupd: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+[    161.622] galaxys asl: SpringBoard: libMobileGestalt getDeviceTreeInt: value for camera-rear property of IODeviceTree:/arm-io/isp is invalid ((null))
+[    161.842] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[    161.958] galaxys asl: SpringBoard: lockdown says the device is: [Unactivated], state is 1
+[    162.098] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[    162.357] galaxys asl: backupd: libMobileGestalt getDeviceTreeInt: value for udid-version property of IODeviceTree:/product is invalid ((null))
+[    162.512] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[    162.594] galaxys asl: securityd: aes codec not initialized
+[    162.678] galaxys asl: imagent: mms: ***** isMmsConfigured = 0
+[    164.124] galaxys asl: backupd: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+[    164.216] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[    164.360] galaxys bkhid: SpringBoard[77] id 6000025 size 24 | 00000000 00000000 00000000 00000000
+[    165.153] galaxys asl: securityd: unable to access hwaes key
+[    165.213] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 77, bundleIdentifier Unknown
+[    165.338] galaxys asl: lockdownd: 3bcb8b88 determine_activation_state_old: The original activation state is Unactivated
+[    165.432] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    165.840] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[    166.020] 00
+[    166.103] PE_GalaxyS: iOS display: black frame 5 from 42e41000 (or 00000000), kernel console kept
+[    166.273] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[    166.448] 00
+[    166.528] PE_GalaxyS: iOS display: black frame 6 from 42e41000 (or 00000000), kernel console kept
+[    166.702] PE_GalaxyS: iOS display: black frame 7 from 42e41000 (or 00000000), kernel console kept
+[    166.927] galaxys rq 16: cur kernel_task p81 | highq 26 count 11 bm 00000000 00000000 00000000 8c000020 mis 0 | q26:1 q5:1 q4:9
+[    167.002] galaxys tick 16: 2802 ticks, user 1898, idle 0, idle-thread 0
+[    167.071] galaxys tick 16: kpc 80136cf1 505 (kernel p93)
+[    167.109] galaxys tick 16: kpc 806460f1 65 (SpringBoard p47)
+[    167.147] galaxys tick 16: kpc 80637a19 8 (kernel p93)
+[    167.184] galaxys tick 16: kpc 801344c9 4 (itunesstored p31)
+[    167.221] galaxys tick 16: kpc 80025f29 2 (apsd p31)
+[    167.257] galaxys tick 16: kpc 801316e1 2 (iaptransportd p31)
+[    167.293] galaxys tick 16: kpc 806428ff 2 (launchd p31)
+[    167.328] galaxys tick 16: kpc 8064290b 2 (launchd p31)
+[    167.363] galaxys tick 16: kpc 800cb49b 2 (SpringBoard p47)
+[    167.398] galaxys tick 16: kpc 806426a3 2 (launchd p31)
+[    167.432] galaxys tick 16: kpc 80642827 2 (backupd p4)
+[    167.465] galaxys tick 16: kpc 801341f1 1 (locationd p31)
+[    167.500] galaxys tick 16: thread 0xc13a831c syslogd p31: 60 ticks (user 44)
+[    167.563] galaxys tick 16: thread 0xc13c08c8 backboardd p31: 45 ticks (user 38)
+[    167.626] galaxys tick 16: thread 0xc13bd5bc syslogd p33: 12 ticks (user 4)
+[    167.688] galaxys tick 16: thread 0xc16926c0 imagent p31: 11 ticks (user 5)
+[    167.750] galaxys tick 16: thread 0xc13a5010 backboardd p33: 5 ticks (user 2)
+[    167.812] galaxys tick 16: thread 0xc13a88c8 iaptransportd p33: 2 ticks (user 1)
+[    167.874] galaxys tick 16: thread 0xc1692c6c kernel p81: 2 ticks (user 1)
+[    167.935] galaxys tick 16: thread 0xc13e8d70 tccd p31: 1 ticks (user 0)
+[    167.995] galaxys top 16: idle 77% kernel 0% | syslogd[48] 21%
+[    168.039] galaxys exit: lockbot[88] status 0 sig 0 code 0
+[    168.121] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[    168.451] PE_GalaxyS: iOS display: first frame from 41639000, panel scaled 640x960 -> 480x720 (after 7 black)
+[    168.532] PE_GalaxyS: iOS display: frame 1 from 41639000 at 168528 ms
+[    168.713] PE_GalaxyS: iOS display: frame 2 from 41639000 at 168709 ms
+[    168.891] PE_GalaxyS: iOS display: frame 3 from 41639000 at 168887 ms
+[    169.082] PE_GalaxyS: iOS display: frame 4 from 41639000 at 169078 ms
+[    169.241] PE_GalaxyS: iOS display: frame 5 from 41639000 at 169237 ms
+[    169.412] PE_GalaxyS: iOS display: frame 6 from 41639000 at 169409 ms
+[    169.492] galaxys bkhid: SpringBoard[77] id 6000006 size 36 | 00000000 00000001 00000001 00000000
+[    169.599] galaxys asl: lockdownd: 3bcb8b88 determine_activation_state_old: SIM status: kCTSIMSupportSIMStatusReady
+[    169.615] galaxys asl: networkd: notifying connection 6 (connect-by hostname ax.init.itunes.apple.com-80)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    169.633] galaxys asl: iaptransportd: ERROR - /SourceCache/iapd/iapd-1065.38/iaptransportd/IAP/link/IapPortBT.mm:AttachToBTServer - 684 failed attaching to BT server
+[    169.799] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[    169.810] galaxys asl: lockdownd: 3bcb8b88 determine_activation_state_old: There is no activation record?
+[    170.050] PE_GalaxyS: iOS display: frame 7 from 41639000 at 170046 ms
+[    170.209] PE_GalaxyS: iOS display: frame 8 from 41639000 at 170205 ms
+[    170.381] PE_GalaxyS: iOS display: frame 9 from 41639000 at 170377 ms
+[    170.480] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    170.520] galaxys asl: mstreamd: (Note ) AS: Loaded class: PLPhotoSharingPlugin
+[    170.545] galaxys asl: timed: (Note ) CoreTime: Received source unavailable from "Location"
+[    170.568] galaxys asl: lockdownd: 3bcb8b88 determine_activation_state_old: The activation state has not changed.
+[    170.589] galaxys asl: networkd: notifying connection 7 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    170.610] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    170.639] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[    170.661] galaxys asl: SpringBoard: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+[    170.678] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    170.697] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    170.735] galaxys asl: networkd: notifying connection 8 (connect-by hostname phobos.apple.com-80)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    170.781] galaxys asl: backupd: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+[    171.382] PE_GalaxyS: iOS display: frame 10 from 41639000 at 171378 ms
+[    171.542] PE_GalaxyS: iOS display: frame 11 from 41639000 at 171538 ms
+[    171.713] PE_GalaxyS: iOS display: frame 12 from 41639000 at 171710 ms
+[    171.733] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    171.959] IOS7LAB spawn trace parent=97 child=97 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted
+[    171.966] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    171.980] galaxys asl: networkd: notifying connection 9 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    172.006] galaxys bkhid: SpringBoard[77] id 6000005 size 36 | 00000000 00000001 3a36ab01 00000000
+[    172.016] galaxys bkhid: SpringBoard[77] id 6000022 size 24 | 00000000 00000000 00000000 00000000
+[    172.034] galaxys bkhid: SpringBoard[77] id 6000022 size 24 | 00000000 00000000 00000000 00000000
+[    172.042] galaxys bkhid: SpringBoard[77] id 6000002 size 40 | 00000000 00000001 00000000 3ecccccd
+[    172.297] galaxys asl: locationd: Couldn't get information from PID 69
+[    172.317] galaxys asl: backboardd: [backlight] BKHIDSetMinimumBrightnessLevelWithFadeDuration Setting minimum brightness level: 0.000000 with fade duration 0.400000
+[    172.326] galaxys asl: profiled: (Note ) profiled: Recomputing passcode requirement message
+[    173.308] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    173.329] galaxys asl: SpringBoard: BTM: attaching to BTServer
+[    173.334] galaxys asl: SpringBoard: BTM: failed to attach with error 9
+[    173.376] galaxys asl: profiled: (Note ) profiled: Recomputing passcode requirement message
+[    173.428] galaxys bkhid: SpringBoard[77] id 6000001 size 40 | 00000000 00000001 3f800000 00000000
+[    173.587] IOS7LAB spawn trace parent=98 child=98 preferences=0 stage=activate error=0 flags=0 path=/Applications/Setup.app/Setup
+[    173.615] galaxys bkhid: SpringBoard[77] id 6000012 size 40 | 00000000 00000001 00000000 002d8a00
+[    173.623] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    173.749] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 42340000 00000002
+[    173.795] galaxys asl: backboardd: [backlight] BKHIDSetBacklightFactorWithFadeDuration Setting backlight factor: 1.000000 with fade duration 0.000000
+[    174.056] galaxys bkhid: SpringBoard[77] id 6000026 size 72 | 00000001 c17289a8 0000be03 00110001
+[    174.122] galaxys asl: backboardd: [display] Set Blanked: NO
+[    174.373] PE_GalaxyS: iOS display: frame 13 from 41639000 at 174369 ms
+[    174.532] PE_GalaxyS: iOS display: frame 14 from 41639000 at 174528 ms
+[    174.704] PE_GalaxyS: iOS display: frame 15 from 41639000 at 174700 ms
+[    174.825] galaxys asl: SpringBoard: Application windows are expected to have a root view controller at the end of application launch
+[    174.870] galaxys asl: SpringBoard: Application windows are expected to have a root view controller at the end of application launch
+[    174.885] galaxys asl: backboardd: [workspace] appWillBecomeReceiver: com.apple.purplebuddy from: nil
+[    174.952] galaxys bkhid: backboardd[39] id 6000017 size 24 | 00000000 00000000 00000000 00000000
+[    175.072] galaxys asl: backboardd: [workspace] Setting nil to frontmost = NO
+[    175.079] galaxys asl: backboardd: [workspace] Setting com.apple.purplebuddy to frontmost = YES
+[    175.289] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] addActivationAssertion: com.apple.backboard.workspace (now 1)
+[    175.457] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] sending activation event
+[    175.466] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] Starting watchdog timer for 40 seconds
+[    175.478] galaxys asl: backboardd: [workspace] appDidBecomeReceiver: com.apple.purplebuddy from: nil
+[    175.717] galaxys asl: locationd: Couldn't get information from PID 28
+[    175.754] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[    175.916] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[    175.940] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[    175.951] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[    175.987] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[    175.999] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[    176.033] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[    176.044] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[    176.400] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[    176.408] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[    176.657] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[    176.665] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[    176.736] galaxys asl: mstreamd: PSDLog: Can't return sharingPersonID because no Apple Account has Photo Sharing enabled
+[    176.948] galaxys asl: mtmergeprops: mtmergeprops: Driver did not appear after 60 seconds. Exiting.
+[    176.957] galaxys exit: mtmergeprops[34] status 0 sig 0 code 0
+[    177.020] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[    177.028] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[    177.040] galaxys asl: mstreamd: (Note ) AS: <MSIOSAlbumSharingDaemon: 0x1e574580>: Not listening to push notifications.
+[    177.272] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[    177.280] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[    177.548] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[    177.558] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[    177.595] galaxys asl: locationd: Client '' does not have required entitlement 'com.apple.locationd.effective_bundle' to set effective bundle identifier, 'com.apple.Shoebox', or effective bundle, ''
+[    177.617] galaxys asl: locationd: Client '' does not have required entitlement 'com.apple.locationd.effective_bundle' to set effective bundle identifier, '', or effective bundle, '/System/Library/PrivateFrameworks/WirelessDiagnostics.framework'
+[    177.820] PE_GalaxyS: iOS display: frame 16 from 41639000 at 177816 ms
+[    177.963] PE_GalaxyS: iOS display: frame 17 from 41639000 at 177959 ms
+[    178.035] galaxys tick 17: 4029 ticks, user 2464, idle 0, idle-thread 0
+[    178.040] galaxys tick 17: kpc 80136cf1 849 (backboardd p34)
+[    178.044] galaxys tick 17: kpc 806460f1 393 (lsd p11)
+[    178.049] galaxys tick 17: kpc 801367d1 12 (backboardd p54)
+[    178.053] galaxys tick 17: kpc 80637a19 7 (kernel p93)
+[    178.057] galaxys tick 17: kpc 806428b3 3 (syslogd p31)
+[    178.062] galaxys tick 17: kpc 806428d3 3 (UserEventAgent p33)
+[    178.066] galaxys tick 17: kpc 80137921 3 (UserEventAgent p31)
+[    178.070] galaxys tick 17: kpc 806426c1 3 (lsd p11)
+[    178.075] galaxys tick 17: kpc 806428db 2 (UserEventAgent p33)
+[    178.079] galaxys tick 17: kpc 80642903 2 (syslogd p31)
+[    178.084] galaxys tick 17: kpc 800713fb 2 (SpringBoard p31)
+[    178.088] galaxys tick 17: kpc 80478209 2 (UserEventAgent p26)
+[    178.094] galaxys tick 17: thread 0xc0d5b9cc launchd p31: 86 ticks (user 44)
+[    178.100] galaxys tick 17: thread 0xc11c17c4 imagent p31: 59 ticks (user 44)
+[    178.106] galaxys tick 17: thread 0xc13e98c8 syslogd p31: 49 ticks (user 33)
+[    178.112] galaxys tick 17: thread 0xc13e6010 syslogd p31: 27 ticks (user 16)
+[    178.118] galaxys tick 17: thread 0xc0eac5bc installd p31: 26 ticks (user 12)
+[    178.124] galaxys tick 17: thread 0xc0eb09cc kernel p93: 18 ticks (user 0)
+[    178.130] galaxys tick 17: thread 0xc0d1dc6c kernel p95: 17 ticks (user 0)
+[    178.136] galaxys tick 17: thread 0xc1557d70 kernel p93: 16 ticks (user 0)
+[    178.141] galaxys top 17: idle 88% kernel 0% | backboardd[39] 10%
+[    178.230] PE_GalaxyS: iOS display: frame 18 from 41639000 at 178226 ms
+[    178.389] PE_GalaxyS: iOS display: frame 19 from 41639000 at 178385 ms
+[    178.520] PE_GalaxyS: iOS display: frame 20 from 41639000 at 178516 ms
+[    178.663] PE_GalaxyS: iOS display: frame 21 from 41639000 at 178659 ms
+[    179.345] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 77, bundleIdentifier Unknown
+[    179.465] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 42340000 00000002
+[    179.623] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 42340000 00000002
+[    179.631] galaxys bkhid: SpringBoard[77] id 6000023 size 76 | 00000000 00000001 0069006c 00000016
+[    179.639] galaxys bkhid: SpringBoard[77] id 6000010 size 44 | 00000000 00000001 00660069 00000001
+[    179.863] PE_GalaxyS: iOS display: frame 22 from 41639000 at 179859 ms
+[    179.987] PE_GalaxyS: iOS display: frame 23 from 41639000 at 179983 ms
+[    180.102] PE_GalaxyS: iOS display: frame 24 from 41639000 at 180098 ms
+[    180.151] galaxys asl: SpringBoard: BTM: attaching to BTServer
+[    180.156] galaxys asl: SpringBoard: BTM: failed to attach with error 9
+[    180.168] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] addActivationAssertion: com.apple.backboardservices.workspace (now 2)
+[    180.322] IOS7LAB spawn trace parent=99 child=99 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/VoiceServices.framework/Support/voiced
+[    180.430] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 42340000 00000002
+[    180.438] galaxys bkhid: SpringBoard[77] id 6000010 size 44 | 00000000 00000001 0065006e 00000001
+[    180.562] galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+[    180.566] galaxys asl: SpringBoard: WiFi: no WiFi Hardware!
+[    180.975] PE_GalaxyS: iOS display: frame 25 from 41639000 at 180971 ms
+[    181.079] PE_GalaxyS: iOS display: frame 26 from 41639000 at 181075 ms
+[    181.168] PE_GalaxyS: iOS display: frame 27 from 41639000 at 181164 ms
+[    181.182] galaxys asl: SpringBoard: SMS Plugin initialized.
+[    181.203] galaxys asl: SpringBoard: SIMToolkit plugin for SpringBoard initialized.
+[    181.471] galaxys bkhid: SpringBoard[77] id 6000022 size 24 | 00000000 00000000 00000000 00000000
+[    181.657] IOS7LAB spawn trace parent=100 child=100 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/SoftwareUpdateServices.framework/Support/softwareupdateservicesd
+[    181.677] galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+[    181.682] galaxys asl: SpringBoard: WiFi: no WiFi Hardware!
+[    181.690] galaxys asl: SpringBoard: WiFi picker plugin initialized
+[    181.929] IOS7LAB spawn trace parent=101 child=101 preferences=0 stage=activate error=0 flags=0 path=/Applications/MobilePhone.app/MobilePhone
+[    181.941] galaxys asl: SpringBoard: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    181.973] galaxys bkhid: backboardd[39] id 6000017 size 24 | 00000000 00000000 00000000 00000000
+[    181.987] galaxys asl: backboardd: [workspace] [com.apple.mobilephone] sending activation event
+[    181.999] galaxys asl: backboardd: [workspace] [com.apple.mobilephone] Starting watchdog timer for 20 seconds
+[    182.028] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 77, bundleIdentifier Unknown
+[    182.309] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    182.325] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    182.544] galaxys asl: timed: (Note ) CoreTime: Received source unavailable from "Location"
+[    182.557] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[    182.637] galaxys asl: timed: (Note ) CoreTime: Received source unavailable from "Location"
+[    182.651] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[    182.755] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    182.763] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    182.812] galaxys asl: mstreamd: (Note ) AS: <MSIOSAlbumSharingDaemon: 0x1e574580>: Retrieved push tokens. Dev: 0, Prod: 0
+[    183.028] galaxys asl: networkd: notifying connection 3 (connect-by hostname configuration.apple.com-443)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    183.035] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    183.070] galaxys asl: networkd: notifying connection 4 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    183.112] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    183.214] IOS7LAB spawn trace parent=102 child=102 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mobileassetd
+[    183.337] PE_GalaxyS: iOS display: frame 28 from 41639000 at 183333 ms
+[    183.422] PE_GalaxyS: iOS display: frame 29 from 41639000 at 183418 ms
+[    183.510] PE_GalaxyS: iOS display: frame 30 from 41639000 at 183506 ms
+[    183.617] PE_GalaxyS: iOS display: frame 31 from 41639000 at 183614 ms
+[    183.702] PE_GalaxyS: iOS display: frame 32 from 41639000 at 183698 ms
+[    183.791] PE_GalaxyS: iOS display: frame 33 from 41639000 at 183787 ms
+[    183.826] galaxys exit: securityd[95] status 0 sig 0 code 0
+[    184.015] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    184.104] galaxys asl: Setup: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+[    184.354] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 77, bundleIdentifier Unknown
+[    184.664] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    184.672] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    186.084] PE_GalaxyS: iOS display: frame 34 from 41639000 at 186080 ms
+[    186.168] PE_GalaxyS: iOS display: frame 35 from 41639000 at 186165 ms
+[    186.257] PE_GalaxyS: iOS display: frame 36 from 41639000 at 186253 ms
+[    186.492] galaxys asl: SpringBoard: Could not download configuration data Error Domain=NSURLErrorDomain Code=-1009 "The Internet connection appears to be offline." UserInfo=0x1f132730 {NSErrorFailingURLStringKey=https://configuration.apple.com/configurations/pep/con[    186.499] fig/pepconfig.plist, NSErrorFailingURLKey=https://configuration.apple.
+[    186.672] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    186.679] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    186.977] PE_GalaxyS: iOS display: frame 37 from 41639000 at 186973 ms
+[    187.062] PE_GalaxyS: iOS display: frame 38 from 41639000 at 187058 ms
+[    187.151] PE_GalaxyS: iOS display: frame 39 from 41639000 at 187147 ms
+[    187.264] galaxys asl: networkd: notifying connection 5 (connect-by hostname data.iana.org-443)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    187.273] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    187.352] galaxys asl: networkd: client_connection_cellular_start no interface match
+[    187.455] galaxys asl: networkd: notifying connection 1 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    187.466] galaxys asl: atc: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+[    187.477] galaxys asl: atc: libMobileGestalt getDeviceTreeInt: value for udid-version property of IODeviceTree:/product is invalid ((null))
+[    187.641] galaxys asl: networkd: notifying connection 2 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    187.651] galaxys asl: atc: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+[    187.662] galaxys asl: Setup: libMobileGestalt __copyFrameBufferInfo_block_invoke_0: IOMobileFramebufferGetDotPitch failed: -536870201
+[    187.867] galaxys asl: Setup: libMobileGestalt __copyFrameBufferInfo_block_invoke_0: screen parameters are unexpected: MGScreenClass640x960x2x0 SCREEN_TYPE( 640, 960,2,  0)
+[    188.088] galaxys asl: Setup: Setup Assistant Language: initializing with fake mode = No
+[    188.115] galaxys asl: Setup: Setup Assistant Location: countries from defaults = '(null)'
+[    188.130] galaxys asl: Setup: Could not successfully update network info during initialization.
+[    188.151] galaxys rq 18: cur kernel_task p81 | highq 7 count 11 bm 00000000 00000000 00000000 8d000000 mis 0 | q7:1 q5:1 q4:9
+[    188.156] galaxys tick 18: 4450 ticks, user 3062, idle 52, idle-thread 0
+[    188.161] galaxys tick 18: kpc 80136cf1 765 (Setup p31)
+[    188.164] galaxys tick 18: kpc 801367d1 7 (Setup p7)
+[    188.169] galaxys tick 18: kpc 806428ff 4 (launchd p31)
+[    188.173] galaxys tick 18: kpc 806428f1 3 (UserEventAgent p31)
+[    188.178] galaxys tick 18: kpc 8018b817 3 (SpringBoard p47)
+[    188.183] galaxys tick 18: kpc 806428cb 3 (UserEventAgent p31)
+[    188.187] galaxys tick 18: kpc 8018b80b 2 (SpringBoard p47)
+[    188.191] galaxys tick 18: kpc 806428bf 2 (atc p5)
+[    188.195] galaxys tick 18: kpc 80642859 2 (timed p20)
+[    188.199] galaxys tick 18: kpc 806428fb 2 (notifyd p31)
+[    188.204] galaxys tick 18: kpc 806428f9 2 (UserEventAgent p31)
+[    188.209] galaxys tick 18: kpc 80114781 2 (softwareupdatese p5)
+[    188.215] galaxys tick 18: thread 0xc13f8c6c SpringBoard p47: 1469 ticks (user 1202)
+[    188.221] galaxys tick 18: thread 0xc16819cc Setup p7: 274 ticks (user 211)
+[    188.228] galaxys tick 18: thread 0xc14cde74 softwareupdatese p5: 128 ticks (user 83)
+[    188.234] galaxys tick 18: thread 0xc162131c backboardd p54: 127 ticks (user 124)
+[    188.241] galaxys tick 18: thread 0xc13f9218 backboardd p55: 17 ticks (user 11)
+[    188.246] galaxys tick 18: thread 0xc0d1dc6c kernel p95: 16 ticks (user 0)
+[    188.252] galaxys tick 18: thread 0xc13bd5bc syslogd p33: 16 ticks (user 4)
+[    188.258] galaxys tick 18: thread 0xc0d586c0 kernel p93: 14 ticks (user 0)
+[    188.264] galaxys top 18: idle 90% kernel 0% | launchd[1] 4% voiced[99] 3%
+[    188.316] galaxys asl: Setup: Setup Assistant Location: country from Telephony = '(null)'
+[    188.324] galaxys asl: Setup: Setup Assistant Location: WiFiManagerClientCopyDevices failed
+[    188.361] galaxys asl: Setup: Setup Assistant Language: built table with previous fake mode = No, candidate current language = en, filtered language entries = 1, mode All
+[    188.609] galaxys asl: MobilePhone: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+[    188.639] galaxys bkhid: SpringBoard[77] id 6000023 size 76 | 00000000 00000001 006c0069 00000016
+[    188.680] galaxys asl: backboardd: Could not get ideal gyro update interval, assuming 0.005000 s
+[    188.688] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    188.695] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    188.803] PE_GalaxyS: iOS display: frame 40 from 41639000 at 188799 ms
+[    188.888] PE_GalaxyS: iOS display: frame 41 from 41639000 at 188884 ms
+[    188.976] PE_GalaxyS: iOS display: frame 42 from 41639000 at 188973 ms
+[    189.295] IOS7LAB spawn trace parent=103 child=103 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[    190.347] IOS7LAB spawn trace parent=104 child=104 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Versions/A/Resources/softwareupdated
+[    190.445] [galaxys-battery] 34% (raw 1e67) 3710 mV, MAX8998 STATUS2 00: battery
+[    190.577] PE_GalaxyS: iOS display: frame 43 from 41639000 at 190573 ms
+[    190.662] PE_GalaxyS: iOS display: frame 44 from 41639000 at 190658 ms
+[    190.751] PE_GalaxyS: iOS display: frame 45 from 41639000 at 190747 ms
+[    190.762] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    190.769] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    191.034] galaxys asl: securityd: aes codec not initialized
+[    191.039] galaxys asl: securityd: unable to access hwaes key
+[    191.669] galaxys asl: softwareupdated: 3bcb8b88 : Cleaning up unused prepared updates
+[    192.779] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    192.788] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    193.285] galaxys asl: MobilePhone: libMobileGestalt __copyFrameBufferInfo_block_invoke_0: IOMobileFramebufferGetDotPitch failed: -536870201
+[    193.316] galaxys asl: MobilePhone: libMobileGestalt __copyFrameBufferInfo_block_invoke_0: screen parameters are unexpected: MGScreenClass640x960x2x0 SCREEN_TYPE( 640, 960,2,  0)
+[    193.338] disk0s1: ioctl(_IOR,'d',80,8) is unsupported.
+[    193.627] PE_GalaxyS: iOS display: frame 46 from 41639000 at 193623 ms
+[    193.711] PE_GalaxyS: iOS display: frame 47 from 41639000 at 193707 ms
+[    193.800] PE_GalaxyS: iOS display: frame 48 from 41639000 at 193796 ms
+[    193.932] PE_GalaxyS: iOS display: frame 49 from 41639000 at 193928 ms
+[    194.016] PE_GalaxyS: iOS display: frame 50 from 41639000 at 194013 ms
+[    194.105] PE_GalaxyS: iOS display: frame 51 from 41639000 at 194101 ms
+[    195.562] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] activated
+[    196.208] PE_GalaxyS: iOS display: frame 52 from 42e41000 at 196204 ms
+[    196.308] PE_GalaxyS: iOS display: frame 53 from 41639000 at 196304 ms
+[    196.414] PE_GalaxyS: iOS display: frame 54 from 42e41000 at 196410 ms
+[    196.547] PE_GalaxyS: iOS display: frame 55 from 41639000 at 196543 ms
+[    196.680] PE_GalaxyS: iOS display: frame 56 from 42e41000 at 196676 ms
+[    196.808] PE_GalaxyS: iOS display: frame 57 from 41639000 at 196804 ms
+[    196.953] PE_GalaxyS: iOS display: frame 58 from 42e41000 at 196949 ms
+[    197.071] PE_GalaxyS: iOS display: frame 59 from 41639000 at 197067 ms
+[    197.138] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[    197.138] 00
+[    197.237] PE_GalaxyS: iOS display: frame 60 from 42e41000 at 197233 ms
+[    197.254] galaxys sample 1067: backboardd[39] st 4 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fd5f 31fa2ebd 31fa2d49 000074e7 3a138b20
+[    197.262] galaxys sample 1067: backboardd[39] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    197.272] galaxys sample 1067: backboardd[39] st 1 p55 w 0 pc 3a1eeeb4 lr 3a1ef04d | 33ca5fc9 33d061d9 3a158311 3a1581d8
+[    197.287] galaxys sample 1067: SpringBoard[77] st 4 p47 w 0 pc 31fa6e98 lr 320229a9 | 32078434 31f9d3d1 32df5bb7 32ca5ae7 320e71cb 31f9d3d1 320e0f4d 31f9d3d1 33c20595 33c13a69
+[    197.295] galaxys sample 1067: SpringBoard[77] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    197.307] galaxys sample 1067: backboardd[39] st 1 p63 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 32c5a5ed 3a158311 3a1581d8
+[    197.319] galaxys sample 1067: backboardd[39] st 4 p47 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 3261dbcf 3a158311 3a1581d8
+[    197.332] galaxys sample 1067: backboardd[39] st 1 p38 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 0000e359 0000e383 3a158311 3a1581d8
+[    197.345] galaxys sample 1067: backboardd[39] st 1 p38 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 0000e359 0000e383 3a158311 3a1581d8
+[    197.357] galaxys sample 1067: SpringBoard[77] st 1 p8 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    197.372] galaxys sample 1067: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328c5f97 32969865 3418a59b 32972e85 3a158311 3a1581d8
+[    197.386] galaxys sample 1067: backboardd[39] st 4 p54 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32c7896b 32c43a7f 32c43ca7 35eaf2d1 33cdc3d1 33ce0e29 33cde5df 35eb1fd7 32c43449 320265db
+[    197.398] galaxys sample 1067: SpringBoard[77] st 4 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d1eed 3a158311 3a1581d8
+[    197.410] galaxys sample 1067: SpringBoard[77] st 1 p47 w c0f68168 pc 3a1ff08c lr 3a150d2f | 3a15af19 325888b1 3307ae5b 325a6893 3a158311 3a1581d8
+[    197.423] galaxys sample 1067: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2929 3a158311 3a1581d8
+[    197.435] galaxys sample 1067: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2a49 3a158311 3a1581d8
+[    197.444] galaxys sample 1067: backboardd[39] st 1 p31 w c171a8d0 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    197.453] galaxys sample 1067: backboardd[39] st 1 p31 w c1554920 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    197.459] galaxys sample 1067: SpringBoard[77] st 4 p29 w 0 pc 3a14d89c lr 00000000 |
+[    197.473] galaxys sample 1067: Setup[98] st 1 p33 w 0 pc 3a1eeeb4 lr 3a1ef04d | 3a2332a9 3a235607 31facb75 31fae611 39577af3 32028e25 32028f39 320316b1 32030d85 3202fcad
+[    197.481] galaxys sample 1067: Setup[98] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    197.493] galaxys sample 1067: Setup[98] st 1 p30 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    197.506] galaxys sample 1067: SpringBoard[77] st 1 p33 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328ef3d5 32972e85 3a158311 3a1581d8
+[    197.514] galaxys sample 1067: backboardd[39] st 4 p31 w 0 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    197.521] galaxys cpu 1067: self backboardd p54 | proc state 6 cur_pri 54 fs 0 rt 0
+[    197.532] galaxys rq 1067: cur backboardd p54 | highq 47 count 49 bm 00000000 00000000 40010000 88000005 mis 0 | q47:2 q33:2 q31:33 q29:4 q4:8
+[    197.544] galaxys cpu 1067: run UserEventAgent[26] st 4 p31/31 pc 3a1eeeb4 idle 1534 ms sw 515 use 4885 cpu 4885 mode 3 fl 0 rq 0x80759aa0
+[    197.555] galaxys cpu 1067: run backboardd[39] st 4 p31/31 pc 3a1eeeb4 idle 1956 ms sw 459 use 1076 cpu 1076 mode 3 fl 0 rq 0x80759aa0
+[    197.566] galaxys cpu 1067: run fairplayd.N90[55] st 4 p31/31 pc 00106106 idle 4002 ms sw 124 use 113 cpu 113 mode 3 fl 0 rq 0x80759aa0
+[    197.576] galaxys cpu 1067: run locationd[59] st 4 p31/31 pc 3a1eeeb4 idle 4734 ms sw 882 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    197.586] galaxys cpu 1067: run imagent[62] st 4 p31/31 pc 3a1eeeb4 idle 7592 ms sw 342 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    197.597] galaxys cpu 1067: run notifyd[76] st 4 p31/31 pc 3a1eeeb4 idle 3689 ms sw 2374 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    197.609] galaxys cpu 1067: run SpringBoard[77] st 4 p47/47 pc 31fa6e98 idle 1418 ms sw 2073 use 194648560 cpu 194648560 mode 2 fl 0 rq 0x80759aa0
+[    197.620] galaxys cpu 1067: run syslogd[48] st 4 p31/31 pc 3a1eeeb4 idle 1951 ms sw 894 use 18133 cpu 18133 mode 3 fl 0 rq 0x80759aa0
+[    197.630] galaxys cpu 1067: run syslogd[48] st 4 p31/31 pc 3a14d89c idle 3710 ms sw 875 use 1 cpu 1 mode 3 fl 0 rq 0x80759aa0
+[    197.640] galaxys cpu 1067: run ptpd[36] st 4 p4/4 pc 3a1ef648 idle 5906 ms sw 41 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    197.649] galaxys cpu 1067: run ptpd[36] st 4 p4/4 pc 3a1ffd98 idle 5914 ms sw 47 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    197.660] galaxys cpu 1067: run backboardd[39] st 4 p47/47 pc 3a1eeeb4 idle 1849 ms sw 37 use 1547 cpu 1547 mode 3 fl 0 rq 0x80759aa0
+[    197.670] galaxys cpu 1067: run backupd[33] st 4 p4/4 pc 0007ce6c idle 4679 ms sw 63 use 1 cpu 1 mode 3 fl 0 rq 0x80759aa0
+[    197.681] galaxys cpu 1067: run backboardd[39] st 4 p54/54 pc 3a1eeeb4 idle 420 ms sw 410 use 197072327 cpu 197072327 mode 2 fl 0 rq 0
+[    197.692] galaxys cpu 1067: run SpringBoard[77] st 4 p31/31 pc 3a1eeeb4 idle 1533 ms sw 61 use 2450 cpu 2450 mode 3 fl 0 rq 0x80759aa0
+[    197.703] galaxys cpu 1067: run SpringBoard[77] st 4 p29/29 pc 3a14d89c idle 3689 ms sw 196 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    197.713] galaxys cpu 1067: top CommCenterClassi[50] st 1 p24/31 pc 3a1eeeb4 idle 71679 ms sw 14 use 15232483 cpu 10395632
+[    197.722] galaxys cpu 1067: top securityd[103] st 1 p10/31 pc 3a1eeeb4 idle 6123 ms sw 47 use 23038700 cpu 20984127
+[    197.731] galaxys cpu 1067: top SpringBoard[77] st 1 p8/30 pc 3a1eeeb4 idle 48478 ms sw 5 use 23604378 cpu 0
+[    197.740] galaxys cpu 1067: top mediaserverd[52] st 1 p16/51 pc 3a1eeeb4 idle 72274 ms sw 24 use 37549028 cpu 0
+[    197.749] galaxys cpu 1067: top lsd[96] st 1 p11/31 pc 3a1eeeb4 idle 20009 ms sw 124 use 43671068 cpu 43671068
+[    197.758] galaxys cpu 1067: top timed[29] st 1 p20/31 pc 3a1eeeb4 idle 14934 ms sw 148 use 12228410 cpu 12228410
+[    197.768] galaxys cpu 1067: top SpringBoard[77] st 4 p47/47 pc 31fa6e98 idle 1418 ms sw 2073 use 194648560 cpu 194648560
+[    197.777] galaxys cpu 1067: top backboardd[39] st 4 p54/54 pc 3a1eeeb4 idle 420 ms sw 410 use 197072327 cpu 197072327
+[    197.840] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[    197.840] 00
+[    197.951] galaxys sample 1068: backboardd[39] st 4 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fd5f 31fa2ebd 31fa2d49 000074e7 3a138b20
+[    197.959] galaxys sample 1068: backboardd[39] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    197.969] galaxys sample 1068: backboardd[39] st 1 p55 w 0 pc 3a1eeeb4 lr 3a1ef04d | 33ca5fc9 33d061d9 3a158311 3a1581d8
+[    197.983] galaxys sample 1068: SpringBoard[77] st 4 p47 w 0 pc 31fa6e98 lr 320229a9 | 32078434 31f9d3d1 32df5bb7 32ca5ae7 320e71cb 31f9d3d1 320e0f4d 31f9d3d1 33c20595 33c13a69
+[    197.991] galaxys sample 1068: SpringBoard[77] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    198.004] galaxys sample 1068: backboardd[39] st 1 p63 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 32c5a5ed 3a158311 3a1581d8
+[    198.016] galaxys sample 1068: backboardd[39] st 4 p47 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 3261dbcf 3a158311 3a1581d8
+[    198.029] galaxys sample 1068: backboardd[39] st 1 p38 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 0000e359 0000e383 3a158311 3a1581d8
+[    198.042] galaxys sample 1068: backboardd[39] st 1 p38 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 0000e359 0000e383 3a158311 3a1581d8
+[    198.054] galaxys sample 1068: SpringBoard[77] st 1 p8 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    198.068] galaxys sample 1068: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328c5f97 32969865 3418a59b 32972e85 3a158311 3a1581d8
+[    198.083] galaxys sample 1068: backboardd[39] st 4 p54 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32c7896b 32c43a7f 32c43ca7 35eaf2d1 33cdc3d1 33ce0e29 33cde5df 35eb1fd7 32c43449 320265db
+[    198.095] galaxys sample 1068: SpringBoard[77] st 4 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d1eed 3a158311 3a1581d8
+[    198.107] galaxys sample 1068: SpringBoard[77] st 1 p47 w c0f68168 pc 3a1ff08c lr 3a150d2f | 3a15af19 325888b1 3307ae5b 325a6893 3a158311 3a1581d8
+[    198.119] galaxys sample 1068: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2929 3a158311 3a1581d8
+[    198.131] galaxys sample 1068: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2a49 3a158311 3a1581d8
+[    198.140] galaxys sample 1068: backboardd[39] st 1 p31 w c171a8d0 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    198.149] galaxys sample 1068: backboardd[39] st 1 p31 w c1554920 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    198.156] galaxys sample 1068: SpringBoard[77] st 4 p29 w 0 pc 3a14d89c lr 00000000 |
+[    198.170] galaxys sample 1068: Setup[98] st 1 p33 w 0 pc 3a1eeeb4 lr 3a1ef04d | 3a2332a9 3a235607 31facb75 31fae611 39577af3 32028e25 32028f39 320316b1 32030d85 3202fcad
+[    198.178] galaxys sample 1068: Setup[98] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    198.189] galaxys sample 1068: Setup[98] st 1 p30 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    198.202] galaxys sample 1068: SpringBoard[77] st 1 p33 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328ef3d5 32972e85 3a158311 3a1581d8
+[    198.211] galaxys sample 1068: backboardd[39] st 4 p31 w 0 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    198.217] galaxys cpu 1068: self backboardd p54 | proc state 6 cur_pri 54 fs 0 rt 0
+[    198.229] galaxys rq 1068: cur backboardd p54 | highq 47 count 51 bm 00000000 00000000 40010000 88000005 mis 0 | q47:2 q33:2 q31:35 q29:4 q4:8
+[    198.240] galaxys cpu 1068: run UserEventAgent[26] st 4 p31/31 pc 3a1eeeb4 idle 2230 ms sw 515 use 3052 cpu 3052 mode 3 fl 0 rq 0x80759aa0
+[    198.251] galaxys cpu 1068: run backboardd[39] st 4 p31/31 pc 3a1eeeb4 idle 2653 ms sw 459 use 672 cpu 672 mode 3 fl 0 rq 0x80759aa0
+[    198.262] galaxys cpu 1068: run fairplayd.N90[55] st 4 p31/31 pc 00106106 idle 4699 ms sw 124 use 70 cpu 70 mode 3 fl 0 rq 0x80759aa0
+[    198.272] galaxys cpu 1068: run locationd[59] st 4 p31/31 pc 3a1eeeb4 idle 5430 ms sw 882 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    198.283] galaxys cpu 1068: run imagent[62] st 4 p31/31 pc 3a1eeeb4 idle 8288 ms sw 342 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    198.293] galaxys cpu 1068: run notifyd[76] st 4 p31/31 pc 3a1eeeb4 idle 4385 ms sw 2374 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    198.305] galaxys cpu 1068: run SpringBoard[77] st 4 p47/47 pc 31fa6e98 idle 2115 ms sw 2073 use 194648560 cpu 194648560 mode 2 fl 0 rq 0x80759aa0
+[    198.316] galaxys cpu 1068: run syslogd[48] st 4 p31/31 pc 3a1eeeb4 idle 2648 ms sw 894 use 11332 cpu 11332 mode 3 fl 0 rq 0x80759aa0
+[    198.326] galaxys cpu 1068: run syslogd[48] st 4 p31/31 pc 3a14d89c idle 4407 ms sw 875 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    198.336] galaxys cpu 1068: run ptpd[36] st 4 p4/4 pc 3a1ef648 idle 6603 ms sw 41 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    198.346] galaxys cpu 1068: run ptpd[36] st 4 p4/4 pc 3a1ffd98 idle 6610 ms sw 47 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    198.356] galaxys cpu 1068: run backboardd[39] st 4 p47/47 pc 3a1eeeb4 idle 2545 ms sw 37 use 966 cpu 966 mode 3 fl 0 rq 0x80759aa0
+[    198.366] galaxys cpu 1068: run backupd[33] st 4 p4/4 pc 0007ce6c idle 5375 ms sw 63 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    198.377] galaxys cpu 1068: run backboardd[39] st 4 p54/54 pc 3a1eeeb4 idle 414 ms sw 418 use 562519005 cpu 562519005 mode 2 fl 0 rq 0
+[    198.388] galaxys cpu 1068: run SpringBoard[77] st 4 p31/31 pc 3a1eeeb4 idle 2230 ms sw 61 use 1531 cpu 1531 mode 3 fl 0 rq 0x80759aa0
+[    198.399] galaxys cpu 1068: run SpringBoard[77] st 4 p29/29 pc 3a14d89c idle 4386 ms sw 196 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    198.408] galaxys cpu 1068: top lsd[96] st 1 p11/31 pc 3a1eeeb4 idle 20706 ms sw 124 use 43671068 cpu 43671068
+[    198.417] galaxys cpu 1068: top securityd[103] st 1 p10/31 pc 3a1eeeb4 idle 6819 ms sw 47 use 23038700 cpu 20984127
+[    198.426] galaxys cpu 1068: top SpringBoard[77] st 1 p8/30 pc 3a1eeeb4 idle 49174 ms sw 5 use 23604378 cpu 0
+[    198.435] galaxys cpu 1068: top mediaserverd[52] st 1 p16/51 pc 3a1eeeb4 idle 72970 ms sw 24 use 37549028 cpu 0
+[    198.445] galaxys cpu 1068: top CommCenterClassi[50] st 1 p24/31 pc 3a1eeeb4 idle 72375 ms sw 14 use 15232483 cpu 10395632
+[    198.454] galaxys cpu 1068: top timed[29] st 1 p20/31 pc 3a1eeeb4 idle 15631 ms sw 148 use 12228410 cpu 12228410
+[    198.464] galaxys cpu 1068: top SpringBoard[77] st 4 p47/47 pc 31fa6e98 idle 2115 ms sw 2073 use 194648560 cpu 194648560
+[    198.473] galaxys cpu 1068: top backboardd[39] st 4 p54/54 pc 3a1eeeb4 idle 414 ms sw 418 use 562519005 cpu 562519005
+[    198.486] galaxys rq 19: cur kernel_task p81 | highq 93 count 55 bm 00000000 00000004 40010200 88000005 mis 0 | q93:1 q54:1 q47:2 q33:3 q31:36 q29:4 q4:8
+[    198.492] galaxys tick 19: 3748 ticks, user 2480, idle 65, idle-thread 0
+[    198.496] galaxys tick 19: kpc 80136cf1 1004 (kernel p95)
+[    198.500] galaxys tick 19: kpc 805014b5 4 (SpringBoard p47)
+[    198.505] galaxys tick 19: kpc 801367d1 3 (softwareupdated p4)
+[    198.509] galaxys tick 19: kpc 80136db1 2 (mstreamd p4)
+[    198.514] galaxys tick 19: kpc 806428cb 2 (UserEventAgent p31)
+[    198.519] galaxys tick 19: kpc 8050161b 2 (MobilePhone p31)
+[    198.523] galaxys tick 19: kpc 806426af 2 (launchd p31)
+[    198.527] galaxys tick 19: kpc 80137925 2 (MobilePhone p31)
+[    198.532] galaxys tick 19: kpc 8001a201 1 (softwareupdatese p30)
+[    198.537] galaxys tick 19: kpc 80137985 1 (MobilePhone p33)
+[    198.541] galaxys tick 19: kpc 80501703 1 (launchd p31)
+[    198.545] galaxys tick 19: kpc 8048940d 1 (backboardd p63)
+[    198.551] galaxys tick 19: thread 0xc16819cc Setup p33: 482 ticks (user 396)
+[    198.558] galaxys tick 19: thread 0xc16915bc MobilePhone p31: 408 ticks (user 310)
+[    198.564] galaxys tick 19: thread 0xc167d5bc voiced p31: 135 ticks (user 88)
+[    198.570] galaxys tick 19: thread 0xc13bd010 wifid p25: 51 ticks (user 22)
+[    198.576] galaxys tick 19: thread 0xc0d5b9cc launchd p31: 40 ticks (user 20)
+[    198.581] galaxys tick 19: thread 0xc13e6010 syslogd p31: 32 ticks (user 23)
+[    198.588] galaxys tick 19: thread 0xc110c010 fairplayd.N90 p31: 27 ticks (user 6)
+[    198.594] galaxys tick 19: thread 0xc12036c0 notifyd p31: 25 ticks (user 15)
+[    198.602] galaxys top 19: idle 71% kernel 0% | backboardd[39] 20% fairplayd.N90[55] 3% MobilePhone[101] 2%
+[    198.669] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[    198.669] 00
+[    198.849] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[    198.849] 00
+[    199.077] galaxys sample 1071: backboardd[39] st 4 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fd5f 31fa2ebd 31fa2d49 000074e7 3a138b20
+[    199.085] galaxys sample 1071: backboardd[39] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    199.095] galaxys sample 1071: backboardd[39] st 1 p55 w 0 pc 3a1eeeb4 lr 3a1ef04d | 33ca5fc9 33d061d9 3a158311 3a1581d8
+[    199.109] galaxys sample 1071: SpringBoard[77] st 1 p47 w 0 pc 3a1eeeb4 lr 3a1ef04d | 3a2334b5 3a236075 000fa7bb 000fa34d 000fa307 00215321 00207e8f 002063e5 3a11911f 3a1184b7
+[    199.121] galaxys sample 1071: SpringBoard[77] st 4 p32 w 0 pc 3a1ffd98 lr 3a14d5ed | 3a126eb5 3a1187df 3a12a87b 3a128259 3a11adf8 00000000
+[    199.133] galaxys sample 1071: backboardd[39] st 1 p63 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 32c5a5ed 3a158311 3a1581d8
+[    199.145] galaxys sample 1071: backboardd[39] st 1 p47 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 3261dbcf 3a158311 3a1581d8
+[    199.158] galaxys sample 1071: backboardd[39] st 1 p38 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 0000e359 0000e383 3a158311 3a1581d8
+[    199.171] galaxys sample 1071: backboardd[39] st 1 p38 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 0000e359 0000e383 3a158311 3a1581d8
+[    199.183] galaxys sample 1071: SpringBoard[77] st 1 p8 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    199.198] galaxys sample 1071: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328c5f97 32969865 3418a59b 32972e85 3a158311 3a1581d8
+[    199.212] galaxys sample 1071: backboardd[39] st 4 p54 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32c7896b 32c43a7f 32c43ca7 35eaf2d1 33cdc3d1 33ce0e29 33cde5df 35eb1fd7 32c43449 320265db
+[    199.224] galaxys sample 1071: SpringBoard[77] st 4 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d1eed 3a158311 3a1581d8
+[    199.236] galaxys sample 1071: SpringBoard[77] st 1 p47 w c0f68168 pc 3a1ff08c lr 3a150d2f | 3a15af19 325888b1 3307ae5b 325a6893 3a158311 3a1581d8
+[    199.249] galaxys sample 1071: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2929 3a158311 3a1581d8
+[    199.261] galaxys sample 1071: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2a49 3a158311 3a1581d8
+[    199.269] galaxys sample 1071: backboardd[39] st 4 p31 w 0 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    199.277] galaxys sample 1071: backboardd[39] st 4 p31 w 0 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    199.284] galaxys sample 1071: SpringBoard[77] st 4 p29 w 0 pc 3a14d89c lr 00000000 |
+[    199.298] galaxys sample 1071: Setup[98] st 1 p33 w 0 pc 3a1eeeb4 lr 3a1ef04d | 3a2332a9 3a235607 31facb75 31fae611 39577af3 32028e25 32028f39 320316b1 32030d85 3202fcad
+[    199.306] galaxys sample 1071: Setup[98] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    199.318] galaxys sample 1071: Setup[98] st 1 p30 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    199.331] galaxys sample 1071: SpringBoard[77] st 1 p33 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328ef3d5 32972e85 3a158311 3a1581d8
+[    199.339] galaxys sample 1071: backboardd[39] st 4 p31 w 0 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    199.345] galaxys cpu 1071: self backboardd p54 | proc state 6 cur_pri 54 fs 0 rt 0
+[    199.357] galaxys rq 1071: cur backboardd p54 | highq 32 count 52 bm 00000000 00000000 80000000 8800000d mis 0 | q32:1 q31:39 q29:3 q28:1 q4:8
+[    199.368] galaxys cpu 1071: run UserEventAgent[26] st 4 p31/31 pc 3a1eeeb4 idle 3358 ms sw 515 use 463 cpu 463 mode 3 fl 0 rq 0x80759aa0
+[    199.379] galaxys cpu 1071: run backboardd[39] st 4 p31/31 pc 3a1eeeb4 idle 3781 ms sw 459 use 101 cpu 101 mode 3 fl 0 rq 0x80759aa0
+[    199.390] galaxys cpu 1071: run fairplayd.N90[55] st 4 p31/31 pc 00106106 idle 5827 ms sw 124 use 10 cpu 10 mode 3 fl 0 rq 0x80759aa0
+[    199.400] galaxys cpu 1071: run locationd[59] st 4 p31/31 pc 3a1eeeb4 idle 6558 ms sw 882 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.411] galaxys cpu 1071: run imagent[62] st 4 p31/31 pc 3a1eeeb4 idle 9416 ms sw 342 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.422] galaxys cpu 1071: run notifyd[76] st 4 p28/31 pc 3a1eeeb4 idle 551 ms sw 2385 use 880416 cpu 880416 mode 3 fl 0 rq 0x80759aa0
+[    199.432] galaxys cpu 1071: run wifid[27] st 4 p31/31 pc 3a1eeeb4 idle 7948 ms sw 254 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.443] galaxys cpu 1071: run syslogd[48] st 4 p31/31 pc 3a1eeeb4 idle 3776 ms sw 894 use 1728 cpu 1728 mode 3 fl 0 rq 0x80759aa0
+[    199.453] galaxys cpu 1071: run syslogd[48] st 4 p31/31 pc 3a14d89c idle 5535 ms sw 875 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.463] galaxys cpu 1071: run syslogd[48] st 4 p31/31 pc 3a1ffd98 idle 5535 ms sw 1211 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.473] galaxys cpu 1071: run syslogd[48] st 4 p31/31 pc 3a1ffd98 idle 6021 ms sw 1445 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.485] galaxys cpu 1071: run SpringBoard[77] st 4 p32/33 pc 3a1ffd98 idle 551 ms sw 341 use 343536 cpu 343536 mode 3 fl 0 rq 0x80759aa0
+[    199.494] galaxys cpu 1071: run ptpd[36] st 4 p4/4 pc 3a1ef648 idle 7731 ms sw 41 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.505] galaxys cpu 1071: run configd[61] st 4 p31/31 pc 3a1eeeb4 idle 17782 ms sw 33 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.515] galaxys cpu 1071: run syslogd[48] st 4 p31/31 pc 3a1ffd98 idle 5535 ms sw 333 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.525] galaxys cpu 1071: run ptpd[36] st 4 p4/4 pc 3a1ffd98 idle 7738 ms sw 47 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    199.535] galaxys cpu 1071: top CommCenterClassi[50] st 1 p24/31 pc 3a1eeeb4 idle 73503 ms sw 14 use 15232483 cpu 10395632
+[    199.543] galaxys cpu 1071: top SpringBoard[77] st 1 p8/30 pc 3a1eeeb4 idle 50302 ms sw 5 use 23604378 cpu 0
+[    199.552] galaxys cpu 1071: top lsd[96] st 1 p11/31 pc 3a1eeeb4 idle 21834 ms sw 124 use 43671068 cpu 43671068
+[    199.562] galaxys cpu 1071: top securityd[103] st 1 p10/31 pc 3a1eeeb4 idle 7947 ms sw 47 use 23038700 cpu 20984127
+[    199.571] galaxys cpu 1071: top mediaserverd[52] st 1 p16/51 pc 3a1eeeb4 idle 74098 ms sw 24 use 37549028 cpu 0
+[    199.580] galaxys cpu 1071: top timed[29] st 1 p20/31 pc 3a1eeeb4 idle 16759 ms sw 148 use 12228410 cpu 12228410
+[    199.589] galaxys cpu 1071: top backboardd[39] st 4 p54/54 pc 3a1eeeb4 idle 372 ms sw 442 use 348914157 cpu 348914157
+[    199.599] galaxys cpu 1071: top mobileassetd[102] st 1 p23/31 pc 3a1eeeb4 idle 9065 ms sw 86 use 8979877 cpu 8979885
+[    199.756] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    199.886] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    199.898] galaxys bkhid: SpringBoard[77] id 6000004 size 24 | 00000000 00000000 00000000 00000000
+[    199.916] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 7f7fffff 00000001
+[    199.927] galaxys bkhid: SpringBoard[77] id 6000017 size 24 | 00000000 00000000 00000000 00000000
+[    200.373] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    200.671] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 41000000 00000001
+[    200.679] galaxys bkhid: SpringBoard[77] id 6000023 size 76 | 00000000 00000001 00000000 00000016
+[    200.687] galaxys bkhid: SpringBoard[77] id 6000010 size 44 | 00000000 00000001 00000000 00000001
+[    200.773] galaxys bkhid: SpringBoard[77] id 6000002 size 40 | 00000000 00000001 00000000 3ecccccd
+[    200.871] galaxys asl: profiled: (Note ) profiled: Recomputing passcode requirement message
+[    200.881] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] addActivationAssertion: AppToAlertTransaction (now 3)
+[    201.041] galaxys sample 1076: backboardd[39] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fd5f 31fa2ebd 31fa2d49 000074e7 3a138b20
+[    201.049] galaxys sample 1076: backboardd[39] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    201.059] galaxys sample 1076: backboardd[39] st 1 p55 w 0 pc 3a1eeeb4 lr 3a1ef04d | 33ca5fc9 33d061d9 3a158311 3a1581d8
+[    201.073] galaxys sample 1076: SpringBoard[77] st 1 p47 w 0 pc 3a1eeeb4 lr 3a1ef04d | 34be4013 002058bb 00205ef3 00091ead 0008db7d 0020a8f1 0020a46d 0008da4b 000afcab 00092447
+[    201.082] galaxys sample 1076: SpringBoard[77] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    201.094] galaxys sample 1076: backboardd[39] st 1 p63 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 32c5a5ed 3a158311 3a1581d8
+[    201.106] galaxys sample 1076: backboardd[39] st 1 p47 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 3261dbcf 3a158311 3a1581d8
+[    201.119] galaxys sample 1076: backboardd[39] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 0000e359 0000e383 3a158311 3a1581d8
+[    201.134] galaxys sample 1076: backboardd[39] st 1 p37 w 80775440 pc 3a1eef04 lr 3a11a545 | 3a1267a5 0001549d 00029639 0002982d 0000a675 00008781 0000ae1d 32031173 32031117 3202ff99
+[    201.146] galaxys sample 1076: SpringBoard[77] st 1 p8 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    201.161] galaxys sample 1076: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328c5f97 32969865 3418a59b 32972e85 3a158311 3a1581d8
+[    201.175] galaxys sample 1076: backboardd[39] st 4 p54 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32c7896b 32c43a7f 32c43ca7 35eaf2d1 33cdc3d1 33ce0e29 33cde5df 35eb1fd7 32c43449 320265db
+[    201.187] galaxys sample 1076: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d1eed 3a158311 3a1581d8
+[    201.199] galaxys sample 1076: SpringBoard[77] st 1 p47 w c0f68168 pc 3a1ff08c lr 3a150d2f | 3a15af19 325888b1 3307ae5b 325a6893 3a158311 3a1581d8
+[    201.212] galaxys sample 1076: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2929 3a158311 3a1581d8
+[    201.224] galaxys sample 1076: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2a49 3a158311 3a1581d8
+[    201.233] galaxys sample 1076: SpringBoard[77] st 1 p29 w c15ef4c0 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    201.247] galaxys sample 1076: Setup[98] st 4 p27 w 0 pc 3a1eeeb4 lr 3a1ef04d | 33c409ed 33c1237b 33c12051 33c11eb1 320316cd 3202f9c1 3202fd17 31fa2ebd 31fa2d49 35b662eb
+[    201.255] galaxys sample 1076: Setup[98] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    201.266] galaxys sample 1076: Setup[98] st 1 p30 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    201.279] galaxys sample 1076: SpringBoard[77] st 1 p33 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328ef3d5 32972e85 3a158311 3a1581d8
+[    201.293] galaxys sample 1076: Setup[98] st 4 p24 w 0 pc 3a1ff0fc lr 3a148129 | 3a13811d 3a13895b 31fdcdf3 31fdcab5 31fdc93b 31fdc7fd 38035325 388e7e73 3a11911f 3a127259
+[    201.302] galaxys sample 1076: Setup[98] st 1 p31 w c15eba60 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    201.311] galaxys sample 1076: SpringBoard[77] st 1 p33 w c140c510 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    201.317] galaxys cpu 1076: self backboardd p54 | proc state 6 cur_pri 54 fs 0 rt 0
+[    201.328] galaxys rq 1076: cur backboardd p54 | highq 27 count 15 bm 00000000 00000000 00000000 88002090 mis 0 | q27:1 q24:1 q18:2 q4:11
+[    201.340] galaxys cpu 1076: run fairplayd.N90[55] st 4 p4/31 pc 002f1fa8 idle 460 ms sw 129 use 26606855 cpu 26606855 mode 3 fl 0 rq 0x80759aa0
+[    201.351] galaxys cpu 1076: run syslogd[48] st 4 p18/31 pc 3a1eeeb4 idle 429 ms sw 906 use 7264185 cpu 1178188 mode 3 fl 0 rq 0x80759aa0
+[    201.362] galaxys cpu 1076: run aggregated[79] st 4 p4/4 pc 3a1ef648 idle 18902 ms sw 16 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.371] galaxys cpu 1076: run ptpd[36] st 4 p4/4 pc 3a1ef648 idle 9703 ms sw 41 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.381] galaxys cpu 1076: run backupd[33] st 4 p4/4 pc 3a1ef648 idle 41197 ms sw 26 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.391] galaxys cpu 1076: run ptpd[36] st 4 p4/4 pc 3a1ffd98 idle 9710 ms sw 47 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.401] galaxys cpu 1076: run backupd[33] st 4 p4/4 pc 0007ce6c idle 8475 ms sw 63 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.412] galaxys cpu 1076: run backboardd[39] st 4 p54/54 pc 3a1eeeb4 idle 380 ms sw 474 use 28202771 cpu 28202771 mode 2 fl 0 rq 0
+[    201.423] galaxys cpu 1076: run Setup[98] st 4 p27/47 pc 3a1eeeb4 idle 397 ms sw 439 use 10673844 cpu 5396213 mode 3 fl 0 rq 0x80759aa0
+[    201.435] galaxys cpu 1076: run MobilePhone[101] st 4 p18/31 pc 3a149dee idle 507 ms sw 331 use 7072426 cpu 7072426 mode 3 fl 0 rq 0x80759aa0
+[    201.445] galaxys cpu 1076: run voiced[99] st 4 p4/4 pc 00177e28 idle 7914 ms sw 14 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.455] galaxys cpu 1076: run softwareupdated[104] st 4 p4/4 pc 3a1fedf0 idle 7973 ms sw 73 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.465] galaxys cpu 1076: run ptpd[36] st 4 p4/4 pc 3a1ffd98 idle 9703 ms sw 3 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.475] galaxys cpu 1076: run mstreamd[75] st 4 p4/4 pc 3a1ffd98 idle 9688 ms sw 1 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.485] galaxys cpu 1076: run mstreamd[75] st 4 p4/4 pc 3a1ffd98 idle 9685 ms sw 2 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    201.496] galaxys cpu 1076: run Setup[98] st 4 p24/29 pc 3a1ff0fc idle 518 ms sw 13 use 3145010 cpu 3145010 mode 3 fl 0 rq 0x80759aa0
+[    201.505] galaxys cpu 1076: top SpringBoard[77] st 1 p47/47 pc 3a1eeeb4 idle 537 ms sw 2158 use 120735045 cpu 120735045
+[    201.515] galaxys cpu 1076: top fairplayd.N90[55] st 4 p4/31 pc 002f1fa8 idle 460 ms sw 129 use 26606855 cpu 26606855
+[    201.525] galaxys cpu 1076: top CommCenterClassi[50] st 1 p24/31 pc 3a1eeeb4 idle 75475 ms sw 14 use 15232483 cpu 10395632
+[    201.534] galaxys cpu 1076: top SpringBoard[77] st 1 p8/30 pc 3a1eeeb4 idle 52274 ms sw 5 use 23604378 cpu 0
+[    201.543] galaxys cpu 1076: top lsd[96] st 1 p11/31 pc 3a1eeeb4 idle 23806 ms sw 124 use 43671068 cpu 43671068
+[    201.552] galaxys cpu 1076: top timed[29] st 1 p20/31 pc 3a1eeeb4 idle 18731 ms sw 148 use 12228410 cpu 12228410
+[    201.561] galaxys cpu 1076: top backboardd[39] st 4 p54/54 pc 3a1eeeb4 idle 380 ms sw 474 use 28202771 cpu 28202771
+[    201.570] galaxys cpu 1076: top mediaserverd[52] st 1 p16/51 pc 3a1eeeb4 idle 76070 ms sw 24 use 37549028 cpu 0
+[    201.861] galaxys asl: backboardd: [workspace] suspend
+[    202.209] galaxys asl: backboardd: CoreAnimation: timed out fence 9c0b
+[    202.221] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] removeActivationAssertion: com.apple.backboard.workspace (2 remain)
+[    202.234] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    202.252] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    202.718] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] removeActivationAssertion: com.apple.backboardservices.workspace (1 remain)
+[    202.730] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[    202.753] galaxys asl: backboardd: [backlight] BKHIDSetMinimumBrightnessLevelWithFadeDuration Setting minimum brightness level: 0.000000 with fade duration 0.400000
+[    202.807] galaxys asl: backboardd: CoreAnimation: timed out fence 892f
+[    202.814] galaxys asl: Setup: CoreAnimation: failed to receive fence reply: 10004003
+[    202.927] galaxys keystore: selector 23 from backupd -> unsupported
+[    203.305] galaxys asl: backboardd: CoreAnimation: updates deferred for too long
+[    203.313] galaxys asl: SpringBoard: CoreAnimation: failed to receive fence reply: 10004003
+[    203.357] galaxys asl: backboardd: [workspace] [com.apple.mobilephone] Watchdog timer fired. Ignoring.
+[    204.427] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    205.042] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    205.595] galaxys exit: mobileassetd[102] status 0 sig 0 code 0
+[    205.904] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    205.998] PE_GalaxyS: iOS display: frame 100 from 42e41000 at 205994 ms
+[    206.468] [galaxys-touch] pkt 000: 120b7e41 00000030 000b0013 00000002 00000068 0000000b 120b7e41 00000030
+[    206.476] [galaxys-touch] pkt 020: 000b0013 00000000 00000000 00000000 00002122 0000e106 00000000 00000000
+[    206.485] [galaxys-touch] pkt 040: 00000003 00000000 00000027 00000027 00000000 00000000 00000000 00000000
+[    206.493] [galaxys-touch] pkt 060: 00000000 00000000 00000000 00000000 00000000 00000000 00000068 0000000b
+[    206.502] [galaxys-touch] pkt 080: 120b7e41 00000030 000b0011 00000001 00000000 00000000 00002122 0000e106
+[    206.511] [galaxys-touch] pkt 0a0: 00000000 00000001 00000002 00000001 00000027 00000000 00000000 00010000
+[    206.519] [galaxys-touch] pkt 0c0: 00000000 00000000 00000002 00010000 00010000 00010000 00050000 00050000
+[    206.526] [galaxys-touch] HID down at panel 62,672 -> ios 82,843 (moves skipped 0)
+[    206.802] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 bf800000 00000000
+[    207.923] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] removeActivationAssertion: AppToAlertTransaction (0 remain)
+[    208.048] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    208.056] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    208.190] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] sending deactivation event
+[    208.259] galaxys asl: Setup: Setup Assistant Starting inactivity timer.
+[    208.272] [galaxys-touch] HID up at panel 468,684 -> ios 625,859 (moves skipped 10)
+[    208.281] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 41000000 00000001
+[    208.374] galaxys bkhid: SpringBoard[77] id 6000005 size 36 | 00000000 00000001 1e5bee01 00000000
+[    208.382] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 41f00000 00000002
+[    208.485] galaxys audio: notify 'goin' -> 0
+[    208.492] galaxys audio: method 0 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[    208.496] galaxys audio: map memory type 00000000 -> 0
+[    208.567] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    208.660] galaxys rq 20: cur kernel_task p81 | highq 16 count 16 bm 00000000 00000000 00000000 89018000 mis 0 | q16:1 q15:1 q7:2 q4:12
+[    208.665] galaxys tick 20: 2383 ticks, user 1841, idle 0, idle-thread 0
+[    208.670] galaxys tick 20: kpc 80136cf1 395 (fairplayd.N90 p7)
+[    208.674] galaxys tick 20: kpc 80637a19 4 (kernel p93)
+[    208.678] galaxys tick 20: kpc 80638981 3 (kernel p93)
+[    208.682] galaxys tick 20: kpc 806428bf 3 (launchd p28)
+[    208.687] galaxys tick 20: kpc 806460f1 3 (SpringBoard p33)
+[    208.691] galaxys tick 20: kpc 80124c27 2 (SpringBoard p47)
+[    208.696] galaxys tick 20: kpc 800722d9 2 (SpringBoard p28)
+[    208.700] galaxys tick 20: kpc 80501465 2 (SpringBoard p27)
+[    208.705] galaxys tick 20: kpc 80475981 2 (backboardd p28)
+[    208.709] galaxys tick 20: kpc 805014bf 2 (backboardd p54)
+[    208.713] galaxys tick 20: kpc 80642887 1 (configd p29)
+[    208.718] galaxys tick 20: kpc 80660b81 1 (SpringBoard p47)
+[    208.724] galaxys tick 20: thread 0xc162131c backboardd p54: 763 ticks (user 715)
+[    208.731] galaxys tick 20: thread 0xc13f8c6c SpringBoard p47: 564 ticks (user 439)
+[    208.737] galaxys tick 20: thread 0xc13f9218 backboardd p52: 72 ticks (user 63)
+[    208.743] galaxys tick 20: thread 0xc0eae7c4 Setup p25: 25 ticks (user 19)
+[    208.749] galaxys tick 20: thread 0xc11c28c8 locationd p30: 22 ticks (user 18)
+[    208.755] galaxys tick 20: thread 0xc0d586c0 kernel p93: 18 ticks (user 0)
+[    208.761] galaxys tick 20: thread 0xc1205e74 SpringBoard p27: 18 ticks (user 11)
+[    208.768] galaxys tick 20: thread 0xc11bf010 UserEventAgent p27: 13 ticks (user 3)
+[    208.773] galaxys top 20: idle 98% kernel 0% | mediaserverd[52] 0%
+[    208.797] galaxys audio: map memory type 10000064 -> 0
+[    208.801] galaxys audio: map memory type 100000c8 -> 0
+[    208.812] galaxys bkhid: SpringBoard[77] id 6000022 size 24 | 00000000 00000000 00000000 00000000
+[    208.846] galaxys bkhid: SpringBoard[77] id 6000022 size 24 | 00000000 00000000 00000000 00000000
+[    208.874] galaxys bkhid: SpringBoard[77] id 6000022 size 24 | 00000000 00000000 00000000 00000000
+[    209.120] galaxys asl: networkd: notifying connection 4 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[    209.160] galaxys bkhid: SpringBoard[77] id 6000002 size 40 | 00000000 00000001 00000000 3ecccccd
+[    209.175] galaxys asl: profiled: (Note ) profiled: Recomputing passcode requirement message
+[    209.185] galaxys asl: backboardd: [workspace] Application already activated: com.apple.purplebuddy
+[    209.204] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    209.212] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    210.585] galaxys asl: backboardd: [backlight] BKHIDSetMinimumBrightnessLevelWithFadeDuration Setting minimum brightness level: 0.000000 with fade duration 0.400000
+[    210.689] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] addActivationAssertion: com.apple.backboard.workspace (now 1)
+[    210.697] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    210.709] galaxys bkhid: backboardd[39] id 6000017 size 24 | 00000000 00000000 00000000 00000000
+[    210.882] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    210.906] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 41f00000 00000002
+[    210.914] galaxys bkhid: SpringBoard[77] id 6000010 size 44 | 00000000 00000001 1e5314d0 00000001
+[    211.023] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] sending activation event
+[    211.035] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] Starting watchdog timer for 30 seconds
+[    211.135] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] suspended
+[    211.146] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] addActivationAssertion: com.apple.backboardservices.workspace (now 2)
+[    211.262] galaxys asl: Setup: Setup Assistant Stopping inactivity timer.
+[    211.269] galaxys asl: backboardd: [workspace] [com.apple.mobilephone] activated
+[    211.279] galaxys asl: Setup: Could not successfully update network info during initialization.
+[    211.290] galaxys bkhid: Setup[98] id 6000026 size 72 | 00000001 c1b1fe94 00003d1f 00110001
+[    211.298] galaxys bkhid: Setup[98] id 6000026 size 72 | 00000001 c1b1fe94 00003d1f 00110001
+[    211.321] galaxys asl: Setup: Setup Assistant Location: country from Telephony = '(null)'
+[    211.344] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 42340000 00000002
+[    211.351] galaxys bkhid: SpringBoard[77] id 6000023 size 76 | 00000000 00000001 00000000 00000016
+[    211.610] galaxys bkhid: SpringBoard[77] id 6000010 size 44 | 00000000 00000001 1f1a2240 00000001
+[    211.636] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 42340000 00000002
+[    211.655] galaxys bkhid: SpringBoard[77] id 6000006 size 36 | 00000000 00000001 00000001 00000000
+[    211.663] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 42340000 00000002
+[    211.686] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    212.102] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] activated
+[    212.113] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[    212.429] galaxys asl: backupd: WARNING: MobileKeyBag: connect_to_service: Falling back to slow lookup
+[    212.438] galaxys asl: backupd: Unexpected AppleKeyStore error: -536870212
+[    212.672] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    212.679] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[    212.691] [galaxys-touch] HID down at panel 421,114 -> ios 562,98 (moves skipped 10)
+[    212.737] [galaxys-touch] HID up at panel 421,114 -> ios 562,98 (moves skipped 10)
+[    213.207] galaxys asl: Setup: Setup Assistant Locale: initializing with countries = (null)
+[    213.453] IOS7LAB spawn trace parent=105 child=105 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/EventKit.framework/Support/calaccessd
+[    213.557] galaxys asl: softwareupdated: 20093000 : Purging any suspended/pended update...
+[    213.791] galaxys asl: backupd: *** Terminating app due to uncaught exception 'MBException', reason: 'Error getting registered OTA keybag UUID: Error Domain=MBErrorDomain Code=100 "MKBKeyBagCopyUUID error (-1)" UserInfo=0x1d58b850 {NSLocalizedDescription=MKBKeyBagCo[    213.796] pyUUID error (-1)}'n*** First throw call stack:n(0x3205c2a3 0x39d0
+[    214.170] galaxys asl: backupd: WARNING: MobileKeyBag: connect_to_service: Obtained connection
+[    214.178] galaxys exit: backupd[33] status 6 sig 6 code -1
+[    214.235] galaxys asl: UserEventAgent: WARNING: Failed to get a reply for message. Retrying once.
+[    214.472] IOS7LAB spawn trace parent=106 child=106 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+[    214.688] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[    215.606] galaxys asl: SpringBoard: 2026-12-20 16:03:25.405|77|0x1f1b8260: Region monitoring not available or enabled. Trigger ignored!
+[    217.130] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 77, bundleIdentifier Unknown
+[    217.450] galaxys asl: SpringBoard: Device setup is not yet complete.
+[    217.664] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 105, bundleIdentifier Unknown
+[    217.972] IOS7LAB spawn trace parent=107 child=107 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/PassKit.framework/passd
+[    218.581] galaxys exit: securityd[103] status 0 sig 0 code 0
+[    218.826] galaxys rq 21: cur kernel_task p81 | highq 54 count 11 bm 00000000 00000000 04000200 88000051 mis 0 | q54:1 q37:1 q31:3 q27:1 q25:1 q4:4
+[    218.831] galaxys tick 21: 5156 ticks, user 4149, idle 0, idle-thread 0
+[    218.837] galaxys top 21: idle 91% kernel 0% | atc[74] 3% voiced[99] 1%
+[    219.976] galaxys exit: calaccessd[105] status 0 sig 0 code 0
+[    223.229] IOS7LAB spawn trace parent=108 child=108 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/ReportCrash
+[    225.865] PE_GalaxyS: iOS display: frame 200 from 41639000 at 225861 ms
+[    228.847] galaxys rq 22: cur kernel_task p81 | highq 11 count 15 bm 00000000 00000000 00000000 8c100000 mis 0 | q11:1 q5:1 q4:13
+[    228.853] galaxys tick 22: 3858 ticks, user 3048, idle 0, idle-thread 0
+[    228.857] galaxys top 22: idle 96% kernel 0% | backboardd[39] 1%
+[    229.347] IOS7LAB spawn trace parent=109 child=109 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/AssetsLibrary.framework/Support/assetsd
+[    230.788] galaxys: kernel bkpt handled by KDP, resuming at 0x8044fa88
+[    231.460] galaxys: pmap 0xc0d46010 wired_count 0 < 1, clamped (per-page wired bit)
+[    233.702] galaxys exit: softwareupdated[104] status 0 sig 0 code 0
+[    234.154] galaxys sigkill 2000: mediaserverd[52] -> mediaserverd[52]
+[    234.158] galaxys ubt mediaserverd: 15 threads, slide 00f32000
+[    234.176] galaxys ubt t83 st 1 wait 80775440 pc 3a1eef04 lr 3a11a545 sp 2fd12d54 | 3a1267a5 325d0e93 32028e25 31fad037 328c3599 3758f7d1 3a11911f 3a1184b7 3a119dcb 3202ff3b 31fa2ebd 31fa2d49 000eebcd 3a138b20
+[    234.184] galaxys ubt tc4 st 1 wait 00000000 pc 3a1ef648 lr 3a1284f1 sp 200106d0 | 3a11adf8 00000000
+[    234.200] galaxys ubt ted st 4 wait 00000000 pc 3a1fe838 lr 325d626f sp 20195da4 | 325d5d45 325d5f43 325d6451 320265db 32031173 32031117 3202ff99 31fa2ebd 320019bb 325d6147 325a6893 3a158311 3a1581d8
+[    234.218] galaxys ubt tee st 1 wait 80775440 pc 3a1eef04 lr 3a11a545 sp 2021764c | 3a1267a5 32588a17 3307a35d 3307a275 3307960d 330794c5 320265db 32031173 32031117 3202ff99 31fa2ebd 320019bb 33079405 325a6893
+[    234.231] galaxys ubt tef st 1 wait 00000000 pc 3a1eeeb4 lr 3a1ef04d sp 2029a070 | 32031045 3202fda3 31fa2ebd 320019bb 3307959b 325a6893 3a158311 3a1581d8
+[    234.242] galaxys ubt t17f st 1 wait c14cfff0 pc 3a1ff08c lr 3a150d2f sp 2031cd9c | 3a15af19 325888b1 325d08dd 325a6893 3a158311 3a1581d8
+[    234.254] galaxys ubt t191 st 1 wait 00000000 pc 3a1eeeb4 lr 3a1ef04d sp 2039e180 | 32031045 3202fda3 31fa2ebd 320019bb 00161949 3a158311 3a1581d8
+[    234.267] galaxys ubt t1c9 st 1 wait 00000000 pc 3a1eeeb4 lr 3a1ef04d sp 20092060 | 32031045 3202fda3 31fa2ebd 31fa2d49 31d7c9e1 31d9c46b 3a158311 3a1581d8
+[    234.280] galaxys ubt t1ca st 1 wait 00000000 pc 3a1eeeb4 lr 3a1ef04d sp 20114060 | 32031045 3202fda3 31fa2ebd 320019bb 015e5ba1 015ae0ab 3a158311 3a1581d8
+[    234.292] galaxys ubt t1f9 st 1 wait 00000000 pc 3a1eeeb4 lr 3a1ef04d sp 20524080 | 32031045 3202fda3 31fa2ebd 320019bb 331819d5 325a6893 3a158311 3a1581d8
+[    234.305] galaxys ubt t1fb st 1 wait 00000000 pc 3a1eeeb4 lr 3a1ef04d sp 205a6060 | 32031045 3202fda3 31fa2ebd 320019bb 34cde00d 325a6893 3a158311 3a1581d8
+[    234.316] galaxys ubt t1fe st 1 wait c150244c pc 3a1ff08c lr 3a150d6d sp 206aad84 | 3a164085 3258886f 330abc6d 325a6893 3a158311 3a1581d8
+[    234.328] galaxys ubt t1ff st 1 wait c14cf8ac pc 3a1ff08c lr 3a150d6d sp 2072cd84 | 3a164085 3258886f 330abc6d 325a6893 3a158311 3a1581d8
+[    234.345] galaxys ubt t229 st 1 wait c1502e78 pc 3a1ff08c lr 3a150d6d sp 20627a50 | 3a164085 31a75f9b 31a75e3f 31a75d45 31a7f567 31a67d79 31b14bcb 3a1184b7 3a12690f 31b14b3f 000f641d 000f2665 000f3c27 000f1ee7
+[    234.358] galaxys ubt t4d4 st 1 wait c0f68ff0 pc 3a1ff08c lr 3a150d6d sp 207aea5c | 3a164085 31d975e5 31d97321 31d9cddd 31d9c5c1 31d9c46b 3a158311 3a1581d8
+[    234.363] galaxys ubt image 000ed000 /usr/sbin/mediaserverd
+[    234.370] galaxys ubt image 001c0000 /Library/Audio/Plug-Ins/HAL/AirTunesHAL.pdev/AirTunesHAL
+[    234.378] galaxys ubt image 00150000 /Library/Audio/Plug-Ins/HAL/BTAudioHALPlugIn.pdev/BTAudioHALPlugIn
+[    234.387] galaxys ubt image 002bd000 /Library/Audio/Plug-Ins/HAL/LEAudioHALPlugin.pdev/LEAudioHALPlugin
+[    234.394] galaxys ubt image 00179000 /Library/Audio/Plug-Ins/HAL/NullHALPlugin.pdev/NullHALPlugin
+[    234.402] galaxys ubt image 0155d000 /Library/Audio/Plug-Ins/HAL/VirtualAudio.plugin/VirtualAudio
+[    234.408] galaxys exit: mediaserverd[52] status 9 sig 9 code -1
+[    234.411] galaxys audio: notify 'halt' -> 0
+[    234.608] IOS7LAB spawn trace parent=110 child=110 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mediaserverd
+[    234.623] galaxys valog: /private/var/mobile/Library/Preferences/com.apple.audio.virtualaudio.plist -> err 0 resid 0
+[    234.632] galaxys valog: /private/var/root/Library/Preferences/com.apple.audio.virtualaudio.plist -> err 13 resid 0
+[    234.674] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 109, bundleIdentifier Unknown
+[    235.131] galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not get software behavior data from the registry
+[    235.142] galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not convert region code
+[    235.153] galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region CH
+[    235.173] galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region KH
+[    235.185] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    235.438] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    235.447] galaxys asl: mediaserverd: 2026-12-20 04:03:45.240922 PM [AirPlay] HAL plugin initializing
+[    235.476] galaxys asl: mediaserverd: 2026-12-20 04:03:45.275665 PM [AirPlay] HAL plugin initialized
+[    235.559] galaxys asl: mediaserverd: <LEAudio> BTAudioXpcServer.cpp[51]: Start(): Starting Audio Plugin XPC Server
+[    235.653] galaxys exit: mstreamd[75] status 0 sig 0 code 0
+[    235.898] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    235.947] galaxys audio: user client for mediaserverd (type 0)
+[    235.952] galaxys audio: notification port c11e10cc type 0 refcon 21
+[    236.127] galaxys exit: atc[74] status 0 sig 0 code 0
+[    238.835] galaxys asl: mediaserverd: <vad> DETAILS:  16:03:48.624 [tid 0x3bcb8b88] RoutingManager.cpp[1801]: ActivateRoute(): Calling RoutingHandler to process route for [ Category: 'csav'; Mode: 'imdf' ] (from [ Category: '0'; Mode: 'imdf' ] ) with reason 'rplc' an[    238.841] d ConcreteRoute(s) { { [source: 'pap '; Application Processor; Applicat
+[    238.868] galaxys rq 23: cur kernel_task p81 | highq 51 count 11 bm 00000000 00000000 00001000 88020000 mis 0 | q51:1 q14:2 q4:8
+[    238.874] galaxys tick 23: 4624 ticks, user 3727, idle 0, idle-thread 0
+[    238.879] galaxys top 23: idle 97% kernel 0% | mediaserverd[110] 1%
+[    239.246] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[    239.567] galaxys exit: ReportCrash[108] status 0 sig 0 code 0
+[    240.016] galaxys exit: misd[31] status 0 sig 0 code 0
+[    240.051] galaxys audio: method 6 from mediaserverd in 2 [64 1 0] struct 0 out 0/0 -> 0
+[    240.063] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[    240.070] galaxys audio: method 6 from mediaserverd in 2 [c8 1 0] struct 0 out 0/0 -> 0
+[    241.955] PE_GalaxyS: iOS display: frame 300 from 42e41000 at 241951 ms
+[    244.048] IOS7LAB spawn trace parent=111 child=111 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/Accounts.framework/accountsd
+[    244.647] IOS7LAB spawn trace parent=112 child=112 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/ReportCrash
+[    244.678] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[    244.702] galaxys asl: mediaserverd: 16:03:54.371488 com.apple.AVConference: /SourceCache/GameKitServices/GameKitServices-490.5/AVConference.subproj/Sources/AVConferenceServer.m:109: AVConferenceServerStart
+[    244.857] IOS7LAB spawn trace parent=113 child=113 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockbot
+[    245.750] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 77, bundleIdentifier Unknown
+[    248.892] galaxys rq 24: cur kernel_task p81 | highq 54 count 22 bm 00000000 00000000 40000200 88800805 mis 0 | q54:1 q33:2 q31:5 q29:2 q20:1 q8:1 q4:10
+[    248.898] galaxys tick 24: 3751 ticks, user 3211, idle 0, idle-thread 0
+[    248.903] galaxys top 24: idle 96% kernel 0% | accountsd[111] 0%
+[    249.216] galaxys asl: SpringBoard: Device setup is not yet complete.
+[    250.275] galaxys exit: passd[107] status 0 sig 0 code 0
+[    250.437] IOS7LAB spawn trace parent=114 child=114 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/EventKit.framework/Support/calaccessd
+[    250.889] galaxys remap ok: accountsd src 31ecb000 size 1000 copy 1 inh 0 -> kr 0; src entry found sub 1 prot 1/7 off 0
+[    250.898] galaxys remap   target 00169000: occupied by 00169000-0016a000 sub 1 prot 1/7 obj 0xc03f8830 alias 32
+[    250.979] galaxys remap ok: accountsd src 31ecb000 size 1000 copy 1 inh 0 -> kr 0; src entry found sub 1 prot 1/7 off 0
+[    250.988] galaxys remap   target 0016b000: occupied by 0016b000-0016c000 sub 1 prot 1/7 obj 0xc03f8830 alias 32
+[    253.306] galaxys: kernel bkpt handled by KDP, resuming at 0x8044fa88
+[    255.261] PE_GalaxyS: iOS display: frame 400 from 41639000 at 255257 ms
+[    258.914] galaxys rq 25: cur kernel_task p81 | highq 31 count 12 bm 00000000 00000000 00000000 88002241 mis 0 | q31:1 q25:1 q22:1 q18:1 q4:8
+[    258.920] galaxys tick 25: 3652 ticks, user 3126, idle 0, idle-thread 0
+[    258.925] galaxys top 25: idle 95% kernel 0% | backboardd[39] 2%
+[    260.113] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 114, bundleIdentifier Unknown
+[    261.044] galaxys sigkill 2000: voiced[99] -> voiced[99]
+[    261.048] galaxys ubt voiced: 8 threads, slide 00f32000
+[    261.059] galaxys ubt t3e4 st 1 wait 00000000 pc 3a1eeeb4 lr 3a1ef04d sp 2fdf1f80 | 32031045 3202fd5f 31fa2ebd 31fa2d49 00021fe5 3a138b20
+[    261.068] galaxys ubt t41f st 1 wait 00000000 pc 3a1ef648 lr 3a1284f1 sp 200106d0 | 3a11adf8 00000000
+[    261.080] galaxys ubt t427 st 1 wait 00000000 pc 3a1eeeb4 lr 3a1ef04d sp 20195c10 | 32031045 3202fda3 31fa2ebd 31fa2d49 00018b37 3a158311 3a1581d8
+[    261.096] galaxys ubt t42a st 9 wait c171fb40 pc 3a1ff43c lr 3a15adb9 sp 20217f14 | 3a1a5fad 3a1a31c9 3a1638b1 001a1ad5 00126c15 00198de3 0015e98b 0018c41f 0018c8e7 000121d1 000163f5 3a158311 3a1581d8
+[    261.114] galaxys ubt t5c4 st 4 wait 00000000 pc 3a1fe838 lr 325d626f sp 20092b68 | 325d6287 31b50075 31a8301d 00020731 00020f15 31a8fa11 31a8f6fd 31b43123 31b225b7 3a118f8d 3a127215 3a1273b9 3a14da11 3a14d8a4
+[    261.122] galaxys ubt t65f st 1 wait c15ef0b0 pc 3a1ffd98 lr 3a14dcfb sp 20114fac | 3a14da16 3a14d8a4
+[    261.130] galaxys ubt t660 st 1 wait c0fb0970 pc 3a1ffd98 lr 3a14dcfb sp 2029afac | 3a14da16 3a14d8a4
+[    261.138] galaxys ubt t683 st 1 wait c1baec90 pc 3a1ffd98 lr 3a14dcfb sp 2031cfac | 3a14da16 3a14d8a4
+[    261.147] galaxys ubt image 0000e000 /System/Library/PrivateFrameworks/VoiceServices.framework/Support/voiced
+[    261.151] galaxys exit: voiced[99] status 9 sig 9 code -1
+[    261.222] galaxys exit: ReportCrash[112] status 0 sig 0 code 0
+[    263.097] galaxys keystore: selector 23 from backupd -> unsupported
+[    263.121] galaxys exit: backupd[106] status 6 sig 6 code -1
+[    263.728] IOS7LAB spawn trace parent=115 child=115 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/VoiceServices.framework/Support/voiced
+[    266.489] galaxys asl: backboardd: [workspace] Can't acquire assertion for application with requested pid 115, bundleIdentifier Unknown
+[    266.523] galaxys exit: calaccessd[114] status 0 sig 0 code 0
+[    268.593] galaxys exit: profiled[91] status 0 sig 0 code 0
+[    268.931] galaxys tick 26: 7032 ticks, user 1959, idle 4253, idle-thread 1
+[    268.936] galaxys top 26: idle 95% kernel 0% | voiced[115] 2%
+[    275.879] galaxys exit: lockbot[113] status 0 sig 0 code 0
+[    277.150] galaxys exit: voiced[115] status 0 sig 0 code 0
+[    278.942] galaxys tick 27: 9874 ticks, user 77, idle 9751, idle-thread 0
+[    278.947] galaxys top 27: idle 98% kernel 0% | launchd[1] 0%
+[    288.953] galaxys tick 28: 10003 ticks, user 22, idle 9960, idle-thread 0
+[    288.958] galaxys top 28: idle 99% kernel 0% | fseventsd[68] 0%
+[    298.963] galaxys tick 29: 10002 ticks, user 37, idle 9940, idle-thread 0
+[    298.968] galaxys top 29: idle 99% kernel 0% | assetsd[109] 0%
+[    304.999] galaxys bkhid: SpringBoard[77] id 6000001 size 40 | 00000000 00000001 3d4ccccd 3f000000
+[    305.018] galaxys asl: backboardd: [backlight] BKHIDSetBacklightFactorWithFadeDuration Setting backlight factor: 0.050000 with fade duration 0.500000
+[    308.974] galaxys tick 30: 9968 ticks, user 76, idle 9845, idle-thread 0
+[    308.979] galaxys top 30: idle 99% kernel 0% | syslogd[48] 0%
+[    318.985] galaxys tick 31: 9978 ticks, user 79, idle 9867, idle-thread 0
+[    318.990] galaxys top 31: idle 99% kernel 0% | locationd[59] 0%
+[    320.027] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    320.035] galaxys bkhid: SpringBoard[77] id 6000000 size 36 | 00000000 00000001 00000000 00000000
+[    320.042] galaxys bkhid: SpringBoard[77] id 6000001 size 40 | 00000000 00000001 00000000 00000000
+[    320.063] galaxys asl: backboardd: [backlight] BKHIDSetBacklightFactorPending Setting backlight factor: 0.000000
+[    320.077] galaxys bkhid: SpringBoard[77] id 6000012 size 40 | 00000000 00000001 00000001 002d8a00
+[    320.085] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    320.093] galaxys bkhid: SpringBoard[77] id 6000032 size 24 | 00000000 00000000 00000000 00000000
+[    320.704] galaxys sample 1462: backboardd[39] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fd5f 31fa2ebd 31fa2d49 000074e7 3a138b20
+[    320.713] galaxys sample 1462: backboardd[39] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    320.722] galaxys sample 1462: backboardd[39] st 1 p55 w 0 pc 3a1eeeb4 lr 3a1ef04d | 33ca5fc9 33d061d9 3a158311 3a1581d8
+[    320.737] galaxys sample 1462: SpringBoard[77] st 1 p47 w 0 pc 3a1eeeb4 lr 3a1ef04d | 3a23374d 3a23731b 34bf1ab9 3715a247 3715a2ef 371f05a3 371fefa3 371fec47 371feeff 000a9f71
+[    320.745] galaxys sample 1462: SpringBoard[77] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    320.757] galaxys sample 1462: backboardd[39] st 1 p63 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 32c5a5ed 3a158311 3a1581d8
+[    320.770] galaxys sample 1462: backboardd[39] st 1 p47 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 3261dbcf 3a158311 3a1581d8
+[    320.783] galaxys sample 1462: backboardd[39] st 1 p36 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 0000e359 0000e383 3a158311 3a1581d8
+[    320.795] galaxys sample 1462: backboardd[39] st 1 p33 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 0000e359 0000e383 3a158311 3a1581d8
+[    320.808] galaxys sample 1462: SpringBoard[77] st 1 p8 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    320.822] galaxys sample 1462: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328c5f97 32969865 3418a59b 32972e85 3a158311 3a1581d8
+[    320.837] galaxys sample 1462: backboardd[39] st 4 p54 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32c7896b 32c43a7f 32c43ca7 35eaf2d1 33cdaa15 33cdad95 33cdace9 33cde94d 33ce0eb7 33cde5df
+[    320.849] galaxys sample 1462: SpringBoard[77] st 4 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d1eed 3a158311 3a1581d8
+[    320.861] galaxys sample 1462: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2929 3a158311 3a1581d8
+[    320.873] galaxys sample 1462: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 000d2a49 3a158311 3a1581d8
+[    320.886] galaxys sample 1462: Setup[98] st 1 p47 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fd5f 31fa2ebd 31fa2d49 35b662eb 33eb8301 0004678b 3a138b20
+[    320.894] galaxys sample 1462: Setup[98] st 1 p33 w 0 pc 3a1ef648 lr 3a1284f1 | 3a11adf8 00000000
+[    320.905] galaxys sample 1462: Setup[98] st 1 p30 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 37fa1505 3a158311 3a1581d8
+[    320.918] galaxys sample 1462: SpringBoard[77] st 1 p33 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 31fa2d49 328ef3d5 32972e85 3a158311 3a1581d8
+[    320.930] galaxys sample 1462: SpringBoard[77] st 1 p47 w c14cfa20 pc 3a1ff08c lr 3a150d2f | 3a15af19 325888b1 3307ae5b 325a6893 3a158311 3a1581d8
+[    320.943] galaxys sample 1462: SpringBoard[77] st 1 p31 w 0 pc 3a1eeeb4 lr 3a1ef04d | 32031045 3202fda3 31fa2ebd 320019bb 35de747b 32972e85 3a158311 3a1581d8
+[    320.952] galaxys sample 1462: SpringBoard[77] st 1 p31 w c14c2f60 pc 3a1ffd98 lr 3a14dcfb | 3a14da16 3a14d8a4
+[    320.959] galaxys cpu 1462: self backboardd p54 | proc state 6 cur_pri 54 fs 0 rt 0
+[    320.969] galaxys rq 1462: cur backboardd p54 | highq 33 count 9 bm 00000000 00000000 40000000 80000003 mis 0 | q33:2 q31:6 q30:1
+[    320.981] galaxys cpu 1462: run UserEventAgent[26] st 4 p31/31 pc 3a1eeeb4 idle 1466 ms sw 665 use 4281 cpu 4377 mode 3 fl 0 rq 0x80759aa0
+[    320.992] galaxys cpu 1462: run locationd[59] st 4 p31/31 pc 3a1eeeb4 idle 934 ms sw 1231 use 30622 cpu 322843 mode 3 fl 0 rq 0x80759aa0
+[    321.003] galaxys cpu 1462: run notifyd[76] st 4 p31/31 pc 3a1eeeb4 idle 455 ms sw 3335 use 292065 cpu 292133 mode 3 fl 0 rq 0x80759aa0
+[    321.014] galaxys cpu 1462: run syslogd[48] st 4 p30/31 pc 3a1eeeb4 idle 888 ms sw 1315 use 1263376 cpu 1263432 mode 3 fl 0 rq 0x80759aa0
+[    321.025] galaxys cpu 1462: run syslogd[48] st 4 p31/31 pc 3a14d89c idle 1836 ms sw 1721 use 198 cpu 258 mode 3 fl 0 rq 0x80759aa0
+[    321.036] galaxys cpu 1462: run itunesstored[80] st 4 p33/33 pc 3a1ef648 idle 8847 ms sw 607 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    321.046] galaxys cpu 1462: run librariand[92] st 4 p31/31 pc 3a1ff08c idle 14610 ms sw 29 use 0 cpu 0 mode 3 fl 0 rq 0x80759aa0
+[    321.057] galaxys cpu 1462: run backboardd[39] st 4 p54/54 pc 3a1eeeb4 idle 356 ms sw 5327 use 85648605 cpu 85648605 mode 2 fl 0 rq 0
+[    321.068] galaxys cpu 1462: run SpringBoard[77] st 4 p31/31 pc 3a1eeeb4 idle 1443 ms sw 202 use 2404 cpu 2460 mode 3 fl 0 rq 0x80759aa0
+[    321.079] galaxys cpu 1462: run mediaserverd[110] st 4 p33/33 pc 3a14d89c idle 454 ms sw 1 use 44302 cpu 44302 mode 3 fl 0 rq 0x80759aa0
+[    321.089] galaxys cpu 1462: top backboardd[39] st 4 p54/54 pc 3a1eeeb4 idle 356 ms sw 5327 use 85648605 cpu 85648605
+[    321.098] galaxys cpu 1462: top lsd[96] st 1 p10/31 pc 3a1eeeb4 idle 58362 ms sw 153 use 45701758 cpu 45701758
+[    321.108] galaxys cpu 1462: top CommCenterClassi[50] st 1 p24/31 pc 3a1eeeb4 idle 195117 ms sw 14 use 15232483 cpu 10395632
+[    321.117] galaxys cpu 1462: top backboardd[39] st 1 p33/38 pc 3a1eeeb4 idle 472 ms sw 236 use 5350493 cpu 5350493
+[    321.126] galaxys cpu 1462: top SpringBoard[77] st 1 p8/30 pc 3a1eeeb4 idle 171916 ms sw 5 use 23604378 cpu 0
+[    321.135] galaxys cpu 1462: top mediaserverd[110] st 1 p14/51 pc 3a1eeeb4 idle 85049 ms sw 26 use 79543405 cpu 79543405
+[    321.145] galaxys cpu 1462: top fairplayd.N90[55] st 1 p28/31 pc 3a1eeeb4 idle 83938 ms sw 193 use 3669113 cpu 3669113
+[    321.155] galaxys cpu 1462: top SpringBoard[77] st 1 p47/47 pc 3a1eeeb4 idle 455 ms sw 2945 use 46969971 cpu 46969971
+[    321.281] galaxys asl: backboardd: [backlight] BKHIDSetBacklightFactorWithFadeDuration Setting backlight factor: 0.000000 with fade duration 0.000000
+[    321.293] galaxys bkhid: Setup[98] id 6000026 size 72 | 00000001 c1b1fe94 00003d1f 00110001
+[    321.300] galaxys bkhid: Setup[98] id 6000026 size 72 | 00000001 c1b1fe94 00003d1f 00110001
+[    321.307] galaxys bkhid: Setup[98] id 6000026 size 72 | 00000001 c1b1fe94 00003d1f 00110001
+[    321.313] galaxys asl: backboardd: [display] Set Blanked: YES
+[    321.440] galaxys bkhid: SpringBoard[77] id 6000004 size 24 | 00000000 00000000 00000000 00000000
+[    321.448] galaxys bkhid: SpringBoard[77] id 6000020 size 40 | 00000000 00000001 7f7fffff 00000001
+[    321.459] galaxys bkhid: SpringBoard[77] id 6000017 size 24 | 00000000 00000000 00000000 00000000
+[    321.574] galaxys bkhid: SpringBoard[77] id 6000023 size 76 | 00000000 00000001 00a72880 00000016
+[    321.582] galaxys bkhid: SpringBoard[77] id 6000010 size 44 | 00000000 00000001 00000000 00000001
+[    321.623] galaxys bkhid: SpringBoard[77] id 6000002 size 40 | 00000000 00000001 00000000 3ecccccd
+[    321.648] galaxys asl: SpringBoard: libMobileGestalt getDeviceTreeInt: value for camera-rear property of IODeviceTree:/arm-io/isp is invalid ((null))
+[    321.665] galaxys asl: SpringBoard: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+[    321.732] IOS7LAB spawn trace parent=116 child=116 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/ManagedConfiguration.framework/Support/profiled
+[    321.762] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] addActivationAssertion: AppToAlertTransaction (now 3)
+[    321.784] galaxys asl: backboardd: [workspace] suspend
+[    321.807] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] removeActivationAssertion: com.apple.backboard.workspace (2 remain)
+[    321.820] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] removeActivationAssertion: com.apple.backboardservices.workspace (1 remain)
+[    321.859] galaxys bkhid: SpringBoard[77] id 6000026 size 72 | 00000001 c17289a8 0000be03 00110001
+[    321.866] galaxys bkhid: SpringBoard[77] id 6000026 size 72 | 00000001 c17289a8 0000be03 00110001
+[    321.874] galaxys bkhid: SpringBoard[77] id 6000026 size 72 | 00000001 c17289a8 0000be03 00110001
+[    321.940] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[    321.958] galaxys asl: backboardd: [backlight] BKHIDSetMinimumBrightnessLevelWithFadeDuration Setting minimum brightness level: 0.000000 with fade duration 0.400000
+[    322.118] galaxys bkhid: SpringBoard[77] id 6000019 size 36 | 00000000 00000001 00000000 00000000
+[    322.142] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] removeActivationAssertion: AppToAlertTransaction (0 remain)
+[    322.154] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] sending deactivation event
+[    322.231] galaxys asl: backboardd: [workspace] [com.apple.purplebuddy] suspended
+[    322.419] IOS7LAB spawn trace parent=117 child=117 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[    328.996] galaxys tick 32: 8462 ticks, user 688, idle 7417, idle-thread 0
+[    329.001] galaxys top 32: idle 95% kernel 0% | backboardd[39] 4%
+[    332.561] galaxys exit: securityd[117] status 0 sig 0 code 0
+[    339.006] galaxys tick 33: 9961 ticks, user 59, idle 9862, idle-thread 0
+[    339.011] galaxys top 33: idle 99% kernel 0% | powerd[53] 0%
+[    349.017] galaxys tick 34: 10003 ticks, user 25, idle 9961, idle-thread 0
+[    349.022] galaxys top 34: idle 99% kernel 0% | iaptransportd[35] 0%
+[    359.028] galaxys tick 35: 10003 ticks, user 28, idle 9948, idle-thread 0
+[    359.033] galaxys top 35: idle 99% kernel 0% | lockdownd[58] 0%
+[    362.544] galaxys: system sleep refused (no sleep/wake path; galaxys_sleep=1 allows)
+[    369.039] galaxys tick 36: 9999 ticks, user 51, idle 9917, idle-thread 0
+[    369.043] galaxys top 36: idle 99% kernel 0% | Setup[98] 0%
+[    379.049] galaxys tick 37: 10003 ticks, user 42, idle 9932, idle-thread 0
+[    379.054] galaxys top 37: idle 99% kernel 0% | SpringBoard[77] 0%
+[    382.583] galaxys exit: profiled[116] status 0 sig 0 code 0
+[    389.060] galaxys tick 38: 9977 ticks, user 37, idle 9908, idle-thread 0
+[    389.065] galaxys top 38: idle 99% kernel 0% | itunesstored[80] 0%
+[    399.071] galaxys tick 39: 10003 ticks, user 40, idle 9936, idle-thread 0
+[    399.076] galaxys top 39: idle 99% kernel 0% | powerd[53] 0%

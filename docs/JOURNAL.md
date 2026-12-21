@@ -1400,7 +1400,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   after `HALIsInitingOrExitingListener(): CAException thrown: nort`, and so does voiced. Without a working
   mediaserverd SpringBoard's system sounds do not initialise: an audio driver is needed (D-035).
 
-## 2026-12-21 — silent IOAudio2Device driver, first QEMU run (0080, not committed)
+## 2026-12-21 — silent IOAudio2Device driver, first QEMU run (0080)
 - Patch 0080 (D-035, work in progress): `GalaxySAudio.cpp` publishes `IOAudio2Device` "Galaxy S silent codec"
   (transport 'bltn', 44.1 kHz, 16-bit stereo input/output streams, mute/volume controls) with an
   `IOAudio2DeviceUserClient`; a timer advances the zero timestamps instead of DMA. `galaxys_audio=0` disables it.
@@ -1409,3 +1409,32 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   maps and no external method calls. `nort` is still thrown, mediaserverd and voiced still kill themselves, SpringBoard
   still SIGKILLs itself. The HAL apparently rejects the device after registering for notifications; next: find what
   CoreAudio reads after registerNotificationPort (registry properties, what VirtualAudio expects for N90).
+
+## 2026-12-21 — VirtualAudio builds a route on the silent codec (0080 controls, 0081 VirtualAudio log)
+- **0081** (diagnostics): VirtualAudio reads its log level from the preference `logpriority` in the domain
+  `com.apple.audio.virtualaudio` (VirtualAudio 10B329 +0x86ec; error … minutiae). Right after launchd spawns
+  mediaserverd the kernel writes `/private/var/mobile/Library/Preferences/com.apple.audio.virtualaudio.plist` with
+  `minutiae` (mediaserverd runs as mobile: the write under /var/root fails with EACCES). `galaxys_valog=0` disables it.
+- Static analysis of VirtualAudio: the device factory (`DeviceFactory_Aspen`, +0x7be80) picks the device class by UID,
+  so "Codec" → `Device_Codec_Aspen` (our UID was right). `nort` is thrown by +0x113ac when the initial route
+  activation returns failure. A public ioreg dump of an iPad 2 (iOS 5, CS42L63, gist EchoLiao/ipad2_ioreg) shows a
+  real `AppleEmbeddedAudioDevice` "Codec" of this generation: `clock domain` 'I2Sm', no `transport type`, stream IDs
+  100/200, and controls: `jack` (outp/inpt, read only), pass-through toggles `fm2r`/`bb2w`/`w2bb` with
+  `property selectors`, `dmut`, master `vlme`, `vlme`+`mute` per codec element, output `dsrc` selector on element 4
+  (xref/voic/codc), input `vlme`/`mute`/`dsrc` (emic/imic). For N90, VirtualAudio's `PV_GetCodecElement`
+  (+0x11d0e4) maps headphones/headset/TTY/dock → element 1, receiver → 3, speaker → 4.
+- 0080 now publishes that layout (elements 1–4). **Ran in QEMU** with elements 1, 3, 4 only (`night-q0080b`):
+  VirtualAudio logs `Device_Codec_Aspen.cpp[582]: SetPropertyData(): Property [mute/outp/2] is not supported`, then
+  `ProcessRoute: 'who?'`, `Routing Not Supported`, `nort`. Element 2 added.
+- **Ran in QEMU** with elements 1–4 (900 s, `docs/logs/qemu-ios6-0080-audio-route.log`): **no `nort`**, no route
+  errors. mediaserverd reads control values (method 2) and sets the volume (method 6, controls 0x64/0xc8); there is
+  no StartIO and no memory map yet (nothing plays). The second mediaserverd instance (pid 82) lives to the end of the
+  run, SpringBoard and Setup stay up, no `InitializeSystemSoundPorts … kill mediaserverd`. The first instance
+  (pid 47) killed itself at top 21, before it opened the device (early-boot slowness under emulation; not analysed).
+  No panics.
+- Phone booter built with 0080 + 0081: kernel `927eb9cd…`, booter
+  `3162c00bbd43063c678dfc6d16432233b600fcf335c92eee734c7c95a3679fa4`, put on the card at the owner's request,
+  the SHA on the card verified. Not yet run on the phone.
+- Open: method 2 is called with values (0x130–0x140) that are not our control IDs (we answer 0); method 6 sets 0x64
+  and 0xc8, which look like the stream IDs 100/200. The meaning of the method arguments still has to be checked
+  against CoreAudio `HAL_IOA2PhysicalDevice` before real sound (WM8994).

@@ -1,0 +1,581 @@
+From: galaxys
+Subject: [PATCH] galaxys: silent IOAudio2Device "Codec" for mediaserverd (D-035)
+
+Phone logs 0075-0079: with no IOAudio2Device the VirtualAudio HAL plug-in throws on init
+("HALIsInitingOrExitingListener(): CAException thrown: nort"), mediaserverd deadlocks and kills
+itself every 20-40 s, voiced follows, and SpringBoard kills itself after "InitializeSystemSoundPorts
+posting message to kill mediaserverd" (log 0079: Setup language screen, then Apple logo, again).
+GalaxySAudio.cpp publishes IOAudio2Device + IOAudio2DeviceUserClient with the iOS 6 protocol
+recovered from the N90 IOAudio2Family and CoreAudio (registry keys, notification message, status
+block with zero time stamps, stream ring buffers, methods 0-8). Output is discarded, input is
+silence; time advances at 44100 Hz while IO runs. Boot-arg galaxys_audio=0 disables it.
+---
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp
+@@ -0,0 +1,538 @@
++/*
++ * galaxys (0080, D-035): a silent IOAudio2Device ("Codec") so that mediaserverd finds a physical audio
++ * device. Without one the VirtualAudio HAL plug-in throws ('nort') on init, CoreMedia and AudioToolbox
++ * deadlock, mediaserverd kills itself every 20-40 s, and SpringBoard kills itself waiting for system
++ * sounds (phone logs 0075-0079).
++ *
++ * Protocol (iOS 6.1.3 10B329, recovered from the N90 kernelcache IOAudio2Family and from CoreAudio
++ * HAL_IOA2PhysicalDevice; the Apple family is not part of this kernel, so the classes are our own):
++ *  - CoreAudio matches IOServiceMatching("IOAudio2Device") and reads the registry: device name/UID/
++ *    manufacturer, transport type, input/output streams (stream ID, starting channel, current and
++ *    available formats), io buffer frame size, safety offsets, latencies, sample rate (32.32 fixed),
++ *    controls, is running, exclusive access owner.
++ *  - IOServiceOpen type 0, then IOConnectSetNotificationPort(type 0): notifications are one Mach message
++ *    { header, refCon, count, count x 32-byte entries { arg0, type, arg2, ... } }; types 'goin' (IO
++ *    started), 'halt' (IO stopped), 'conf' (configuration change request), 'prop' (property changed).
++ *  - IOConnectMapMemory: type 0 = status block (>= 24 bytes, 40 used): u64 sample time at +0 and u64
++ *    host time at +8 written by the driver once per ring-buffer period (zero time stamps), u64 output
++ *    and input end sample written by the HAL at +24/+32. 0x1xxxxxxx / 0x2xxxxxxx | stream ID = the
++ *    stream's ring buffer (io buffer frame size x bytes per frame).
++ *  - methods: 0 start IO, 1 stop IO, 2 (2 in, 1 out) get control value, 3 (32-byte struct) config change
++ *    done, 4 (8-byte Float64) set sample rate, 5 (1 scalar + 40-byte ASBD) set stream format,
++ *    6 (2 in) set control value, 7 (3 in) set control value, 8 (struct in/out) custom property.
++ * Nothing is played or recorded: output is discarded, input is silence. Time advances from
++ * mach_absolute_time at 44100 Hz while IO runs.
++ *
++ * Included at the end of IOS7LabDisplay.cpp after GalaxySStubs.cpp (phone and QEMU lab).
++ * Boot-arg galaxys_audio=0 disables it; galaxys_audiolog=N logs the first N calls of each method (8).
++ */
++#include <IOKit/IOBufferMemoryDescriptor.h>
++#include <IOKit/IOCommandGate.h>
++#include <mach/message.h>
++
++extern "C" mach_msg_return_t mach_msg_send_from_kernel_proper(mach_msg_header_t *msg, mach_msg_size_t size);
++
++#define GSA_RATE        44100
++#define GSA_FRAMES      16384           /* io buffer frame size, as AppleEmbeddedAudioDevice */
++#define GSA_BPF         4               /* 16-bit stereo */
++#define GSA_IN_STREAM   100             /* stream IDs as the iPad 2 codec */
++#define GSA_OUT_STREAM  200
++#define GSA_FCC(a,b,c,d) ((uint32_t)(((a) << 24) | ((b) << 16) | ((c) << 8) | (d)))
++
++static int galaxys_audio_logs = 8;
++
++class IOAudio2DeviceUserClient;
++
++class IOAudio2Device : public IOService {
++    OSDeclareDefaultStructors(IOAudio2Device);
++    friend class IOAudio2DeviceUserClient;
++    IOLock *lock;
++    IOWorkLoop *loop;
++    IOTimerEventSource *timer;
++    IOBufferMemoryDescriptor *status, *inBuf, *outBuf;
++    volatile uint64_t *zts;             /* status block */
++    mach_port_t port;
++    uint32_t refCon;
++    bool running;
++    uint64_t startAbs, periodAbs, periods;
++    OSArray *controls;
++    static void timerFired(OSObject *owner, IOTimerEventSource *sender);
++    void tick(void);
++    void notify(uint32_t type, uint32_t a0 = 0, uint32_t a2 = 0, uint32_t a3 = 0, uint32_t a4 = 0);
++    void publishRunning(void);
++public:
++    virtual bool start(IOService *provider);
++    virtual IOReturn newUserClient(task_t task, void *security, UInt32 type,
++        OSDictionary *properties, IOUserClient **handler);
++    virtual IOReturn setProperties(OSObject *properties);
++    IOReturn startIO(void);
++    IOReturn stopIO(void);
++    IOReturn setNotificationPort(mach_port_t p, uint32_t ref);
++    void clientGone(void);
++    IOReturn memoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory);
++    IOReturn controlValue(uint32_t id, uint32_t *value, bool set, uint32_t newValue);
++};
++OSDefineMetaClassAndStructors(IOAudio2Device, IOService);
++
++class IOAudio2DeviceUserClient : public IOUserClient {
++    OSDeclareDefaultStructors(IOAudio2DeviceUserClient);
++    IOAudio2Device *dev;
++public:
++    virtual bool start(IOService *provider);
++    virtual IOReturn clientClose(void);
++    virtual IOReturn clientDied(void);
++    virtual IOReturn registerNotificationPort(mach_port_t port, UInt32 type, io_user_reference_t refCon);
++    virtual IOReturn clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory);
++    virtual IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++        IOExternalMethodDispatch *dispatch = 0, OSObject *target = 0, void *reference = 0);
++};
++OSDefineMetaClassAndStructors(IOAudio2DeviceUserClient, IOUserClient);
++
++/* ---- registry ---- */
++
++static void gsa_num(OSDictionary *d, const char *k, uint64_t v, int bits = 32)
++{
++    OSNumber *n = OSNumber::withNumber(v, bits);
++    if (n) { d->setObject(k, n); n->release(); }
++}
++
++static OSDictionary *gsa_format(bool range)
++{
++    OSDictionary *f = OSDictionary::withCapacity(10);
++    if (!f) return 0;
++    uint64_t rate = (uint64_t) GSA_RATE << 32;      /* 32.32 fixed point, as on the iPhone */
++    if (range) { gsa_num(f, "min sample rate", rate, 64); gsa_num(f, "max sample rate", rate, 64); }
++    else gsa_num(f, "sample rate", rate, 64);
++    gsa_num(f, "format ID", GSA_FCC('l','p','c','m'));
++    gsa_num(f, "format flags", 12);                 /* signed integer, packed */
++    gsa_num(f, "bytes per packet", GSA_BPF);
++    gsa_num(f, "frames per packet", 1);
++    gsa_num(f, "bytes per frame", GSA_BPF);
++    gsa_num(f, "channels per frame", 2);
++    gsa_num(f, "bits per channel", 16);
++    return f;
++}
++
++static OSArray *gsa_streams(uint32_t id)
++{
++    OSDictionary *s = OSDictionary::withCapacity(4);
++    OSDictionary *cur = gsa_format(false), *avail = gsa_format(true);
++    OSArray *list = OSArray::withCapacity(1), *formats = OSArray::withCapacity(1);
++    if (s && cur && avail && list && formats) {
++        formats->setObject(avail);
++        gsa_num(s, "stream ID", id);
++        gsa_num(s, "starting channel", 1);
++        s->setObject("current format", cur);
++        s->setObject("available formats", formats);
++        list->setObject(s);
++    }
++    if (s) s->release();
++    if (cur) cur->release();
++    if (avail) avail->release();
++    if (formats) formats->release();
++    return list;
++}
++
++/*
++ * Controls follow a real AppleEmbeddedAudioDevice "Codec" of the same generation (iPad 2, CS42L63 ioreg
++ * dump): jack detect (read only), baseband/FM pass-through toggles, digital mute, master volume, volume
++ * and mute per codec element, output and input data source selectors. The elements are the ones
++ * VirtualAudio 10B329 uses for N90 (PV_GetCodecElement, +0x11d0e4: 1 headphones/headset/TTY/dock,
++ * 3 receiver, 4 speaker; it also sets mute/outp/2).
++ */
++static OSDictionary *gsa_control(uint32_t id, uint32_t base, uint32_t cls, uint32_t scope, uint32_t element,
++                                 uint32_t value, bool readOnly = false)
++{
++    OSDictionary *c = OSDictionary::withCapacity(12);
++    if (!c) return 0;
++    gsa_num(c, "control ID", id);
++    gsa_num(c, "base class", base);
++    gsa_num(c, "class", cls);
++    gsa_num(c, "scope", scope);
++    gsa_num(c, "element", element);
++    gsa_num(c, "variant", 0);
++    gsa_num(c, "value", value);
++    c->setObject("read only", readOnly ? kOSBooleanTrue : kOSBooleanFalse);
++    return c;
++}
++
++/* level control: steps of 1 dB from startDb (32.32 fixed point dB) */
++static OSDictionary *gsa_level(uint32_t id, uint32_t cls, uint32_t scope, uint32_t element, uint32_t steps,
++                               int startDb, uint32_t value)
++{
++    OSDictionary *c = gsa_control(id, GSA_FCC('l','e','v','l'), cls, scope, element, value);
++    OSDictionary *r = OSDictionary::withCapacity(4);
++    OSArray *map = OSArray::withCapacity(1);
++    if (c && r && map) {
++        gsa_num(r, "start int value", 0);
++        gsa_num(r, "integer steps", steps);
++        gsa_num(r, "start db value", (uint64_t)((int64_t) startDb * 4294967296LL), 64);
++        gsa_num(r, "db per step", 1ULL << 32, 64);
++        map->setObject(r);
++        c->setObject("range map", map);
++        gsa_num(c, "transfer function", 0);
++    }
++    if (r) r->release();
++    if (map) map->release();
++    return c;
++}
++
++/* toggle with a custom property selector (pass-through controls) */
++static OSDictionary *gsa_toggle_prop(uint32_t id, uint32_t cls, uint32_t scope)
++{
++    OSDictionary *c = gsa_control(id, GSA_FCC('t','o','g','l'), cls, scope, 0, 0);
++    OSArray *sel = OSArray::withCapacity(1);
++    OSNumber *n = OSNumber::withNumber(cls, 32);
++    if (c && sel && n) { sel->setObject(n); c->setObject("property selectors", sel); }
++    if (sel) sel->release();
++    if (n) n->release();
++    return c;
++}
++
++/* data source selector */
++static OSDictionary *gsa_selector(uint32_t id, uint32_t scope, uint32_t element, uint32_t value,
++                                  const uint32_t *values, const char *const *names, unsigned count)
++{
++    OSDictionary *c = gsa_control(id, GSA_FCC('s','l','c','t'), GSA_FCC('d','s','r','c'), scope, element, value);
++    OSArray *list = OSArray::withCapacity(count);
++    for (unsigned i = 0; c && list && i < count; i++) {
++        OSDictionary *e = OSDictionary::withCapacity(2);
++        if (!e) break;
++        gsa_num(e, "value", values[i]);
++        OSString *name = OSString::withCStringNoCopy(names[i]);
++        if (name) { e->setObject("name", name); name->release(); }
++        list->setObject(e);
++        e->release();
++    }
++    if (c && list) c->setObject("selectors", list);
++    if (list) list->release();
++    return c;
++}
++
++bool IOAudio2Device::start(IOService *provider)
++{
++    if (!IOService::start(provider)) return false;
++    lock = IOLockAlloc();
++    loop = IOWorkLoop::workLoop();
++    timer = IOTimerEventSource::timerEventSource(this, &IOAudio2Device::timerFired);
++    status = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryKernelUserShared, PAGE_SIZE, PAGE_SIZE);
++    inBuf = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryKernelUserShared,
++                                                  GSA_FRAMES * GSA_BPF, PAGE_SIZE);
++    outBuf = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryKernelUserShared,
++                                                   GSA_FRAMES * GSA_BPF, PAGE_SIZE);
++    if (!lock || !loop || !timer || !status || !inBuf || !outBuf ||
++        loop->addEventSource(timer) != kIOReturnSuccess)
++        return false;
++    bzero(status->getBytesNoCopy(), PAGE_SIZE);
++    bzero(inBuf->getBytesNoCopy(), GSA_FRAMES * GSA_BPF);
++    bzero(outBuf->getBytesNoCopy(), GSA_FRAMES * GSA_BPF);
++    zts = (volatile uint64_t *) status->getBytesNoCopy();
++    AbsoluteTime period;
++    nanoseconds_to_absolutetime((uint64_t) GSA_FRAMES * 1000000000ULL / GSA_RATE, &period);
++    periodAbs = AbsoluteTime_to_scalar(&period);
++
++    setProperty("device name", "Galaxy S silent codec");
++    setProperty("device manufacturer", "Apple Inc.");
++    setProperty("device UID", "Codec");
++    setProperty("clock domain", GSA_FCC('I','2','S','m'), 32);   /* as the iPad 2 codec; no transport type there */
++    setProperty("io buffer frame size", GSA_FRAMES, 32);
++    setProperty("input safety offset", 68, 32);
++    setProperty("output safety offset", 68, 32);
++    setProperty("input latency", 12, 32);
++    setProperty("output latency", 12, 32);
++    setProperty("sample rate", (unsigned long long) GSA_RATE << 32, 64);
++    setProperty("exclusive access owner", (unsigned long long)(uint32_t) -1, 32);
++    OSArray *in = gsa_streams(GSA_IN_STREAM), *out = gsa_streams(GSA_OUT_STREAM);
++    if (in) { setProperty("input streams", in); in->release(); }
++    if (out) { setProperty("output streams", out); out->release(); }
++
++    const uint32_t outp = GSA_FCC('o','u','t','p'), inpt = GSA_FCC('i','n','p','t'), ptru = GSA_FCC('p','t','r','u');
++    const uint32_t togl = GSA_FCC('t','o','g','l'), vlme = GSA_FCC('v','l','m','e'), mute = GSA_FCC('m','u','t','e');
++    const uint32_t jack = GSA_FCC('j','a','c','k');
++    static const uint32_t outSrc[] = { GSA_FCC('x','r','e','f'), GSA_FCC('v','o','i','c'), GSA_FCC('c','o','d','c') };
++    static const char *const outSrcNames[] = { "Reference", "Voice", "Codec" };
++    static const uint32_t inSrc[] = { GSA_FCC('e','m','i','c'), GSA_FCC('i','m','i','c') };
++    static const char *const inSrcNames[] = { "External microphone", "Internal microphone" };
++    controls = OSArray::withCapacity(20);
++    OSDictionary *c[] = {
++        gsa_control(300, togl, jack, outp, 0, 0, true),         /* headphones plugged: no */
++        gsa_control(301, togl, jack, inpt, 0, 0, true),         /* headset mic plugged: no */
++        gsa_toggle_prop(318, GSA_FCC('f','m','2','r'), ptru),
++        gsa_toggle_prop(319, GSA_FCC('b','b','2','w'), ptru),
++        gsa_toggle_prop(320, GSA_FCC('w','2','b','b'), ptru),
++        gsa_control(304, togl, GSA_FCC('d','m','u','t'), outp, 0, 0),
++        gsa_level(305, vlme, outp, 0, 62, -62, 62),             /* master */
++        gsa_level(306, vlme, outp, 1, 62, -62, 50),             /* headphones */
++        gsa_control(307, togl, mute, outp, 1, 1),
++        gsa_level(308, vlme, outp, 2, 62, -62, 50),             /* element 2 (VirtualAudio sets mute/outp/2) */
++        gsa_control(309, togl, mute, outp, 2, 1),
++        gsa_level(310, vlme, outp, 3, 62, -62, 50),             /* receiver */
++        gsa_control(311, togl, mute, outp, 3, 1),
++        gsa_level(314, vlme, outp, 4, 62, -62, 50),             /* speaker */
++        gsa_control(315, togl, mute, outp, 4, 0),
++        gsa_selector(316, outp, 4, GSA_FCC('c','o','d','c'), outSrc, outSrcNames, 3),
++        gsa_level(322, vlme, inpt, 0, 128, -96, 128),
++        gsa_control(321, togl, mute, inpt, 0, 0),
++        gsa_selector(323, inpt, 0, GSA_FCC('i','m','i','c'), inSrc, inSrcNames, 2),
++    };
++    for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++)
++        if (c[i]) { if (controls) controls->setObject(c[i]); c[i]->release(); }
++    if (controls) setProperty("controls", controls);
++    publishRunning();
++    return true;
++}
++
++void IOAudio2Device::publishRunning(void)
++{
++    setProperty("is running", running ? kOSBooleanTrue : kOSBooleanFalse);
++}
++
++IOReturn IOAudio2Device::setProperties(OSObject *properties)
++{
++    /* the HAL sets "exclusive access owner" (hog mode); store any number it hands us */
++    OSDictionary *d = OSDynamicCast(OSDictionary, properties);
++    if (!d) return kIOReturnBadArgument;
++    OSNumber *owner = OSDynamicCast(OSNumber, d->getObject("exclusive access owner"));
++    if (owner) { setProperty("exclusive access owner", owner); return kIOReturnSuccess; }
++    return kIOReturnUnsupported;
++}
++
++void IOAudio2Device::notify(uint32_t type, uint32_t a0, uint32_t a2, uint32_t a3, uint32_t a4)
++{
++    struct {
++        mach_msg_header_t h;
++        uint32_t refCon, count;
++        uint32_t entry[8];
++    } msg;
++    IOLockLock(lock);
++    mach_port_t p = port;
++    uint32_t ref = refCon;
++    IOLockUnlock(lock);
++    if (!p) return;
++    bzero(&msg, sizeof(msg));
++    msg.h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
++    msg.h.msgh_size = sizeof(msg);
++    msg.h.msgh_remote_port = p;
++    msg.refCon = ref;
++    msg.count = 1;
++    msg.entry[0] = a0; msg.entry[1] = type; msg.entry[2] = a2; msg.entry[3] = a3; msg.entry[4] = a4;
++    kern_return_t kr = mach_msg_send_from_kernel_proper(&msg.h, sizeof(msg));
++    if (galaxys_audio_logs)
++        IOLog("galaxys audio: notify '%c%c%c%c' -> %x\n", type >> 24, (type >> 16) & 0xff,
++              (type >> 8) & 0xff, type & 0xff, kr);
++}
++
++void IOAudio2Device::timerFired(OSObject *owner, IOTimerEventSource *)
++{
++    IOAudio2Device *dev = OSDynamicCast(IOAudio2Device, owner);
++    if (dev) dev->tick();
++}
++
++void IOAudio2Device::tick(void)
++{
++    IOLockLock(lock);
++    if (!running) { IOLockUnlock(lock); return; }
++    periods++;
++    uint64_t host = startAbs + periods * periodAbs;
++    zts[0] = periods * GSA_FRAMES;      /* sample time of this ring-buffer wrap */
++    zts[1] = host;
++    AbsoluteTime next;
++    AbsoluteTime_to_scalar(&next) = host + periodAbs;
++    IOLockUnlock(lock);
++    timer->wakeAtTime(next);
++}
++
++IOReturn IOAudio2Device::startIO(void)
++{
++    IOLockLock(lock);
++    bool was = running;
++    if (!was) {
++        running = true;
++        periods = 0;
++        startAbs = mach_absolute_time();
++        zts[0] = 0;
++        zts[1] = startAbs;
++        bzero(outBuf->getBytesNoCopy(), GSA_FRAMES * GSA_BPF);
++    }
++    IOLockUnlock(lock);
++    if (!was) {
++        AbsoluteTime next;
++        AbsoluteTime_to_scalar(&next) = startAbs + periodAbs;
++        timer->wakeAtTime(next);
++        publishRunning();
++        notify(GSA_FCC('g','o','i','n'));
++    }
++    return kIOReturnSuccess;
++}
++
++IOReturn IOAudio2Device::stopIO(void)
++{
++    IOLockLock(lock);
++    bool was = running;
++    running = false;
++    IOLockUnlock(lock);
++    if (was) {
++        timer->cancelTimeout();
++        publishRunning();
++        notify(GSA_FCC('h','a','l','t'));
++    }
++    return kIOReturnSuccess;
++}
++
++IOReturn IOAudio2Device::setNotificationPort(mach_port_t p, uint32_t ref)
++{
++    IOLockLock(lock);
++    mach_port_t old = port;
++    port = p;
++    refCon = ref;
++    IOLockUnlock(lock);
++    if (old) IOUserClient::releaseNotificationPort(old);
++    return kIOReturnSuccess;
++}
++
++void IOAudio2Device::clientGone(void)
++{
++    stopIO();
++    setNotificationPort(MACH_PORT_NULL, 0);
++    setProperty("exclusive access owner", (unsigned long long)(uint32_t) -1, 32);
++}
++
++IOReturn IOAudio2Device::memoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory)
++{
++    IOBufferMemoryDescriptor *m = 0;
++    uint32_t kind = type & 0xf0000000, id = type & 0x0fffffff;
++    if (type == 0) m = status;
++    else if ((kind == 0x10000000 || kind == 0x20000000) && id == GSA_IN_STREAM) m = inBuf;
++    else if ((kind == 0x10000000 || kind == 0x20000000) && id == GSA_OUT_STREAM) m = outBuf;
++    if (!m) return kIOReturnNotFound;
++    m->retain();
++    *options = 0;
++    *memory = m;
++    return kIOReturnSuccess;
++}
++
++IOReturn IOAudio2Device::controlValue(uint32_t id, uint32_t *value, bool set, uint32_t newValue)
++{
++    if (!controls) return kIOReturnNotFound;
++    for (unsigned i = 0; i < controls->getCount(); i++) {
++        OSDictionary *c = OSDynamicCast(OSDictionary, controls->getObject(i));
++        OSNumber *n = c ? OSDynamicCast(OSNumber, c->getObject("control ID")) : 0;
++        if (!n || n->unsigned32BitValue() != id) continue;
++        OSNumber *v = OSDynamicCast(OSNumber, c->getObject("value"));
++        if (set) { if (v) v->setValue(newValue); }
++        else if (value) *value = v ? v->unsigned32BitValue() : 0;
++        return kIOReturnSuccess;
++    }
++    return kIOReturnNotFound;
++}
++
++IOReturn IOAudio2Device::newUserClient(task_t task, void *security, UInt32 type,
++    OSDictionary *properties, IOUserClient **handler)
++{
++    if (!handler) return kIOReturnBadArgument;
++    *handler = 0;
++    IOAudio2DeviceUserClient *client = new IOAudio2DeviceUserClient;
++    if (!client) return kIOReturnNoMemory;
++    if (!client->initWithTask(task, security, type, properties) || !client->attach(this)) {
++        client->release();
++        return kIOReturnNoMemory;
++    }
++    if (!client->start(this)) {
++        client->detach(this);
++        client->release();
++        return kIOReturnError;
++    }
++    *handler = client;
++    char who[20];
++    proc_selfname(who, sizeof(who));
++    IOLog("galaxys audio: user client for %s (type %u)\n", who, (unsigned) type);
++    return kIOReturnSuccess;
++}
++
++/* ---- user client ---- */
++
++bool IOAudio2DeviceUserClient::start(IOService *provider)
++{
++    dev = OSDynamicCast(IOAudio2Device, provider);
++    return dev && IOUserClient::start(provider);
++}
++
++IOReturn IOAudio2DeviceUserClient::clientClose(void)
++{
++    if (dev) dev->clientGone();
++    terminate();
++    return kIOReturnSuccess;
++}
++
++IOReturn IOAudio2DeviceUserClient::clientDied(void)
++{
++    return clientClose();
++}
++
++IOReturn IOAudio2DeviceUserClient::registerNotificationPort(mach_port_t port, UInt32 type, io_user_reference_t refCon)
++{
++    if (galaxys_audio_logs) IOLog("galaxys audio: notification port %x type %u refcon %llx\n",
++                                  port, (unsigned) type, (unsigned long long) refCon);
++    if (type != 0 || !dev) return kIOReturnUnsupported;
++    return dev->setNotificationPort(port, (uint32_t) refCon);
++}
++
++IOReturn IOAudio2DeviceUserClient::clientMemoryForType(UInt32 type, IOOptionBits *options, IOMemoryDescriptor **memory)
++{
++    IOReturn r = dev ? dev->memoryForType(type, options, memory) : kIOReturnNotAttached;
++    if (galaxys_audio_logs) IOLog("galaxys audio: map memory type %08x -> %x\n", (unsigned) type, r);
++    return r;
++}
++
++IOReturn IOAudio2DeviceUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *a,
++    IOExternalMethodDispatch *, OSObject *, void *)
++{
++    static unsigned logs[10];
++    IOReturn r = kIOReturnUnsupported;
++    uint32_t v = 0;
++    if (!dev || !a) return kIOReturnNotAttached;
++    const uint64_t *in = a->scalarInput;
++    switch (selector) {
++    case 0: r = dev->startIO(); break;
++    case 1: r = dev->stopIO(); break;
++    case 2:     /* (control ID, ?) -> value */
++        if (a->scalarInputCount >= 1 && a->scalarOutputCount >= 1) {
++            r = dev->controlValue((uint32_t) in[0], &v, false, 0);
++            a->scalarOutput[0] = v;
++        }
++        break;
++    case 3: r = kIOReturnSuccess; break;            /* configuration change done */
++    case 4:                                         /* sample rate (Float64): only 44100 */
++        r = kIOReturnSuccess;
++        break;
++    case 5: r = kIOReturnSuccess; break;            /* stream format: only the one we publish */
++    case 6:     /* (control ID, value) */
++        if (a->scalarInputCount >= 2) r = dev->controlValue((uint32_t) in[0], 0, true, (uint32_t) in[1]);
++        break;
++    case 7:     /* (control ID, ?, value) */
++        if (a->scalarInputCount >= 3) r = dev->controlValue((uint32_t) in[0], 0, true, (uint32_t) in[2]);
++        break;
++    default: break;                                 /* 8: custom properties - none */
++    }
++    if (r == kIOReturnNotFound) r = kIOReturnSuccess;   /* unknown control: accept silently */
++    if (selector < 10 && logs[selector]++ < (unsigned) galaxys_audio_logs) {
++        char who[20];
++        proc_selfname(who, sizeof(who));
++        IOLog("galaxys audio: method %u from %s in %u [%llx %llx %llx] struct %u out %u/%u -> %x\n",
++              selector, who, a->scalarInputCount,
++              a->scalarInputCount > 0 ? in[0] : 0, a->scalarInputCount > 1 ? in[1] : 0,
++              a->scalarInputCount > 2 ? in[2] : 0, a->structureInputSize,
++              a->scalarOutputCount, a->structureOutputSize, r);
++    }
++    return r;
++}
++
++void galaxys_register_audio(IOService *platform)
++{
++    int enabled = 1;
++    if (PE_parse_boot_argn("galaxys_audio", &enabled, sizeof(enabled)) && enabled == 0) return;
++    PE_parse_boot_argn("galaxys_audiolog", &galaxys_audio_logs, sizeof(galaxys_audio_logs));
++    IOAudio2Device *dev = new IOAudio2Device;
++    if (dev && !dev->init()) { dev->release(); dev = 0; }
++    galaxys_publish_stub(platform, dev, "IOAudio2Device");
++}
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+@@ -1380,6 +1380,7 @@
+ #if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab: iOS 6 entitlement lookup (D-033) */
+ #include "GalaxySAMFI.cpp"
+ #include "GalaxySStubs.cpp"  /* 0062: empty services iOS 6 daemons wait for */
++#include "GalaxySAudio.cpp"  /* 0080: silent IOAudio2Device codec (D-035) */
+ #endif
+ 
+ #endif /* RealView transport is not active in Leo entry-only image. */
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+@@ -95,6 +95,8 @@
+     return kIOReturnSuccess;
+ }
+ 
++void galaxys_register_audio(IOService *platform);  /* 0080: GalaxySAudio.cpp */
++
+ void galaxys_register_stubs(IOService *platform)
+ {
+     int enabled = 1;
+@@ -135,4 +137,6 @@
+     AppleKeyStore *aks = new AppleKeyStore;
+     if (aks && !aks->init()) { aks->release(); aks = 0; }
+     galaxys_publish_stub(platform, aks, "AppleKeyStore");
++
++    galaxys_register_audio(platform);
+ }

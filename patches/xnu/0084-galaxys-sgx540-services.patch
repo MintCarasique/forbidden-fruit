@@ -26,7 +26,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
   */
  #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
  #include <IOKit/IOService.h>
-@@ -20,6 +27,17 @@
+@@ -20,6 +27,18 @@
  #include <IOKit/IOTimerEventSource.h>
  #include <IOKit/IOMemoryDescriptor.h>
  #include <IOKit/IOLib.h>
@@ -39,12 +39,13 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +int vsnprintf(char *, size_t, const char *, va_list);
 +vm_offset_t ml_vtophys(vm_offset_t vaddr);
 +void flush_dcache(vm_offset_t va, unsigned length, boolean_t phys);
++void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
 +}
 +#include "sgx/galaxys_sgx_kern.h"
  
  #define GSGX_CLK_PHYS      0xE0100000u   /* clock controller, 64 KiB window */
  #define GSGX_CLK_SRC0      0x0200
-@@ -50,6 +68,7 @@
+@@ -50,6 +69,7 @@
      IOTimerEventSource *timer;
      static void timerFired(OSObject *owner, IOTimerEventSource *sender);
      void probe();
@@ -52,7 +53,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
  };
  OSDefineMetaClassAndStructors(GalaxySSGX, IOService)
  
-@@ -67,6 +86,18 @@
+@@ -67,6 +87,18 @@
  }
  
  #define R32(base, off) ((base)[(off) / 4])
@@ -71,7 +72,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
  
  /* PLL output in kHz from a 24 MHz input: APLL uses 2^(S-1), the others 2^S (S5PV210 UM, PLL control). */
  static uint32_t gsgx_pll_khz(uint32_t con, bool apll)
-@@ -88,20 +119,61 @@
+@@ -88,20 +120,61 @@
          return true;
      }
      timer->setTimeoutMS(30000);
@@ -137,11 +138,13 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
      IOMemoryDescriptor *clkMem = 0, *regMem = 0, *vicMem = 0;
      IOMemoryMap *clkMap = 0, *regMap = 0, *vicMap = 0;
      volatile uint32_t *clk = gsgx_map(GSGX_CLK_PHYS, 0x10000, &clkMem, &clkMap);
-@@ -177,10 +249,155 @@
+@@ -177,10 +250,167 @@
      gsgx_unmap(regMem, regMap); gsgx_unmap(clkMem, clkMap); gsgx_unmap(vicMem, vicMap);
  }
  
 +/* ---------------------------------------------------------------- kernel services for the DDK (galaxys_sgx_kern.h) */
++#define GSGX_WIMG_IO    7   /* VM_WIMG_IO: COHERENT | NOT_CACHEABLE | GUARDED (osfmk/arm/pmap.h) */
++#define GSGX_WIMG_WTHRU 11  /* VM_WIMG_WTHRU: WRITE_THROUGH | COHERENT | GUARDED */
 +struct gsgx_kmap { IOMemoryDescriptor *md; IOMemoryMap *map; void *kva; unsigned int size; };
 +
 +extern "C" void *gsgx_k_malloc(unsigned int size) { return IOMalloc(size); }
@@ -169,7 +172,12 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +    if (!k) return;
 +    if (k->map) k->map->release();
 +    if (k->md) k->md->release();
-+    if (k->kva) IOFreeContiguous(k->kva, k->size);
++    if (k->kva) {
++        /* back to the kernel's default for RAM pages (write-through, pmap_get_cache_attributes) */
++        unsigned int pn = (unsigned int) ml_vtophys((vm_offset_t) k->kva) >> 12;
++        for (unsigned int i = 0; i < (k->size + 4095) / 4096; i++) pmap_set_cache_attributes(pn + i, GSGX_WIMG_WTHRU);
++        IOFreeContiguous(k->kva, k->size);
++    }
 +    IOFree(k, sizeof(*k));
 +}
 +
@@ -182,6 +190,11 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +     * from an earlier owner lands on top of what the GPU and the uncached alias write later. */
 +    flush_dcache((vm_offset_t) kva, size, FALSE);
 +    unsigned int pa = (unsigned int) ml_vtophys((vm_offset_t) kva);
++    /* This ARM pmap ignores the cache mode a mapping asks for (kIOMapInhibitCache included): pmap_enter takes it
++     * from the physical page's attribute, write-through by default. With write-through, the GPU sees the CPU's
++     * writes but the CPU keeps reading stale lines over the GPU's (the microkernel's InitStatus, 0084 runs). Mark
++     * the pages uncached (strongly ordered); this also rewrites the kernel's existing mapping of them. */
++    for (unsigned int i = 0; i < (size + 4095) / 4096; i++) pmap_set_cache_attributes((pa >> 12) + i, GSGX_WIMG_IO);
 +    void *lin = gsgx_k_map_phys(pa, size, cookie);
 +    if (!lin) { IOFreeContiguous(kva, size); return 0; }
 +    ((gsgx_kmap *) *cookie)->kva = kva;
@@ -297,7 +310,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
      bool attached = sgx->init() && sgx->attach(platform);
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
-@@ -0,0 +1,799 @@
+@@ -0,0 +1,863 @@
 +/*
 + * Galaxy S SGX540 port (D-038 step 2): the XNU environment of the PowerVR services kernel part (DDK 1.8@869593).
 + *
@@ -484,6 +497,66 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +
 +static IMG_UINT32 gsgx_alloc_bytes, gsgx_alloc_peak;
 +
++/* Bring-up check (0084): every page allocation is listed, so that the memory the GPU can see is snapshotted when the
++ * microkernel is kicked (EUR_CR_EVENT_KICK) and compared afterwards: did the GPU's writes reach RAM, and where? */
++#define GSGX_MAX_ALLOCS 256
++static GSGX_MAP *gsgx_allocs[GSGX_MAX_ALLOCS];
++static IMG_UINT32 *gsgx_snap, gsgx_snap_bytes, gsgx_snap_done;
++
++static void gsgx_alloc_track(GSGX_MAP *m, IMG_BOOL bAdd)
++{
++	IMG_UINT32 i;
++	for (i = 0; i < GSGX_MAX_ALLOCS; i++) {
++		if (bAdd ? gsgx_allocs[i] == IMG_NULL : gsgx_allocs[i] == m) {
++			gsgx_allocs[i] = bAdd ? m : IMG_NULL;
++			return;
++		}
++	}
++}
++
++static void gsgx_snapshot(void)
++{
++	IMG_UINT32 i, n = 0, total = 0;
++	if (gsgx_snap_done) return;
++	gsgx_snap_done = 1;
++	for (i = 0; i < GSGX_MAX_ALLOCS; i++) if (gsgx_allocs[i]) total += gsgx_allocs[i]->ui32Size;
++	gsgx_snap = gsgx_k_malloc(total);
++	if (!gsgx_snap) return;
++	gsgx_snap_bytes = total;
++	for (i = 0; i < GSGX_MAX_ALLOCS; i++) {
++		GSGX_MAP *m = gsgx_allocs[i];
++		IMG_UINT32 w;
++		if (!m) continue;
++		for (w = 0; w < m->ui32Size / 4; w++) gsgx_snap[n++] = ((volatile IMG_UINT32 *) m->pbLin)[w];
++	}
++}
++
++/* After a failed start: per allocation, how many words changed since the kick, and the first changed words. */
++IMG_VOID galaxys_sgx_memdiff(IMG_VOID)
++{
++	IMG_UINT32 i, n = 0, shown = 0, allocs = 0, changed_total = 0;
++	if (!gsgx_snap) { gsgx_log("memdiff: no snapshot (kick seen %u)\n", gsgx_snap_done); return; }
++	for (i = 0; i < GSGX_MAX_ALLOCS && n * 4 < gsgx_snap_bytes; i++) {
++		GSGX_MAP *m = gsgx_allocs[i];
++		IMG_UINT32 w, changed = 0;
++		if (!m) continue;
++		allocs++;
++		for (w = 0; w < m->ui32Size / 4; w++, n++) {
++			IMG_UINT32 now = ((volatile IMG_UINT32 *) m->pbLin)[w];
++			if (now == gsgx_snap[n]) continue;
++			changed++;
++			if (shown < 48) {
++				gsgx_log("memdiff: phys %08x: %08x -> %08x\n", m->ui32Phys + w * 4, gsgx_snap[n], now);
++				shown++;
++			}
++		}
++		if (changed) gsgx_log("memdiff: alloc phys %08x size %x: %u words changed\n", m->ui32Phys, m->ui32Size, changed);
++		changed_total += changed;
++	}
++	gsgx_log("memdiff: %u allocations, %u bytes snapshotted at the kick, %u words changed since\n",
++	         allocs, gsgx_snap_bytes, changed_total);
++}
++
 +PVRSRV_ERROR OSAllocPages_Impl(IMG_UINT32 ui32Flags, IMG_SIZE_T ui32Size, IMG_UINT32 ui32PageSize,
 +                               IMG_PVOID pvPrivData, IMG_UINT32 ui32PrivDataLength,
 +                               IMG_PVOID *ppvLinAddr, IMG_HANDLE *phPageAlloc)
@@ -506,6 +579,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +		return PVRSRV_ERROR_OUT_OF_MEMORY;
 +	}
 +	OSMemSet(lin, 0, size);
++	gsgx_alloc_track(m, IMG_TRUE);
 +	gsgx_alloc_bytes += size;
 +	if (gsgx_alloc_bytes > gsgx_alloc_peak) gsgx_alloc_peak = gsgx_alloc_bytes;
 +	*ppvLinAddr = lin;
@@ -520,6 +594,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +	PVR_UNREFERENCED_PARAMETER(ui32Size);
 +	PVR_UNREFERENCED_PARAMETER(pvLinAddr);
 +	if (!m || m->ui32Magic != GSGX_MAP_MAGIC || m->ui32Kind != 1) return PVRSRV_ERROR_INVALID_PARAMS;
++	gsgx_alloc_track(m, IMG_FALSE);
 +	gsgx_alloc_bytes -= m->ui32Size;
 +	gsgx_k_free_pages(m->pvCookie);
 +	gsgx_map_free(m);
@@ -621,6 +696,8 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +
 +IMG_VOID OSWriteHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset, IMG_UINT32 ui32Value)
 +{
++	/* SGX540 has SGX_FEATURE_MULTI_EVENT_KICK: the microkernel is started through EUR_CR_EVENT_KICK2 */
++	if (ui32Offset == 0x0AC0 /* EUR_CR_EVENT_KICK2 */ || ui32Offset == 0x0AC8 /* EUR_CR_EVENT_KICK */) gsgx_snapshot();
 +	*(volatile IMG_UINT32 *)((IMG_UINT8 *)pvLinRegBaseAddr + ui32Offset) = ui32Value;
 +}
 +
@@ -1099,7 +1176,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +#endif /* GALAXYS_SGX_DDK */
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXSys.c
-@@ -0,0 +1,500 @@
+@@ -0,0 +1,503 @@
 +/*
 + * Galaxy S SGX540 port (D-038 step 2): the S5PV210 system layer of the PowerVR services (DDK 1.8@869593),
 + * in place of the DDK's services4/system/omap4. Same structure as the omap4 sysconfig.c/sysutils_linux.c:
@@ -1540,6 +1617,8 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +	         pui32 ? pui32[0] : 0, pui32 ? pui32[1] : 0, pui32 ? pui32[2] : 0, pui32 ? pui32[3] : 0));
 +}
 +
++IMG_VOID galaxys_sgx_memdiff(IMG_VOID);
++
 +static IMG_VOID gsgx_dump_script(const IMG_CHAR *pszName, SGX_INIT_COMMAND *psCmd, IMG_UINT32 ui32Max)
 +{
 +	IMG_CHAR acLine[160];
@@ -1597,6 +1676,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +		}
 +	}
 +	if (n) PVR_DPF((PVR_DBG_WARNING, "diag regs:%s", acLine));
++	galaxys_sgx_memdiff();
 +}
 +
 +#endif /* GALAXYS_SGX_DDK */

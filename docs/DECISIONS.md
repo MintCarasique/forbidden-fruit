@@ -540,7 +540,8 @@ the next steps, once it is confirmed that iOS accepts the events.
   tiny patches (`patches/sgx/`). Our code is in three C layers and the C++ driver:
   - `GalaxySSGXOS.c`: the DDK's OS interface (osfunc.h) over a plain-C helper API (`galaxys_sgx_kern.h`), so XNU
     headers and DDK headers never meet in one file. GPU memory is physically contiguous (IOMallocContiguous), used
-    through an uncached alias; the cached alias is flushed once at allocation. The LISR is polled every 2 ms; MISR and
+    and uncached: this ARM pmap ignores a mapping's own cache mode, so the pages are flushed and marked
+    `VM_WIMG_IO` with `pmap_set_cache_attributes` (strongly ordered for every mapping of them). The LISR is polled every 2 ms; MISR and
     timers run on thread calls; one bridge mutex, dropped while waiting (Linux `gPVRSRVLock` semantics).
   - `GalaxySSGXSys.c`: the S5PV210 system layer (clocks, G3D power domain, timing, device map). Active power
     management is off for now.

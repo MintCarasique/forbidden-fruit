@@ -1589,4 +1589,28 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Also added `galaxys_sgx_diag()` after a failed srvinit: the init scripts, every non-zero SGX register, and an SGX MMU
   walk for HostCtl / TA3DCtl / kernel CCB / event kicker (does the GPU's PTE point at the page the CPU writes?).
 - **Built**, not run: booter `574c8efcdc9951544463b8a9885b5b31d155bc174001de44df8b8069bc8f73ae`.
-- Next: run it; if the microkernel still does not start, the diag lines decide between clock, MMU and PDS setup.
+- Next: run it; if the microkernel still does not start, the diag lines decide between clock, MMU and PDS setup (done below).
+
+## 2026-12-21 — **Ran on the phone: the SGX540 microkernel starts under XNU** (0084, D-038 step 2 milestone)
+- Run with booter `574c8efc…` (log `docs/hw/logs/phone-ios6-0084b-sgxclk.log`): G3D on MPLL / 10 = 66.7 MHz; still no
+  InitStatus. The new diag showed the microkernel *was* running: no BIF fault (BIF_INT_STAT only FLUSH_COMPLETE), every
+  shared structure mapped by the SGX MMU onto the page the CPU uses ("MATCH"), and registers the microkernel itself
+  programs (EVENT_PDS_ENABLE, OTHER_PDS_EXEC/DATA, EVENT_TIMER). In `sgx_init.use.asm` the timer is started right after
+  the `stad` of `ui32InitStatus = PVRSRV_USSE_EDM_INIT_COMPLETE`, so the GPU had written the flag and the CPU did not see it.
+- Run with booter `bd8ec0ee…` (log `-0084c-sgxmem.log`): the memory snapshot never triggered: SGX540 has
+  `SGX_FEATURE_MULTI_EVENT_KICK`, the start goes through `EUR_CR_EVENT_KICK2` (0x0AC0), not `EUR_CR_EVENT_KICK`.
+- **Cause: this ARM pmap ignores the cache mode a mapping asks for.** `pmap_enter` takes the PTE attributes from the
+  physical page (`pmap_get_cache_attributes`: write-through unless the page is marked `PMAP_OSPTE_TYPE_NOCACHE`), so
+  `kIOMapInhibitCache` gave a write-through mapping: CPU writes reached RAM (the GPU read its setup fine), CPU reads hit
+  stale lines (the GPU's writes stayed invisible). Fix in `gsgx_k_alloc_pages`: flush, then
+  `pmap_set_cache_attributes(pn, VM_WIMG_IO)` for every GPU page (strongly ordered; also rewrites the kernel's own
+  mapping of the pages); back to `VM_WIMG_WTHRU` on free.
+- Run with booter `71c1f56c1a430cb13e8eb987e17e102d74c0024fe82dca1c6b3b5bf3b3c75f0d` (log
+  `docs/hw/logs/phone-ios6-0084d-sgxuncached.log`), at 40 s:
+  - `core init ok` (627 ms), **`srvinit ok` (2648 ms)**, 244 KiB of GPU memory;
+  - **HostCtl InitStatus 1**; the microkernel timer runs: `ui32TimeWraps` 191 → 2629 in 2.4 s (≈ 1 kHz, as configured);
+    no assert, no lockup; the system keeps running.
+  - Open: `0 SGX interrupts handled` although EVENT_STATUS shows SW_EVENT (a0004000) with HOST_ENABLE SW_EVENT and
+    HostCtl InterruptFlags 4. The polled LISR does not see or clear it.
+- Next: find why the polled LISR does not fire (counters in the next build), then the first CCB command (SGX
+  GetMiscInfo / DDK compatibility check through the microkernel).

@@ -1,0 +1,23 @@
+[galaxys-sgx] DDK bring-up in 5 s
+[galaxys-sgx] bring-up: services init (DDK 1.8@869593, SGX540 rev 120)
+[galaxys-sgx] WRN GalaxySSGXSys.c:60: EnableSGXClocks: G3D clock SRC2 00000000 DIV2 00000000 -> 00000001 00000009 (MPLL / 10)
+         can't perform kext scan: no kext summary[galaxys-sgx] bring-up: core init ok (0) after 58 ms
+         can't perform kext scan: no kext summary[galaxys-sgx] LISR for IRQ 74 polled every 2 ms
+[galaxys-sgx] WRN GalaxySSGXSys.c:217: SysFinalise: SGX revision = 1.2.0
+         can't perform kext scan: no kext summary[galaxys-sgx] WRN GalaxySSGXStub.c:112: stub: microkernel start faked, HostCtl dev 0f003140
+         can't perform kext scan: no kext summary[galaxys-sgx] SGXInit: HW core rev (10200) check skipped.
+[galaxys-sgx] bring-up: srvinit ok (0) after 231 ms, 244 KiB of GPU pages
+[galaxys-sgx] WRN GalaxySSGXSys.c:387: report after srvinit: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:392: report after srvinit: uKernelTimerClock 66700 TimeWraps 0 HostClock 5635933 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:401: report after srvinit: EVENT_STATUS 80004000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 015c9814 BIF_DIR_LIST_BASE0 73bae000 clocks on
+[galaxys-sgx] WRN GalaxySSGXSys.c:387: report 2 s later: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:392: report 2 s later: uKernelTimerClock 66700 TimeWraps 0 HostClock 5635933 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:401: report 2 s later: EVENT_STATUS 00000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 01dcdd40 BIF_DIR_LIST_BASE0 73bae000 clocks on
+[galaxys-sgx] interrupts: LISR polls 18 (on 1, node 0xc100cef8, ISR 0x80664ea9), handled 2, MISR runs 2, timer runs 5, last EVENT_STATUS 00000000
+[galaxys-sgx] bring-up: 2 SGX interrupts handled
+         can't perform kext scan: no kext summary[galaxys-sgx] WRN GalaxySSGXSys.c:467: ping: microkernel says core rev 010200 id 01140000, DDK 010812 build 869593, 31375 us
+         can't perform kext scan: no kext summary[galaxys-sgx] WRN GalaxySSGXSys.c:470: ping: 20 of 20 commands answered, slowest 41012 us
+[galaxys-sgx] interrupts: LISR polls 98 (on 1, node 0xc100cef8, ISR 0x80664ea9), handled 22, MISR runs 22, timer runs 25, last EVENT_STATUS 80004000
+[galaxys-sgx] bring-up: 20 of 20 test commands answered, 20 interrupts for them
+[galaxys-sgx] WRN GalaxySSGXStub.c:167: stub: 22 kicks, 21 commands, 0 page faults, 22 HOST_CLEAR writes
+[galaxys-sgx] bring-up: finished

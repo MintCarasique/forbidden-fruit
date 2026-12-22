@@ -555,3 +555,12 @@ the next steps, once it is confirmed that iOS accepts the events.
   of header context (bridge ioctl numbering, a PDump macro guard), nothing else from the DDK.
 - **Why.** Keeping the DDK unmodified keeps it comparable with the Linux and Android builds that work on the same core,
   and keeps the proprietary half out of the repository.
+
+## D-040 · 2026-12-22 · Kernel preemption and interrupt state: the HD2 code path for every board
+- **Context.** `_enable_preemption` always returned with interrupts off and never took a pending preemption (patch 0085
+  has the details). xnu-hd2 fixed this for `BOARD_CONFIG_QSD8250_LEO` only; the lab and Galaxy S kernels ran without
+  working kernel preemption all along.
+- **Decision.** Use the fixed path on all boards, together with the compare missing in `irq_restore_kernel`, and make
+  `ml_delay_should_spin` spin below 100 us instead of never.
+- **Cost / risk.** Kernel code is now really preempted, so races hidden so far can surface. Drivers that rely on short
+  IODelays keep their timing; delays of 100 us and more give the CPU away.

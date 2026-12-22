@@ -1619,3 +1619,24 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   `442ce1fd1e48c393dff140e57745d132e99f5cf74c75fa6256b43c63fe54608f`. Owner paused the GPU work here.
 - Note: `srvinit ok` means `PVRSRVFinaliseSystem` passed `SGXGetMiscInfoUkernel`, i.e. the microkernel already
   answered one kernel CCB command (DDK/build-options compatibility check) by polling, without interrupts.
+
+## 2026-12-22 — SGX540 stand-in for QEMU; the missing GPU interrupts were a kernel bug (0085)
+- `sgx/GalaxySSGXStub.c` (in 0084, compiled in only when the board is not the Galaxy S): a software SGX540 for the QEMU lab.
+  It provides the ID, status and timer registers, "starts" on the microkernel kick, takes commands from the kernel CCB
+  through the SGX page tables, answers GETMISCINFO and raises SW_EVENT. It proves the driver around the GPU, not the GPU:
+  no microkernel or shader runs in it. Run: `rd=md0 galaxys_sgx=3` on the lab kernel (`build-kernel.sh hd2 debug armpba8`).
+- After srvinit the driver now sends 20 GETMISCINFO commands and counts the interrupts for them.
+- **The bug from the phone reproduced in QEMU** (commands answered, `LISR polls 0`), so it is not the hardware. The LISR
+  poll is a thread call, and thread calls did not run while the bring-up thread slept:
+  - `_enable_preemption` masked interrupts *before* reading cpsr, so it always took the "interrupts were off" exit: it
+    returned with IRQs off and never looked at a pending preemption. Every spinlock unlock and IOLog did that;
+  - the next `IOSleep` then busy-waited with IRQs off for its whole length.
+  - Fix (patch 0085, D-040): xnu-hd2's own correct code, which was enabled for the HD2 board only.
+- First iOS boot with the fix hung at the root mount: with IRQs on, `IODelay(1)` turned into a sleep of about a timer tick,
+  because `ml_delay_should_spin` was a stub returning FALSE, and the PIO SD driver does one IODelay per word. It now spins below 100 us.
+- Checked, **ran in QEMU**: `LISR polls 322, handled 22, MISR runs 22`, 20 of 20 commands answered with 20 interrupts, 0
+  page faults (first run of the fix); the same bring-up during an iOS boot (`docs/logs/qemu-sgx-stub-0085.log`); iOS
+  reaches SpringBoard without a panic, at about the speed of the old kernel (guest 220 s against 190 s, hosts loaded differently).
+- **Built**, not run on the phone: booter `8858f5e0c61e9c76b762806aaaf67367f9fdab323a28936be4b5ba65b8113abc`.
+  Expected there: SGX interrupts handled > 0 and 20 of 20 test commands. The preemption change touches the whole system.
+- Next: the first drawing command: a fill through the DDK's transfer queue, checked by the CPU reading the memory back.

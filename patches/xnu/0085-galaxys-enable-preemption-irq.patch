@@ -1,0 +1,94 @@
+From: galaxys
+Subject: [PATCH] galaxys: enable_preemption must give the caller its interrupt state back
+
+_enable_preemption masked IRQ/FIQ first and only then read cpsr to see whether the caller had interrupts
+enabled. It therefore always took the "interrupts were off" exit: it returned with interrupts disabled and
+never checked for a pending preemption. Every spinlock unlock and every IOLog left the thread with IRQs off;
+the next IOSleep then busy-waited for its whole duration (_clock_delay_until_deadline spins when interrupts
+are off) and nothing else on the CPU ran. Found because the SGX540 LISR poll (thread calls) never ran while
+the bring-up thread slept.
+
+xnu-hd2 has the right code, for BOARD_CONFIG_QSD8250_LEO only; use it for every board, together with its
+missing compare in irq_restore_kernel (the preemption count was loaded but not tested).
+
+With interrupts on, _clock_delay_until_deadline asks ml_delay_should_spin, which was a stub returning FALSE on
+ARM: IODelay(1) became a sleep of about a timer tick, and the PIO SD drivers (one IODelay per word) crawled.
+Spin below 100 us (x86: 10 us; these drivers bit-bang and poll with delays of 1 to 50 us).
+---
+--- a/osfmk/arm/machine_routines_asm.s
++++ b/osfmk/arm/machine_routines_asm.s
+@@ -199,7 +199,6 @@
+     strne   r2, [r12, MACHINE_THREAD_PREEMPT_COUNT]
+     bxne    lr
+ 
+-#if defined(BOARD_CONFIG_QSD8250_LEO)
+     /* Capture the caller's I/F state before masking either interrupt class. */
+     mrs     r3, cpsr
+     cpsid   if
+@@ -207,16 +206,6 @@
+     tst     r3, #0x80
+     msrne   cpsr_c, r3
+     bxne    lr
+-#else
+-    /* Preempt. */
+-    cpsid   if
+-
+-    /* Check for interrupts */
+-    mrs     r3, cpsr
+-    tst     r3, #0x80
+-    strne   r2, [r12, MACHINE_THREAD_PREEMPT_COUNT]
+-    bxne    lr
+-#endif
+ 
+     /* Get CPU data and add an AST. */
+     ldr     r1, [r12, MACHINE_THREAD_CPU_DATA]
+@@ -229,7 +218,6 @@
+     bx      lr
+ 
+ __preempt:
+-#if defined(BOARD_CONFIG_QSD8250_LEO)
+     /* Keep the entry control state across the normal C AST return. Four
+      * words preserve stack alignment and callee-saved r4/r7 as well as LR. */
+     stmfd   sp!,{r3,r4,r7,lr}
+@@ -240,17 +228,6 @@
+     ldmfd   sp!,{r3,r4,r7,lr}
+     msr     cpsr_c, r3
+     bx      lr
+-#else
+-    /* Reenable interrupts */
+-    cpsie   f
+-    stmfd   sp!,{r7,lr}
+-    add     r7, sp, #8
+-    mov     r0, #7
+-    mov     r1, #1
+-    blx     _ast_taken
+-    ldmfd   sp!,{r7,lr}
+-    bx      lr
+-#endif
+ 
+ /**
+  * current_thread
+--- a/osfmk/arm/traps_lo.s
++++ b/osfmk/arm/traps_lo.s
+@@ -555,9 +555,7 @@
+     ldr     r0, [r12, MACHINE_THREAD_PREEMPT_COUNT]
+ 
+     /* Preempt thread if necessary */
+-#if defined(BOARD_CONFIG_QSD8250_LEO)
+     cmp     r0, #0
+-#endif
+     bne     restore_kernel_context
+ 
+ irq_preempt:
+--- a/osfmk/arm/machine_routines.c
++++ b/osfmk/arm/machine_routines.c
+@@ -481,7 +481,8 @@
+ 
+ boolean_t ml_delay_should_spin(uint64_t interval)
+ {
+-    return FALSE;
++    /* galaxys 0085: absolute time is in ns here; below this a context switch costs more than it gives */
++    return interval < 100 * NSEC_PER_USEC;
+ }
+ 
+ /*

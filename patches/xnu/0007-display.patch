@@ -122,7 +122,7 @@ index 0000000000000000000000000000000000000000..1e7d3fb781fded44051156723ab01950
 +}
 +#endif /* GALAXYS_LAB_DISPLAY_H */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 8c513195e99d349c16a5e784b221a1ccf9f1d874..0d883a983e57d6f9f6ed271923e7b9e244486e97 100644
+index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b462301bfa 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -33,6 +33,8 @@ struct IOS7LabOffscreenSurface {
@@ -162,7 +162,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..0d883a983e57d6f9f6ed271923e7b9e2
 +}
 +
 +extern "C" void galaxys_mark(int kind, uint32_t arg, const char *name);     /* 0106 */
-+extern "C" void galaxys_perf_frame(void);        /* osfmk/arm/rtclock.c (0102) */
++extern "C" void galaxys_perf_frame(void);        /* osfmk/arm/galaxys_diag.c */
 +
 +/*
 + * 0107: the frame whose copy to the panel is still under way. Everything here runs with primaryLock held. The surface stays
@@ -640,7 +640,7 @@ index ab21729d4a56e55dfd14ec0089696da051308ff9..c755478ff48bf7564cd33b9b9bf9dd43
   * are legal. The guest display driver holds the selected slot's lifetime. */
  int ios7lab_realview_present_framebuffer(uint32_t physical)
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index 6de6b56679c7ef495c99a4326eeb6040bc016554..e0a1d540047a912126316c7776e921dd63da3f0e 100644
+index d4fd81444ffc41bc543987df6b04c75f78d12e1e..6e3963fcf5da1ec02c4720c2972da1329737d7bf 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
 @@ -132,10 +132,32 @@ static void GalaxyS_ramlog_putc(char c)
@@ -676,7 +676,7 @@ index 6de6b56679c7ef495c99a4326eeb6040bc016554..e0a1d540047a912126316c7776e921dd
      if (!n)
          return;
      if (!gGalaxySLogAll) {
-@@ -310,6 +332,7 @@ void GalaxyS_framebuffer_init(void)
+@@ -314,6 +336,7 @@ void GalaxyS_framebuffer_init(void)
          if (va)
              gGalaxySFbVa = va + (pa & PAGE_MASK);
      }
@@ -684,7 +684,7 @@ index 6de6b56679c7ef495c99a4326eeb6040bc016554..e0a1d540047a912126316c7776e921dd
  
      if (PE_parse_boot_argn("-graphics-mode", tempbuf, sizeof(tempbuf)))
          initialize_screen((void *) &PE_state.video, kPEGraphicsMode);
-@@ -376,6 +399,7 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
+@@ -380,6 +403,7 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
      gGalaxySLabPE.video.v_display = 1;
  }
  

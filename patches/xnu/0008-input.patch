@@ -24,10 +24,10 @@ index e07437ae664f27a51595983ef79b9c457c966377..99d3be5688514e5fe30ac6f01afd4804
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..7de49a6993a11d5f55782b742a3eafc8bd189229
+index 0000000000000000000000000000000000000000..8e27a93bb9af0cbf47a9d60ae69cb66117541913
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,794 @@
+@@ -0,0 +1,749 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -68,12 +68,11 @@ index 0000000000000000000000000000000000000000..7de49a6993a11d5f55782b742a3eafc8
 +#include <pexpert/pexpert.h>
 +#include <mach/mach_time.h>
 +extern int proc_selfpid(void);
-+extern void galaxys_sample_now(unsigned n);   /* osfmk/kern/thread.c (patch 0038) */
-+extern void galaxys_perf_touch(int down);     /* osfmk/arm/rtclock.c (0102) */
++extern void galaxys_sample_now(unsigned n);   /* osfmk/arm/galaxys_diag.c */
++extern void galaxys_perf_touch(int down);     /* osfmk/arm/galaxys_diag.c */
 +extern int galaxys_perf_stalled(void);
 +extern void galaxys_mark(int kind, uint32_t arg, const char *name);  /* 0106 */
 +static int galaxys_touch_diag;                /* 0077: boot-arg galaxys_touchdiag=1 */
-+extern uint64_t galaxys_touch_window_end;      /* osfmk/ipc/mach_msg.c (patch 0054) */
 +}
 +
 +#define GTS_I2C_BASE        0xE1A00000U
@@ -196,12 +195,9 @@ index 0000000000000000000000000000000000000000..7de49a6993a11d5f55782b742a3eafc8
 +    uint16_t xMax, yMax;
 +    unsigned ticks, logs, emitted, queueErrors, i2cErrors, headLogs;
 +    UInt32 observedHead;
-+    bool dumped, sampled;
 +    uint32_t lastX, lastY;
-+    uint64_t sampleAt;          /* 0054: sample backboardd/SpringBoard/Setup 300 ms after a down/up */
-+    unsigned touchTraces;
 +    uint64_t lastEnqueue;       /* 0074: moves at most every 40 ms, room kept for down/up */
-+    unsigned moveSkips, readTraces;
++    unsigned moveSkips;
 +    bool keysOn;                /* 0082: buttons */
 +    uint8_t keyDown, keyArmed, keyCount[4];
 +    unsigned keyLogs;
@@ -267,7 +263,7 @@ index 0000000000000000000000000000000000000000..7de49a6993a11d5f55782b742a3eafc8
 +    opened = lastValid = down = chipReady = false;
 +    t5Addr = t6Addr = t7Addr = t8Addr = t9Addr = 0; t5Size = t9RidMin = t9RidMax = 0; xMax = yMax = 1023;
 +    ticks = logs = emitted = queueErrors = i2cErrors = headLogs = 0; lastX = lastY = 0;
-+    observedHead = 0; dumped = sampled = false;
++    observedHead = 0;
 +    keysOn = false; keyDown = keyArmed = 0; bzero(keyCount, sizeof(keyCount)); keyLogs = 0;
 +    bzero(&lastPacket, sizeof(lastPacket));
 +    return true;
@@ -533,18 +529,6 @@ index 0000000000000000000000000000000000000000..7de49a6993a11d5f55782b742a3eafc8
 +    IOLockLock(lock);
 +    lastPacket = p; lastValid = true;
 +    if (opened) {
-+        if (!dumped) {
-+            /* Diagnostic (0048b): the first packet as iOS reads it. */
-+            const uint8_t *b = (const uint8_t *) &p;
-+            dumped = true;
-+            for (unsigned o = 0; o < sizeof(p); o += 32)
-+                IOLog("[galaxys-touch] pkt %03x: %08x %08x %08x %08x %08x %08x %08x %08x\n", o,
-+                      *(const uint32_t *) (b + o), *(const uint32_t *) (b + o + 4), *(const uint32_t *) (b + o + 8),
-+                      *(const uint32_t *) (b + o + 12), o + 16 < sizeof(p) ? *(const uint32_t *) (b + o + 16) : 0,
-+                      o + 20 < sizeof(p) ? *(const uint32_t *) (b + o + 20) : 0,
-+                      o + 24 < sizeof(p) ? *(const uint32_t *) (b + o + 24) : 0,
-+                      o + 28 < sizeof(p) ? *(const uint32_t *) (b + o + 28) : 0);
-+        }
 +        if (isDown && down && queue->sane()) {
 +            /* 0074: a move: skip it while the queue is nearly full or the last event is < 14 ms old (0102; was 40) */
 +            UInt32 used = (queue->writerTail() + 4096U - queue->readerHead()) % 4096U;
@@ -559,13 +543,6 @@ index 0000000000000000000000000000000000000000..7de49a6993a11d5f55782b742a3eafc8
 +        if (!queue->sane() || !queue->enqueue(&p, sizeof(p))) {
 +            if (queueErrors++ < 8) IOLog("[galaxys-touch] HID queue full, event dropped (head %u tail %u)\n",
 +                                         (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
-+            if (galaxys_touch_diag && !sampled) {
-+                /* Diagnostic: where are backboardd's and SpringBoard's threads while nobody reads? */
-+                sampled = true;
-+                IOLockUnlock(lock);
-+                galaxys_sample_now(3000);
-+                IOLockLock(lock);
-+            }
 +        } else {
 +            lastEnqueue = now;
 +            galaxys_perf_touch(isDown);
@@ -573,17 +550,6 @@ index 0000000000000000000000000000000000000000..7de49a6993a11d5f55782b742a3eafc8
 +            if (isDown != down && emitted++ < (galaxys_touch_diag ? 32U : 4U))
 +                IOLog("[galaxys-touch] HID %s at panel %u,%u -> ios %u,%u (moves skipped %u)\n", isDown ? "down" : "up",
 +                      panelX, panelY, nx * 640U / 65536U, ny * 960U / 65536U, moveSkips);
-+        }
-+        if (galaxys_touch_diag && isDown != down && touchTraces < 8) {
-+            /* 0054: who does backboardd talk to after this edge, and where are the threads? */
-+            uint64_t span;
-+            ++touchTraces;
-+            nanoseconds_to_absolutetime(1500ULL * 1000000ULL, (AbsoluteTime *) &span);
-+            galaxys_touch_window_end = now + span;
-+            nanoseconds_to_absolutetime(300ULL * 1000000ULL, (AbsoluteTime *) &span);
-+            sampleAt = now + span;
-+            IOLog("[galaxys-touch] trace %u: %s, mach messages for 1.5 s, sample in 300 ms\n", touchTraces,
-+                  isDown ? "down" : "up");
 +        }
 +    }
 +    IOLockUnlock(lock);
@@ -606,17 +572,6 @@ index 0000000000000000000000000000000000000000..7de49a6993a11d5f55782b742a3eafc8
 +            IOLog("[galaxys-touch] HID reader head %u -> %u (tail %u)\n", (unsigned) observedHead,
 +                  (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
 +        observedHead = queue->readerHead();
-+        if (galaxys_touch_diag && readTraces < 12) {
-+            /* 0074: backboardd just read events: whom does it message now? */
-+            uint64_t span;
-+            ++readTraces;
-+            nanoseconds_to_absolutetime(600ULL * 1000000ULL, (AbsoluteTime *) &span);
-+            galaxys_touch_window_end = mach_absolute_time() + span;
-+        }
-+    }
-+    if (sampleAt && mach_absolute_time() >= sampleAt) {
-+        sampleAt = 0;
-+        galaxys_sample_now(4000 + touchTraces);
 +    }
 +    if (keysOn) pollKeys();                          /* 0082 */
 +    if (!chipReady) return;

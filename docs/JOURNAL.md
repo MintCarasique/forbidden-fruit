@@ -2236,3 +2236,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   Both host tests take the new files: 41500 and 3989 checks, 0 failed.
 - **New**: `tools/xnu-patches.sh`, `docs/patch-notes.md` (descriptions of all old patches).
 - Next: take out diagnostics that have done their work, then look for what makes the system slow.
+
+## 2026-12-22 — Diagnostics gathered in one file and switched off by default
+- **Why**: traces from solved problems still ran in the kernel on every system call, message and frame, and were spread over the files of all subjects.
+- **Changed**: everything that only measures is in `osfmk/arm/galaxys_diag.c`. What costs time runs only with `galaxys_diag=1`. Traces whose question is answered are gone, with their boot arguments (`galaxys_bklog`, `_valog`, `_msgtrace`,
+  `_peek`, `_top`, `_wqtrace`). Crashes, signals and exits of processes are logged as before.
+- **New in the diagnostics**: what is read from the card (amount, sizes, how much of it again, for which process), memory pages, and the profile charges the time in "interrupts on/off" to the caller.
+- **Ran in QEMU**: `docs/logs/qemu-cleanup-sound.log` (12 sounds, headphones in and out), `qemu-cleanup-swipes.log` (61 swipes), the same with `galaxys_diag=1`; no panic. The processes that end are ones that end in older runs too.
+  Host tests: 41500 and 3989 checks, 0 failed.
+- **Not run on the phone.** A phone log is shorter from now on; for questions of speed build the booter with `galaxys_diag=1`.
+- **New**: [boot-args.md](boot-args.md), all boot arguments.

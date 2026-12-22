@@ -4,7 +4,7 @@ The xnu-hd2 export does not build as it is: a Makefile, some entries of the sour
 missing, some includes only worked with the include paths of the original configuration. RELEASE was compiled with -O0.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
-index 446b124479fa9ca446b742eb3ed804f509befdfc..920d5e6cefe5663ff4d30b440998691da261a652 100644
+index 446b124479fa9ca446b742eb3ed804f509befdfc..07b58235247f1565297bc7043b9c243070afa575 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
 @@ -185,7 +185,7 @@ IOReturn IOS7LabPL181::sector(UInt64 block, UInt8 bytes[512], bool writing)
@@ -16,6 +16,14 @@ index 446b124479fa9ca446b742eb3ed804f509befdfc..920d5e6cefe5663ff4d30b440998691d
          }
          if (words==128 && (status&(1U<<8)) && (status&(1U<<10)) && readReg(0x30)==0) break;
          if (n==pollLimit-1) result=kIOReturnTimeout;
+@@ -212,6 +212,7 @@ IOReturn IOS7LabPL181::doAsyncReadWrite(IOMemoryDescriptor *buffer, UInt64 block
+     /* A queued caller may have validated before an earlier controller fault.
+      * PL181 has no FIFO reset register: do not reuse retained FIFO/card state. */
+     if (faulted) { IOLockUnlock(mutex); return kIOReturnNotReady; }
++    galaxys_io_note(writing, block, (uint32_t) count);
+     for (UInt64 index=0;index<count;++index) {
+         if (writing && buffer->readBytes((IOByteCount)completed,data,512)!=512) { result=kIOReturnUnderrun; break; }
+         result=sector(block+index,data,writing);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoSDLogger.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoSDLogger.cpp
 index b8e48b1eda7dc71bec237dbde4fea9b73dcc0bbb..82f1e6baacbd038da2ca160925a186ef0e69ac4c 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoSDLogger.cpp

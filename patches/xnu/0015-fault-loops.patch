@@ -126,7 +126,7 @@ index 36fda5b8fa50e8cb128cec29541c421c04a7cd80..063382e68f8543478241097cce45b71a
  	     *	Send signal.
  	     */
 diff --git a/osfmk/arm/trap.c b/osfmk/arm/trap.c
-index f248d4aeece5760184d3febd4f48e322e78b5345..9ca9bf83fbe8aa55c96ff06beb1ec34fef610879 100644
+index 04bddc0dda20dba425331aafa435913d2b1d3d59..6ce0366c3bfe9535c95d5ee588ebb9027cdfb113 100644
 --- a/osfmk/arm/trap.c
 +++ b/osfmk/arm/trap.c
 @@ -270,6 +270,26 @@ ios7leo_installd_fault(thread_t thread, const abort_information_context_t *ctx,
@@ -164,7 +164,7 @@ index f248d4aeece5760184d3febd4f48e322e78b5345..9ca9bf83fbe8aa55c96ff06beb1ec34f
  
      /*
       * Make sure we get the correct registers only if required.
-@@ -588,6 +609,8 @@ void sleh_abort(void *context, int reason)
+@@ -589,6 +610,8 @@ void sleh_abort(void *context, int reason)
                      /*
                       * Debug only.
                       */
@@ -173,7 +173,7 @@ index f248d4aeece5760184d3febd4f48e322e78b5345..9ca9bf83fbe8aa55c96ff06beb1ec34f
                      printf
                          (ANSI_COLOR_RED "%s[%d]: " ANSI_COLOR_YELLOW "usermode prefetch abort, EXC_BAD_ACCESS at 0x%08x in map %p (pmap %p) (%s)" ANSI_COLOR_RESET" \n",
                           proc_name_address(thread->task->bsd_info),
-@@ -619,6 +642,7 @@ void sleh_abort(void *context, int reason)
+@@ -620,6 +643,7 @@ void sleh_abort(void *context, int reason)
                             arm_ctx->lr, arm_ctx->pc, arm_ctx->cpsr);
                      printf("dyld_all_image_info_addr: 0x%08x   dyld_all_image_info_size: 0x%08x\n",
                              thread->task->all_image_info_addr, thread->task->all_image_info_size);
@@ -181,7 +181,7 @@ index f248d4aeece5760184d3febd4f48e322e78b5345..9ca9bf83fbe8aa55c96ff06beb1ec34f
  
                  } else {
                      /*
-@@ -694,6 +718,8 @@ void sleh_abort(void *context, int reason)
+@@ -695,6 +719,8 @@ void sleh_abort(void *context, int reason)
                      /*
                       * Only for debug.
                       */
@@ -190,7 +190,7 @@ index f248d4aeece5760184d3febd4f48e322e78b5345..9ca9bf83fbe8aa55c96ff06beb1ec34f
                      printf
                          (ANSI_COLOR_RED "%s[%d]: " ANSI_COLOR_BLUE "usermode data abort, EXC_BAD_ACCESS at 0x%08x in map %p (pmap %p) (%s)" ANSI_COLOR_RESET "\n",
                           proc_name_address(thread->task->bsd_info),
-@@ -725,6 +751,7 @@ void sleh_abort(void *context, int reason)
+@@ -726,6 +752,7 @@ void sleh_abort(void *context, int reason)
                             arm_ctx->lr, arm_ctx->pc, arm_ctx->cpsr);
                      printf("dyld_all_image_info_addr: 0x%08x   dyld_all_image_info_size: 0x%08x\n",
                              thread->task->all_image_info_addr, thread->task->all_image_info_size);
@@ -198,7 +198,7 @@ index f248d4aeece5760184d3febd4f48e322e78b5345..9ca9bf83fbe8aa55c96ff06beb1ec34f
                  } else {
                      /*
                       * Retry execution of instruction.
-@@ -791,7 +818,10 @@ void sleh_abort(void *context, int reason)
+@@ -792,7 +819,10 @@ void sleh_abort(void *context, int reason)
              doexception(exception_type, ios7lab_exception_code, leo037_prefetch_bad_address);
          } else
  #endif

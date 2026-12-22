@@ -420,7 +420,7 @@ index 1d0fcb3d36085cbb040ea382b83722ecab6085d9..f7edee12d8c85fca2c7e56e19c18075a
  sysctl_symfile
  (__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)
 diff --git a/bsd/kern/pthread_synch.c b/bsd/kern/pthread_synch.c
-index 0c27a221aa0122f7ba3a090bb498bb392feb192d..3a6cef879ce78920cf3fa42d9cea1cdc4710cc0d 100644
+index 0c27a221aa0122f7ba3a090bb498bb392feb192d..f6a1265fcf869320d271aa48ee22ba040a92b9e0 100644
 --- a/bsd/kern/pthread_synch.c
 +++ b/bsd/kern/pthread_synch.c
 @@ -738,9 +738,20 @@ again:
@@ -480,7 +480,7 @@ index 0c27a221aa0122f7ba3a090bb498bb392feb192d..3a6cef879ce78920cf3fa42d9cea1cdc
  	if (wq->wq_reqcount) {
  		for (priority = 0; priority < WORKQUEUE_NUMPRIOS; priority++) {
  			if (wq->wq_requests[priority])
-@@ -1804,6 +1830,24 @@ cant_schedule:
+@@ -1804,6 +1830,18 @@ cant_schedule:
  
  grab_idle_thread:
  	if (wq->wq_thidlecount == 0) {
@@ -491,14 +491,8 @@ index 0c27a221aa0122f7ba3a090bb498bb392feb192d..3a6cef879ce78920cf3fa42d9cea1cdc
 +		 * with a pending constrained request). Create the worker right here, once.
 +		 */
 +		if (overcommit == FALSE && force_oc == FALSE && !galaxys_retried) {
-+			boolean_t galaxys_added;
-+
 +			galaxys_retried = 1;
-+			galaxys_added = workqueue_addnewthread(wq, FALSE);
-+			if (galaxys_wq_on(p))
-+				printf("galaxys wq %s[%d] nothread add %d cons %u lflags %x flags %x " GALAXYS_WQ_FMT "\n", p->p_comm, p->p_pid,
-+				    galaxys_added, wq->wq_constrained_threads_scheduled, wq->wq_lflags, wq->wq_flags, GALAXYS_WQ_COUNTS(wq));
-+			if (galaxys_added == TRUE)
++			if (workqueue_addnewthread(wq, FALSE) == TRUE)
 +				goto galaxys_retry;
 +		}
 +#endif

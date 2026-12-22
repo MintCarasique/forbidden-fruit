@@ -165,7 +165,7 @@ index 961841b4c94f43074b797c64fd48403170752e71..106b6872d95df308af7455d7daf2e5ab
   * It implements the original iOS7 IOHIDLib service protocol and emits only
   * actual button/motion packets. No userland gesture or foreground app helper. */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
-index 920d5e6cefe5663ff4d30b440998691da261a652..e37e7b70b682d37889090d5a69677da7ddab7cbf 100644
+index 07b58235247f1565297bc7043b9c243070afa575..c043a18109c47a67a25ae595845ca485c3ba7aa7 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
 @@ -1,4 +1,4 @@
@@ -174,7 +174,16 @@ index 920d5e6cefe5663ff4d30b440998691da261a652..e37e7b70b682d37889090d5a69677da7
  /* RealView stock PL181 SD block transport. Staged, not installed.
   * Single-block PIO, original IOStorage completion semantics, no DMA/IRQ path. */
  #include <IOKit/storage/IOBlockStorageDevice.h>
-@@ -271,3 +271,8 @@ void ios7lab_register_sd(IOService *platform)
+@@ -11,6 +11,8 @@ extern "C" {
+ #include <pexpert/pexpert.h>
+ }
+ 
++extern "C" void galaxys_io_note(int writing, uint64_t block, uint32_t count);     /* osfmk/arm/galaxys_diag.c */
++
+ class IOS7LabPL181 : public IOBlockStorageDevice {
+     OSDeclareDefaultStructors(IOS7LabPL181)
+     IOMemoryDescriptor *mmio, *sysctl;
+@@ -272,3 +274,8 @@ void ios7lab_register_sd(IOService *platform)
  }
  
  #endif /* RealView transport is not active in Leo entry-only image. */
@@ -630,10 +639,10 @@ index 564ef9b48e95cea28a68021119438467b9b45eb7..ab21729d4a56e55dfd14ec0089696da0
  
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..6de6b56679c7ef495c99a4326eeb6040bc016554
+index 0000000000000000000000000000000000000000..d4fd81444ffc41bc543987df6b04c75f78d12e1e
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -0,0 +1,490 @@
+@@ -0,0 +1,494 @@
 +/*
 + * Platform Expert for the Samsung Galaxy S (GT-I9000, S5PV210 "aries").
 + *
@@ -849,12 +858,16 @@ index 0000000000000000000000000000000000000000..6de6b56679c7ef495c99a4326eeb6040
 +        gGalaxySRamLog->length = 0;
 +    }
 +    if (gGalaxySRamLog) {
-+        gGalaxySCrumbs = (volatile struct galaxys_crumbs *)
++        volatile struct galaxys_crumbs *k = (volatile struct galaxys_crumbs *)
 +            ((volatile char *) gGalaxySRamLog + GALAXYS_RAMLOG_SIZE - GALAXYS_CRUMB_SIZE);
-+        gGalaxySCrumbs->next = 0;
-+        gGalaxySCrumbs->ticks = 0;
-+        gGalaxySCrumbs->count = 0;
-+        gGalaxySCrumbs->magic = GALAXYS_CRUMB_MAGIC;
++        int diag = 0;                   /* the ring costs a few uncached writes per system call: only with galaxys_diag=1 */
++        (void) PE_parse_boot_argn("galaxys_diag", &diag, sizeof(diag));
++        k->next = 0;
++        k->ticks = 0;
++        k->count = 0;
++        k->magic = diag ? GALAXYS_CRUMB_MAGIC : 0;
++        if (diag)
++            gGalaxySCrumbs = k;
 +    }
 +
 +    uart_ready = TRUE;

@@ -2,10 +2,10 @@ Subject: galaxys: microSD block device, and the kernel log as a file on the card
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..af5bd6882a5c88a86a348be2712c9e3b6686c96f
+index 0000000000000000000000000000000000000000..2e3e012764c4b097d670f808bc64513842ee7478
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-@@ -0,0 +1,691 @@
+@@ -0,0 +1,693 @@
 +/*
 + * Samsung Galaxy S (S5PV210) microSD block device for XNU: SDHCI2 at 0xEB200000 (M6).
 + *
@@ -88,7 +88,8 @@ index 0000000000000000000000000000000000000000..af5bd6882a5c88a86a348be2712c9e3b
 +enum { R_NONE, R1, R1B, R2, R3, R6, R7 };
 +
 +static const uint32_t r1Errors = 0xfdffe008U;
-+extern "C" void galaxys_perf_sd(unsigned kind, uint64_t since);     /* osfmk/arm/rtclock.c (0102) */
++extern "C" void galaxys_perf_sd(unsigned kind, uint64_t since);     /* osfmk/arm/galaxys_diag.c */
++extern "C" void galaxys_io_note(int writing, uint64_t block, uint32_t count);
 +extern "C" { boolean_t ml_get_interrupts_enabled(void); int get_preemption_level(void); }
 +static const unsigned kMaxBlocks = 64;      /* per CMD18/CMD25, bounce buffer 32 KiB */
 +/* RAM log shared with the booter and U-Boot (pexpert/arm/pe_s5pv210_galaxys.h, D-011) */
@@ -632,6 +633,7 @@ index 0000000000000000000000000000000000000000..af5bd6882a5c88a86a348be2712c9e3b
 +
 +    IOLockLock(mutex);
 +    if (faulted) { IOLockUnlock(mutex); IOStorage::complete(&copied, kIOReturnNotReady, 0); return kIOReturnSuccess; }
++    galaxys_io_note(writing, block, (uint32_t) count);
 +    while (done < count) {
 +        uint32_t n = (uint32_t) ((count - done) > kMaxBlocks ? kMaxBlocks : (count - done));
 +        IOByteCount off = (IOByteCount) (done * 512U), len = n * 512U;

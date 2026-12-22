@@ -1,0 +1,94 @@
+# Boot arguments
+
+XNU takes them from the command line that the booter passes on. For the phone it is written into the booter when it is built:
+
+```bash
+GALAXYS_EXTRA_BOOTARGS="galaxys_gl=21" bash tools/build-booter-sdcard.sh
+```
+
+`tools/build-booter-sdcard.sh` always gives `rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1
+-galaxys-kprintf-fb`; `tools/run-lab-qemu.sh hd2 <seconds> <arguments>` takes them for QEMU. The kernel reads every argument below
+itself; a value that is not given is the default.
+
+## Needed for iOS 6
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `ios7lab_vmabi=1` | off | the system call layout of iOS instead of the one of the published XNU |
+| `galaxys_ios6=1` | off | the iOS 6 address layout under that ABI; needs `ios7lab_vmabi=1` |
+| `rd=disk0s2` | | the root file system: second partition of the card |
+| `galaxys_sd_rw=1` | 0 | the card may be written. Without it the card is read-only and the kernel log is not saved |
+
+## Drivers: on, off, how
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `galaxys_sd=0` | 1 | no microSD driver |
+| `galaxys_touch=0` | 1 | no touchscreen and no buttons |
+| `galaxys_keys=0` | 1 | no buttons |
+| `galaxys_audio=0` | 1 | no sound device at all |
+| `galaxys_sound=N` | 1 | 0: a silent device that only keeps time; 1: sound; 2: QEMU, the first clock source and DMA way are dead |
+| `galaxys_chime=0` | 1 | no start sound |
+| `galaxys_battery=0` | 1 | no battery driver |
+| `galaxys_battery_ac=0` | 1 | do not tell iOS about a connected cable |
+| `galaxys_charge=0` | 1 | never write to the power chip: the charger stays as U-Boot left it |
+| `galaxys_stubs=0` | 1 | without the replacements for iPhone hardware that daemons ask for |
+| `galaxys_sleep=1` | 0 | allow the system to sleep. There is no way to wake up yet |
+| `galaxys_time=N` | build date | seconds since 1970 for the clock at the start, if later than the build date |
+| `galaxys_pclk_hz=N` | read from the chip | clock of the timers |
+
+## Screen and GPU
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `galaxys_sgx=N` | see right | 0: GPU left alone; 1: probe only; 2: probe and leave it on; 3: start the driver. Default 3 with the driver built in, 1 without it, 0 in QEMU |
+| `galaxys_gpu_present=0` | 1 | the processor scales the frames of iOS, not the GPU |
+| `galaxys_async_present=0` | 1 | iOS waits until a frame has been copied |
+| `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 21 |
+| `galaxys_keepcon=0` | 1 | hand the screen to iOS at once; by default the text stays until the first frame that is not black |
+| `galaxys_dark=0` | 1 | do not darken the panel when iOS turns the backlight off |
+| `-galaxys-kprintf-fb` | off | kernel messages on the screen |
+
+Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
+
+| Bit | Meaning |
+| --- | --- |
+| 1 | the plugin is offered to processes |
+| 2 | test: a child process ends with everything open, the kernel has to clean up |
+| 4 | go on with the tests after one has failed |
+| 8 | the GL test always cleans up |
+| 16 | backboardd gets OpenGL ES 2.0, so the GPU draws the interface |
+| 32 | the texture upload test, 15 s on the phone |
+| 64 | textures through the GPU's own copy path instead of the processor |
+| 128 | QEMU: backboardd plays system sounds |
+| 256 | do not reuse freed texture memory |
+| 512 | do not draw straight into the surface |
+| 1024 | flush always waits for the frame before |
+
+## Log
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `galaxys_diag=1` | 0 | all costly diagnostics: processor time per process, a profile of the kernel, amounts read from the card, memory, jerks of the picture, iOS's own debug messages, the trace ring. Slows the system down |
+| `galaxys_livelog=0` | 1 | do not write the log to `galaxys-xnulog.bin` every 5 s |
+| `galaxys_crumbflush=1` | 0 | write the trace ring together with the log |
+| `galaxys_logall=1` | 0 | keep every message; by default a list of chatty ones is dropped |
+| `galaxys_uart=1` | 0 | the log on the serial port too; slow |
+| `galaxys_ubt=0` | 1 | no stacks of processes that crash |
+| `galaxys_audiolog=N` | 8 | how much the sound driver writes; 0: nothing |
+| `galaxys_touchdiag=1` | 0 | messages of the touchscreen |
+| `galaxys_sgx_dbg=N` | 0 | message mask of the GPU driver |
+| `galaxys_sample=N` | off | every N seconds: what the threads of SpringBoard and backboardd wait for. Needs `galaxys_diag=1` |
+| `galaxys_sample_name=S` | | another process for it, by the start of its name |
+
+## Tests, for QEMU
+
+| Argument | Meaning |
+| --- | --- |
+| `galaxys_battery_sim=N` | a simulated battery: 1 normal, 2 almost empty, 3 the cable comes and goes |
+| `galaxys_jacktest=N` | headphones go in and out every N seconds; negative: always in |
+| `galaxys_bothtest=N` | sound on the headphones and the speaker, switching every N seconds |
+| `galaxys_keytest=N`, `galaxys_keyusage=N` | press a button every N seconds; which one (0x40 home, 0x30 power) |
+| `galaxys_swipetest=N` | after N seconds: unlock, then swipe over the home screen |
+| `galaxys_offtest=N` | after N seconds: shut down |
+| `galaxys_faulttest=N` | a process that faults for ever; bits: 1 make backupd do it, 2 without the first remedy, 4 without the second |

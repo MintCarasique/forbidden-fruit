@@ -299,21 +299,13 @@ index 0000000000000000000000000000000000000000..f1e0b320f6e4f1d724a8791b2b06f1b3
 +#endif
 +#endif	/* BOARD_CONFIG_ARMPBA8 */
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index 1c3b5da9ea56adaa305eafa5d461a79d7398e4c0..30034d047b18c27401cbaea1ea37e54bd5bf26da 100644
+index de34b2f6716dc91b453b1d4b643f3b66c808abee..1c4eb10a7ace3d6a5f51683d6d1a85a273449992 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -1779,6 +1779,7 @@ galaxys_bklog_write(const char *path)
- #endif
- 
- #if BOARD_CONFIG_ARMPBA8
-+extern void galaxys_gx_spawn(void);	/* galaxys_gx.c (0092) */
- /* galaxys (0081): VirtualAudio log level for mediaserverd, before it loads its HAL plug-ins. */
- static void
- galaxys_valog_write(const char *path)
-@@ -2143,6 +2144,7 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
- 		galaxys_bklog_write(ios7lab_spawn_path);	/* 0059 */
+@@ -2115,6 +2115,7 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+ 	}
  	if (error == 0 && ios7lab_spawn_path)
- 		galaxys_valog_write(ios7lab_spawn_path);	/* 0081 */
+ 		galaxys_preferences(ios7lab_spawn_path);
 +	galaxys_gx_spawn();	/* 0092 */
  #endif
  
@@ -337,7 +329,7 @@ index 595c477c1f38058b01038104cf34121fd50f3a3d..05b56938da869c85ce3545f322aa04e4
  	 * Close open files and release open-file table.
  	 * This may block!
 diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
-index 70ba0bfd8dd91c218fba487cd5d7a7113225f6f4..65c764941839955d422d83647504a49f4298eb2e 100644
+index 70ba0bfd8dd91c218fba487cd5d7a7113225f6f4..5136b4686107f236fd9b91e6e4bd98ffaa133f6b 100644
 --- a/bsd/vm/vm_unix.c
 +++ b/bsd/vm/vm_unix.c
 @@ -1524,6 +1524,10 @@ done:
@@ -351,11 +343,12 @@ index 70ba0bfd8dd91c218fba487cd5d7a7113225f6f4..65c764941839955d422d83647504a49f
  int
  shared_region_map_and_slide_np(
  	struct proc				*p,
-@@ -1584,6 +1588,9 @@ shared_region_map_and_slide_np(
+@@ -1584,6 +1588,10 @@ shared_region_map_and_slide_np(
  
  
  	kr = _shared_region_map(p, uap->fd, mappings_count, mappings, &sr_file_control, &mapping_to_slide);
 +#if BOARD_CONFIG_ARMPBA8
++	if (kr == KERN_SUCCESS)
 +		galaxys_gx_patch_cache(sr_file_control, mappings, mappings_count);	/* 0092: our GL plugin */
 +#endif
  	if (kr != KERN_SUCCESS) {

@@ -26,7 +26,7 @@ daily use.
 | GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
 | Battery gauge and charging (MAX17040, MAX8998) | work |
 | Power off | works |
-| Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (found by the driver) and the volume slider; telling iOS about the headphone jack, for a volume of its own, has only run in QEMU so far |
+| Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (iOS follows the jack and sets the level of each output) and the volume slider; ringtones play in the headphones only while they are plugged in |
 | Microphone, OpenGL ES in applications, multitouch, brightness, vibration, accelerometer | not yet |
 | Sleep, USB, Wi-Fi | not yet |
 | Phone calls, Bluetooth, cameras | not planned |

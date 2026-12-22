@@ -2188,3 +2188,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Known**: in slow QEMU iOS sometimes needs more than 1.5 s, and the other output's level is used for a moment.
 - **Built for the phone, on the card, not run yet**: booter 0118, `b8177d9e3736a5990bc1a8798fe7963be90ffaa3a344f009c8f2d70f49d7d069`.
 - Next: phone run: plug and unplug while sound plays, separate volumes, the volume buttons.
+
+## 2026-12-22 — Phone run 0118: iOS follows the headphone jack
+- **Ran on the phone** (booter 0118, `b8177d9e3736a5990bc1a8798fe7963be90ffaa3a344f009c8f2d70f49d7d069`, `docs/hw/logs/phone-ios6-0118.log`, 185 s, no panic, clean power off). The owner: seems to work.
+- **Jack**: headphones went in and out 8 times. In the 7 changes after iOS had its audio up, it opened the new output after 20 to 250 ms; the 1.5 s limit was only reached at 14 s, before mediaserverd used the device.
+- **Levels**: normal sounds use 39 for the headphones (306) and 62 for the speaker (314). The ringtone slider moves both, each on its own curve, the headphones lower (38 and 54).
+- **Ringtones** (category 'crnp'): iOS opens the speaker and the headphones at the same time. The driver plays to one, so with headphones in the speaker is silent. Not changed yet.
+- **Volume buttons**: 13 presses reached iOS, no control changed. That does not decide it: no sound that uses the ringer level was playing then, and iOS may keep that level until the next one.
+- **Charging**: at 101 and 109 s writing the charger's settings failed (`WRITE FAILED`, registers at their defaults), not seen in runs 0115 to 0116. The cable came off at 107 s and the write worked at 113 s. Probably a loose
+  contact at the cable next to the jack; the cause is not shown.
+- Next: whether the volume buttons show anything on the screen; ringtones to both outputs.

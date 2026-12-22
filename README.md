@@ -25,7 +25,7 @@ the GPU, and shuts down properly. It is an experiment, not something for daily u
 | GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
 | Battery gauge and charging (MAX17040, MAX8998) | work |
 | Power off | works |
-| Sound (WM8994 codec, I2S, DMA) | driver written; the iOS side ran in QEMU, not yet tried on the phone |
+| Sound (WM8994 codec, I2S, DMA) | works on the phone through the speaker; headphones not tried yet |
 | OpenGL ES in applications, multitouch, brightness, vibration, accelerometer | not yet |
 | Sleep, USB, Wi-Fi | not yet |
 | Phone calls, Bluetooth, cameras | not planned |

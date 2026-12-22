@@ -2154,3 +2154,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   measured 44099 Hz and played; 12 system sounds in a row, no panic. A second run without faults and with 61 swipes had no panic either.
 - **Built for the phone, on the card, not run yet**: booter `9ffd46123634defbd4c984f3943f72e7817ff25920c4cadb2c0fecb338d35d0e`. Copied at the owner's word before the QEMU runs had ended; they passed afterwards.
 - Next: phone run. In the log `bus` and `stream` should both say about 44100 Hz.
+
+## 2026-12-22 — Phone run 0115: iOS has sound
+- **Ran on the phone** (booter `9ffd46123634defbd4c984f3943f72e7817ff25920c4cadb2c0fecb338d35d0e`, `docs/hw/logs/phone-ios6-0115.log`, 112 s, no panic). The owner heard a clean start sound and then sound in iOS.
+- **Measured**: master clock 24000 kHz from the crystal, the codec plays 44098 frames a second, the DMA moves 44113 (the difference is within the measurement). The first way (PDMA0, flush after every word) was enough; no fallback was used.
+- **iOS** played three times (14.2, 5.6 and 5.6 s, loudest sample 13090 of 32767); the DMA had no fault and never stood still, at most 64 ms between two looks.
+- **Not tried**: headphones; the log shows no volume change either, it stayed at -12 dB.
+- Next: volume buttons and headphones on the phone.

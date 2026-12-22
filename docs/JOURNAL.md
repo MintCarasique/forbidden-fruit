@@ -1716,3 +1716,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   lab does not use this file, so only the phone can show the effect.
 - Next candidates, in this order: compile the kernel with optimisation (it is `-O0` now, also for RELEASE), CPU at 1 GHz (U-Boot
   leaves it at 800 MHz), write-back instead of write-through caches (needs cache maintenance for the GPU's surfaces).
+
+## 2026-12-22 — **Ran on the phone: 40-45 frames per second** without the UART log (0089)
+- Booter `22417c2c…` (0084-0089, SHA on the card checked), log `docs/hw/logs/phone-ios6-0089-uartoff.log` (381 s, no panic, 1900 frames
+  through the GPU, all sampled frames right, 6.5 ms per frame on average).
+- In active phases 100 frames take 2.2-2.7 s: 37-45 frames per second; in 0088 the one full stretch gave 6 (the use was not
+  the same, so this is an indication, not a benchmark). `GalaxyS_putc` is gone from the tick samples; after 170 s almost no
+  ticks are lost.
+- First iOS frame at 139 s instead of 150 s. Before it, 30-70 % of the ticks are still lost. Until iOS takes the panel each log line
+  costs about 40-60 ms: the kernel's screen console draws and scrolls with interrupts off. About 820 lines come in that phase,
+  so this looks like the largest part of the boot time that can still be saved. Not measured separately.
+- Battery: on the cable from the start until about 373 s, "charging" all the time, 54.4 % -> 53.8 % (raw 366a -> 35c8). It loses charge.
+- mediaserverd kills itself, now twice (239 s, 373 s; the second time within a second of the cable being pulled).

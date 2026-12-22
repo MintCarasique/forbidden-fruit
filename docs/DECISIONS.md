@@ -634,3 +634,14 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Alternative.** The GPU could wait by itself if the panel copy named the render's sync object as its source. No CPU wait at all, but harder to look into; possible later.
 - **Way back.** `galaxys_gl` bit 1024.
 - **Cost / risk.** Up to 1 ms until the present thread notices the end of a render. A texture changed while the last frame still reads it would show as flicker; the places we know of wait.
+
+## D-047 · 2026-12-22 · Sound: the DMA plays iOS's ring buffer for ever, only the amplifier is switched
+- **Context.** The device of D-035 threw the sound away and made up the time. The Galaxy S has a WM8994 codec on I2S0, fed by a PL330 DMA controller.
+- **Decision.** The codec makes the bit clock (its FLL runs from the 24 MHz crystal), I2S0 follows it, and PDMA0 reads the output stream's 64 KB ring buffer in an endless loop without interrupts. The time
+  stamps for CoreAudio come from the address the DMA has reached, looked at every 40 ms. What has been played is wiped behind it, so a late iOS gives silence and not an echo. The outputs go on with the IO
+  and off 3 s after it; codec, I2S and DMA never stop.
+- **Why.** The clock iOS sees is the codec's own, so nothing drifts and nothing has to be resampled. No interrupt path to get wrong, and starting to play costs no codec set-up.
+- **Speaker or headphones** are chosen in the driver from the jack switch. iOS is not told yet, so it uses one volume for both. The speaker is mono.
+- **Fallback.** If anything does not start (power, clock, codec, DMA rate off by more than a tenth) the silent device of D-035 stays, and the log says why.
+- **Boot arguments.** `galaxys_sound=0`: the silent device; `galaxys_chime=0`: no start sound. The start sound tells a fault in the hardware part from one between iOS and the driver.
+- **Lab.** QEMU has no codec: the registers are an array there and the DMA place comes from the clock. The register sequences, the DMA program and the I2C are checked by `tools/tests/sound-test.sh`.

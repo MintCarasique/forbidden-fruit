@@ -8,7 +8,7 @@ import sys, re, glob, subprocess
 for p in sorted(glob.glob(sys.argv[1] + '/*.patch')):
     text = open(p, encoding='utf-8', newline='').read().replace('\r\n', '\n')
     for part in re.split(r'(?m)^(?=--- (?:a/|/dev/null))', text)[1:]:
-        if re.search(r'^\+\+\+ b/\S*/galaxys_charge\w*\.h$', part, re.M):
+        if re.search(r'^\+\+\+ b/\S*/galaxys_(?:charge\w*|i2c)\.h$', part, re.M):
             subprocess.run(['patch', '-d', sys.argv[2], '-p6', '--batch', '--quiet'], input=part, universal_newlines=True, check=True)
 PY
 g++ -std=gnu++98 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-function -O1 -fsanitize=address,undefined \

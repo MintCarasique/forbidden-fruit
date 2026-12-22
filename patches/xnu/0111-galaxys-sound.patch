@@ -1,0 +1,989 @@
+From: galaxys
+Subject: [PATCH] galaxys: sound: WM8994 codec, I2S0 and an endless DMA from the ring buffer iOS writes to
+
+Until now the audio device of 0080 threw the sound away. The output stream's ring buffer is now played by PDMA0 for ever,
+without interrupts; the time stamps for CoreAudio come from the place the DMA has reached. The codec makes the bit clock
+from the 24 MHz crystal. Speaker (mono) or, if plugged in, headphones; volume from the controls VirtualAudio sets. A short
+start sound tells whether the hardware works before iOS is up. If anything does not start, the silent device stays.
+The bit-banged I2C moves from galaxys_charge.h to galaxys_i2c.h; changing a pin is now safe against another bus on the
+same bank.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
+@@ -29,86 +29,7 @@
+ #define GCHG_CHGR1_AC       ((2U << 5) | (3U << 3) | 5U)    /* 600 mA */
+ #define GCHG_CHGR1_USB      ((6U << 5) | (3U << 3) | 2U)    /* 475 mA */
+ 
+-struct GalaxySBitBang {
+-    volatile uint32_t *gpio;
+-    uint32_t bank;
+-    unsigned sda, scl;
+-};
+-
+-static void gbb_set(const GalaxySBitBang *b, unsigned pin, bool high)
+-{
+-    volatile uint32_t *con = b->gpio + b->bank / 4, *dat = b->gpio + (b->bank + 4) / 4;
+-    if (high) {
+-        *con = *con & ~(0xFU << (4 * pin));                         /* input: released, pulled up */
+-    } else {
+-        *dat = *dat & ~(1U << pin);
+-        *con = (*con & ~(0xFU << (4 * pin))) | (1U << (4 * pin));   /* output 0 */
+-    }
+-    gbb_delay(b);
+-}
+-
+-static bool gbb_get(const GalaxySBitBang *b, unsigned pin)
+-{
+-    return (b->gpio[(b->bank + 4) / 4] >> pin) & 1;
+-}
+-
+-static bool gbb_scl_high(const GalaxySBitBang *b)
+-{
+-    gbb_set(b, b->scl, true);
+-    for (unsigned i = 0; i < 200 && !gbb_get(b, b->scl); ++i) gbb_delay(b);   /* clock stretching */
+-    return gbb_get(b, b->scl);
+-}
+-
+-static void gbb_start(const GalaxySBitBang *b)
+-{
+-    gbb_set(b, b->sda, true); gbb_scl_high(b);
+-    gbb_set(b, b->sda, false); gbb_set(b, b->scl, false);
+-}
+-
+-/*
+- * STOP. If a chip still holds SDA low afterwards (it lost step and is sending), clock it with SDA released until it
+- * lets go, then STOP again. The first STOP comes before any extra clock, so a half-sent write is dropped, not completed.
+- */
+-static void gbb_stop(const GalaxySBitBang *b)
+-{
+-    for (unsigned i = 0; i < 10; ++i) {
+-        gbb_set(b, b->scl, false); gbb_set(b, b->sda, false);
+-        gbb_scl_high(b); gbb_set(b, b->sda, true);
+-        if (gbb_get(b, b->sda)) return;
+-        gbb_set(b, b->scl, false);
+-        gbb_scl_high(b);
+-    }
+-}
+-
+-static bool gbb_write(const GalaxySBitBang *b, uint8_t v)
+-{
+-    for (int i = 7; i >= 0; --i) {
+-        gbb_set(b, b->sda, (v >> i) & 1);
+-        gbb_scl_high(b);
+-        gbb_set(b, b->scl, false);
+-    }
+-    gbb_set(b, b->sda, true);
+-    gbb_scl_high(b);
+-    bool ack = !gbb_get(b, b->sda);
+-    gbb_set(b, b->scl, false);
+-    return ack;
+-}
+-
+-static uint8_t gbb_read(const GalaxySBitBang *b, bool ack)
+-{
+-    uint8_t v = 0;
+-    gbb_set(b, b->sda, true);
+-    for (int i = 0; i < 8; ++i) {
+-        gbb_scl_high(b);
+-        v = (uint8_t) ((v << 1) | gbb_get(b, b->sda));
+-        gbb_set(b, b->scl, false);
+-    }
+-    gbb_set(b, b->sda, !ack);
+-    gbb_scl_high(b);
+-    gbb_set(b, b->scl, false);
+-    gbb_set(b, b->sda, true);
+-    return v;
+-}
++#include "galaxys_i2c.h"
+ 
+ /*
+  * As gbb_write, for register writes: the line is read back before, during and after each clock. On a mismatch the
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h
+@@ -0,0 +1,116 @@
++/*
++ * Galaxy S: I2C on two GPIO pins with outer pull-ups (from galaxys_charge.h, 0090; own file since 0111).
++ * The includer defines gbb_delay(bus), GBB_IRQ_OFF() and GBB_IRQ_ON().
++ */
++#ifndef GALAXYS_I2C_H
++#define GALAXYS_I2C_H
++
++struct GalaxySBitBang {
++    volatile uint32_t *gpio;
++    uint32_t bank;
++    unsigned sda, scl;
++};
++
++static void gbb_set(const GalaxySBitBang *b, unsigned pin, bool high)
++{
++    volatile uint32_t *con = b->gpio + b->bank / 4, *dat = b->gpio + (b->bank + 4) / 4;
++    GBB_IRQ_OFF();                                                  /* 0111: two buses share the bank MP05 */
++    if (high) {
++        *con = *con & ~(0xFU << (4 * pin));                         /* input: released, pulled up */
++    } else {
++        *dat = *dat & ~(1U << pin);
++        *con = (*con & ~(0xFU << (4 * pin))) | (1U << (4 * pin));   /* output 0 */
++    }
++    GBB_IRQ_ON();
++    gbb_delay(b);
++}
++
++static bool gbb_get(const GalaxySBitBang *b, unsigned pin)
++{
++    return (b->gpio[(b->bank + 4) / 4] >> pin) & 1;
++}
++
++static bool gbb_scl_high(const GalaxySBitBang *b)
++{
++    gbb_set(b, b->scl, true);
++    for (unsigned i = 0; i < 200 && !gbb_get(b, b->scl); ++i) gbb_delay(b);   /* clock stretching */
++    return gbb_get(b, b->scl);
++}
++
++static void gbb_start(const GalaxySBitBang *b)
++{
++    gbb_set(b, b->sda, true); gbb_scl_high(b);
++    gbb_set(b, b->sda, false); gbb_set(b, b->scl, false);
++}
++
++/*
++ * STOP. If a chip still holds SDA low afterwards (it lost step and is sending), clock it with SDA released until it
++ * lets go, then STOP again. The first STOP comes before any extra clock, so a half-sent write is dropped, not completed.
++ */
++static void gbb_stop(const GalaxySBitBang *b)
++{
++    for (unsigned i = 0; i < 10; ++i) {
++        gbb_set(b, b->scl, false); gbb_set(b, b->sda, false);
++        gbb_scl_high(b); gbb_set(b, b->sda, true);
++        if (gbb_get(b, b->sda)) return;
++        gbb_set(b, b->scl, false);
++        gbb_scl_high(b);
++    }
++}
++
++static bool gbb_write(const GalaxySBitBang *b, uint8_t v)
++{
++    for (int i = 7; i >= 0; --i) {
++        gbb_set(b, b->sda, (v >> i) & 1);
++        gbb_scl_high(b);
++        gbb_set(b, b->scl, false);
++    }
++    gbb_set(b, b->sda, true);
++    gbb_scl_high(b);
++    bool ack = !gbb_get(b, b->sda);
++    gbb_set(b, b->scl, false);
++    return ack;
++}
++
++static uint8_t gbb_read(const GalaxySBitBang *b, bool ack)
++{
++    uint8_t v = 0;
++    gbb_set(b, b->sda, true);
++    for (int i = 0; i < 8; ++i) {
++        gbb_scl_high(b);
++        v = (uint8_t) ((v << 1) | gbb_get(b, b->sda));
++        gbb_set(b, b->scl, false);
++    }
++    gbb_set(b, b->sda, !ack);
++    gbb_scl_high(b);
++    gbb_set(b, b->scl, false);
++    gbb_set(b, b->sda, true);
++    return v;
++}
++
++/* 0111: chips with 16-bit registers and values, high byte first (WM8994) */
++static inline bool gbb_write16(const GalaxySBitBang *b, uint8_t addr, uint16_t reg, uint16_t val)
++{
++    gbb_start(b);
++    bool ok = gbb_write(b, (uint8_t) (addr << 1)) && gbb_write(b, (uint8_t) (reg >> 8)) && gbb_write(b, (uint8_t) reg)
++        && gbb_write(b, (uint8_t) (val >> 8)) && gbb_write(b, (uint8_t) val);
++    gbb_stop(b);
++    return ok;
++}
++
++static inline bool gbb_read16(const GalaxySBitBang *b, uint8_t addr, uint16_t reg, uint16_t *val)
++{
++    bool ok = false;
++    gbb_start(b);
++    if (gbb_write(b, (uint8_t) (addr << 1)) && gbb_write(b, (uint8_t) (reg >> 8)) && gbb_write(b, (uint8_t) reg)) {
++        gbb_start(b);
++        if (gbb_write(b, (uint8_t) ((addr << 1) | 1))) {
++            uint8_t high = gbb_read(b, true);
++            *val = (uint16_t) (high << 8 | gbb_read(b, false));
++            ok = true;
++        }
++    }
++    gbb_stop(b);
++    return ok;
++}
++#endif
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_sound.h
+@@ -0,0 +1,248 @@
++/*
++ * Galaxy S sound (0111, D-047): WM8994 codec, the DMA program and the volume rules.
++ *
++ * Kept apart from GalaxySAudio.cpp so that the same code runs in the kernel, in the QEMU lab and in the host test
++ * (tools/tests/sound-test.cpp). The includer defines gsnd_ms(ms), gsnd_write(reg, value) and gsnd_read(reg, &value).
++ *
++ * Signal path: ring buffer in memory -> PL330 (PDMA0, request 10) -> I2S0 -> WM8994 AIF1 -> DAC1 -> speaker (left output,
++ * mono) or headphones. The codec makes the bit clock: its FLL turns the 24 MHz of XCLKOUT into 256 x 44100 Hz.
++ *
++ * Register meanings and the board's settings: Linux sound/soc/codecs/wm8994.c, sound/soc/samsung/aries_wm8994.c and
++ * drivers/dma/pl330.c; order of the headphone start: Samsung's kernel for this phone (CyanogenMod
++ * android_kernel_samsung_aries). No code taken over.
++ */
++#ifndef GALAXYS_SOUND_H
++#define GALAXYS_SOUND_H
++
++#define GSND_RATE           44100
++#define GSND_CODEC          0x1A                /* I2C address */
++#define GSND_ID             0x8994
++
++/* ---- codec ---- */
++
++struct GSndReg { uint16_t reg, val; };
++
++static bool gsnd_write_all(const GSndReg *r, unsigned n)
++{
++    bool ok = true;
++    for (unsigned i = 0; i < n; i++) ok = gsnd_write(r[i].reg, r[i].val) && ok;
++    return ok;
++}
++#define GSND_ALL(t) gsnd_write_all(t, sizeof(t) / sizeof((t)[0]))
++
++/* Reset, bias, clocks, I2S master, both signal paths up to the outputs; muted and with all outputs off. */
++static bool gsnd_codec_start(void)
++{
++    static const GSndReg bias[] = {
++        { 0x000, 0 },                                               /* software reset */
++        { 0x102, 3 }, { 0x056, 3 }, { 0x817, 0 }, { 0x102, 0 },     /* fix for early chips */
++        { 0x700, 0xA101 }, { 0x701, 0x8100 }, { 0x702, 0x0100 }, { 0x703, 0x0100 }, { 0x704, 0x8100 }, { 0x705, 0xA101 },
++        { 0x706, 0x0100 }, { 0x707, 0x8100 }, { 0x708, 0x0100 }, { 0x709, 0x0100 }, { 0x70A, 0x0100 }, /* board: pins */
++        { 0x039, 0x004E },                                          /* start-up bias, slow VMID ramp */
++        { 0x001, 0x0003 },                                          /* bias on, VMID 2 x 40k */
++    };
++    static const GSndReg clocks[] = {
++        { 0x039, 0x000C },
++        { 0x221, 0x0700 }, { 0x222, 0x86C2 }, { 0x223, 0x00E5 }, { 0x224, 0x0C88 }, /* 24 MHz / 2 * 7.5264 / 8 = 11.2896 MHz */
++        { 0x220, 0x0005 },                                          /* FLL1 on, fractional */
++    };
++    static const GSndReg rest[] = {
++        { 0x200, 0x0011 },                                          /* AIF1 clock from FLL1 */
++        { 0x208, 0x000A },                                          /* DSP clocks; the system clock is AIF1's */
++        { 0x210, 0x0073 },                                          /* 44.1 kHz, 256 fs */
++        { 0x300, 0x4010 }, { 0x301, 0x4000 },                       /* I2S, 16 bit */
++        { 0x303, 0x0070 }, { 0x304, 0x0020 }, { 0x305, 0x0020 },    /* bit clock / 8 = 32 fs */
++        { 0x420, 0x0200 },                                          /* muted */
++        { 0x302, 0x7000 },                                          /* master, clocks always running */
++        { 0x601, 0x0001 }, { 0x602, 0x0001 }, { 0x610, 0x01C0 }, { 0x611, 0x01C0 },     /* AIF1 -> DAC1, 0 dB */
++        { 0x005, 0x0303 },                                          /* AIF1 inputs and DAC1 on */
++    };
++    bool ok = GSND_ALL(bias);
++    gsnd_ms(300);
++    ok = GSND_ALL(clocks) && ok;
++    gsnd_ms(10);
++    return GSND_ALL(rest) && ok;
++}
++
++enum GSndPath { GSND_OFF, GSND_SPEAKER, GSND_HEADPHONES };
++
++/* Speaker: 0 dB on the output stage, +6 dB in the class D stage. Samsung's own setting is 6 dB louder. */
++static bool gsnd_speaker_on(void)
++{
++    static const GSndReg on[] = {
++        { 0x022, 0 }, { 0x023, 0 },                                 /* mixers without attenuation, class D */
++        { 0x024, 0x0010 }, { 0x036, 0x0002 },                       /* DAC1 left -> mixer left -> output left */
++        { 0x025, 0x0140 | (4 << 3) },
++        { 0x026, 0x0100 | 0x0040 | 0x39 }, { 0x027, 0x0100 },       /* left 0 dB, right muted: not connected */
++        { 0x003, 0x0100 },
++        { 0x001, 0x1003 },
++    };
++    bool ok = GSND_ALL(on);
++    gsnd_ms(5);
++    return gsnd_write(0x420, 0x0080) && ok;                         /* unmute, both channels mixed to mono */
++}
++
++static bool gsnd_servo(uint16_t what)
++{
++    uint16_t v = 0;
++    if (!gsnd_write(0x054, what | 3)) return false;
++    for (unsigned i = 0; i < 100; i++) {
++        gsnd_ms(2);
++        if (gsnd_read(0x054, &v) && !(v & what)) return true;
++    }
++    return false;
++}
++
++static uint16_t gsnd_servo_offset;                                  /* measured once */
++
++/* Headphones: charge pump, DC servo (no click, no DC on the ears), then the shorts are removed. -12 dB. */
++static bool gsnd_headphones_on(void)
++{
++    static const GSndReg first[] = {
++        { 0x051, 0x0005 },                                          /* class W follows the signal */
++        { 0x01C, 0x0100 | 0x00C0 | 0x2D }, { 0x01D, 0x0100 | 0x00C0 | 0x2D },
++        { 0x020, 0x0100 | 0x0040 | 0x39 }, { 0x021, 0x0100 | 0x0040 | 0x39 },
++        { 0x055, 0x03E0 },
++        { 0x001, 0x0303 },
++        { 0x060, 0x0022 },
++        { 0x04C, 0x9F25 },
++    };
++    static const GSndReg second[] = { { 0x02D, 0x0001 }, { 0x02E, 0x0001 }, { 0x003, 0x0030 } };
++    bool ok = GSND_ALL(first);
++    gsnd_ms(5);
++    ok = GSND_ALL(second) && ok;
++    if (!gsnd_servo_offset) {
++        uint16_t v = 0;
++        ok = gsnd_servo(0x0300) && gsnd_read(0x057, &v) && ok;
++        gsnd_servo_offset = (uint16_t) ((((v >> 8) - 5) << 8) | ((v - 5) & 0xFF));
++    }
++    ok = gsnd_write(0x057, gsnd_servo_offset) && gsnd_servo(0x000C) && ok;
++    if (!ok) return false;                                          /* the shorts stay: silence, not a bang */
++    return gsnd_write(0x060, 0x00EE) && gsnd_write(0x420, 0);
++}
++
++static bool gsnd_outputs_off(void)
++{
++    static const GSndReg off[] = {
++        { 0x060, 0 }, { 0x001, 0x0003 }, { 0x054, 0 }, { 0x04C, 0x1F25 }, { 0x003, 0 }, { 0x02D, 0 }, { 0x02E, 0 }, { 0x036, 0 },
++    };
++    bool ok = gsnd_write(0x420, 0x0200);
++    gsnd_ms(5);
++    return GSND_ALL(off) && ok;
++}
++
++static bool gsnd_path(GSndPath p)
++{
++    bool ok = gsnd_outputs_off();
++    if (p == GSND_SPEAKER) ok = gsnd_speaker_on() && ok;
++    if (p == GSND_HEADPHONES && !gsnd_headphones_on()) { gsnd_outputs_off(); ok = false; }
++    return ok;
++}
++
++/* Volume in whole dB, never above 0: register steps of 3/8 dB, 0xC0 = 0 dB, 0 = silence. */
++static uint16_t gsnd_volume_code(int db, bool mute)
++{
++    if (mute || db <= -62) return 0;
++    if (db > 0) db = 0;
++    return (uint16_t) (0xC0 + db * 8 / 3);
++}
++
++static bool gsnd_volume(int db, bool mute)
++{
++    uint16_t v = 0x0100 | gsnd_volume_code(db, mute);
++    return gsnd_write(0x402, v) && gsnd_write(0x403, v);
++}
++
++/* ---- DMA ---- */
++
++/*
++ * A PL330 program that plays a ring for ever: one 32-bit word (left and right sample) per request of the I2S.
++ * No interrupts; the place is read from the channel's source address register. Returns its length.
++ */
++static inline unsigned gsnd_dma_program(uint8_t *p, uint32_t ring, uint32_t words, uint32_t fifo, unsigned peri, bool nonsecure)
++{
++    unsigned n = 0;
++    uint32_t ccr = 1U | (2U << 1) | (2U << 15) | (nonsecure ? (1U << 9) | (1U << 23) : 0);  /* 4 bytes, source counts up */
++#define GSND_MOV(reg, v) (p[n++] = 0xBC, p[n++] = (reg), p[n++] = (uint8_t) (v), p[n++] = (uint8_t) ((v) >> 8), \
++                          p[n++] = (uint8_t) ((v) >> 16), p[n++] = (uint8_t) ((v) >> 24))
++    GSND_MOV(1, ccr);
++    GSND_MOV(2, fifo);
++    p[n++] = 0x35; p[n++] = (uint8_t) (peri << 3);                  /* FLUSHP: forget old requests */
++    unsigned top = n;
++    GSND_MOV(0, ring);
++    p[n++] = 0x22; p[n++] = (uint8_t) (words / 256 - 1);            /* LP 1 */
++    unsigned outer = n;
++    p[n++] = 0x20; p[n++] = 255;                                    /* LP 0 */
++    unsigned inner = n;
++    p[n++] = 0x30; p[n++] = (uint8_t) (peri << 3);                  /* WFP, single */
++    p[n++] = 0x04;                                                  /* LD */
++    p[n++] = 0x29; p[n++] = (uint8_t) (peri << 3);                  /* STP, single */
++    p[n] = 0x38; p[n + 1] = (uint8_t) (n - inner); n += 2;          /* LPEND 0 */
++    p[n] = 0x3C; p[n + 1] = (uint8_t) (n - outer); n += 2;          /* LPEND 1 */
++    p[n] = 0x28; p[n + 1] = (uint8_t) (n - top); n += 2;            /* LPFE: for ever */
++#undef GSND_MOV
++    return n;
++}
++
++/* ---- time ---- */
++
++/*
++ * Where the ring began its present round, in host time (ns). One reading is off by the time it takes to read; the clocks
++ * themselves agree (both come from the same crystal), so a new reading only pulls the prediction by an eighth.
++ */
++struct GSndClock {
++    uint32_t last;                          /* place at the last look, frames */
++    uint64_t rounds;                        /* since the start of the IO */
++    uint64_t wrap;                          /* host time at which this round began */
++};
++
++static uint64_t gsnd_ns(uint64_t frames) { return frames * 1000000000ULL / GSND_RATE; }
++
++static void gsnd_clock_start(GSndClock *c, uint32_t pos, uint64_t now)
++{
++    c->last = pos; c->rounds = 0; c->wrap = now - gsnd_ns(pos);
++}
++
++/* true: a new round has begun */
++static bool gsnd_clock_look(GSndClock *c, uint32_t pos, uint64_t now, uint32_t frames)
++{
++    bool wrapped = pos < c->last;
++    uint64_t seen = now - gsnd_ns(pos);
++    c->last = pos;
++    if (!wrapped) return false;
++    c->rounds++;
++    int64_t off = (int64_t) (seen - (c->wrap + gsnd_ns(frames)));
++    c->wrap = off > 2000000 || off < -2000000 ? seen : c->wrap + gsnd_ns(frames) + off / 8;
++    return true;
++}
++
++/* ---- the start sound ---- */
++
++/* Two bell notes, C5 and G5, 0.7 s, peak about a quarter of full scale. Integer resonators, no table. */
++#define GSND_CHIME_FRAMES   30000
++struct GSndBell { int64_t c, a, b, env; };
++static int gsnd_bell(GSndBell *s, unsigned n)
++{
++    if (n == 0) { s->env = 1 << 28; }
++    int64_t v = (s->c * s->b >> 30) - s->a;
++    s->a = s->b; s->b = v;
++    s->env -= s->env >> 13;
++    int64_t out = (v * s->env >> 28) * (n < 128 ? n : 128) >> 7;    /* 2^30 = full */
++    return (int) (out >> 18);                                       /* 4096 */
++}
++struct GSndChime { GSndBell one, two; unsigned n; };
++static void gsnd_chime_start(GSndChime *c)
++{
++    c->one.c = 2141518770; c->one.a = -79974022; c->one.b = 0; c->one.env = 0;      /* 2 cos w, -sin w, 0 */
++    c->two.c = 2134100667; c->two.a = -119687471; c->two.b = 0; c->two.env = 0;
++    c->n = 0;
++}
++static int16_t gsnd_chime_next(GSndChime *c)
++{
++    unsigned n = c->n++;
++    if (n >= GSND_CHIME_FRAMES) return 0;
++    int v = gsnd_bell(&c->one, n) + (n >= 7000 ? gsnd_bell(&c->two, n - 7000) : 0);
++    if (n > GSND_CHIME_FRAMES - 1024) v = v * (int) (GSND_CHIME_FRAMES - n) / 1024;
++    return (int16_t) v;
++}
++#endif
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp
+@@ -1,5 +1,5 @@
+ /*
+- * galaxys (0080, D-035): a silent IOAudio2Device ("Codec") so that mediaserverd finds a physical audio
++ * galaxys (0080, D-035; sound since 0111, D-047): an IOAudio2Device ("Codec") so that mediaserverd finds a physical audio
+  * device. Without one the VirtualAudio HAL plug-in throws ('nort') on init, CoreMedia and AudioToolbox
+  * deadlock, mediaserverd kills itself every 20-40 s, and SpringBoard kills itself waiting for system
+  * sounds (phone logs 0075-0079).
+@@ -20,8 +20,12 @@
+  *  - methods: 0 start IO, 1 stop IO, 2 (2 in, 1 out) get control value, 3 (32-byte struct) config change
+  *    done, 4 (8-byte Float64) set sample rate, 5 (1 scalar + 40-byte ASBD) set stream format,
+  *    6 (2 in) set control value, 7 (3 in) set control value, 8 (struct in/out) custom property.
+- * Nothing is played or recorded: output is discarded, input is silence. Time advances from
+- * mach_absolute_time at 44100 Hz while IO runs.
++ * Output (0111): the ring buffer of the output stream is played by the DMA controller for ever, straight from the memory
++ * iOS writes to; time comes from the place the DMA has reached. What has been played is wiped behind it, so a late iOS
++ * gives silence and not an echo. The outputs of the codec go on with the IO and off 3 s after it. Headphones are found by
++ * their switch and used instead of the speaker; iOS is not told yet. If the hardware does not start, and with
++ * galaxys_sound=0, it is the silent device of 0080: time advances from mach_absolute_time at 44100 Hz while IO runs.
++ * Input is silence. galaxys_chime=0: no start sound.
+  *
+  * Included at the end of IOS7LabDisplay.cpp after GalaxySStubs.cpp (phone and QEMU lab).
+  * Boot-arg galaxys_audio=0 disables it; galaxys_audiolog=N logs the first N calls of each method (8).
+@@ -40,6 +44,190 @@
+ #define GSA_FCC(a,b,c,d) ((uint32_t)(((a) << 24) | ((b) << 16) | ((c) << 8) | (d)))
+ 
+ static int galaxys_audio_logs = 8;
++static int galaxys_sound = 1, galaxys_chime = 1;
++
++/* ---- the sound hardware (0111, D-047) ---- */
++
++#if !defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#define GSND_SIM 1                              /* QEMU lab: registers are an array, the DMA runs with the clock */
++#endif
++extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
++extern "C" vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
++extern "C" void flush_dcache(vm_offset_t addr, unsigned length, int phys);
++#define GBB_IRQ_OFF()   boolean_t gbb_istate = ml_set_interrupts_enabled(FALSE)
++#define GBB_IRQ_ON()    ((void) ml_set_interrupts_enabled(gbb_istate))
++#define gsnd_ms(ms)     IOSleep(ms)
++static bool gsnd_write(uint16_t reg, uint16_t val);
++static bool gsnd_read(uint16_t reg, uint16_t *val);
++#include "galaxys_sound.h"
++
++#define GSND_PERI       10                      /* I2S0 transmit on PDMA0 */
++#define GSND_CHAN       0
++#define GSND_I2S_PA     0xEEE30000U
++#define GSND_SAFETY     512                     /* frames iOS stays ahead of the DMA, 12 ms */
++
++static uint32_t gsnd_ring_pa, gsnd_ring_bytes;
++static unsigned gsnd_errors;                    /* I2C */
++
++#if GSND_SIM
++static uint16_t gsnd_sim_reg[0x1000];
++static uint64_t gsnd_sim_start;
++static bool gsnd_write(uint16_t reg, uint16_t val)
++{
++    gsnd_sim_reg[reg & 0xFFF] = reg == 0x54 ? val & 3 : val;
++    gsnd_sim_reg[0] = GSND_ID;
++    return true;
++}
++static bool gsnd_read(uint16_t reg, uint16_t *val) { *val = reg == 0x732 ? 0x20 : reg == 0 ? GSND_ID : gsnd_sim_reg[reg & 0xFFF]; return true; }
++static bool gsnd_board(void) { return true; }
++static bool gsnd_stream(uint32_t, uint32_t) { gsnd_sim_start = mach_absolute_time(); return true; }
++static uint32_t gsnd_place(uint64_t *now)
++{
++    *now = mach_absolute_time();
++    return (uint32_t) (((*now - gsnd_sim_start) * (GSND_RATE / 100) / 10000000ULL + 64) % GSA_FRAMES);
++}
++static void gsnd_state(const char *when) { IOLog("galaxys sound: %s: simulated\n", when); }
++static bool gsnd_jack(void) { return false; }
++#else
++#define gbb_delay(b)    IODelay(2)
++#include "galaxys_i2c.h"
++static volatile uint32_t *gsnd_clk, *gsnd_pwr, *gsnd_misc, *gsnd_gpio, *gsnd_ass, *gsnd_i2s, *gsnd_dma;
++static GalaxySBitBang gsnd_bus;
++#define GSND_R(base, off) (base)[(off) / 4]
++
++static bool gsnd_write(uint16_t reg, uint16_t val)
++{
++    if (gbb_write16(&gsnd_bus, GSND_CODEC, reg, val) || gbb_write16(&gsnd_bus, GSND_CODEC, reg, val)) return true;
++    if (gsnd_errors++ < 10) IOLog("galaxys sound: codec register %x not written\n", reg);
++    return false;
++}
++static bool gsnd_read(uint16_t reg, uint16_t *val)
++{
++    if (gbb_read16(&gsnd_bus, GSND_CODEC, reg, val) || gbb_read16(&gsnd_bus, GSND_CODEC, reg, val)) return true;
++    if (gsnd_errors++ < 10) IOLog("galaxys sound: codec register %x not read\n", reg);
++    return false;
++}
++
++static void gsnd_bits(volatile uint32_t *r, uint32_t clear, uint32_t set)
++{
++    GBB_IRQ_OFF();
++    *r = (*r & ~clear) | set;
++    GBB_IRQ_ON();
++}
++
++/* Power, clocks, pins, the codec's LDOs. Everything the boot loader left is logged first. */
++static bool gsnd_board(void)
++{
++    gsnd_clk = (volatile uint32_t *) ml_io_map(0xE0100000U, PAGE_SIZE);
++    gsnd_pwr = (volatile uint32_t *) ml_io_map(0xE010C000U, PAGE_SIZE);
++    gsnd_misc = (volatile uint32_t *) ml_io_map(0xE010E000U, PAGE_SIZE);
++    gsnd_gpio = (volatile uint32_t *) ml_io_map(0xE0200000U, PAGE_SIZE);
++    gsnd_ass = (volatile uint32_t *) ml_io_map(0xEEE10000U, PAGE_SIZE);
++    gsnd_i2s = (volatile uint32_t *) ml_io_map(GSND_I2S_PA, PAGE_SIZE);
++    gsnd_dma = (volatile uint32_t *) ml_io_map(0xE0900000U, PAGE_SIZE);
++    if (!gsnd_clk || !gsnd_pwr || !gsnd_misc || !gsnd_gpio || !gsnd_ass || !gsnd_i2s || !gsnd_dma) return false;
++    IOLog("galaxys sound: found: EPLL %08x %08x SRC0 %08x GATE_IP0 %08x IP3 %08x power %08x/%08x MISC %08x\n",
++          GSND_R(gsnd_clk, 0x110), GSND_R(gsnd_clk, 0x114), GSND_R(gsnd_clk, 0x200), GSND_R(gsnd_clk, 0x460),
++          GSND_R(gsnd_clk, 0x46C), GSND_R(gsnd_pwr, 0x010), GSND_R(gsnd_pwr, 0x204), GSND_R(gsnd_misc, 0));
++    IOLog("galaxys sound: found: GPI %08x/%04x GPF3 %08x/%02x GPJ2 %08x/%02x MP05 %08x GPH0 %08x/%02x\n",
++          GSND_R(gsnd_gpio, 0x220), GSND_R(gsnd_gpio, 0x228), GSND_R(gsnd_gpio, 0x180), GSND_R(gsnd_gpio, 0x184),
++          GSND_R(gsnd_gpio, 0x280), GSND_R(gsnd_gpio, 0x284), GSND_R(gsnd_gpio, 0x360), GSND_R(gsnd_gpio, 0xC00), GSND_R(gsnd_gpio, 0xC04));
++
++    gsnd_bits(&GSND_R(gsnd_pwr, 0x010), 0, 1U << 7);                        /* audio power domain */
++    for (unsigned i = 0; i < 1000 && !(GSND_R(gsnd_pwr, 0x204) & (1U << 7)); i++) IODelay(1);
++    if (!(GSND_R(gsnd_pwr, 0x204) & (1U << 7))) { IOLog("galaxys sound: the audio power domain stays off\n"); return false; }
++    gsnd_bits(&GSND_R(gsnd_clk, 0x460), 0, 1U << 3);                        /* PDMA0 */
++    gsnd_bits(&GSND_R(gsnd_clk, 0x46C), 0, 1U << 4);                        /* I2S0 */
++
++    /* The I2S registers are clocked from the EPLL: without it the first access hangs the bus. */
++    uint32_t epll = GSND_R(gsnd_clk, 0x110);
++    if ((epll & 0xA0000000U) != 0xA0000000U) {
++        GSND_R(gsnd_clk, 0x010) = 0xE10;
++        GSND_R(gsnd_clk, 0x114) = 0;
++        GSND_R(gsnd_clk, 0x110) = 0x80600602U;                              /* 24 MHz * 96 / 6 / 4 = 96 MHz */
++        for (unsigned i = 0; i < 1000 && !(GSND_R(gsnd_clk, 0x110) & (1U << 29)); i++) IODelay(1);
++        epll = GSND_R(gsnd_clk, 0x110);
++        if (!(epll & (1U << 29))) { IOLog("galaxys sound: the EPLL does not lock (%08x)\n", epll); return false; }
++    }
++    uint32_t p = (epll >> 8) & 0x3F, rate = 24000000U / (p ? p : 1) * ((epll >> 16) & 0x1FF) >> (epll & 7);
++    uint32_t div = (rate + 49999999U) / 50000000U;
++    if (div < 1) div = 1;
++    if (div > 16) div = 16;
++    GSND_R(gsnd_ass, 0x4) = (div - 1) | ((div - 1) << 4);
++    GSND_R(gsnd_ass, 0x0) = 1;
++    GSND_R(gsnd_ass, 0x8) = GSND_R(gsnd_ass, 0x8) | 0x7F;
++    IODelay(10);
++    IOLog("galaxys sound: EPLL %u Hz, audio clocks: source %x, divider %x, gates %x\n", rate, GSND_R(gsnd_ass, 0), GSND_R(gsnd_ass, 4), GSND_R(gsnd_ass, 8));
++
++    gsnd_bits(&GSND_R(gsnd_misc, 0), 0, 3U << 8);                           /* XCLKOUT = the 24 MHz crystal, for the codec */
++    gsnd_bits(&GSND_R(gsnd_gpio, 0x228), 0x3FFF, 0);                        /* GPI-0..6: no pulls, I2S0 */
++    gsnd_bits(&GSND_R(gsnd_gpio, 0x220), 0x0FFFFFFF, 0x02222222);
++    gsnd_bits(&GSND_R(gsnd_gpio, 0x368), 0xF0, 0);                          /* MP05-2, -3: codec bus, outer pull-ups */
++    gsnd_bus.gpio = gsnd_gpio; gsnd_bus.bank = 0x360; gsnd_bus.sda = 3; gsnd_bus.scl = 2;
++    gbb_set(&gsnd_bus, 3, true); gbb_set(&gsnd_bus, 2, true);
++    gsnd_bits(&GSND_R(gsnd_gpio, 0x284), 1U << 6, 0);                       /* GPJ2-6 low: normal headphone wiring */
++    gsnd_bits(&GSND_R(gsnd_gpio, 0x280), 0xFU << 24, 1U << 24);
++    gsnd_bits(&GSND_R(gsnd_gpio, 0x188), 3U << 8, 0);                       /* GPF3-4 high: LDO1 and LDO2 of the codec */
++    gsnd_bits(&GSND_R(gsnd_gpio, 0x184), 0, 1U << 4);
++    gsnd_bits(&GSND_R(gsnd_gpio, 0x180), 0xFU << 16, 1U << 16);
++    IOSleep(20);
++    return true;
++}
++
++static void gsnd_dma_do(uint32_t inst0, uint32_t inst1)
++{
++    for (unsigned i = 0; i < 1000 && (GSND_R(gsnd_dma, 0xD00) & 1); i++) IODelay(1);
++    GSND_R(gsnd_dma, 0xD08) = inst0;
++    GSND_R(gsnd_dma, 0xD0C) = inst1;
++    GSND_R(gsnd_dma, 0xD04) = 0;
++}
++
++static void gsnd_state(const char *when)
++{
++    IOLog("galaxys sound: %s: DMA state %08x fault %x type %x pc %08x source %08x (ring %08x) | I2S con %08x mod %08x fifo %08x\n", when,
++          GSND_R(gsnd_dma, 0x100 + 8 * GSND_CHAN), GSND_R(gsnd_dma, 0x034), GSND_R(gsnd_dma, 0x040 + 4 * GSND_CHAN),
++          GSND_R(gsnd_dma, 0x104 + 8 * GSND_CHAN), GSND_R(gsnd_dma, 0x400 + 0x20 * GSND_CHAN), gsnd_ring_pa,
++          GSND_R(gsnd_i2s, 0), GSND_R(gsnd_i2s, 4), GSND_R(gsnd_i2s, 8));
++}
++
++/* The codec's clocks run: start the endless DMA, then the I2S as their slave. */
++static bool gsnd_stream(uint32_t ring, uint32_t frames)
++{
++    static uint8_t *program;
++    if (!program) program = (uint8_t *) IOMallocContiguous(PAGE_SIZE, PAGE_SIZE, 0);
++    if (!program) return false;
++    bool ns = (GSND_R(gsnd_dma, 0x000) >> 9) & 1;                           /* the manager's security state */
++    uint32_t channel = GSND_R(gsnd_dma, 0x100 + 8 * GSND_CHAN);
++    IOLog("galaxys sound: PDMA0: manager %08x, configuration %08x, secure requests %08x, channel %08x\n",
++          GSND_R(gsnd_dma, 0), GSND_R(gsnd_dma, 0xE00), GSND_R(gsnd_dma, 0xE10), channel);
++    if (channel & 0xF) {
++        gsnd_dma_do((1U << 16) | (GSND_CHAN << 8) | 1, 0);                  /* KILL */
++        for (unsigned i = 0; i < 1000 && (GSND_R(gsnd_dma, 0x100 + 8 * GSND_CHAN) & 0xF); i++) IODelay(1);
++    }
++    GSND_R(gsnd_i2s, 0x0) = 1U << 31;                                       /* out of reset */
++    GSND_R(gsnd_i2s, 0x4) = (3U << 30) | (1U << 12) | (1U << 11);           /* slave, 16 bit, I2S, transmit, 256 fs */
++    GSND_R(gsnd_i2s, 0x8) = (1U << 15) | (1U << 7);                         /* empty the FIFOs */
++    IODelay(10);
++    GSND_R(gsnd_i2s, 0x8) = 0;
++    unsigned length = gsnd_dma_program(program, ring, frames, GSND_I2S_PA + 0x10, GSND_PERI, ns);
++    flush_dcache((vm_offset_t) program, length, FALSE);
++    gsnd_dma_do((0xA0U | (ns ? 2U : 0)) << 16 | (GSND_CHAN << 24), (uint32_t) ml_vtophys((vm_offset_t) program));
++    IODelay(20);
++    GSND_R(gsnd_i2s, 0x0) = (GSND_R(gsnd_i2s, 0) & ~((1U << 6) | (1U << 4))) | (1U << 2) | 1;
++    return true;
++}
++
++static uint32_t gsnd_place(uint64_t *now)
++{
++    GBB_IRQ_OFF();
++    uint32_t sar = GSND_R(gsnd_dma, 0x400 + 0x20 * GSND_CHAN);
++    *now = mach_absolute_time();
++    GBB_IRQ_ON();
++    return ((sar - gsnd_ring_pa) / 4) % GSA_FRAMES;
++}
++
++static bool gsnd_jack(void) { return !((GSND_R(gsnd_gpio, 0xC04) >> 6) & 1); }      /* GPH0-6, low = plugged in */
++#endif
+ 
+ class IOAudio2DeviceUserClient;
+ 
+@@ -56,6 +244,23 @@
+     bool running;
+     uint64_t startAbs, periodAbs, periods;
+     OSArray *controls;
++    /* 0111 */
++    bool hw, timed;                     /* the DMA plays; this IO began before it did and runs on the timer */
++    bool wantRunning;                   /* as iOS wants it */
++    unsigned stage;                     /* 0: hardware not started yet */
++    GSndClock clock;
++    uint32_t wiped;                     /* the ring is silent up to here */
++    GSndPath path;
++    unsigned jackSame, stuck;
++    bool jackSeen, jack;
++    uint64_t idleSince, playedSince, longest, lastTick;
++    int level;                          /* dB, 1000 = not set yet */
++    unsigned peak, volumeLogs;
++    void hardwareStart(void);
++    void playChime(void);
++    void hardwareTick(void);
++    void output(void);
++    int controlNow(uint32_t id);
+     static void timerFired(OSObject *owner, IOTimerEventSource *sender);
+     void tick(void);
+     void notify(uint32_t type, uint32_t a0 = 0, uint32_t a2 = 0, uint32_t a3 = 0, uint32_t a4 = 0);
+@@ -218,8 +423,8 @@
+     status = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryKernelUserShared, PAGE_SIZE, PAGE_SIZE);
+     inBuf = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryKernelUserShared,
+                                                   GSA_FRAMES * GSA_BPF, PAGE_SIZE);
+-    outBuf = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryKernelUserShared,
+-                                                   GSA_FRAMES * GSA_BPF, PAGE_SIZE);
++    outBuf = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryKernelUserShared | kIOMemoryPhysicallyContiguous,
++                                                   GSA_FRAMES * GSA_BPF, PAGE_SIZE);    /* for the DMA */
+     if (!lock || !loop || !timer || !status || !inBuf || !outBuf ||
+         loop->addEventSource(timer) != kIOReturnSuccess)
+         return false;
+@@ -231,15 +436,15 @@
+     nanoseconds_to_absolutetime((uint64_t) GSA_FRAMES * 1000000000ULL / GSA_RATE, &period);
+     periodAbs = AbsoluteTime_to_scalar(&period);
+ 
+-    setProperty("device name", "Galaxy S silent codec");
++    setProperty("device name", "Galaxy S codec");
+     setProperty("device manufacturer", "Apple Inc.");
+     setProperty("device UID", "Codec");
+     setProperty("clock domain", GSA_FCC('I','2','S','m'), 32);   /* as the iPad 2 codec; no transport type there */
+     setProperty("io buffer frame size", GSA_FRAMES, 32);
+     setProperty("input safety offset", 68, 32);
+-    setProperty("output safety offset", 68, 32);
++    setProperty("output safety offset", galaxys_sound ? GSND_SAFETY : 68, 32);
+     setProperty("input latency", 12, 32);
+-    setProperty("output latency", 12, 32);
++    setProperty("output latency", galaxys_sound ? 96 : 12, 32);     /* FIFO and codec */
+     setProperty("sample rate", (unsigned long long) GSA_RATE << 32, 64);
+     setProperty("exclusive access owner", (unsigned long long)(uint32_t) -1, 32);
+     OSArray *in = gsa_streams(GSA_IN_STREAM), *out = gsa_streams(GSA_OUT_STREAM);
+@@ -279,6 +484,8 @@
+         if (c[i]) { if (controls) controls->setObject(c[i]); c[i]->release(); }
+     if (controls) setProperty("controls", controls);
+     publishRunning();
++    level = 1000;
++    if (galaxys_sound) timer->setTimeoutMS(200);
+     return true;
+ }
+ 
+@@ -328,8 +535,164 @@
+     if (dev) dev->tick();
+ }
+ 
++int IOAudio2Device::controlNow(uint32_t id)
++{
++    uint32_t v = 0;
++    controlValue(id, &v, false, 0);
++    return (int) v;
++}
++
++/* Once, on the timer's thread, 0.2 s after the driver's start. */
++void IOAudio2Device::hardwareStart(void)
++{
++    uint16_t id = 0, revision = 0, lock1 = 0;
++    IOByteCount length = 0;
++    stage = 1;
++    gsnd_ring_pa = (uint32_t) outBuf->getPhysicalSegment(0, &length);
++    gsnd_ring_bytes = GSA_FRAMES * GSA_BPF;
++    if (!gsnd_ring_pa || length < gsnd_ring_bytes) {
++        IOLog("galaxys sound: the ring buffer is not in one piece (%08x, %u)\n", gsnd_ring_pa, (unsigned) length);
++        return;
++    }
++    if (!gsnd_board()) return;
++    if (!gsnd_read(0, &id) || id != GSND_ID) { IOLog("galaxys sound: no WM8994 (read %04x)\n", id); return; }
++    gsnd_read(0x100, &revision);
++    bool ok = gsnd_codec_start();
++    gsnd_read(0x732, &lock1);
++    IOLog("galaxys sound: WM8994 revision %04x %s, FLL1 %s (%04x)\n", revision, ok ? "set up" : "WITH ERRORS",
++          lock1 & 0x20 ? "locked" : "NOT locked", lock1);
++    if (!gsnd_stream(gsnd_ring_pa, GSA_FRAMES)) return;
++    uint64_t t0, t1;
++    IOSleep(5);
++    uint32_t p0 = gsnd_place(&t0);
++    IOSleep(100);
++    uint32_t p1 = gsnd_place(&t1);
++    uint32_t moved = (p1 - p0 + GSA_FRAMES) % GSA_FRAMES;
++    uint32_t rate = (uint32_t) ((uint64_t) moved * 1000000000ULL / (t1 - t0));
++    IOLog("galaxys sound: the DMA moved %u frames in %u us: %u Hz\n", moved, (unsigned) ((t1 - t0) / 1000), rate);
++    gsnd_state("stream");
++    if (rate < GSND_RATE * 9 / 10 || rate > GSND_RATE * 11 / 10) {
++        IOLog("galaxys sound: that is not %u Hz, staying silent\n", GSND_RATE);
++        gsnd_path(GSND_OFF);
++        return;
++    }
++    jack = jackSeen = gsnd_jack();
++    IOLog("galaxys sound: headphones %s\n", jack ? "plugged in" : "not plugged in");
++    if (galaxys_chime) playChime();
++    IOLockLock(lock);
++    hw = true;
++    idleSince = mach_absolute_time();
++    IOLockUnlock(lock);
++}
++
++/* The start sound, always on the speaker: tells the hardware from iOS if there is no sound later. */
++void IOAudio2Device::playChime(void)
++{
++    int16_t *ring = (int16_t *) outBuf->getBytesNoCopy();
++    static GSndChime chime;
++    uint64_t now;
++    gsnd_volume(0, false);
++    bool ok = gsnd_path(GSND_SPEAKER);
++    path = GSND_SPEAKER;
++    level = 1000;
++    gsnd_chime_start(&chime);
++    uint32_t at = (gsnd_place(&now) + 4096) % GSA_FRAMES;
++    while (chime.n < GSND_CHIME_FRAMES + GSA_FRAMES) {              /* a whole ring of silence at the end */
++        uint32_t room = (gsnd_place(&now) + GSA_FRAMES - at) % GSA_FRAMES;
++        while (room > 1024) {
++            ring[2 * at] = ring[2 * at + 1] = gsnd_chime_next(&chime);
++            at = (at + 1) % GSA_FRAMES; room--;
++        }
++        IOSleep(20);
++    }
++    bzero(ring, GSA_FRAMES * GSA_BPF);
++    IOLog("galaxys sound: start sound played%s\n", ok ? "" : ", the codec did not take every setting");
++}
++
++/* Which output, how loud. On the timer's thread; the lock is not held, the I2C takes milliseconds. */
++void IOAudio2Device::output(void)
++{
++    bool now = gsnd_jack();
++    if (now != jackSeen) { jackSeen = now; jackSame = 0; }
++    else if (jackSame < 4 && ++jackSame == 4 && jack != now) {
++        jack = now;
++        IOLog("galaxys sound: headphones %s\n", jack ? "plugged in" : "taken out");
++    }
++    GSndPath want = wantRunning || mach_absolute_time() - idleSince < 3000000000ULL ? (jack ? GSND_HEADPHONES : GSND_SPEAKER) : GSND_OFF;
++    /* controls: 305 master and 314 speaker in dB above -62, 304 and 315 mute */
++    int db = controlNow(305) - 62 + controlNow(314) - 62;
++    bool mute = controlNow(304) || controlNow(315);
++    int newLevel = mute ? -1000 : db;
++    if (newLevel != level) {
++        gsnd_volume(db, mute);
++        level = newLevel;
++        if (volumeLogs++ < 60) IOLog("galaxys sound: volume %d dB%s\n", db, mute ? ", muted" : "");
++    }
++    if (want != path) {
++        bool ok = gsnd_path(want);
++        path = want;
++        IOLog("galaxys sound: output %s%s\n", want == GSND_OFF ? "off" : want == GSND_SPEAKER ? "speaker" : "headphones", ok ? "" : ": FAILED");
++    }
++}
++
++/* While IO runs and for 3 s after it, every 40 ms: time stamps, wiping behind the DMA, output and volume. */
++void IOAudio2Device::hardwareTick(void)
++{
++    static unsigned lines;
++    int16_t *ring = (int16_t *) outBuf->getBytesNoCopy();
++    uint64_t now;
++    IOLockLock(lock);
++    uint32_t pos = gsnd_place(&now), before = clock.last;
++    if (running) {
++        if (gsnd_clock_look(&clock, pos, now, GSA_FRAMES)) {
++            zts[0] = clock.rounds * GSA_FRAMES;
++            zts[1] = clock.wrap;
++        }
++        if (now - lastTick > longest) longest = now - lastTick;
++    }
++    lastTick = now;
++    uint32_t count = (pos + GSA_FRAMES - 256 - wiped) % GSA_FRAMES;
++    if (count > GSA_FRAMES / 2) count = 0;
++    for (uint32_t i = 0; i < count; i++) {
++        int16_t *f = ring + 2 * wiped;
++        unsigned a = f[0] < 0 ? -f[0] : f[0], b = f[1] < 0 ? -f[1] : f[1];
++        if (a > peak) peak = a;
++        if (b > peak) peak = b;
++        f[0] = f[1] = 0;
++        wiped = (wiped + 1) % GSA_FRAMES;
++    }
++    bool stopped = running && pos == before && ++stuck == 3;
++    if (pos != before) stuck = 0;
++    IOLockUnlock(lock);
++    if (stopped) {                                                  /* 0.1 s without progress: once more from the start */
++        gsnd_state("the DMA stands still");
++        gsnd_stream(gsnd_ring_pa, GSA_FRAMES);
++    }
++    output();
++    IOLockLock(lock);
++    bool more = running || path != GSND_OFF;
++    unsigned said = 0, seconds = 0, top = peak, gap = (unsigned) (longest / 1000000);
++    if (!running && playedSince) { said = 1; seconds = (unsigned) ((idleSince - playedSince) / 100000000ULL); playedSince = 0; }
++    IOLockUnlock(lock);
++    if (said && lines++ < 100) {
++        IOLog("galaxys sound: played %u.%u s, loudest sample %u, longest time between looks %u ms, %u rounds\n", seconds / 10, seconds % 10,
++              top, gap, (unsigned) clock.rounds);
++        if (lines <= 5) gsnd_state("after playing");
++    }
++    if (more) timer->setTimeoutMS(40);
++}
++
+ void IOAudio2Device::tick(void)
+ {
++    if (galaxys_sound && !stage) {
++        hardwareStart();
++        if (!hw) IOLog("galaxys sound: NO SOUND, the silent device it is\n");
++        IOLockLock(lock);                                           /* IO that began meanwhile runs on the timer */
++        bool go = hw || running;
++        IOLockUnlock(lock);
++        if (!go) return;
++    }
++    if (hw && !timed) { hardwareTick(); return; }
+     IOLockLock(lock);
+     if (!running) { IOLockUnlock(lock); return; }
+     periods++;
+@@ -347,18 +710,29 @@
+     IOLockLock(lock);
+     bool was = running;
+     if (!was) {
+-        running = true;
++        running = wantRunning = true;
++        timed = !hw;
+         periods = 0;
+         startAbs = mach_absolute_time();
+         zts[0] = 0;
+         zts[1] = startAbs;
+-        bzero(outBuf->getBytesNoCopy(), GSA_FRAMES * GSA_BPF);
+-    }
++        bool chiming = galaxys_sound && !hw && stage;               /* the start sound owns the ring */
++        if (!chiming) bzero(outBuf->getBytesNoCopy(), GSA_FRAMES * GSA_BPF);
++        if (hw) {
++            uint64_t now;
++            uint32_t pos = gsnd_place(&now);
++            gsnd_clock_start(&clock, pos, now);
++            zts[1] = clock.wrap;
++            wiped = pos; stuck = 0; peak = 0; longest = 0;
++            lastTick = playedSince = now;
++        }
++    }
++    bool byTimer = timed, starting = galaxys_sound && !stage;
+     IOLockUnlock(lock);
+     if (!was) {
+         AbsoluteTime next;
+-        AbsoluteTime_to_scalar(&next) = startAbs + periodAbs;
+-        timer->wakeAtTime(next);
++        AbsoluteTime_to_scalar(&next) = startAbs + (byTimer ? periodAbs : 0);
++        if (!starting) timer->wakeAtTime(next);
+         publishRunning();
+         notify(GSA_FCC('g','o','i','n'));
+     }
+@@ -368,11 +742,19 @@
+ IOReturn IOAudio2Device::stopIO(void)
+ {
+     IOLockLock(lock);
+-    bool was = running;
+-    running = false;
++    bool was = running, byTimer = timed;
++    running = wantRunning = false;
++    if (was && !byTimer) {
++        idleSince = mach_absolute_time();
++        bzero(outBuf->getBytesNoCopy(), GSA_FRAMES * GSA_BPF);
++    }
+     IOLockUnlock(lock);
+     if (was) {
+-        timer->cancelTimeout();
++        if (byTimer && stage) {                                     /* else the tick goes on until the output is off */
++            timer->cancelTimeout();
++            timed = false;
++            if (hw) timer->setTimeoutMS(40);
++        }
+         publishRunning();
+         notify(GSA_FCC('h','a','l','t'));
+     }
+@@ -515,7 +897,7 @@
+     default: break;                                 /* 8: custom properties - none */
+     }
+     if (r == kIOReturnNotFound) r = kIOReturnSuccess;   /* unknown control: accept silently */
+-    if (selector < 10 && logs[selector]++ < (unsigned) galaxys_audio_logs) {
++    if (selector < 10 && logs[selector]++ < (unsigned) galaxys_audio_logs * (selector == 6 || selector == 7 ? 8 : 1)) {
+         char who[20];
+         proc_selfname(who, sizeof(who));
+         IOLog("galaxys audio: method %u from %s in %u [%llx %llx %llx] struct %u out %u/%u -> %x\n",
+@@ -532,6 +914,8 @@
+     int enabled = 1;
+     if (PE_parse_boot_argn("galaxys_audio", &enabled, sizeof(enabled)) && enabled == 0) return;
+     PE_parse_boot_argn("galaxys_audiolog", &galaxys_audio_logs, sizeof(galaxys_audio_logs));
++    PE_parse_boot_argn("galaxys_sound", &galaxys_sound, sizeof(galaxys_sound));
++    PE_parse_boot_argn("galaxys_chime", &galaxys_chime, sizeof(galaxys_chime));
+     IOAudio2Device *dev = new IOAudio2Device;
+     if (dev && !dev->init()) { dev->release(); dev = 0; }
+     galaxys_publish_stub(platform, dev, "IOAudio2Device");

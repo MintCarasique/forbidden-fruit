@@ -1771,3 +1771,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Compile probe: IMG's GLES 2.0 driver, GLSL compiler and services client for armv7 iOS: 158 of 163 C files build. Not linked, not run.
 - No kernel change, no new booter.
 - Next: the owner's decision on D-043, then step 1 (our plugin loads in QEMU and reports "no context").
+
+## 2026-12-22 — GPU step 1: our plugin loads instead of Apple's GLEngine (0092, D-043 accepted)
+- The owner approved D-043. `userland/gleng` is the plugin, `tools/build-gleng.sh` builds it (clang + ld64, no Apple SDK), `build-kernel.sh`
+  puts it into the kernel image. The kernel writes it to `/private/var/GLENGINE` and changes the path string of OpenGLES.framework in the
+  mapped shared cache (one wired page, in memory only). The system partition is not touched.
+- **Ran in QEMU** (`docs/logs/qemu-gleng-0092.log`): backboardd loads GLENGINE, gets "no pixel format" and keeps the software renderer; SpringBoard
+  starts and frames come as before, no panic. With `galaxys_gl=0` there is no `[gx]` line and the boot looks the same.
+- backboardd asks for GL again and again (over 30 times in this run), so a working plugin will be picked up without a restart.
+- A mistake on the way: the first path address (0x325959b9) was the tail of the string; the kernel refused to patch it. Right is 0x325959a5.
+- Not run on the phone. Next: step 2, user processes reach the GPU.

@@ -30,7 +30,7 @@ gliCopyAttributes gliGetVersion gliBindViewES gliPresentViewES`
 A context carries a table of GL entry points, filled by GLEngine's `gliInitDispatchTable` (0x324d314c). Everything that uses GL in iOS,
 the UI and the apps, goes through this file. Apple's kext, microkernel, GL driver and command format are all below it.
 
-The path is a string in the shared cache (0x325959b9). `/../../../../var/gx/GLENG` has the same length (25), so the
+The path is a string in the shared cache (0x325959a5). `/../../../../var/GLENGINE` has the same length (25), so the
 kernel can point it at our file while it maps the cache: no change to the card's system partition.
 
 ## Compile probe: IMG's GLES2 driver for iOS
@@ -53,7 +53,7 @@ usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 r
 | Dead end? | yes, thrown away once (B) exists | no | likely |
 
 ## Steps for (B)
-1. **Plugin loads.** The kernel puts our file in `/var/gx` and redirects the path; the plugin reports "no context", so the UI stays on
+1. **Plugin loads.** The kernel writes our file to `/private/var/GLENGINE` and redirects the path; the plugin reports "no context", so the UI stays on
    the software renderer. Check in QEMU: a log line per process, the UI unchanged. Boot-arg `galaxys_gl=0` leaves the path alone.
 2. **User processes reach the GPU.** A device node carries the DDK bridge calls, maps GPU memory into the process, and frees
    everything when the process dies. Check: the bridge in QEMU, a memory test and a blit from a user process on the phone.

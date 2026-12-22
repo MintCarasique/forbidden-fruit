@@ -47,6 +47,13 @@ SGXDIR="$KDIR/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx"
 if [ "$TREE" = hd2 ] && [ -d "$SGXDIR" ] && [ ! -d "$SGXDIR/ddk" ] && [ -d "$REPO/local/sgx/ddk/eurasia_km" ]; then
   bash "$REPO/tools/sgx-prep.sh" "$SGXDIR/ddk"   # D-038: PowerVR DDK sources, never in git
 fi
+if [ "$TREE" = hd2 ] && [ -f "$KDIR/bsd/kern/galaxys_gx.c" ]; then   # D-043: our GL plugin is part of the kernel image
+  bash "$REPO/tools/build-gleng.sh" "$KDIR/bsd/kern/galaxys_gleng.bin"
+  H="$KDIR/bsd/kern/galaxys_gleng.h"
+  { echo "/* sha256 $(sha256sum < "$KDIR/bsd/kern/galaxys_gleng.bin" | cut -d' ' -f1) */"
+    echo "#define GALAXYS_GLENG_BIN \"/work/src/$KSUB/bsd/kern/galaxys_gleng.bin\""; } > "$H.new"
+  if cmp -s "$H.new" "$H"; then rm "$H.new"; else mv "$H.new" "$H"; fi   # a changed plugin rebuilds galaxys_gx.c
+fi
 LOG="$WORK/logs/build-$TREE-$KCONF-$MACH.log"; mkdir -p "$WORK/logs"
 echo "build $TREE $KCONF $MACH -> $LOG"
 set +e

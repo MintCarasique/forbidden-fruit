@@ -596,11 +596,11 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Cost / risk.** 475 mA may still be about what the running phone uses, so on a PC port the charge may only hold.
   More than Samsung's 600 mA is not planned.
 
-## D-043 · 2026-12-22 · iOS renders through our own GLEngine built on IMG's GLES driver (D-038 step 3) — PROPOSED, waits for the owner
+## D-043 · 2026-12-22 · iOS renders through our own GLEngine built on IMG's GLES driver (D-038 step 3)
 - **Context.** D-038 step 3 assumed we had to emulate Apple's SGX535 user clients and translate its commands. The analysis in
   `docs/hw/gpu-gles.md` found a higher seam: OpenGLES.framework loads its whole GL as one plugin with 17 named functions, and
   QuartzCore changes from the software to the GL renderer by itself as soon as an EAGLContext can be created.
-- **Proposal.** Replace that plugin with ours: the GLES 2.0 driver of the DDK 1.8 (the version whose microkernel already runs on the
+- **Decision** (accepted by the owner on 2026-12-22). Replace that plugin with ours: the GLES 2.0 driver of the DDK 1.8 (the version whose microkernel already runs on the
   phone) plus our glue to EAGL, IOSurface and the kernel. Apple's kext, microkernel, GL driver and command format are not needed.
   158 of 163 C files already compile for armv7 iOS; nothing is linked or run yet.
 - **Alternatives.** Blits with CPU fallback in the software renderer: quicker, but only part of the drawing, and thrown away later.

@@ -1,0 +1,323 @@
+From: galaxys
+Subject: [PATCH] galaxys: load our own GL plugin instead of GLEngine (D-043, step 1)
+
+OpenGLES.framework dlopens <its bundle>/GLEngine.bundle/GLEngine and takes its whole GL from there. The path is a
+string in the dyld shared cache. When dyld maps the cache, the kernel replaces it with a path of the same length that
+leads to /private/var/GLENGINE, and wires that page so that it is never read from the card again. The file on the
+read-only system partition is not touched and the page is not marked dirty. The plugin itself (userland/gleng) is part of
+the kernel image and is written to the data partition once that is mounted, if it is missing or different.
+/dev/gx: for now a write to it is one line in the kernel log. galaxys_gl=0 turns all of this off; a kernel built
+without the plugin behaves as before.
+---
+--- /dev/null
++++ b/bsd/kern/galaxys_gx.c
+@@ -0,0 +1,196 @@
++/*
++ * galaxys_gx.c: our GL plugin for iOS (D-043): install it on the data partition, point OpenGLES.framework at it, /dev/gx.
++ */
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <sys/kernel.h>
++#include <sys/proc_internal.h>
++#include <sys/kauth.h>
++#include <sys/conf.h>
++#include <sys/fcntl.h>
++#include <sys/mount_internal.h>
++#include <sys/vnode_internal.h>
++#include <sys/uio.h>
++#include <sys/ubc.h>
++#include <kern/kalloc.h>
++#include <miscfs/devfs/devfs.h>
++#include <pexpert/pexpert.h>
++#include <vm/vm_shared_region.h>
++
++#if BOARD_CONFIG_ARMPBA8
++
++/* written by tools/build-kernel.sh: GALAXYS_GLENG_BIN (path for .incbin) and the plugin's hash in a comment */
++#if __has_include("galaxys_gleng.h")
++#include "galaxys_gleng.h"
++#endif
++
++int	galaxys_gl_enabled(void);
++void	galaxys_gx_spawn(void);
++void	galaxys_gx_patch_cache(memory_object_control_t control, struct shared_file_mapping_np *m, unsigned count);
++
++#ifdef GALAXYS_GLENG_BIN
++extern const char galaxys_gleng[], galaxys_gleng_end[];
++__asm__(".const\n.align 4\n.globl _galaxys_gleng\n_galaxys_gleng:\n.incbin \"" GALAXYS_GLENG_BIN "\"\n"
++	".globl _galaxys_gleng_end\n_galaxys_gleng_end:\n.byte 0\n.align 2\n.text\n");
++
++static const char gleng_file[] = "/private/var/GLENGINE";
++
++int
++galaxys_gl_enabled(void)
++{
++	static int on = -1;
++
++	if (on < 0) {
++		int v = 1;
++		PE_parse_boot_argn("galaxys_gl", &v, sizeof(v));
++		on = v != 0;
++	}
++	return on;
++}
++
++/* ---- /dev/gx ---- */
++static int
++gx_open(__unused dev_t dev, __unused int flags, __unused int type, __unused struct proc *p)
++{
++	return 0;
++}
++
++static int
++gx_close(__unused dev_t dev, __unused int flags, __unused int type, __unused struct proc *p)
++{
++	return 0;
++}
++
++/* a write is one log line; the plugin is loaded into many processes, so there is a limit for the whole boot */
++static int
++gx_write(__unused dev_t dev, struct uio *uio, __unused int ioflag)
++{
++	static unsigned lines;
++	char s[200], name[MAXCOMLEN + 1];
++	int n = (int)uio_resid(uio), i, err;
++
++	if (n > (int)sizeof(s) - 1)
++		n = sizeof(s) - 1;
++	if (n <= 0)
++		return 0;
++	if ((err = uiomove(s, n, uio)))
++		return err;
++	uio_setresid(uio, 0);
++	for (i = 0; i < n; i++)
++		if ((unsigned char)s[i] < ' ' || (unsigned char)s[i] > '~')
++			s[i] = ' ';
++	s[n] = 0;
++	proc_selfname(name, sizeof(name));
++	if (lines++ < 400)
++		printf("[gx] %s[%d]: %s\n", name, proc_selfpid(), s);
++	return 0;
++}
++
++static struct cdevsw gx_cdevsw = {
++	gx_open, gx_close, eno_rdwrt, gx_write, eno_ioctl, eno_stop, eno_reset, NULL, eno_select, eno_mmap, eno_strat,
++	eno_getc, eno_putc, 0
++};
++
++/* ---- the plugin file ---- */
++static boolean_t
++gleng_same(vnode_t vp, size_t size, vfs_context_t ctx)
++{
++	off_t have = 0, off;
++	int resid = 0;
++	boolean_t same = TRUE;
++	char *buf;
++
++	if (vnode_size(vp, &have, ctx) || have != (off_t)size || (buf = kalloc(65536)) == NULL)
++		return FALSE;
++	for (off = 0; same && off < have; off += 65536) {
++		int n = (int)MIN(have - off, 65536);
++		same = vn_rdwr(UIO_READ, vp, buf, n, off, UIO_SYSSPACE, 0, vfs_context_ucred(ctx), &resid,
++		    vfs_context_proc(ctx)) == 0 && resid == 0 && bcmp(buf, galaxys_gleng + off, n) == 0;
++	}
++	kfree(buf, 65536);
++	return same;
++}
++
++/* After every posix_spawn until it is done: launchd mounts /private/var long before it starts anything that uses GL. */
++void
++galaxys_gx_spawn(void)
++{
++	static volatile UInt32 done;
++	vfs_context_t ctx = vfs_context_current();
++	size_t size = galaxys_gleng_end - galaxys_gleng;
++	vnode_t vp = NULLVP;
++	int err, resid = 0, major;
++	boolean_t ready;
++
++	if (done || !galaxys_gl_enabled())
++		return;
++	if (vnode_lookup("/private/var", 0, &vp, ctx))
++		return;
++	ready = vnode_mount(vp) != vnode_mount(rootvnode) && !(vfs_flags(vnode_mount(vp)) & MNT_RDONLY);
++	vnode_put(vp);
++	if (!ready || !OSCompareAndSwap(0, 1, &done))
++		return;
++
++	major = cdevsw_add(-1, &gx_cdevsw);
++	if (major < 0 || devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "gx") == NULL)
++		printf("[gx] no /dev/gx (major %d)\n", major);
++
++	vp = NULLVP;
++	if (vnode_open(gleng_file, FREAD, 0, 0, &vp, ctx) == 0) {
++		boolean_t same = gleng_same(vp, size, ctx);
++		vnode_close(vp, FREAD, ctx);
++		if (same) {
++			printf("[gx] %s is up to date (%lu bytes)\n", gleng_file, (unsigned long)size);
++			return;
++		}
++	}
++	vp = NULLVP;
++	err = vnode_open(gleng_file, O_CREAT | FWRITE | O_TRUNC, 0755, 0, &vp, ctx);
++	if (err == 0) {
++		err = vn_rdwr(UIO_WRITE, vp, (caddr_t)(uintptr_t)galaxys_gleng, (int)size, 0, UIO_SYSSPACE,
++		    IO_UNIT | IO_SYNC, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++		vnode_close(vp, FWRITE, ctx);
++	}
++	printf("[gx] %s written, %lu bytes -> err %d resid %d\n", gleng_file, (unsigned long)size, err, resid);
++}
++
++/* ---- the path in the dyld shared cache (iOS 6.1.3 10B329, armv7) ---- */
++#define GLENG_PATH_OFF	0x25959a5	/* file offset; OpenGLES.framework __cstring, 0x325959a5 unslid */
++static const char gleng_old[] = "/GLEngine.bundle/GLEngine";
++/* appended to /System/Library/Frameworks/OpenGLES.framework */
++static const char gleng_new[] __attribute__((aligned(64))) = "/../../../../var/GLENGINE";
++
++void
++galaxys_gx_patch_cache(memory_object_control_t control, struct shared_file_mapping_np *m, unsigned count)
++{
++	char s[sizeof(gleng_old)];
++	unsigned i;
++	int kr;
++
++	if (sizeof(gleng_old) != sizeof(gleng_new) || !galaxys_gl_enabled())
++		return;
++	for (i = 0; i < count; i++) {
++		user_addr_t at;
++		if (GLENG_PATH_OFF < m[i].sfm_file_offset ||
++		    GLENG_PATH_OFF + sizeof(s) > m[i].sfm_file_offset + m[i].sfm_size)
++			continue;
++		at = (user_addr_t)(m[i].sfm_address + (GLENG_PATH_OFF - m[i].sfm_file_offset));
++		if (copyin(at, s, sizeof(s)) || bcmp(s, gleng_old, sizeof(s))) {	/* also reads the page in */
++			printf("[gx] GLEngine path not found at 0x%llx: another shared cache?\n", (unsigned long long)at);
++			return;
++		}
++		kr = galaxys_region_patch_page(control, GLENG_PATH_OFF, gleng_new, sizeof(gleng_new));
++		s[0] = 0;
++		(void) copyin(at, s, sizeof(s));
++		s[sizeof(s) - 1] = 0;
++		printf("[gx] GLEngine path at 0x%llx -> \"%s\" (kr %d)\n", (unsigned long long)at, s, kr);
++		return;
++	}
++}
++
++#else	/* no plugin in this kernel */
++int galaxys_gl_enabled(void) { return 0; }
++void galaxys_gx_spawn(void) {}
++void galaxys_gx_patch_cache(__unused memory_object_control_t control, __unused struct shared_file_mapping_np *m, __unused unsigned count) {}
++#endif
++#endif	/* BOARD_CONFIG_ARMPBA8 */
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -523,6 +523,7 @@
+ bsd/kern/kern_event.c			standard
+ bsd/kern/kern_control.c			optional networking
+ bsd/kern/kern_exec.c			standard
++bsd/kern/galaxys_gx.c			standard
+ bsd/kern/kern_exit.c			standard
+ bsd/kern/kern_lockf.c			standard
+ bsd/kern/kern_fork.c			standard
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1779,6 +1779,7 @@
+ #endif
+ 
+ #if BOARD_CONFIG_ARMPBA8
++extern void galaxys_gx_spawn(void);	/* galaxys_gx.c (0092) */
+ /* galaxys (0081): VirtualAudio log level for mediaserverd, before it loads its HAL plug-ins. */
+ static void
+ galaxys_valog_write(const char *path)
+@@ -2143,6 +2144,7 @@
+ 		galaxys_bklog_write(ios7lab_spawn_path);	/* 0059 */
+ 	if (error == 0 && ios7lab_spawn_path)
+ 		galaxys_valog_write(ios7lab_spawn_path);	/* 0081 */
++	galaxys_gx_spawn();	/* 0092 */
+ #endif
+ 
+ 	if (error == 0) {
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -1526,6 +1526,10 @@
+ 	return error;
+ }
+ 
++#if BOARD_CONFIG_ARMPBA8
++extern void galaxys_gx_patch_cache(memory_object_control_t, struct shared_file_mapping_np *, unsigned);
++#endif
++
+ int
+ shared_region_map_and_slide_np(
+ 	struct proc				*p,
+@@ -1599,6 +1603,9 @@
+ 			printf("galaxys: probe mapping %u [0x%llx..+0x%llx): first=%d last=%d vm_fault=%d\n", gi,
+ 			       (unsigned long long)mappings[gi].sfm_address, (unsigned long long)mappings[gi].sfm_size, pe0, pe1, vf);
+ 		}
++#if BOARD_CONFIG_ARMPBA8
++		galaxys_gx_patch_cache(sr_file_control, mappings, mappings_count);	/* 0092: our GL plugin */
++#endif
+ 	}
+ 	if (kr != KERN_SUCCESS) {
+ 		return kr;
+--- a/osfmk/vm/vm_shared_region.h
++++ b/osfmk/vm/vm_shared_region.h
+@@ -201,6 +201,13 @@
+ 	struct _vm_map		*map,
+ 	struct task		*task);
+ 
++/* galaxys (0092): change bytes of a resident page of a mapped file in memory only, and wire the page */
++extern kern_return_t galaxys_region_patch_page(
++	memory_object_control_t	control,
++	vm_object_offset_t	offset,
++	const void		*bytes,
++	vm_size_t		size);
++
+ #endif /* KERNEL_PRIVATE */
+ 
+ #endif	/* _VM_SHARED_REGION_H_ */
+--- a/osfmk/vm/vm_shared_region.c
++++ b/osfmk/vm/vm_shared_region.c
+@@ -110,6 +110,9 @@
+ #include <vm/vm_shared_region.h>
+ 
+ #include <vm/vm_protos.h>
++#include <vm/vm_object.h>
++#include <vm/vm_page.h>
++#include <vm/memory_object.h>
+ 
+ #include <machine/commpage.h>
+ #include <machine/cpu_capabilities.h>
+@@ -1949,3 +1952,33 @@
+ 	}
+ }
+ #endif /* __i386__ || __x86_64__ */
++
++/*
++ * galaxys (0092): change a few bytes of one resident page of a mapped file, in memory only. The page is not marked dirty,
++ * so nothing goes back to the file, and it is wired, so it is not read again. "bytes" is a static kernel object that
++ * does not cross a page.
++ */
++kern_return_t
++galaxys_region_patch_page(memory_object_control_t control, vm_object_offset_t offset, const void *bytes, vm_size_t size)
++{
++	vm_object_t	object = memory_object_control_to_vm_object(control);
++	ppnum_t		from = pmap_find_phys(kernel_pmap, (addr64_t)(uintptr_t)bytes);
++	vm_page_t	m;
++	kern_return_t	kr = KERN_FAILURE;
++
++	if (object == VM_OBJECT_NULL || from == 0 ||
++	    (offset & PAGE_MASK) + size > PAGE_SIZE || ((uintptr_t)bytes & PAGE_MASK) + size > PAGE_SIZE)
++		return KERN_INVALID_ARGUMENT;
++	vm_object_lock(object);
++	m = vm_page_lookup(object, vm_object_trunc_page(offset));
++	if (m != VM_PAGE_NULL && !m->busy && !m->absent && !m->error && !m->unusual && !m->fictitious) {
++		bcopy_phys(((addr64_t)from << PAGE_SHIFT) + ((uintptr_t)bytes & PAGE_MASK),
++		    ((addr64_t)m->phys_page << PAGE_SHIFT) + (offset & PAGE_MASK), size);
++		vm_page_lockspin_queues();
++		vm_page_wire(m);
++		vm_page_unlock_queues();
++		kr = KERN_SUCCESS;
++	}
++	vm_object_unlock(object);
++	return kr;
++}

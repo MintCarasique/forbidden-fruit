@@ -99,6 +99,8 @@ ABGR8888, XRGB8888, XBGR8888; the 8-bit ones (alpha, luminance, video planes) ar
 - Shaders: `2DRect` becomes `2D`, and a fragment shader with a plain `uniform float` gets a default precision.
 - **IOSurface** = `PVRSRVWrapExtMemory` on the surface's address, then an "EGL image" for the driver. The kernel wires the pages (`IOMemoryDescriptor::prepare`). The surface
   stays retained as long as the driver uses the image, and the same surface is wrapped only once. The 8-bit formats are copied into an ordinary texture instead.
+- **Tile mode (0098).** With a GL renderer QuartzCore wants tiled frame buffers (`IOSurfaceBufferTileMode`) and compares that with `IOSurfaceIsTiled` before it uses a
+  buffer again. The kernel must report the mode it was asked for, or iOS takes a new buffer each time until none is left. The pixels are linear all the same.
 - `glFlush` and the swap notification wait for the GPU: `glFinish`, then the write counter of every IOSurface (0097). `glFinish` alone waits for the target
   bound now, and iOS has already taken its surface off. On Apple's hardware the kernel orders the work of all processes; here the display, the transfer queue and other processes
   do not know that a render is under way.

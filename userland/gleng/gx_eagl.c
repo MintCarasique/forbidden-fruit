@@ -395,6 +395,7 @@ static void surface_release(GX_IMAGE *i)	/* the last reference is gone */
 	pthread_mutex_unlock(&lock);
 	if (!gone) return;
 	surface_wait(s);
+	if (i->image.ui32Height == 960) gx_log("gl: surface %u given back", s->id);
 	PVRSRVUnwrapExtMemory(&gx_gl_sys()->s3D, i->image.psMemInfo);
 	ios.release(s->surface);
 	free(s);

@@ -1,0 +1,186 @@
+From: galaxys
+Subject: [PATCH] galaxys: remember the tile mode of a surface, so that iOS uses its frame surfaces again
+
+QuartzCore asks for its frame buffers with IOSurfaceBufferTileMode = true. We gave a surface that says it is not tiled
+(selector 25) and refused to change that (selector 24), so a buffer never matched the next request: iOS asked for a new
+one and kept the old ones, until all 8 were gone ("failed to allocate 640 x 960 IOSurface"). A frame without a buffer is
+lost, but QuartzCore counts its changes as drawn: from then on one of the two buffers shows old parts of the picture and
+the screen flickers (phone run 0097).
+The mode is now stored and reported. The pixels stay linear; the GL plugin and the panel copy read them that way.
+Also: a log of who takes and gives back the frame-sized surfaces, and a table once none is left.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+@@ -33,6 +33,7 @@
+     uint32_t references;
+     uint32_t width, height, rowBytes, allocationSize, pixelFormat, scanoutPhysical;
+     bool preparedUserBuffer;
++    bool tiled;                 /* 0098: only what iOS wants to hear; the pixels are linear */
+     IOMemoryDescriptor *pixels;
+     IOMemoryDescriptor *control;
+     IOMemoryMap *kernelPixels;
+@@ -140,6 +141,29 @@
+           (unsigned long)physical, primaryBytes);
+     IOLockUnlock(primaryLock);
+     return true;
++}
++
++/* 0098: who takes and gives back the frame-sized surfaces. Called with primaryLock held. */
++extern "C" { int proc_selfpid(void); void proc_selfname(char *buf, int size); }
++static void galaxys_frame_note(const char *what, const IOS7LabOffscreenSurface *s)
++{
++    static unsigned notes;
++    char name[20] = "";
++    if (s->width != 640 || s->height != 960 || notes++ >= 60) return;
++    proc_selfname(name, sizeof(name));
++    IOLog("galaxys frame surface %u at %08x: %s by %s[%d], %u references\n", s->id, s->scanoutPhysical, what,
++          name, proc_selfpid(), s->references);
++}
++
++static void galaxys_frame_table(void)
++{
++    static unsigned tables;
++    if (tables++ >= 8) return;
++    for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i)
++        if (offscreenSurfaces[i].id)
++            IOLog("galaxys frame surfaces: none left: %u at %08x, %ux%u, %u references%s\n", offscreenSurfaces[i].id,
++                  offscreenSurfaces[i].scanoutPhysical, offscreenSurfaces[i].width, offscreenSurfaces[i].height,
++                  offscreenSurfaces[i].references, offscreenSurfaces[i].id == activeScanoutSurfaceID ? ", on the panel" : "");
+ }
+ 
+ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+@@ -178,6 +202,7 @@
+             for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
+                 IOS7LabOffscreenSurface *surface = &offscreenSurfaces[i];
+                 if (surface->id == previous && !surface->references) {
++                    galaxys_frame_note("off the panel, free", surface);
+                     retired = *surface;
+                     if (!surface->scanoutPhysical) offscreenHeapBytes -= surface->allocationSize;
+                     bzero(surface, sizeof(*surface));
+@@ -256,7 +281,7 @@
+     IOReturn describeOffscreen(uint32_t id, IOExternalMethodArguments *args, bool acquireReference);
+     IOReturn createOffscreen(IOExternalMethodArguments *args);
+     IOReturn createSimple(IOExternalMethodArguments *args);
+-    IOReturn createSurface(const IOS7LabSimpleSurfaceRequest *geometry, IOExternalMethodArguments *args);
++    IOReturn createSurface(const IOS7LabSimpleSurfaceRequest *geometry, IOExternalMethodArguments *args, bool tiled = false);
+     void releaseOffscreen(unsigned index);
+     void releaseMaps(void);
+ public:
+@@ -322,6 +347,7 @@
+         IOS7LabOffscreenSurface *surface = &offscreenSurfaces[i];
+         if (surface->id != id) continue;
+         if (surface->references) --surface->references;
++        galaxys_frame_note("given back", surface);
+         if (!surface->references && id != activeScanoutSurfaceID) {
+             pixels = surface->pixels;
+             control = surface->control;
+@@ -430,7 +456,10 @@
+         geometry.bytesPerRow = offscreenSurfaces[i].rowBytes;
+         geometry.allocationSize = offscreenSurfaces[i].allocationSize;
+         geometry.pixelFormat = offscreenSurfaces[i].pixelFormat;
+-        if (acquireReference) ++offscreenSurfaces[i].references;
++        if (acquireReference) {
++            ++offscreenSurfaces[i].references;
++            galaxys_frame_note("looked up", &offscreenSurfaces[i]);
++        }
+         break;
+     }
+     IOLockUnlock(primaryLock);
+@@ -482,9 +511,10 @@
+         (args->structureInputSize != sizeof(ios7lab_fullscreen_surface_request) ||
+          memcmp(args->structureInput, ios7lab_fullscreen_surface_request, sizeof(ios7lab_fullscreen_surface_request)))) {
+         IOS7LabSimpleSurfaceRequest request, geometry;
+-        if (!galaxys_surface_request_geometry(args->structureInput, args->structureInputSize, &request) ||
++        bool tiled = false;
++        if (!galaxys_surface_request_geometry(args->structureInput, args->structureInputSize, &request, &tiled) ||
+             !ios7lab_surface_geometry(&request, &geometry)) return kIOReturnUnsupported;
+-        return createSurface(&geometry, args);
++        return createSurface(&geometry, args, tiled);
+     }
+ #endif
+     if (args->scalarInputCount || !args->structureInput ||
+@@ -516,7 +546,7 @@
+ }
+ 
+ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *geometry,
+-                                           IOExternalMethodArguments *args)
++                                           IOExternalMethodArguments *args, bool tiled)
+ {
+     uint32_t id = 0;
+     bool userBuffer = geometry->memoryAddressLow != 0;
+@@ -533,7 +563,7 @@
+                 if (offscreenSurfaces[j].id && offscreenSurfaces[j].scanoutPhysical == candidate) busy = true;
+             if (!busy) { physical = candidate; break; }
+         }
+-        if (!physical) { IOLockUnlock(primaryLock); return kIOReturnNoResources; }
++        if (!physical) { galaxys_frame_table(); IOLockUnlock(primaryLock); return kIOReturnNoResources; }
+     } else if (geometry->allocationSize > offscreenHeapLimit - offscreenHeapBytes) {
+         IOLockUnlock(primaryLock); return kIOReturnNoMemory;
+     }
+@@ -581,11 +611,13 @@
+         offscreenSurfaces[i].pixelFormat = geometry->pixelFormat;
+         offscreenSurfaces[i].scanoutPhysical = physical;
+         offscreenSurfaces[i].preparedUserBuffer = preparedUserBuffer;
++        offscreenSurfaces[i].tiled = tiled;
+         offscreenSurfaces[i].pixels = pixels;
+         offscreenSurfaces[i].control = control;
+         offscreenSurfaces[i].kernelPixels = kernelPixels;
+         offscreenSurfaces[i].kernelControl = kernelControl;
+         if (!fullFrame) offscreenHeapBytes += geometry->allocationSize;
++        galaxys_frame_note("created", &offscreenSurfaces[i]);
+         if (userBuffer)
+             IOLog("IOS7LAB surface wraps client image id=%u width=%u height=%u row=%u bytes=%u\n",
+                   id, geometry->width, geometry->height, geometry->bytesPerRow, geometry->allocationSize);
+@@ -689,13 +721,30 @@
+     } else if (selector == 25 && args->scalarInputCount == 1 && args->scalarInput &&
+                !args->structureInputSize && args->scalarOutputCount == 1 &&
+                args->scalarOutput && !args->structureOutputSize) {
+-        /* Native IOSurfaceClientIsTiled; every mapped CPU surface is linear. */
++        /* Native IOSurfaceClientIsTiled: what the client asked for (0098). */
+         uint64_t id = args->scalarInput[0];
+         bool owned = id == primarySurfaceID && pixelsMap;
+         for (unsigned i = 0; !owned && i < IOS7LAB_MAX_OFFSCREEN; ++i)
+             owned = offscreenMaps[i].id == id && offscreenMaps[i].pixels;
+         result = owned ? kIOReturnSuccess : kIOReturnNotFound;
+-        if (owned) args->scalarOutput[0] = 0;
++        if (owned) {
++            args->scalarOutput[0] = 0;
++            IOLockLock(primaryLock);
++            for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i)
++                if (offscreenSurfaces[i].id == id) args->scalarOutput[0] = offscreenSurfaces[i].tiled;
++            IOLockUnlock(primaryLock);
++        }
++    } else if (selector == 24 && args->scalarInputCount == 2 && args->scalarInput &&
++               !args->structureInputSize && !args->scalarOutputCount && !args->structureOutputSize) {
++        /* 0098: IOSurfaceClientSetTiled(id, tiled) */
++        result = kIOReturnNotFound;
++        IOLockLock(primaryLock);
++        for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
++            if (!offscreenSurfaces[i].id || offscreenSurfaces[i].id != args->scalarInput[0]) continue;
++            offscreenSurfaces[i].tiled = args->scalarInput[1] != 0;
++            result = kIOReturnSuccess;
++        }
++        IOLockUnlock(primaryLock);
+     } else if ((selector == 6 || selector == 1) && args->scalarInputCount == 1 &&
+                args->scalarInput && !args->structureInputSize) {
+         uint32_t id = (uint32_t)args->scalarInput[0];
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
+@@ -69,7 +69,8 @@
+     return n ? n->unsigned32BitValue() : 0;
+ }
+ 
+-static bool galaxys_surface_request_geometry(const void *xml, uint32_t size, IOS7LabSimpleSurfaceRequest *out)
++static bool galaxys_surface_request_geometry(const void *xml, uint32_t size, IOS7LabSimpleSurfaceRequest *out,
++                                            bool *tiled)
+ {
+     static unsigned logs;
+     if (!xml || !size || size > 16384) return false;
+@@ -101,6 +102,7 @@
+         if (!out->bytesPerElement && (out->pixelFormat == 0x42475241U || out->pixelFormat == 0x52474241U))
+             out->bytesPerElement = 4;
+         ok = out->width && out->height;
++        *tiled = d->getObject("IOSurfaceBufferTileMode") == kOSBooleanTrue; /* 0098 */
+         IOLog("galaxys surface request: %ux%u format %08x element %u row %u alloc %u -> %s\n",
+               out->width, out->height, out->pixelFormat, out->bytesPerElement, out->bytesPerRow,
+               out->allocationSize, ok ? "decoded" : "missing size");

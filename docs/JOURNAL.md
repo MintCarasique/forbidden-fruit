@@ -1877,3 +1877,23 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built, not run on the phone**: booter `9f3e07be8f84a6a857ef59a621958e1d7749c7124ec9db63503b66c082f0aafb` (0084-0097, `galaxys_gl=21`), kernel `4cfc61e9…`.
 - Next: the phone run: is the shaking gone, does the GPU stay on. If it still shakes: there is only one panel buffer and the GPU copies into it while it is being
   shown. Then the G3D clock from 66.7 to 200 MHz.
+
+## 2026-12-22 — phone run 0097: home screen and an app on the GPU; the screen flickers between two pictures (0098)
+- **Ran on the phone** (booter `9f3e07be…`, `docs/hw/logs/phone-ios6-0097.log`, 239 s, no panic). iOS got further than ever: home screen, a "Low Battery" alert, Game
+  Center with its sign-in page. The GPU stayed on for the whole run: 2200 frames, about 6.7 ms each, all 30 checked ones right. No GL error.
+- **The owner saw many graphical glitches** (video, 60 fps). Frame by frame: the screen changes between two pictures. One is right; the other has a right strip around the
+  alert and, above and below it, an old frame of the unlock animation: no icons, two dock icons flying in at the edges.
+- **What it is**: iOS draws into two buffers in turn and repaints only what has changed. On the video they change about every 83 ms, the rate at which iOS drew
+  then (200 frames in 16.7 s). The copy to the panel is right, so the buffer itself holds the old picture.
+- **Cause**: `failed to allocate 640 x 960 IOSurface`, 82 times. We have room for 8 frame-sized surfaces and iOS had used them all up by 173 s. QuartzCore asks for its
+  buffers with `IOSurfaceBufferTileMode = true`; our kernel answered "not tiled" (selector 25) and refused to change that (selector 24). A buffer therefore never matched
+  the next request, and iOS took a new one and kept the old. A frame without a buffer is lost while its changes count as drawn, so one buffer stays wrong
+  until that part of the screen changes again. (That last step is read from QuartzCore's code, not observed.)
+- **It is not new**: run 0096 had 12 such failures, and the QEMU log of 0096 has 95. I only looked for GL errors and panics there.
+- **0098**: the kernel remembers the tile mode and reports it. The pixels stay linear, which is how the GL plugin and the panel copy read them. New log lines say who takes and
+  gives back frame-sized surfaces, with a table once none is left.
+- **Ran in QEMU** (`docs/logs/qemu-tile-mode-0098.log`, same boot arguments as the 0096 run, Home pressed by the test, about three times as long): 2 frame-sized surfaces
+  asked for instead of 109, no failure instead of 95, 10 frames through GL as before, no panic. The pictures cannot be checked there.
+- **Built, not run on the phone**: booter `1def3ea1d93d3480f524c1f2d66b0bdffcd3e3423a856db73d2ad6b0ad274d9e` (0084-0098, `galaxys_gl=21`), kernel `7a96e64b…`.
+- Seen, not looked into: iOS shows each finished frame about 5 times (1000 swaps for 200 frames), and every time the GPU copies it again.
+- Next: the phone run: is the flicker gone, is there tearing while scrolling (one panel buffer). Then the G3D clock from 66.7 to 200 MHz.

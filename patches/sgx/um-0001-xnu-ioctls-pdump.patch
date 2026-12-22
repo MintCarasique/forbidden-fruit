@@ -1,25 +1,13 @@
 User-side services on XNU: number the bridge calls like the DDK's non-Linux ports; PDump macros as on Linux.
---- a/services4/include/pvr_bridge.h
-+++ b/services4/include/pvr_bridge.h
-@@ -56,7 +56,10 @@
- 
- #else /* __linux__ */
- 
-+	#define PVRSRV_IOC_GID      0
-+#if !defined(GALAXYS_XNU)
- 			#error Unknown platform: Cannot define ioctls
-+#endif
- 
- 	#define PVRSRV_IO(INDEX)    (PVRSRV_IOC_GID + (INDEX))
- 	#define PVRSRV_IOW(INDEX)   (PVRSRV_IOC_GID + (INDEX))
 --- a/services4/include/pdump_um.h
 +++ b/services4/include/pdump_um.h
-@@ -117,7 +117,7 @@
- #define PDUMPSETFRAME(psServices, ui32Frame)
- #define PDUMPCOMMENT(psServices, Comment, bContinuous)
- 
+@@ -120 +120 @@
 -#if defined (__linux__)
 +#if defined (__linux__) || defined(GALAXYS_XNU)
- /* The following while(0) trick is intended as a portable way of turning these
-  * vararg macros into NOPS, but will fail for W4 level and treat warnings as errors */
- #define PDUMPCOMMENTF	while(0)PVRSRVPDumpCommentf
+--- a/services4/include/pvr_bridge.h
++++ b/services4/include/pvr_bridge.h
+@@ -58,0 +59,2 @@
++	#define PVRSRV_IOC_GID      0
++#if !defined(GALAXYS_XNU)
+@@ -59,0 +62 @@
++#endif

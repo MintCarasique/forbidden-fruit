@@ -219,7 +219,7 @@ then the real booter and analysis of the first kernel messages (M5).
 
 **Ran on the phone.** U-Boot started and ran "XNU boot" on timeout; the booter (dry run)
 ran to the end: the kernel laid out from `0x40001000`, DeviceTree and boot_args assembled, stop at
-checkpoint 3. Photo: `docs/hw/logs/m4-booter-dry-run-1.jpg`.
+checkpoint 3.
 
 **Problems.**
 - The U-Boot menu buttons are not read (volume/Power). Cause not found (stdin
@@ -235,7 +235,7 @@ files from SD (`gph.bin`, `fimd.bin`, `xnulog-prev.bin`) into `docs/hw/logs/`.
 
 ## 2026-12-19 — U-Boot v2: boot loop, fixed in v3
 
-**Ran on the phone (owner's video, frame `docs/hw/logs/m4-uboot-v2-data-abort.jpg`).**
+**Ran on the phone (seen on the owner's video).**
 - `coninfo`: only `serial` (stdin) and `vidconsole`: **there is no gpio-keys device**, hence the dead
   buttons. The buttons are described only in the `s5pc1xx-galaxys` DT; which DT `guess_board()` picked, v3
   prints `fdtfile`.
@@ -250,7 +250,7 @@ CON/DAT/PUD, the board DT is printed. sha256 `08fd4149…6d8c526a`. Not yet run 
 
 ## 2026-12-19 — U-Boot v3 on the phone: boot loop again; v4 + a hardware probe in the booter
 
-**Ran on the phone (video, frame `docs/hw/logs/m4-uboot-v3-coninfo.jpg`).** The files
+**Ran on the phone (seen on video).** The files
 `galaxys-{fimd,clock,pwm}.bin` were written (`docs/hw/logs/probe-1/`); after "writing
 galaxys-pwm.bin" (followed by `cp.l 0xf2000000 … 5`) the screen goes dark, and after ~13 s there is a cold restart.
 `board DT: s5pv210-aries.dtb`: `guess_board()` did not recognise the I9000 → no gpio-keys.
@@ -268,7 +268,7 @@ the current CPU mode? The kernel interrupt driver depends on it.
 
 ## 2026-12-19 — U-Boot v4 + booter probe on the phone: the VIC is reachable, the CPU is Secure
 
-**Ran on the phone (photo `docs/hw/logs/m4-booter-probe-1.jpg`).** U-Boot v4 no longer
+**Ran on the phone (seen on a photo).** U-Boot v4 no longer
 crashes, the dry-run booter reached the end. Colours fixed (the dry-run bar is purple, as intended).
 - `cpsr 600001d3` (SVC, IRQ/FIQ disabled), U-Boot VBAR `4ca72000`, ID_PFR1 `00000011`.
 - **SCR = 0 → Secure world** (NS=0): TrustZone does not get in the way, the kernel runs Secure.
@@ -284,8 +284,8 @@ crashes, the dry-run booter reached the end. Colours fixed (the dry-run bar is p
 
 ## 2026-12-19 — FIRST XNU RUN ON THE PHONE: the kernel reached the wait for the root disk
 
-**Ran on the phone** (U-Boot v4 → booter `77fc9b49…` → mach_kernel S5PV210_GALAXYS),
-photo `docs/hw/logs/m5-xnu-first-boot-root-wait.jpg`. The kernel console is on the screen (`-galaxys-kprintf-fb`),
+**Ran on the phone** (U-Boot v4 → booter `77fc9b49…` → mach_kernel S5PV210_GALAXYS).
+The kernel console is on the screen (`-galaxys-kprintf-fb`),
 colours correct. Last lines: `mbinit: done [24 MB total pool size, (16/8) split]`,
 `bsd_autoconf: calling kminit`, `lo0/gif0/stf0: attached`,
 `Added memory device md0/rmd0 … for 0x1000` (an empty 4 KB placeholder ramdisk),
@@ -313,7 +313,7 @@ met by the screen; the kernel RAM log is not written yet.
 ## 2026-12-19 — Darwin userland on the phone: launchd started, stuck at sysctl
 
 **Ran on the phone** (U-Boot v5, booter `b6f2fea9…`, darwin-on-arm ramdisk, `rd=md0`), the owner's
-video, frame `docs/hw/logs/m5-darwin-ramdisk-stall-sysctl.jpg`:
+video:
 `launchd[1] has started up`, `Verbose boot, will log to /dev/console`, `posix_spawn … /bin/launchctl`,
 `lo0: attached v2 protocol`, rc: "Welcome to Darwin/BSD on ARM platforms", "Tuning kernel
 parameters", `exec_mach_imgact` (the first `sysctl`), and then the screen is frozen for 30+ s. In QEMU it continues with
@@ -327,7 +327,7 @@ is appended to the RAM log at `0x34F00000` after the booter's log. Kernel `25c6c
 ## 2026-12-19 — Darwin on the Galaxy S reached `login:`
 
 **Ran on the phone** (U-Boot v5, booter `be2053ca…`, kernel `25c6c5ee…`, darwin-on-arm ramdisk),
-photo `docs/hw/logs/m5-darwin-login-prompt.jpg`: rc got past "Tuning kernel parameters",
+photo: rc got past "Tuning kernel parameters",
 fsck_hfs on `/dev/rmd0` (the first pass `EXITED WITH SIGNAL 8`, the safe fsck "The volume sysroot
 appears to be OK", as in QEMU), `posix_spawn /usr/libexec/getty`, and on the screen
 **`Darwin/BSD (iPhone) (console)` / `login:`**. The heartbeat square in the top right corner is visible:
@@ -359,15 +359,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   (Linux: `SDHCI_QUIRK_NO_BUSY_IRQ`).
 - Then a panic in bsd_init: `Attempting to use a recover routine on a kernel map thread`, a data abort in
   `mcache_free` ← `m_free` ← `kev_post_msg` ← `iptap_init`. Without the driver the same boot reached
-  `login:`. Suspicion: freeing the IOMemoryMap of the registers/buffer after a failed start
-  (frame: `docs/hw/logs/m6-sdhci-run1-panic.png`).
+  `login:`. Suspicion: freeing the IOMemoryMap of the registers/buffer after a failed start.
 - Fixed: R1b polls DAT0 in PRESENT; on failure resources are not freed; the step, status
   and CONTROL2/3/4 are printed. Kernel `411d587c…`, booter `27108796…`. Not run.
 
 ## 2026-12-19 — M6: the microSD is read from XNU on the phone
 
 - **Ran on the phone** (booter `27108796…`). Log from RAM (U-Boot → Dump RAM log works):
-  `docs/hw/logs/m6-sdhci-run2-xnulog.txt`, photo `m6-sdhci-run2-login.jpg`.
+  `docs/hw/logs/m6-sdhci-run2-xnulog.txt`.
   - U-Boot left: CONTROL2 `c00f4120`, CONTROL3 `00008080`, CONTROL4 `00030000`, CLK `020f`
     (divider /4), HOST `0e02` (4 bit, normal speed, 3.3 V power), CAPS `05e80080`.
   - Card: SDHC, 61 132 800 sectors (29 850 MiB), MBR 55aa, partition 1 type 0c (FAT32 LBA) at 2048.
@@ -393,7 +392,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 ## 2026-12-19 — M6: iOS 6.1.3 boots from microSD on the phone
 
 - **Ran on the phone**, image `cd961d00…`, booter `1cb8ddfe…`. Log from RAM:
-  `docs/hw/logs/m6-ios6-sdroot-run1-xnulog.txt`, photo `m6-ios6-sdroot-run1.jpg`.
+  `docs/hw/logs/m6-ios6-sdroot-run1-xnulog.txt`.
   - The driver sees the image's MBR (p1 0c, p2/p3 af → writable), the card is read-write.
   - `BSD root: disk0s2`; `/dev/disk0s2 on / (hfs, read-only, journaled)`; `/dev/disk0s3 on /private/var`.
   - launchd starts services (UserEventAgent, wifid, awdd, timed, misd, backboardd, mDNSResponder, imagent…).
@@ -423,7 +422,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   (`surface lookup id=1`): no regression. Not run on the phone.
 - Kernel `8ea9b030…`, booter `08ffa229…` → `local/flash/sdcard-ios6/booter-sdroot.bin`.
 
-## 2026-12-19 — M6 on the phone, run 1 (photo `m6-display-run1.jpg`, log `m6-display-run1-xnulog.txt`)
+## 2026-12-19 — M6 on the phone, run 1 (log `m6-display-run1-xnulog.txt`)
 
 - **Ran on the phone.** `galaxys display: … pool phys 41639000 size 28348416`; AppleCLCD/IOSurfaceRoot
   registered; backboardd opened the framebuffer and got the main surface (`surface lookup id=1`).
@@ -439,7 +438,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 
 - **Ran on the phone** (kernel `38d0d1bc…`). Twice in a row: after `spawn … path=/bin/launchctl`, silence,
   the heartbeat square does not change (no ticks → the CPU is stuck with interrupts off or the bus hangs).
-  Log `docs/hw/logs/m6-display-run2-hang-xnulog.txt`, photo `m6-display-run2-hang.jpg`.
+  Log `docs/hw/logs/m6-display-run2-hang-xnulog.txt`.
   The SD driver and the screen initialised as before; slide 0x2a1b000 (photo: 0x732000).
 - The new kernel code (IOSurface dictionary parsing) does not run that early. Previous boots got past this
   stage; the previous run wrote a lot to the card (the driver's first big write).
@@ -459,7 +458,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   CF pointer). The kernel panics on any alignment fault instead of giving the process
   EXC_BAD_ACCESS. Then `Debugger()` executes a `bkpt` → a debug-event prefetch abort with
   `__abort_count=1` → `recursive abort` in a loop (the screen fills with repeats, the first panic scrolled away).
-  Log `docs/hw/logs/m6-display-run3-xnulog.txt`, photo `m6-display-run3-recursive-abort.jpg`.
+  Log `docs/hw/logs/m6-display-run3-xnulog.txt`.
 - Patch `0017-galaxys-user-alignment-fault.patch` (GALAXYS only, on top of 0007/0010/0016):
   an alignment fault from user mode → `doexception(EXC_BAD_ACCESS, EXC_ARM_DA_ALIGN, far)` + a line
   `galaxys: <proc>[pid]: user alignment fault …`; a `bkpt` from Debugger during a fatal abort
@@ -508,8 +507,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 ## 2026-12-19 — M6 run 6 (kernel `a8a47444…`): powerd is alive; discarding slid pages breaks processes
 
 - **Ran on the phone.** powerd no longer crashes (0 `powerd[` lines; before, every few
-  seconds): `SystemPowerProfileOverrideDict` worked. Log `docs/hw/logs/m6-display-run6-xnulog.txt`,
-  photos `m6-display-run6.jpg`, `m6-display-run6-wifid.jpg`.
+  seconds): `SystemPowerProfileOverrideDict` worked. Log `docs/hw/logs/m6-display-run6-xnulog.txt`.
 - Still: backboardd has main surface id=1, no new surfaces; SpringBoard
   is stopped by launchd and restarted. installd: alignment fault (0017 gave the process
   EXC_BAD_ACCESS, the system lives). wifid: NULL+4 (no iPhone Wi-Fi, expected).
@@ -523,7 +521,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 ## 2026-12-19 — M6 run 7 (kernel `98930014…`): an ERESTART panic in mediaserverd; patch 0019
 
 - **Ran on the phone.** After ~131 s: `panic: unix_syscall: restarting syscall`
-  (`bsd/dev/arm/unix_syscalls.c:469`), process mediaserverd. Photo `m6-display-run7-panic.jpg`.
+  (`bsd/dev/arm/unix_syscalls.c:469`), process mediaserverd.
   xnu-hd2 does not implement ERESTART (restarting a system call, e.g. after a signal with SA_RESTART),
   neither in `unix_syscall` nor in `unix_syscall_return`.
 - Patch `0019-galaxys-restart-syscall.patch` (GALAXYS only): pc is rolled back to the `svc`
@@ -544,8 +542,8 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 
 ## 2026-12-19 — M6 run 8 (kernel `7849ee7d…`): the memory pressure hypothesis is refuted; syslogd
 
-- **Ran on the phone.** Log `docs/hw/logs/m6-display-run8-xnulog.txt`, photo
-  `m6-display-run8-syslogd.jpg`. At the faults 30–44 thousand pages (117–170 MiB) are free →
+- **Ran on the phone.** Log `docs/hw/logs/m6-display-run8-xnulog.txt`.
+  At the faults 30–44 thousand pages (117–170 MiB) are free →
   the launchd/syslogd crashes are not from memory pressure. SpringBoard was again stopped by launchd; launchd
   did not crash this time.
 - syslogd: the first fault (pid 48) and then every restart is a `strlen` at an address past the end of
@@ -561,7 +559,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 
 ## 2026-12-19 — M6 run 9 (kernel `ccf75571…`): syslogd OOL is fine; mediaserverd and SpringBoard
 
-- **Ran on the phone.** Log `docs/hw/logs/m6-display-run9-xnulog.txt`, photo `m6-display-run9.jpg`.
+- **Ran on the phone.** Log `docs/hw/logs/m6-display-run9-xnulog.txt`.
   syslogd did not crash. The launchd log reached syslogd as an OOL buffer of 86128 bytes (copy type 1,
   kr 0); the other syslogd OOLs are ASL messages of 200–400 bytes (copy type 3). launchctl,
   UserEventAgent, lockdownd receive OOLs of 20/10 MiB from launchd (virtual copy): check
@@ -578,7 +576,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 
 ## 2026-12-19 — M6 run 10 (kernel `70766884…`): vm_remap is not involved; awdd
 
-- **Ran on the phone.** Log `docs/hw/logs/m6-display-run10-xnulog.txt`, photo `m6-display-run10-awdd.jpg`.
+- **Ran on the phone.** Log `docs/hw/logs/m6-display-run10-xnulog.txt`.
   Not a single `galaxys remap:` line: there were no user `vm_remap` calls, the trampoline-via-`vm_remap`
   hypothesis is refuted. The "Data/Stack execution not permitted" message is printed by vm_fault
   with the address truncated to a page, so it is not necessarily the start of a page: the processes
@@ -592,8 +590,8 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 
 ## 2026-12-19 — M6 run 11 (kernel `744b09ca…`): again a silent stop after launchctl starts
 
-- **Ran on the phone.** Log `docs/hw/logs/m6-display-run11-hang-xnulog.txt`, photo
-  `m6-display-run11-hang.jpg`. The log ends at `spawn trace … path=/bin/launchctl` (pid 10),
+- **Ran on the phone.** Log `docs/hw/logs/m6-display-run11-hang-xnulog.txt`.
+  The log ends at `spawn trace … path=/bin/launchctl` (pid 10),
   the same line 192 as in run 2. In a normal run it is followed right away by
   `port_context64` from launchctl, i.e. launchctl does not reach libSystem initialisation (it is stuck
   in dyld or in the kernel while the process is created). Unrelated to the shared cache ASLR (the slides of the stops were
@@ -740,7 +738,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   "Seeding database" again, SpringBoard waits again. The 0027 trace (`qemu-ios6-wqtrace-installd.log`):
   after one "busy" timer decision there are no new requests/decisions. The cause is not proven yet.
 - Built for the phone: kernel `a30dfa92…`, booter `4883a820…` (0025 AMFI + 0026 sampler, off
-  without the boot-arg). Not run on the phone. Summary of the night: `docs/REPORT-2026-12-20.md`.
+  without the boot-arg). Not run on the phone.
 
 ## 2026-12-20 (morning) — the installd ↔ lsd deadlock: the 1970 clock and the workqueue timer
 
@@ -785,8 +783,8 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   `docs/hw/logs/phone-ios6-second-boot-old-booter.log`. No seeding (the LS database already exists), no `Bug:
   libxpc`, SpringBoard works; swaps 1–7 on surface 1, from the 8th layer0 = 0 → black screen.
   The log ends at mDNSResponder (before the launchd crash). There is an early syslogd fault (NULL, 0x0).
-  QEMU logs: `qemu-ios6-wq4-lsd-still-waits.log` (0029 with 4 workers, lsd still waits),
-  a QEMU screenshot with 0031 `qemu-ios6-screen-tempowner.png`. The owner installed booter `b0ba34ed…`.
+  QEMU logs: `qemu-ios6-wq4-lsd-still-waits.log` (0029 with 4 workers, lsd still waits).
+  The owner installed booter `b0ba34ed…`.
 - **Ran on the phone**, booter `b0ba34ed…` (0032), log `docs/hw/logs/phone-ios6-0032-reboot.log`:
   - no more `slid pages` panic on reboot (`syncing disks... done`);
   - the SwapEnd dump: swaps 1–7 have layer0 = surface 1 (default), rect 640×960; from the 8th the whole layer 0
@@ -914,7 +912,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 
 ## 2026-12-20 — **Ran on the phone: the first iOS 6 screen (Setup.app)**
 - Booter `19aa05b5…` (0044–0047). The phone shows Setup.app: "iPhone", the unlock slider,
-  the status bar "Searching…"; the blinking square at the top right is the kernel tick indicator (D-007), not iOS. Photo: `docs/hw/logs/phone-ios6-0047-setup-screen.jpg`.
+  the status bar "Searching…"; the blinking square at the top right is the kernel tick indicator (D-007), not iOS.
 - Visible defects: the slider track is filled with light blue, there is no "slide to set up" text (track text/texture).
   Touch was not tested. Waiting for the log from the owner.
 - Phone log (`docs/hw/logs/phone-ios6-0047-setup.log`, kernel of 20.12 13:31, booter `19aa05b5…`):
@@ -1443,7 +1441,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Booter `3162c00b…` (0059…0081). After the slide and the language/country screens Setup reached the
   activation screen "Connect to iTunes" and stays on it: no more Apple logo and Setup restart. The audio
   driver removed the last cause of the SpringBoard restarts (mediaserverd no longer kills itself, so
-  `InitializeSystemSoundPorts` does not kill SpringBoard). Photo: `docs/hw/logs/phone-ios6-0081-connect-itunes.jpg`
+  `InitializeSystemSoundPorts` does not kill SpringBoard).
   (status bar "Searching…", battery indicator, the kernel tick square at the top right).
 - The device is "Unactivated" (no baseband, no activation record), so Setup asks for iTunes activation. How to get
   past activation is a [DECISION] for the owner. No log from this run yet.

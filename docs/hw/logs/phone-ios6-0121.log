@@ -1,0 +1,1534 @@
+galaxys booter: FIMD WINCON0=00010015 VIDTCON2=0018f9df VIDW00ADD2=000003c0 old fb=4cb00000 -> relocated to 0x34000000, 32 bpp
+[checkpoint 0] booter entered, caches/MMU off
+hw probe: cpsr 600001d3, U-Boot VBAR 4ca72000, ID_PFR1 00000011
+  SCR = 00000000 -> secure world (NS bit 0)
+  NSACR = 00000000
+  VIC0 IRQSTAT f2000000 = 00000000
+  VIC0 INTEN f2000010 = 00000000
+  VIC0 PERIPH0 f2000fe0 = 00000092
+  VIC1 IRQSTAT f2100000 = 00000000
+  VIC1 INTEN f2100010 = 00000000
+  VIC1 PERIPH0 f2100fe0 = 00000092
+  VIC2 IRQSTAT f2200000 = 00000000
+  VIC2 INTEN f2200010 = 00000000
+  VIC2 PERIPH0 f2200fe0 = 00000092
+  VIC3 IRQSTAT f2300000 = 00000000
+  VIC3 INTEN f2300010 = 00000000
+  VIC3 PERIPH0 f2300fe0 = 00000092
+  TZIC0 +0 f2800000 = 00000000
+  TZIC0 PERIPH0 f2800fe0 = 00000090
+  TZPC0 DECPROT0 e0600804 = 00000000
+  GPH2 DAT e0200c44 = 000000c5
+  GPH3 DAT e0200c64 = 00000026
+  PWM TCFG0 e2500000 = 00000f00
+  UART2 ULCON e2900800 = 00000003
+  CHIPID e0000000 = 43110222
+=======================================
+::
+:: GenericBooter for Galaxy-S, Copyright 2013, winocm.
+::
+::	BUILD_TAG: 
+::
+::	BUILD_STYLE: DEVELOPMENT
+::
+::	COMPILE_DATE: Dec 22 2026 19:19:00
+::
+=======================================
+- Preparing system...
+image3_get_tag_data: data at 0x30810040 of size 0x006d7998 for image type 'krnl'
+Loading kernel at 0x40001000
+Slidden address at 0x80001000
+[checkpoint 1] kernel Mach-O mapped
+image3_get_tag_data: data at 0x30ee8a60 of size 0x0000166c for image type 'dtre'
+image3_get_tag_data: data at 0x30ee7a20 of size 0x00001000 for image type 'rdsk'
+creating ramdisk at 0x4072a000 of size 0x1000, from image at 0x30ee7a20
+creating device tree at 0x4072b000 of size 0x1a84
+gBootArgs.commandLine = [rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb galaxys_gl=21]
+[checkpoint 2] device tree and boot_args ready
+boot_args @4072cc00: Rev 1 Ver 2 virt 80000000 phys 40000000 mem 18000000 top 40800000
+  video 34000000 480x800 rb 1920 d 32, machine 5210, DT 8072b000+1a84
+  entry 400958e0, cmdline [rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb galaxys_gl=21]
+[checkpoint 3] jumping to XNU
+kernel prepped at 0x400958e0, transferring control out of booter now!
+[      0.000] PE_GalaxyS: UART2 up (ULCON=00000003 UCON=00000245 UBRDIV=00000023 UDIVSLOT=00000808)
+[      0.000] PE_GalaxyS: kernel log on the UART: off (galaxys_uart=1 turns it on)
+[      0.000] PE_GalaxyS: framebuffer pa=34000000 480x800 depth=32 rowbytes=1920
+[      0.000] initialize_screen: b=34000000, w=000001E0, h=00000320, r=00000780, d=00000000
+[      0.000] PE_GalaxyS: VIC0-3 initialized, all sources masked
+[      0.000] cache: initializing i+dcache ... done
+[      0.000] Serial mode specified: 00000003
+[      0.000] CPU: Cortex A8-r2 rev 2 (Cortex-A core)
+[      0.000]  Supported features: ARM_ISA THUMB2 JAZELLE THUMBEE ARMv4 Security_Ext
+[      0.000]  WB enabled LABT branch prediction enabled
+[      0.000] LoUU:2 LoC:2 LoUIS:1 
+[      0.000] Cache level 1: 
+[      0.000]  32KB/64B 4-way data cache WT WB Read-Alloc
+[      0.000]  32KB/64B 4-way instruction cache Read-Alloc
+[      0.000] Cache level 2: 
+[      0.000]  512KB/64B 8-way unified cache WT WB Read-Alloc Write-Alloc
+[      0.000] Darwin Kernel Version 13.0.0: Tue Dec 22 19:18:51 UTC 2026; root:xnu/BUILD/obj//RELEASE_ARM_S5PV210_GALAXYS
+[      0.000] pmap_steal_memory: C03F8000 - C03FA000; size=00002000
+[      0.000] pmap_steal_memory: C03FA000 - C03FB000; size=00001000
+[      0.000] pmap_steal_memory: C03FB000 - C0401000; size=00006000
+[      0.000] pmap_steal_memory: C0401000 - C0481000; size=00080000
+[      0.000] pmap_steal_memory: C0481000 - C04D1000; size=00050000
+[      0.000] pmap_steal_memory: C04D1000 - C08C9D58; size=003F8D58
+[      0.000] vm_page_bootstrap: 94658 free pages and 3646 wired pages
+[      0.000] [ASID configuration start]
+[      0.000] PMAP: enabled ASID support
+[      0.000] All ASID/asids enabled: real_ncpus: 1, pmap_asid_ncpus: 1
+[      0.000] kext submap [0x80000000 - 0xfffeffff], kernel text [0x80001000 - 0x80605000]
+[      0.000] zone leak detection disabled
+[      0.000] Scheduler: Default of traditional
+[      0.000] standard timeslicing quantum is 10000 us
+[      0.000] standard background quantum is 2500 us
+[      0.000] mig_table_max_displ = 74
+[      0.000] PE_GalaxyS timer: CLK_SRC0=10001111 CLK_DIV0=14131330 -> PCLK_PSYS 66700000 Hz
+[      0.000] PE_GalaxyS timer: timebase 33350000 Hz (PWM3), tick 1000 Hz (PWM4, reload 33349)
+[      0.000] rtclock_bus_configure: Configuring RTCLOCK...
+[      0.000] [RTCLOCK] Frequency =     33.350000MHz, cvtt2n = 0000001D.FC297386, cvtn2t = 00000000.0889A027
+[      0.000] Initializing serial KDP
+[      0.001] Kernel boot args: 'rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb galaxys_gl=21'
+[      0.001] iBoot version: iBoot-1234.56.7
+[      0.001] PE_init_iokit: starting IOKit now!
+[      0.001] COLOR video console at 0xc027d000 (480x800x32)
+[      0.001] COLOR video console at 0xc027d000 (480x800x32)
+[      0.083] Copyright (c) 1982, 1986, 1989, 1991, 1993
+[      0.085] 	The Regents of the University of California. All rights reserved.
+[      0.089] 
+[      0.089] MAC Framework successfully initialized
+[      0.096] using 1966 buffer headers and 1966 cluster IO buffer headers
+[      0.099] AppleARMPE::start: Welcome to the NeXT generation.
+[      0.106] AppleARMCPU::start: Starting ARM CPU IOKit provider...
+[      0.109] AppleARMCPU::initCPU(0xc0cf3800): we are here to serve!
+[      0.112] AppleARMCPU::start: registered processor with Mach subsystem.
+[      0.116] AppleARMIO::start: Publishing device tree entries to IOService plane...
+[      0.126] IOMemoryMap::getVirtualAddress(0x802d6045c85ed000) called on 64b map; use ::getAddress()
+[      0.131] Backtrace 0x8036c435 0x8034cdff 0x803086cf 0x80308299 0x80308ee7 0x80308c9d 0x8009277c
+[      0.136]          can't perform kext scan: no kext summaryIOMemoryMap::getVirtualAddress(0x802d6045c85ee000) called on 64b map; use ::getAddress()
+[      0.143] Backtrace 0x8036c435 0x8034cdff 0x803086cf 0x80308299 0x80308ee7 0x80308c9d 0x8009277c
+[      0.148]          can't perform kext scan: no kext summary[galaxys-sd] U-Boot state: ctl2 c00f4120 ctl3 00008080 ctl4 00030000 blk 00007200
+[      0.155] [galaxys-sd] SDHCI2 version 2401 caps 05e80080 present 01fa0000 clk 020f host 00000e02 cd-gpio low (card)
+[      0.180] [galaxys-sd] MBR signature 55aa
+[      0.181] [galaxys-sd]   part 1 type 0c start 2048 sectors 524288
+[      0.184] [galaxys-sd]   part 2 type af start 526336 sectors 2548296 (writable with galaxys_sd_rw=1)
+[      0.189] [galaxys-sd]   part 3 type af start 3076096 sectors 1708032 (writable with galaxys_sd_rw=1)
+[      0.194] [galaxys-sd] SDHC/SDXC card, 60440576 sectors (29512 MiB), clk 020f, read-write
+[      0.198] [galaxys-sd] clocks: APLL a0640301 MPLL a29b0c01 EPLL a0300302 VPLL a06c0603, CLK_SRC4 66667777 CLK_DIV4 99990000
+[      0.254] [galaxys-sd] 128 KB: PIO 21192 us, DMA 12547 us, DMA with interrupt 11830 us (1 interrupts, 0 missed)
+[      0.264] [galaxys-sd] reads by DMA, interrupt 60
+[      0.274] [galaxys-sd] live log: galaxys-xnulog.bin at sector 95545 (cluster 85401, 1 sectors/cluster), written every 5 s
+[      0.284] IOMemoryMap::getVirtualAddress(0x802d6045d081d000) called on 64b map; use ::getAddress()
+[      0.293] Backtrace 0x8036c435 0x8034cdff 0x803086cf 0x80308299 0x80308ee7 0x80308c9d 0x8009277c
+[      0.369]          can't perform kext scan: no kext summarygalaxys display: 640x960 BGRA pool phys 41460000 size 28348416 -> panel scaled 3/4
+[      0.383] IOMemoryMap::getVirtualAddress(0x802d6045c85fd000) called on 64b map; use ::getAddress()
+[      0.392] Backtrace 0x8035a4b1 0x8034ce0b 0x803086cf 0x80308299 0x80308ee7 0x80308c9d 0x8009277c
+[      0.401]          can't perform kext scan: no kext summaryIOMemoryMap::getVirtualAddress(0x802d6045c85fe000) called on 64b map; use ::getAddress()
+[      0.414] Backtrace 0x8035a4b1 0x8034ce0b 0x803086cf 0x80308299 0x80308ee7 0x80308c9d 0x8009277c
+[      0.423]          can't perform kext scan: no kext summaryIOMemoryMap::getVirtualAddress(0x802d6045c8605000) called on 64b map; use ::getAddress()
+[      0.436] Backtrace 0x8035a4b1 0x8034ce0b 0x803086cf 0x80308299 0x80308ee7 0x80308c9d 0x8009277c
+[      0.445]          can't perform kext scan: no kext summary[galaxys-touch] before: GPD1CON 00000000 GPJ0CON 00000000 GPJ0DAT 9f GPJ1CON 00000000 GPJ1DAT 00 IP3 fffffffc
+[      0.611] [galaxys-touch] TOUCH_EN switched on, CHG low
+[      0.616] [galaxys-touch] mXT family 80 variant 01 version 1.6 build ab matrix 19x11 objects 17
+[      0.629] [galaxys-touch]   T5 at 00f2 size 9 x1 report ids 0..0
+[      0.634] [galaxys-touch]   T6 at 00fb size 6 x1 report ids 1..1
+[      0.639] [galaxys-touch]   T38 at 0101 size 8 x1 report ids 0..0
+[      0.644] [galaxys-touch]   T7 at 0109 size 3 x1 report ids 0..0
+[      0.649] [galaxys-touch]   T8 at 010c size 8 x1 report ids 0..0
+[      0.654] [galaxys-touch]   T9 at 0114 size 31 x1 report ids 2..11
+[      0.659] [galaxys-touch]   T15 at 0133 size 11 x1 report ids 12..12
+[      0.664] [galaxys-touch]   T18 at 013e size 2 x1 report ids 0..0
+[      0.669] [galaxys-touch]   T19 at 0140 size 16 x1 report ids 13..13
+[      0.674] [galaxys-touch]   T20 at 0150 size 12 x1 report ids 14..14
+[      0.679] [galaxys-touch]   T22 at 015c size 17 x1 report ids 15..15
+[      0.685] [galaxys-touch]   T23 at 016d size 15 x1 report ids 16..16
+[      0.690] [galaxys-touch]   T24 at 017c size 19 x1 report ids 17..20
+[      0.695] [galaxys-touch]   T25 at 018f size 14 x1 report ids 21..21
+[      0.700] [galaxys-touch]   T27 at 019d size 7 x1 report ids 22..22
+[      0.705] [galaxys-touch]   T28 at 01a4 size 6 x1 report ids 23..23
+[      0.710] [galaxys-touch]   T37 at 0070 size 130 x1 report ids 0..0
+[      0.716] [galaxys-touch] T9 ctrl 8b orient 01 xrange 0 yrange 0 -> using 1023 x 1023
+[      0.725] [galaxys-touch] T9 blen 21 threshold 30 detect 2 merge 0 hysteresis 3/1 filter 2e touches 10 jump 18
+[      0.735] [galaxys-touch] T8 charge 7 drift 5/0 autocal 0 sync 0 anti-touch 9/35
+[      0.743] [galaxys-touch] T7 idle 64 active 255 timeout 50
+[      0.750] [galaxys-touch] drained 2 old messages, CHG high
+[      0.755] [galaxys-keys] before: GPH2CON 00000313 DAT c5 PUD 4540 GPH3CON 00000003 DAT 26 PUD 5240
+[      0.764] [galaxys-keys] after: GPH2DAT c5 GPH3DAT 26, armed f (a key held at start is armed once released)
+[      0.773] [galaxys-touch] HID event service ready (chip ok)
+[      0.778] [galaxys-sgx] DDK bring-up in 30 s
+[      0.782] [galaxys-battery] cable shown to iOS: yes, charger control: on
+[      0.790] IOMemoryMap::getVirtualAddress(0x802d6045c8606000) called on 64b map; use ::getAddress()
+[      0.799] Backtrace 0x8035c3a7 0x8034ce11 0x803086cf 0x80308299 0x80308ee7 0x80308c9d 0x8009277c
+[      0.807]          can't perform kext scan: no kext summary[galaxys-battery] before: MP05CON 02122201 DAT a3 PUD 0000, GPJ4CON 00001000 DAT 09 PUD 0114
+[      0.822] [galaxys-battery] MAX17040 found, version 0002
+[      0.828] [galaxys-battery] MAX8998 RTC (start): 2005-01-01 06:59:46 (raw 46 59 06 01 01 01 05 20)
+[      0.839] [galaxys-battery] VDD_INT 1100 mV (BUCK2 0e 0e, SET3 0, pin mode 0)
+[      0.852] [galaxys-battery] charger as found: CHGR1 0a CHGR2 80, ONOFF 2b 50 10 fb, LDO4 11; FSA9480 found id 28 type 40 00
+[      0.865] IOMemoryMap::getVirtualAddress(0x802d6045c860d000) called on 64b map; use ::getAddress()
+[      0.874] Backtrace 0x8035b375 0x8035a9f1 0x8035c3a7 0x8034ce11 0x803086cf 0x80308299 0x80308ee7
+[      0.883]          can't perform kext scan: no kext summaryIOMemoryMap::getVirtualAddress(0x802d6045c860d000) called on 64b map; use ::getAddress()
+[      0.896] Backtrace 0x8035b375 0x8035a9f1 0x8035c3a7 0x8034ce11 0x803086cf 0x80308299 0x80308ee7
+[      0.905]          can't perform kext scan: no kext summaryIOMemoryMap::getVirtualAddress(0x802d6045c860d000) called on 64b map; use ::getAddress()
+[      0.919] Backtrace 0x8035b375 0x8035a9f1 0x8035c3a7 0x8034ce11 0x803086cf 0x80308299 0x80308ee7
+[      0.927]          can't perform kext scan: no kext summary[galaxys-battery] ADC: LDO4 0/0, CLK_GATE_IP3 fffffffc, ADC_CONTROL 00000001
+[      0.953] [galaxys-battery] charge: wall charger, limit 600 mA, charging; 65% 3863 mV, 25.1 C (adc 965), CHGR 5d a0, STATUS2 2c, FSA 40 00 (set)
+[      0.965] [galaxys-battery] 65% (raw 3cbe) 3863 mV, MAX8998 STATUS2 2c: external power, charging
+[      0.974] galaxys stubs: AppleDiagnosticDataAccess published
+[      0.979] galaxys stubs: no-sdio-devices = 1 (no Wi-Fi driver)
+[      0.984] galaxys stubs: /chosen display-scale = 2
+[      0.988] galaxys stubs: AppleKeyStore published
+[      0.995] galaxys stubs: IOAudio2Device published
+[      1.196] galaxys sound: found: EPLL a0300302 00000000 SRC0 10001111 GATE_IP0 7fffffff IP3 fffffffc power ffffffff/000000bf MISC 00000000
+[      1.209] galaxys sound: found: GPI 02222222/1555 GPF3 00002222/0f GPJ2 10000000/84 MP05 02122200 GPH0 00000000/41
+[      1.218] galaxys sound: EPLL 96000000 Hz, audio clocks: source 1, divider 11, gates 7f
+[      1.227] galaxys sound: master clock from the crystal: OTHERS 00000300 CLK_OUT 00913001
+[      1.593] galaxys sound: WM8994 revision 0003 set up, FLL1 locked (6020)
+[      1.623] galaxys sound: bus: 938 words in 20000 us: 46898 Hz, FIFO never empty, I2S con 8040ca01 fifo 00003000
+[      1.632] galaxys sound: master clock 24000 kHz
+[      1.671] galaxys sound: bus: 882 words in 20000 us: 44098 Hz, FIFO never empty, I2S con 8040ca01 fifo 00003000
+[      1.680] galaxys sound: the codec plays 44098 frames a second
+[      1.685] galaxys sound: PDMA0: manager 00000200, configuration 003ff075, secure requests ffffffff, channel 00000000
+[      1.761] galaxys sound: stream: the DMA moved 2648 frames in 60024 us: 44115 Hz
+[      1.769] galaxys sound: stream: DMA state 002000a7 fault 0 type 0 pc 4143501f source 42f6c3d0 (ring 42f69000) | I2S con 8040cb05 mod c0001800 fifo 00003f00
+[      1.782] galaxys sound: headphones not plugged in
+[      2.102] mbinit: done [24 MB total pool size, (16/8) split]
+[      2.107] Pthread support ABORTS when sync kernel primitives misused
+[      2.115] bsd_autoconf: calling kminit
+[      2.121] Added memory device md0/rmd0 (02000000/0D000000) at 000000008072A000 for 0000000000001000
+[      2.130] Waiting on <dict ID="0"><key>IOProviderClass</key><string ID="1">IOService</string><key>BSD Name</key><string ID="2">disk0s2</string></dict>
+[      2.146] Got boot device = IOService:/AppleARMPE/GalaxySSDHCI/IOBlockStorageDriver/Samsung S5PV210 SDHCI2 microSD Media/IOFDiskPartitionScheme/Untitled 2@2
+[      2.160] BSD root: disk0s2, major 14, minor 2
+[      2.176] disk0s2: ioctl(_IOW,'d',198,256) is unsupported.
+[      2.181] HFS: Vol: BrightonMaps10B329.N90OS Very Low Disk: freeblks: 4095, dangerlimit: 7960
+[      2.189] disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+[      2.204] Serial keyboard started
+[      2.208] attempting to start init of /sbin/launchd
+[      2.409] [gx] GLEngine path at 0x342a19a5 -> "/../../../../var/GLENGINE" (kr 0)
+[      2.647] galaxys sound: codec 1:1003 200:0011 208:000a 210:0073 211:0083 FLL 220:0005 0700 86c2 00e5 0c88 I2S 300:4010 302:7000 303:0070 305:0020 420:0080 732:6020
+[      2.661] galaxys sound: start sound played
+[      2.668] galaxys sound: volume -12 dB
+[      4.264] galaxys vm_deallocate64 addr=00000000:0004b000 size=00000000:0000000c -> 0
+[      4.311] com.apple.launchd                1        com.apple.launchd                                                1         *** launchd[1] has started up. ***
+[      4.329] com.apple.launchd                1        com.apple.launchd                                                1         *** Verbose boot, will log to /dev/console. ***
+[      4.367] galaxys vm_deallocate64 addr=00000000:0004b000 size=00000000:0000000c -> 0
+[      4.393] IOS7LAB spawn trace parent=10 child=10 preferences=0 stage=activate error=0 flags=0 path=/bin/launchctl
+[      4.445] galaxys vm_deallocate64 addr=00000000:000bb000 size=00000000:0000000c -> 0
+[      4.633] galaxys vm_deallocate64 addr=00000000:0009e000 size=00000000:0000000c -> 0
+[      4.647] galaxys vm_deallocate64 addr=00000000:0009e000 size=00000000:0000000c -> 0
+[      4.684] galaxys vm_deallocate64 addr=00000000:00051000 size=00000000:0000000c -> 0
+[      4.718] ** /dev/rdisk0s2 (NO WRITE)
+[      4.722] disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+[      4.738] ** Root file system
+[      4.741]    Executing fsck_hfs (version diskdev_cmds-558.1~378).
+[      4.762] galaxys vm_deallocate64 addr=00000000:02051000 size=00000000:0000000c -> 0
+[      4.772] galaxys exit: fsck_hfs[12] status 0 sig 0 code 0
+[      4.781] galaxys vm_deallocate64 addr=00000000:0009e000 size=00000000:0000000c -> 0
+[      4.803] galaxys vm_deallocate64 addr=00000000:000ba000 size=00000000:0000000c -> 0
+[      4.818] ** /dev/rdisk0s3 (NO WRITE)
+[      4.822] disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+[      4.838]    Executing fsck_hfs (version diskdev_cmds-558.1~378).
+[      4.852] QUICKCHECK ONLY; FILESYSTEM CLEAN
+[      4.859] galaxys vm_deallocate64 addr=00000000:020ba000 size=00000000:0000000c -> 0
+[      4.868] galaxys exit: fsck_hfs[14] status 0 sig 0 code 0
+[      4.875] galaxys exit: fsck[11] status 0 sig 0 code 0
+[      4.897] galaxys vm_deallocate64 addr=00000000:0005f000 size=00000000:0000000c -> 0
+[      4.909] galaxys vm_deallocate64 addr=00000000:0005f000 size=00000000:0000000c -> 0
+[      4.948] galaxys exit: mount_hfs[17] status 0 sig 0 code 0
+[      4.956] /dev/disk0s2 on / (hfs, local, read-only, journaled, noatime)
+[      4.983] [galaxys-battery] MAX8998 RTC (next poll): 2005-01-01 06:59:50 (raw 50 59 06 01 01 01 05 20)
+[      5.010] jnl: disk0s3: replay_journal: from: 18944 to: 479232 (joffset 0x9000)
+[      5.324] jnl: disk0s3: journal replay done.
+[      5.334] disk0s3: ioctl(_IOW,'d',198,256) is unsupported.
+[      5.344] hfs: Removed 2 orphaned / unlinked files and 1 directories 
+[      5.350] disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+[      5.357] galaxys exit: mount_hfs[18] status 0 sig 0 code 0
+[      5.363] /dev/disk0s3 on /private/var (hfs, local, nodev, nosuid, journaled, noatime)
+[      5.372] galaxys exit: mount[16] status 0 sig 0 code 0
+[      5.398] galaxys exit: FinishRestoreFro[19] status 0 sig 0 code 0
+[      5.452] FIPS User Space Integrity Check Success
+[      5.724] galaxys sound: output off
+[      5.737] galaxys sound: codec for off: 1:0003 3:0000 ears 1c:00ed 1d:00ed 2d:0000 2e:0000 4c:1f25 54:0000 57:0000 60:0000 speaker 26:0079 27:0000 36:0000 level 402:00a0 420:0200
+[      5.819] galaxys exit: fsck_hfs[13] status 0 sig 0 code 0
+[      5.888] galaxys exit: fsck_hfs[15] status 0 sig 0 code 0
+[      7.454] FIPS USER Space POST Success!
+[      7.457] galaxys exit: cc_fips_test[20] status 0 sig 0 code 0
+[      8.059] IOS7LAB spawn trace parent=21 child=21 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/UserEventAgent
+[      8.269] [gx] /private/var/GLENGINE is up to date (1508336 bytes)
+[      8.639] IOS7LAB spawn trace parent=40 child=40 preferences=0 stage=activate error=2 flags=0 path=/sbin/mount_nfs
+[      8.649] galaxys exit: launchd[40] status 200 sig 0 code 2
+[      8.662] IOS7LAB spawn trace parent=26 child=26 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/misd
+[      8.698] IOS7LAB spawn trace parent=35 child=35 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/CrashHousekeeping
+[      8.713] IOS7LAB spawn trace parent=32 child=32 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/prdaily
+[      8.729] IOS7LAB spawn trace parent=25 child=25 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/audio_device_arbitrator
+[      8.760] IOS7LAB spawn trace parent=37 child=37 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/hpfd
+[      8.805] IOS7LAB spawn trace parent=22 child=22 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/wifid
+[      8.828] IOS7LAB spawn trace parent=43 child=43 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/syslogd
+[      8.869] IOS7LAB spawn trace parent=46 child=46 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/keybagd
+[      8.927] IOS7LAB spawn trace parent=24 child=24 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/timed
+[      8.947] IOS7LAB spawn trace parent=39 child=39 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+[      8.982] IOS7LAB spawn trace parent=53 child=53 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockdownd
+[      9.009] IOS7LAB spawn trace parent=59 child=59 preferences=0 stage=activate error=0 flags=0 path=/Applications/kbd.app/kbd
+[      9.043] IOS7LAB spawn trace parent=63 child=63 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/fseventsd
+[      9.069] IOS7LAB spawn trace parent=23 child=23 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/WirelessDiagnostics.framework/Support/awdd
+[      9.094] IOS7LAB spawn trace parent=27 child=27 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted
+[      9.135] IOS7LAB spawn trace parent=57 child=57 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+[      9.200] IOS7LAB spawn trace parent=69 child=69 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atc
+[      9.228] IOS7LAB spawn trace parent=56 child=56 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/configd
+[      9.241] IOS7LAB spawn trace parent=34 child=34 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/backboardd
+[      9.287] IOS7LAB spawn trace parent=49 child=49 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/wifiFirmwareLoader
+[      9.328] IOS7LAB spawn trace parent=30 child=30 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IAP.framework/Support/iaptransportd
+[      9.355] IOS7LAB spawn trace parent=61 child=61 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/BTServer
+[      9.382] IOS7LAB spawn trace parent=62 child=62 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/installd
+[      9.441] IOS7LAB spawn trace parent=64 child=64 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/PassKit.framework/passd
+[      9.456] IOS7LAB spawn trace parent=48 child=48 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/powerd.bundle/powerd
+[      9.470] IOS7LAB spawn trace parent=38 child=38 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/HomeSharing.framework/Support/itunescloudd
+[      9.485] IOS7LAB spawn trace parent=71 child=71 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/notifyd
+[      9.536] IOS7LAB spawn trace parent=47 child=47 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mediaserverd
+[      9.549] IOS7LAB spawn trace parent=70 child=70 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaStream.framework/Support/mstreamd
+[      9.569] IOS7LAB spawn trace parent=54 child=54 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/locationd
+[      9.601] IOS7LAB spawn trace parent=45 child=45 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+[      9.719] IOS7LAB spawn trace parent=68 child=68 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lskdd
+[      9.740] IOS7LAB spawn trace parent=42 child=42 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Resources/fud
+[      9.757] IOS7LAB spawn trace parent=66 child=66 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/MobileStorageMounter.app/MobileStorageMounter
+[      9.812] IOS7LAB spawn trace parent=50 child=50 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/fairplayd.N90
+[      9.931] galaxys exit: hpfd[37] status 0 sig 0 code 0
+[      9.945] galaxys keystore: selector 0 from keybagd (open)
+[      9.950] galaxys keystore: selector 14 from keybagd -> unsupported
+[     10.011] IOS7LAB spawn trace parent=36 child=36 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/daily
+[     10.078] IOS7LAB spawn trace parent=51 child=51 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atwakeup
+[     10.089] IOS7LAB spawn trace parent=67 child=67 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/AppleIDAuthAgent
+[     10.104] IOS7LAB spawn trace parent=52 child=52 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/DumpPanic
+[     10.117] IOS7LAB spawn trace parent=65 child=65 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/deleted
+[     10.128] IOS7LAB spawn trace parent=44 child=44 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/USBDeviceArbitrator.app/USBDeviceArbitrator
+[     10.144] IOS7LAB spawn trace parent=60 child=60 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptp_device_arbitrator
+[     10.172] IOS7LAB spawn trace parent=33 child=33 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Versions/A/Resources/softwareupdated
+[     10.196] IOS7LAB spawn trace parent=28 child=28 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+[     10.219] IOS7LAB spawn trace parent=58 child=58 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/accessory_device_arbitrator
+[     10.233] IOS7LAB spawn trace parent=55 child=55 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/vendor_device_arbitrator
+[     10.246] IOS7LAB spawn trace parent=41 child=41 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/OTACrashCopier
+[     10.260] IOS7LAB spawn trace parent=29 child=29 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mtmergeprops
+[     10.271] IOS7LAB spawn trace parent=31 child=31 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptpd
+[     10.807] galaxys asl: hpfd: Error: libhpd condition "hpDriverFound" FAILED, hpd_deviceCheck() line 114, status: (os/kern) successful(0x0)
+[     10.821] galaxys asl: keybagd: 3ca92b88 connect_to_service: Falling back to slow lookup
+[     10.830] galaxys asl: keybagd: 3ca92b88 connect_to_service: Obtained connection
+[     10.997] galaxys asl: fseventsd: failed to make the directory /.fseventsd (30/Read-only file system)
+[     11.010] galaxys asl: fseventsd: could not open <</tmp/fseventsd-uuid>> (No such file or directory)
+[     11.029] galaxys asl: fseventsd: log dir: /tmp getting new uuid: C911D751-091B-426E-8E33-84680D42F7EB
+[     11.040] galaxys asl: com.apple.misd: allowing special port forwarding for test fixtures
+[     11.106] galaxys asl: wifiFirmwareLoader: [    10.670 sec] Waiting for AppleBCMWLANCore to enumerate...
+[     11.117] galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+[     11.481] galaxys asl: mDNSResponder: Note: SetDomainSecrets: no keychain support
+[     11.509] IOS7LAB spawn trace parent=72 child=72 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponderHelper
+[     11.524] galaxys asl: mDNSResponder: Note: Compiled without SnowLeopard Fine-Grained Power Management support
+[     11.745] galaxys asl: lockdownd: 3ca92b88 main: Starting Up
+[     11.850] galaxys exit: DumpPanic[52] status 0 sig 0 code 0
+[     12.117] galaxys asl: UserEventAgent: jetsam: Setting jetsam_diagnostic_mode using sysctl failed with 2: No such file or directory
+[     12.516] IOS7LAB spawn trace parent=73 child=73 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[     12.585] galaxys keystore: selector 0 from securityd (open)
+[     12.591] galaxys keystore: selector 0 from securityd (open)
+[     12.597] galaxys keystore: selector 17 from securityd (lock state -> 3, no passcode)
+[     12.611] galaxys asl: securityd: aes codec not initialized
+[     12.616] galaxys asl: securityd: unable to access hwaes key
+[     12.762] galaxys asl: mDNSResponder: D2DInitialize succeeded
+[     13.718] galaxys asl: lockdownd: 3ca92b88 _load_activation_keypair: Creating activation keypair
+[     13.914] IOS7LAB spawn trace parent=74 child=74 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/networkd
+[     14.043] galaxys asl: UserEventAgent: Error calling IOServiceAddInterestNotification for backlight service (0x10000003)
+[     14.202] galaxys asl: prdaily: BTA job doesn't exist
+[     14.332] galaxys asl: prdaily: Woke up before 30.000000 seconds from due time, so not resetting planned wake up time
+[     14.398] IOS7LAB spawn trace parent=75 child=75 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/networkd_privileged
+[     14.616] galaxys asl: prdaily: wakeupstatus was wakeupstatus too early
+[     14.755] galaxys asl: prdaily: rescheduling current trigger and not dumping the log
+[     15.045] galaxys exit: BTServer[61] status 0 sig 0 code 0
+[     15.481] galaxys keystore: selector 17 from wifid (lock state -> 3, no passcode)
+[     15.503] galaxys keystore: selector 7 from wifid -> unsupported
+[     15.510] galaxys keystore: selector 17 fr[     15.645] IOS7LAB spawn trace parent=76 child=76 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/AggregateDictionary.framework/Support/aggregated
+ild=76 preferences=0 stage=activate erro[     15.700] galaxys keystore: selector 7 from wifid -> unsupported
+[     15.899] galaxys asl: com.apple.misd: checking for carrier provisioning
+[     15.923] galaxys asl: com.apple.misd: entitlement returned is NULL
+[     15.930] galaxys asl: com.apple.misd: carrier service is not available
+[     15.939] galaxys asl: com.apple.misd: cellular data plan is enabled
+[     15.946] galaxys asl: com.apple.misd: unable to read plist for gettingmax wireless hosts
+[     15.959] galaxys asl: com.apple.misd: maximum number of wireless tethered hosts is 3
+[     16.085] galaxys asl: awdd: CoreLocation: CLClient is deprecated. Will be obsolete soon.
+[     16.786] galaxys asl: CrashHousekeeping: Failed to locate PMU service
+[     16.795] galaxys exit: CrashHousekeepin[35] status 0 sig 0 code 0
+[     16.824] galaxys exit: prdaily[32] status 0 sig 0 code 0
+[     16.861] galaxys keystore: selector 7 from imagent -> unsupported
+[     16.875] galaxys asl: imagent: Unexpected AppleKeyStore error: -536870212
+[     17.058] galaxys asl: mstreamd: (Note ) mstreamd: mstreamd starting up.
+[     17.213] IOS7LAB spawn trace parent=77 child=77 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+[     17.228] galaxys asl: iaptransportd: ERROR - /SourceCache/iapd/iapd-1065.38/iaptransportd/IAP/link/IapPortBT.mm:AttachToBTServer - 684 failed attaching to BT server
+[     17.379] galaxys asl: timed: (Warn ) CoreTime: Current PMU RTC older than cache. Complete power drain likely. Cache invalid.
+[     17.390] galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not get software behavior data from the registry
+[     17.403] galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not convert region code
+[     17.426] galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region CH
+[     17.527] IOS7LAB spawn trace parent=78 child=78 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+[     17.642] galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region KH
+[     17.750] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[     17.786] IOS7LAB spawn trace parent=79 child=79 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mobileassetd
+[     17.870] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     17.966] galaxys asl: imagent: [Warning] GS is not yet ready, we'll wait for it to come alive
+[     18.028] galaxys asl: installd: 0x3ca92b88 main: Initializing once-per-boot data
+[     18.046] galaxys asl: installd: 0x3ca92b88 __install_sandbox_container_map_block_invoke_0: Set container path for signing id com.apple.WebViewService to "/private/var/mobile/Applications/2FA45492-7435-446A-A62F-BAB531079DFE"
+[     18.217] galaxys asl: installd: 0x3ca92b88 __install_sandbox_container_map_block_invoke_0: Set container path for signing id com.apple.weather to "/private/var/mobile/Applications/A5A8931B-6F09-4666-B827-6A407D4CDE58"
+[     18.388] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[     18.402] galaxys asl: mediaserverd: 2026-12-21 04:00:16.263734 PM [AirPlay] HAL plugin initializing
+[     18.411] galaxys asl: mediaserverd: 2026-12-21 04:00:16.273923 PM [AirPlay] HAL plugin initialized
+[     18.909] galaxys asl: mediaserverd: <LEAudio> BTAudioXpcServer.cpp[51]: Start(): Starting Audio Plugin XPC Server
+[     19.258] galaxys asl: lockdownd: 3ca92b88 lockstart_local: Build= 10B329
+[     19.275] galaxys asl: lockdownd: 3ca92b88 getDeviceTreeInt: no class property of IODeviceTree:/baseband
+[     19.291] galaxys asl: lockdownd: 3ca92b88 getDeviceTreeInt: no lockdown-certtype property of IODeviceTree:/product
+[     19.302] galaxys asl: lockdownd: 3ca92b88 __get_device_type_internal_block_invoke_0: product_type: iPhone3,1
+[     19.312] galaxys asl: lockdownd: 3ca92b88 __get_device_type_internal_block_invoke_0: has_telephony: false, should_hactivate: false
+[     19.325] galaxys asl: lockdownd: 3ca92b88 __get_device_type_internal_block_invoke_0: baseband_class: -1, cert_type -1
+[     19.335] galaxys asl: lockdownd: 3ca92b88 _load_product_type: old school Certs
+[     19.478] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     19.509] galaxys asl: mobileassetd: mobileassetd - _MobileAssetHTTPGetFile: Couldn't open read stream for URL com_apple_MobileAsset_AppleKeyServicesCRL/com_apple_MobileAsset_AppleKeyServicesCRL.xml -- http://mesu.apple.com/assets/ 26
+[     19.601] galaxys asl: deleted: 0x3ca92b88 main: entering dispatch_main
+[     19.643] IOS7LAB spawn trace parent=80 child=80 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/iTunesStore.framework/Support/itunesstored
+[     19.921] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[     20.064] galaxys audio: user client for mediaserverd (type 0)
+[     20.070] galaxys audio: notification port c134aa64 type 0 refcon 21
+[     20.145] galaxys asl: lockdownd: 3ca92b88 _load_dict: Could not open /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist: No such file or directory
+[     20.167] galaxys asl: lockdownd: 3ca92b88 : Can't stat /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist: No such file or directory
+[     20.182] galaxys asl: lockdownd: 3ca92b88 : stat /System/Library/PrivateFrameworks/Preferences.framework uid=0 gid=0 p=40755
+[     20.229] galaxys asl: lockdownd: 3ca92b88 load_additional_languages: Could not load /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist
+[     20.529] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     20.557] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[     20.568] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     20.609] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     20.767] galaxys asl: kbd: Timed out trying to acquire capabilities data.
+[     20.839] galaxys asl: mediaserverd: Couldn't open shared capabilities memory GSCapabilities (No such file or directory)
+[     20.979] galaxys asl: mediaserverd: >vad< WARNING:  16:00:18.737 [tid 0x3ca92b88] Device_Codec_Aspen.cpp[1194]: CreatePorts(): Could not retrieve localized device name
+[     21.284] galaxys audio: method 2 fromstored[80] 442 -> error 0 fd/ret 0
+ 0 out 1/0 -> 0
+[     21.302] galaxys audio: method 2 from mediaserverd [     21.355] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+n 1 (connect-by address 0.0.0.0-0, pa[     21.389] galaxys audio: method 2 from mediaserverd in 2 [137 1 0] struct 0 out 1/0 -> 0
+[     21.401] galaxys audio: control 315: 0 -> 1
+[     21.405] galaxys audio: method 2 from mediaserverd in 2 [13b 1 0] struct 0 out 1/0 -> 0
+[     21.426] galaxys audio: method 2 from mediaserverd in 2 [13f 0 0] struct 0 out 1/0 -> 0
+[     21.438] galaxys audio: method 2 from mediaserverd in 2 [140 0 0] struct 0 out 1/0 -> 0
+[     21.451] galaxys audio: method 2 from mediaserverd in 2 [130 0 0] struct 0 out 1/0 -> 0
+[     21.476] galaxys audio: control 315: 1 -> 0
+[     21.489] galaxys audio: method 2 from mediaserverd in 2 [13b 0 0] struct 0 out 1/0 -> 0
+[     21.515] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[     21.536] galaxys audio: method 6 from mediaserverd in 2 [64 1 0] struct 0 out 0/0 -> 0
+[     21.628] galaxys asl: softwareupdated: 3ca92b88 : Cleaning up unused prepared updates
+[     21.716] galaxys exit: vendor_device_ar[55] status 0 sig 0 code 0
+[     21.733] galaxys exit: audio_device_arb[25] status 0 sig 0 code 0
+[     21.746] galaxys exit: USBDeviceArbitra[44] status 0 sig 0 code 0
+[     21.765] galaxys exit: accessory_device[58] status 0 sig 0 code 0
+[     21.787] galaxys exit: ptp_device_arbit[60] status 0 sig 0 code 0
+[     21.799] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[     21.807] galaxys audio: method 6 from mediaserverd in 2 [c8 1 0] struct 0 out 0/0 -> 0
+[     22.219] galaxys audio: control 314: 50 -> 62
+[     22.346] galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[     22.392] galaxys sound: volume 0 dB
+[     22.508] galaxys asl: networkd: notifying connection 4 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     22.577] galaxys asl: mediaserverd: 16:00:20.240666 com.apple.AVConference: /SourceCache/GameKitServices/GameKitServices-490.5/AVConference.subproj/Sources/AVConferenceServer.m:109: AVConferenceServerStart
+[     23.003] galaxys asl: networkd: notifying connection 2 (connect-by hostname ax.init.itunes.apple.com-80)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     23.037] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     23.055] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     23.090] galaxys asl: networkd: notifying connection 3 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     23.205] IOS7LAB spawn trace parent=81 child=81 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/ApplePushService.framework/apsd
+[     23.234] galaxys asl: networkd: notifying connection 4 (connect-by hostname phobos.apple.com-80)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     23.310] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     23.319] galaxys asl: networkd: notifying connection 5 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     23.338] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     23.360] disk0s1: ioctl(_IOR,'d',80,8) is unsupported.
+[     23.379] galaxys asl: fud: Initializing fud...
+[     23.510] galaxys asl: apsd: PCLogging cleanup - Error reading /var/mobile/Library/Logs/CrashReporter/PersistentConnection: Error Domain=NSCocoaErrorDomain Code=260 "The operation couldnM-bM^@M^Yt be completed. (Cocoa error 260.)" UserInfo=0x1ed16ba0 {NSUnderlyingEr[     23.531] ror=0x1ed168f0 "The operation couldnM-bM^@M^Yt be completed. No
+[     23.575] galaxys exit: daily[36] status 0 sig 0 code 0
+[     23.589] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     23.620] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     23.691] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     23.708] galaxys asl: networkd: notifying connection 4 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     23.751] galaxys asl: fud: There are no plugins with group name 'Modal UI'
+[     23.777] galaxys asl: fud: Failed to register: Error Domain=com.apple.MobileAccessoryUpdater.fud Code=1 "Failed to register client:com.apple.fud.defaultmodalclient for group:Modal UI" UserInfo=0x1c554f20 {NSLocalizedDescription=Failed to register client:com.apple.f[     23.798] ud.defaultmodalclient for group:Modal UI}
+[     23.807] galaxys asl: fud: Failed to register default client: Error Domain=com.apple.MobileAccessoryUpdater Code=1 "Failed to initialize with identifier: Modal UI" UserInfo=0x1c555620 {NSLocalizedDescription=Failed to initialize with identifier: Modal UI}
+[     23.832] galaxys asl: fud: Failed to create default modal client
+[     23.837] galaxys asl: fud: Default client failed to register with group. Maybe no plugins match registration group?!?
+[     24.166] galaxys asl: mstreamd: PSDLog: Can't return photoStreamsPublishStreamID because no Apple Account has Photo Streams enabled
+[     24.182] galaxys asl: mstreamd: (Note ) PS: Not listening to push notifications.
+[     24.198] galaxys asl: mstreamd: PSDLog: Can't return photoStreamsPublishStreamID because no Apple Account has Photo Streams enabled
+[     24.213] galaxys asl: mstreamd: (Note ) PS: Not listening to push notifications.
+[     25.665] galaxys asl: lockdownd: 3ca92b88 special_case_get: MGCopyAnswer(kMGQUniqueDeviceIDData) returned NULL
+[     25.674] galaxys asl: lockdownd: 3ca92b88 create_cesm_context: Could not retrieve necessary ID
+[     26.920] galaxys exit: MobileStorageMou[66] status 0 sig 0 code 0
+[     27.130] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     27.153] galaxys asl: mobileassetd: mobileassetd - _MobileAssetHTTPGetFile: Couldn't open read stream for URL com_apple_MobileAsset_AppleKeyServicesCRL/com_apple_MobileAsset_AppleKeyServicesCRL.xml -- http://mesu.apple.com/assets/ 26
+[     27.902] galaxys exit: CommCenterRootHe[78] status 0 sig 0 code 0
+[     30.672] galaxys asl: lockdownd: 3ca92b88 special_case_get: MGCopyAnswer(kMGQUniqueDeviceIDData) returned NULL
+[     30.682] galaxys asl: lockdownd: 3ca92b88 extract_cesm_certificate: Could not retrieve necessary ID
+[     30.694] galaxys asl: lockdownd: 3ca92b88 _load_cesm_certificate: Could not extract necessary certificate
+[     30.714] galaxys asl: lockdownd: 3ca92b88 _load_cached_activation_state: No cached activation state
+[     30.727] IOS7LAB spawn trace parent=82 child=82 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockbot
+[     30.804] galaxys asl: lockdownd: 3ca92b88 ping_configd: Not setting host name, it already has one: iPhone
+[     30.845] [galaxys-sgx] memory write-through, 128 KiB: clear 91 us, copy half 47 us, blend 310 us
+[     30.883] [galaxys-sgx] memory write-through, 1024 KiB: clear 718 us, copy half 1012 us, blend 3601 us
+[     30.896] [galaxys-sgx] memory write-back, 128 KiB: clear 27 us, copy half 33 us, blend 308 us
+[     30.935] [galaxys-sgx] memory write-back, 1024 KiB: clear 736 us, copy half 1278 us, blend 3894 us
+[     30.947] [galaxys-sgx] bring-up: services init (DDK 1.8@869593, SGX540 rev 120)
+[     30.955] [galaxys-sgx] WRN GalaxySSGXSys.c:76: G3D clock: 200000 kHz (SCLK_A2M 200000 kHz, VDD_INT 1100 mV, asked for 200 MHz)
+[     30.965] [galaxys-sgx] WRN GalaxySSGXSys.c:102: G3D clock: SRC2 00000000 DIV2 00000000 -> 00000000 00000000
+[     30.975] [galaxys-sgx] bring-up: core init ok (0) after 28 ms
+[     30.993] [galaxys-sgx] LISR for IRQ 74 polled every 2 ms
+[     30.998] [galaxys-sgx] WRN GalaxySSGXSys.c:267: SysFinalise: SGX revision = 1.2.0
+[     31.018] [galaxys-sgx] bring-up: srvinit ok (0) after 71 ms, 244 KiB of GPU pages
+[     31.027] [galaxys-sgx] WRN GalaxySSGXSys.c:447: report after srvinit: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[     31.042] [galaxys-sgx] WRN GalaxySSGXSys.c:452: report after srvinit: uKernelTimerClock 200000 TimeWraps 23 HostClock 31006562 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[     31.060] [galaxys-sgx] WRN GalaxySSGXSys.c:461: report after srvinit: EVENT_STATUS 20000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 2055bbf8 BIF_DIR_LIST_BASE0 4a30a000 clocks on
+[     31.137] galaxys asl: lockdownd: 3ca92b88 lookup_baseband_info_old: _CTServerConnectionCopyFirmwareVersion() error: 1.45
+[     31.148] galaxys asl: lockdownd: 3ca92b88 lookup_baseband_info_old: _CTServerConnectionCopyBootloaderVersion() error: 1.45
+[     31.175] galaxys asl: lockdownd: 3ca92b88 dealwith_activation: There are no activation records
+[     31.184] galaxys asl: lockdownd: 3ca92b88 dealwith_activation: Could not find an activation record
+[     31.367] galaxys asl: apsd: Could not lookup device certification
+[     31.420] galaxys asl: networkd: notifying connection 5 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     31.584] galaxys asl: networkd: notifying connection 6 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     31.601] galaxys asl: apsd: Could not lookup device certification
+[     31.725] galaxys asl: CLTM: CLTM: could not find IOPMPowerSource
+[     31.732] [galaxys-touch] HID user client type 0 caller pid 34
+[     31.737] [galaxys-touch] HID queue memory mapped, 4136 bytes
+[     31.743] galaxys asl: UserEventAgent: watchdog: could not find IOWatchDogTimer service
+[     31.802] galaxys asl: com.apple.AppleHDQGasGauge: could not find AppleHDQGasGaugeControl service
+[     31.812] galaxys asl: backboardd: Posting 'com.apple.iokit.hid.displayStatus' notifyState=1
+[     31.902] galaxys asl: backboardd: void __IOHIDLoadBundles(): Loaded 3 HID plugins
+[     31.931] galaxys asl: locationd: Could not get ideal gyro update interval, assuming 0.005000 s
+[     31.948] galaxys asl: backboardd: ALS: open: legacy auto brightness plugin _plugInEnabled=false
+[     31.958] [galaxys-touch] HID notification port registered
+[     31.963] [galaxys-touch] HID method 0 sin 1 stin 0 sout 0 stout 0
+[     31.968] [galaxys-touch] HID reader opened
+[     32.016] [galaxys-touch] HID method 2 sin 2 stin 56 sout 0 stout 56
+[     32.153] IOS7LAB spawn trace parent=83 child=83 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/TCC.framework/tccd
+[     32.190] galaxys asl: mstreamd: (Note ) PS: Retrieved push tokens. Dev: 0, Prod: 0
+[     32.198] galaxys asl: mstreamd: (Note ) PS: Media stream daemon starting...
+[     32.239] galaxys asl: backboardd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[     32.423] galaxys asl: AppleIDAuthAgent: Unexpected AppleKeyStore error: -536870212
+[     32.434] galaxys asl: locationd: could not attach bluetooth session
+[     32.632] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     32.641] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     32.690] IOS7LAB spawn trace parent=84 child=84 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/distnoted
+[     32.820] galaxys asl: timed: (Note ) CoreTime: Received source unavailable from "Location"
+[     32.829] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[     32.915] galaxys asl: distnoted: # distnote server daemon  absolute time: 32.787601798   civil time: Mon Dec 21 16:00:30 2026   pid: 84 uid: 0  root: yes
+[     32.997] IOS7LAB spawn trace parent=85 child=85 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/librariand
+[     33.079] [galaxys-sgx] WRN GalaxySSGXSys.c:447: report 2 s later: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[     33.092] [galaxys-sgx] WRN GalaxySSGXSys.c:452: report 2 s later: uKernelTimerClock 200000 TimeWraps 2073 HostClock 31006562 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[     33.108] [galaxys-sgx] WRN GalaxySSGXSys.c:461: report 2 s later: EVENT_STATUS 20000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 21dc611f BIF_DIR_LIST_BASE0 4a30a000 clocks on
+[     33.126] [galaxys-sgx] interrupts: LISR polls 703 (on 1, node 0xc0fa3e08, ISR 0x803846c9), handled 1, MISR runs 1, timer runs 40, last EVENT_STATUS 20000000
+[     33.140] [galaxys-sgx] bring-up: 1 SGX interrupts handled
+[     33.144] [galaxys-sgx] WRN GalaxySSGXSys.c:527: ping: microkernel says core rev 010200 id 01140000, DDK 010812 build 869593, 28 us
+[     33.268] galaxys asl: backboardd: -[BKSystemAppSentinel lock_bootstrapEmbedded]: Telling the system app that it can start
+[     33.580] galaxys asl: ptpd: ptpd: startResponder
+[     33.586] [galaxys-sgx] WRN GalaxySSGXSys.c:530: ping: 20 of 20 commands answered, slowest 29 us
+[     33.595] [galaxys-sgx] interrupts: LISR polls 1137 (on 1, node 0xc0fa3e08, ISR 0x803846c9), handled 21, MISR runs 21, timer runs 49, last EVENT_STATUS 20000000
+[     33.609] [galaxys-sgx] bring-up: 20 of 20 test commands answered, 20 interrupts for them
+[     33.623] [galaxys-sgx] WRN GalaxySSGXTQ.c:61: tq: 11 heaps, surface 64x64 dev 00001000 cpu 0xd27c4000, transfer context ok
+[     33.634] [galaxys-sgx] WRN GalaxySSGXTQ.c:122: tq: fill (0,0)-(64,64) ff336699 queued in 123 us, finished 116 us later
+[     33.645] [galaxys-sgx] WRN GalaxySSGXTQ.c:122: tq: fill (5,9)-(43,50) 80c0ffee queued in 92 us, finished 98 us later
+[     33.655] [galaxys-sgx] WRN GalaxySSGXTQ.c:146: tq: 4096 of 4096 pixels right, 0 never written
+[     33.664] [galaxys-sgx] WRN GalaxySSGXTQ.c:71: tq: regs after the fills: BIF_INT_STAT 00008000 BIF_FAULT 00000000 PD0 46575000 3D_REQ 00000000 EVENT_STATUS 20000000 STATUS2 00000000 CLKGATE 00100008
+[     33.682] [galaxys-sgx] WRN GalaxySSGXTQ.c:74: tq: regs after the fills: ISP render 00000003 rgn 00000000 box 00000000-00020003 ipfmisc 00000100 bgobj 00000200 tag 00000500 status 00000000 00000302 PIXELBE 00000080
+[     33.702] [galaxys-sgx] WRN GalaxySSGXTQ.c:77: tq: regs after the fills: PDS exec base 0dc00000 pixel event exec 00000000 data 00000008 info 00004cfe ISP reads 0 USE pixel reads 0 event reads 0
+[     33.720] [galaxys-sgx] interrupts: LISR polls 1222 (on 1, node 0xc0fa3e08, ISR 0x803846c9), handled 23, MISR runs 23, timer runs 52, last EVENT_STATUS 20000000
+[     33.734] [galaxys-sgx] bring-up: GPU fill test PASSED: every pixel right (0), 2 interrupts
+[     33.743] [galaxys-sgx] WRN GalaxySSGXSys.c:447: report after the fills: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[     33.756] [galaxys-sgx] WRN GalaxySSGXSys.c:452: report after the fills: uKernelTimerClock 200000 TimeWraps 2737 HostClock 31006562 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[     33.775] [galaxys-sgx] WRN GalaxySSGXSys.c:461: report after the fills: EVENT_STATUS 20000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 225b9675 BIF_DIR_LIST_BASE0 46575000 clocks on
+[     33.794] [galaxys-sgx] WRN GalaxySSGXTQ.c:189: tq: 4d06a000+4000 is at 00024000 for the GPU
+[     33.803] [galaxys-sgx] WRN GalaxySSGXTQ.c:308: tq: blit 64x64 -> 48x48: queued in 112 us, finished 117 us later; 2304 of 2304 pixels right, 0 never written, 0 touched outside; largest error 0 (position), 1 (filter), shift 0,0 thousandths of a pixel
+[     33.824] [galaxys-sgx] WRN GalaxySSGXTQ.c:71: tq: regs after the blits: BIF_INT_STAT 00008000 BIF_FAULT 00000000 PD0 46575000 3D_REQ 00000000 EVENT_STATUS 20000000 STATUS2 00000000 CLKGATE 00100008
+[     33.843] [galaxys-sgx] WRN GalaxySSGXTQ.c:74: tq: regs after the blits: ISP render 00000003 rgn 00000000 box 00000000-00030003 ipfmisc 00000100 bgobj 00000200 tag 02000500 status 00000000 00000303 PIXELBE 00000080
+[     33.862] [galaxys-sgx] WRN GalaxySSGXTQ.c:77: tq: regs after the blits: PDS exec base 0dc00000 pixel event exec 00000030 data 00000008 info 00004cfe ISP reads 0 USE pixel reads 0 event reads 0
+[     33.880] [galaxys-sgx] WRN GalaxySSGXTQ.c:363: tq: blit test PASSED
+[     33.912] [galaxys-sgx] WRN GalaxySSGXTQ.c:189: tq: 41460000+1b09000 is at 00028000 for the GPU
+[     33.922] [galaxys-sgx] WRN GalaxySSGXTQ.c:189: tq: 34000000+177000 is at 01b31000 for the GPU
+[     33.930] PE_GalaxyS: GPU present: ready, frames go through the SGX540
+[     33.936] [galaxys-sgx] bring-up: iOS frames go through the GPU (0)
+[     33.941] [galaxys-sgx] user processes can use the GPU now (/dev/gx)
+[     33.946] [galaxys-sgx] bring-up: finished
+[     33.962] galaxys asl: UserEventAgent: Factory called
+[     34.094] galaxys asl: UserEventAgent: (Note ) PIH: MCUEAPlugin initialized.
+[     34.107] galaxys asl: UserEventAgent: Querying interface
+[     34.172] galaxys exit: itunescloudd[38] status 0 sig 0 code 0
+[     34.209] IOS7LAB spawn trace parent=86 child=86 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/Ubiquity.framework/Versions/A/Support/ubd
+[     34.224] IOS7LAB spawn trace parent=87 child=87 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/filecoordinationd
+[     34.311] IOS7LAB spawn trace parent=88 child=88 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/ManagedConfiguration.framework/Support/profiled
+[     34.357] galaxys exit: mediaremoted[27] status 0 sig 0 code 0
+[     34.467] galaxys asl: networkd: notifying connection 1 (connect-by hostname configuration.apple.com-443)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     34.484] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     34.505] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     34.670] galaxys asl: locationd: Location icon should now be in state 'Inactive'
+[     34.679] galaxys asl: networkd: notifying connection 2 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     34.810] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     35.013] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     35.038] galaxys asl: locationd: locationd was started after an unclean shutdown
+[     35.049] galaxys: pmap 0xc0d16990 wired_count 0 < 1, clamped (per-page wired bit)
+[     35.205] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     35.230] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     35.304] galaxys asl: passd: Could not download configuration data Error Domain=NSURLErrorDomain Code=-1009 "The Internet connection appears to be offline." UserInfo=0x1ed79d10 {NSErrorFailingURLStringKey=https://configuration.apple.com/configurations/pep/config/pe[     35.325] pconfig.plist, NSErrorFailingURLKey=https://configuration.apple.
+[     35.722] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[     35.978] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     35.996] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     36.257] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[     36.363] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,80000007,80000007,ff000000,00000000,00000000,00000000,00000000,000000[     36.384] 00
+[     36.387] PE_GalaxyS: iOS display: keep console until a non-black frame: yes
+[     36.419] PE_GalaxyS: iOS display: black frame 1 from 42c68000 (or 0000[     36.438] galaxys asl: SpringBoard: ERROR: _xpc_handle_outgoing_request error: Connection invalid
+[     36.452] galaxys asl: lockdownd: 3ca92b88 determine_activation_state_old: The original activation state is Unactivated
+[     36.579] galaxys exit: mDNSResponderHel[72] status 0 sig 0 code 0
+[     36.599] galaxys asl: lockdownd: 3ca92b88 determine_activation_state_old: SIM status: kCTSIMSupportSIMStatusReady
+ld: SIM status: kCTSIMSuppo[     36.612] galaxys: presents return before the copy has ended
+[     36.625] galaxys asl: lockdownd: 3ca92b88 determine_activation_state_old: There is no activation record?
+[     36.637] galaxys asl: UserEventAgent: hidd died. Reestablishing connection.
+[     36.679] galaxys asl: lockdownd: 3ca92b88 determine_activation_state_old: The activation state has not changed.
+[     36.697] galaxys asl: locationd: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+[     36.792] galaxys asl: lockdownd: WiFi: Consulting "no-sdio-devices" property.
+[     36.802] galaxys asl: locationd: libMobileGestalt getDeviceTreeInt: value for udid-version property of IODeviceTree:/product is invalid ((null))
+[     36.829] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[     36.851] 00
+[     36.871] PE_GalaxyS: iOS display: blcount=4 result=0 now=36872404000 interval=16667000
+sole kept
+[     36.883] 000000,00000000,00000000,00000001,00000000,00000000,00000000,nterval=16667000
+,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[     36.906] 00S[     36.925] PE_GalaxyS: iOS display: black frame 3 from 42c68000 (or 00000000), kernel console kept
+[     36.935] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[     36.957] 00
+[     36.978] PE_GalaxyS: iOS display: black frame 4 from 42c68000 (or 00000000), kernel console kept
+[     37.040] galaxys asl: profiled: (Note ) profiled: Service starting...
+[     37.051] galaxys asl: lockdownd: WiFi: no WiFi Hardware!
+[     37.061] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[     37.083] galaxys asl: profiled: (Note ) profiled: Performing boot time checks.
+[     37.092] galaxys asl: lockdownd: 3ca92b88 notification_worker: now listening for CT notifications
+[     37.127] galaxys asl: locationd: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+[     37.144] galaxys exit: lskdd[68] status ff596600 sig 0 code -42650
+[     37.155] galaxys asl: profiled: (Note ) MC: Checking for MDM installation...
+[     37.167] galaxys asl: SpringBoard: No AppleBaseband service detected. Cellular data disabled.
+[     37.193] galaxys asl: lockdownd: 3ca92b88 notification_worker: we've registered for notifications, now make sure we didn't miss one...
+[     37.221] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[     37.241] galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+[     37.254] galaxys asl: lockdownd: 3ca92b88 dealwith_activation: There are no activation records
+[     37.269] galaxys asl: profiled: (Note ) MC: ...finished checking for MDM installation.
+[     37.322] galaxys asl: SpringBoard: WiFi: no WiFi Hardware!
+[     37.340] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[     37.363] galaxys asl: lockdownd: 3ca92b88 dealwith_activation: Could not find an activation record
+[     37.574] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[     37.623] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[     37.677] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[     37.701] galaxys asl: SpringBoard: libMobileGestalt getDeviceTreeInt: value for camera-rear property of IODeviceTree:/arm-io/isp is invalid ((null))
+[     37.738] galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+[     37.763] galaxys asl: backupd: INFO: Account changed (enabled=0, accountID=(null))
+[     37.789] galaxys asl: SpringBoard: lockdown says the device is: [Unactivated], state is 1
+[     37.802] galaxys asl: timed: (Note ) CoreTime: Received source unavailable from "Location"
+[     37.909] IOS7LAB spawn trace parent=89 child=89 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lsd
+[     37.963] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     37.974] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[     38.066] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     38.076] galaxys asl: OTACrashCopier: libMobileGestalt copyInverseDeviceID: CrashReporter-ID is not the expected length.
+[     38.106] galaxys asl: imagent: mms: ***** isMmsConfigured = 0
+[     38.311] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.PassKit failed
+[     38.375] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     38.446] galaxys asl: networkd: notifying connection 6 (connect-by hostname ax.init.itunes.apple.com-80)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     38.619] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     38.783] galaxys asl: networkd: notifying connection 7 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     38.801] galaxys asl: networkd: notifying connection 8 (connect-by hostname phobos.apple.com-80)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     38.835] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     39.027] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.PassKit
+[     39.050] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     39.203] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[     39.222] galaxys asl: networkd: notifying connection 9 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     39.240] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[     39.328] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[     39.497] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[     39.513] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[     39.527] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[     39.540] galaxys asl: fud: Nothing left to do, exiting.
+[     39.573] galaxys asl: iaptransportd: ERROR - /SourceCache/iapd/iapd-1065.38/iaptransportd/IAP/link/IapPortBT.mm:AttachToBTServer - 684 failed attaching to BT server
+[     39.599] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[     39.660] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[     39.698] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[     39.710] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[     39.727] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[     39.764] galaxys mem: free 44074 active 12010 inactive 1814 wired 18672 pages
+[     39.775] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[     39.792] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[     39.843] galaxys fault: fud code=1 dfsr=5 no entry; prev 40001000-40002000 next 00000000-00000000
+[     39.856] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[     39.872] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[     39.978] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[     39.993] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.locationd failed
+[     40.010] galaxys fault frame 0: 32e172af
+[     40.051] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.locationd
+[     40.152] galaxys fault frame 1: 32d8e5e7
+[     40.195] galaxys asl: fud: Lost connection to fud...
+[     40.205] galaxys fault frame 2: 336a7dcf
+[     40.244] galaxys fault frame 3: 37176df3
+[     40.249] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,0000000
+,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[     40.272] 00
+[     40.291] PE_GalaxyS: iOS display: black frame 5 from 42c68000 (or 00000000), kernel console kept
+[     40.301] 000000,00000000,00000000,00000001,00000000,00000000,00000000,interval=16667000
+00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,000000[     40.323] 00
+[     40.343] PE_GalaxyS: iOS display: black frame 6 from 42c68000 (or 00000000), kernel console kept
+[     40.370] PE_GalaxyS: iOS display: black frame 7 from 42c68000 (or 00000000), kernel console kept
+[     40.410] galaxys fault frame 4: 37176d87
+[     40.444] galaxys fault frame 5: 0008858b
+[     40.471] galaxys fault frame 6: 3aef311f
+[     40.491] galaxys asl: fud: Successfully serialized to disk
+[     40.497] galaxys exit: fud[42] status 0 sig 0 code 0
+[     40.507] fud[42]: usermode data abort, EXC_BAD_ACCESS at 0x746e6f63 in map 0xc03fa000 (pmap 0xc0d160cc) (Translation fault on section)
+[     40.526] galaxys asl: SpringBoard: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+[     40.537] Thread has ARM register state:
+[     40.541]     r0: 0x746e6f63  r1: 0x388e32ae  r2: 0x32ea0b3a  r3: 0xffffffff
+[     40.548]     r4: 0x746e6f63  r5: 0x00000000  r6: 0x32ea0b3a  r7: 0x20113df8
+[     40.555]     r8: 0x2011430c  r9: 0x00000025 r10: 0x20113ef4 r11: 0x1c552ab0
+[     40.563]    r12: 0x3b203704  sp: 0x20113de4  lr: 0x3369dbf9  pc: 0x3aad65aa
+[     40.570]   cpsr: 0x20000030
+[     40.612] dyld_all_image_info_addr: 0x2fea6bf0   dyld_all_image_info_size: 0x00000054
+[     40.625] galaxys exit: keybagd[46] status 0 sig 0 code 0
+[     40.738] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     40.919] PE_GalaxyS: iOS display: black frame 8 from 42c68000 (or 000 interval=16667000
+ole kept
+[     40.949] PE_GalaxyS: iOS display: black frame 9 from 42c68000 (or 00000000), kernel console kept
+[     40.976] PE_GalaxyS: iOS display: black frame 10 from 42c68000 (or 00000000), kernel console kept
+[     41.176] galaxys asl: profiled: (Note ) profiled: Recomputing passcode requirement message
+[     41.185] galaxys asl: SpringBoard: BTM: attaching to BTServer
+[     41.401] IOS7LAB spawn trace parent=90 child=90 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted
+[     41.443] galaxys asl: SpringBoard: BTM: failed to attach with error 9
+[     41.527] galaxys asl: timed: (Note ) CoreTime: Received source unavailable from "Location"
+[     41.535] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[     41.586] galaxys asl: timed: (Note ) CoreTime: Received source unavailable from "Location"
+[     41.599] galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+[     41.618] galaxys exit: awdd[23] status 0 sig 0 code 0
+[     41.639] IOS7LAB spawn trace parent=92 child=92 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/VoiceServices.framework/Support/voiced
+[     41.897] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     41.909] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     41.964] IOS7LAB spawn trace parent=91 child=91 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/VoiceServices.framework/Support/vsassetd
+[     42.071] galaxys asl: locationd: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+[     42.089] galaxys asl: locationd: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+[     42.152] galaxys asl: profiled: (Note ) profiled: Recomputing passcode requirement message
+[     42.162] galaxys exit: mobileassetd[79] status 0 sig 0 code 0
+[     42.404] galaxys asl: lockdownd: 3ca92b88 determine_activation_state_old: The original activation state is Unactivated
+[     42.416] galaxys asl: lockdownd: 3ca92b88 determine_activation_state_old: SIM status: kCTSIMSupportSIMStatusReady
+[     42.428] galaxys asl: lockdownd: 3ca92b88 determine_activation_state_old: There is no activation record?
+[     42.447] galaxys asl: lockdownd: 3ca92b88 determine_activation_state_old: The activation state has not changed.
+[     42.557] galaxys asl: profiled: (Note ) profiled: Recomputing passcode requirement message
+[     42.609] galaxys exit: atwakeup[51] status 0 sig 0 code 0
+[     42.698] galaxys asl: backupd: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+[     42.741] galaxys asl: backupd: libMobileGestalt getDeviceTreeInt: value for udid-version property of IODeviceTree:/product is invalid ((null))
+[     42.765] galaxys asl: backupd: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+[     42.961] PE_GalaxyS: idle timer before the first frame: 45 s instead of 8
+[     43.409] galaxys asl: SpringBoard: Application windows are expected to have a root view controller at the end of application launch
+[     43.613] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     43.622] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     44.166] CODE SIGNING: cs_invalid_page(0x1bb9000): p=34[backboardd] clearing CS_VALID
+[     44.186] galaxys asl: backboardd: CoreAnimation: updates deferred for too long
+[     44.200] [gx] backboardd[34]: GLENGINE loaded, 0 accelerator service(s), options 0x40000000, GPU ready, gliInitializeLibrary at 0x1bb96b1
+[     44.250] [gx] backboardd[34]: test: connected, 11 heaps, surface at 00001000 for the GPU, 0x1d46000 here
+[     44.260] [gx] backboardd[34]: test: memory ok, 0 wrong words, page entry 4d072133 = normal uncached
+[     44.275] [gx] backboardd[34]: test: fill (0,0)-(64,64) ff336699 queued in 5448 us, finished within 548 us
+[     44.285] [gx] backboardd[34]: test: fill (5,9)-(43,50) 80c0ffee queued in 98 us, finished within 449 us
+[     44.295] [gx] backboardd[34]: test: GPU fills from a user process PASSED: 4096 of 4096 pixels right, 0 untouched
+[     44.316] [gx] backboardd[34]: test: closed (transfer context 0, surface 0, memory context 0, connection 0)
+[     44.324] [gx] backboardd[34]: self-test passed
+[     44.382] [gx] backboardd[34]: gl: services ready
+[     44.439] [gx] backboardd[34]: gl test: surface ok, context ok
+[     44.444] [gx] backboardd[34]: gl test: PowerVR SGX 540, OpenGL ES 2.0 build 1.8@869593, OpenGL ES GLSL ES 1.00 build 1.8@869593
+[     44.461] [gx] backboardd[34]: gl test: clear: finished in 2355 us, GL error 0
+[     44.563] [gx] backboardd[34]: gl test: program 70001: compiled and linked = 1 in 94288 us 
+[     44.574] [gx] backboardd[34]: gl test: triangle: finished in 597 us, GL error 0
+[     44.608] [gx] backboardd[34]: gl test: program 280004: compiled and linked = 1 in 26107 us 
+[     44.619] [gx] backboardd[34]: gl test: texture: finished in 729 us, GL error 0
+[     44.635] [gx] backboardd[34]: gl test: framebuffer object status 0x8cd5
+[     44.645] [gx] backboardd[34]: gl test: render to texture: finished in 1099 us, GL error 0
+[     44.654] [gx] backboardd[34]: gl test: OpenGL ES 2.0 frames PASSED (0 wrong points)
+[     44.664] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x8 , Free: 0x5d5
+[     44.682] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x8 , Free: 0x5d5
+[     44.697] [gx] backboardd[34]: gl test: context and surface destroyed
+[     44.706] [gx] backboardd[34]: OpenGL ES 2.0 offered to iOS
+[     44.728] [gx] backboardd[34]: gl: context 1 created, shares with 0
+[     44.734] [gx] backboardd[34]: gl: gliSetInteger 608 = 0 (nothing done)
+[     44.750] galaxys surface request (601 bytes): <dict><key>IOSurfaceWidth</key><integer size="32">0x280</integer><key>IOSurfaceMemoryRegion</key><string>PurpleGfxMem</string><key>IOSurfaceIsGlobal</key><true/><key>IOSurfaceBytesPerRow</key><integer size="32">0xa00</i[     44.773] nteger><key>IOSurfacePixelFormat</key><integer size="32">0x42475241</integer><key>IOSurfaceBytesPerElement</key><integer size="32">0x4</integer><key>IOSurfaceCacheMode</key><integer size="32">0x400</integer><key>IOSurfaceAllocSize</key><integer size="32">0[     44.795] x258000</integer><key>IOSurfaceHeight</key><integer size="32">0x3c0</integer><key>IOSurfaceBufferTileMode</key><true/></dict>
+[     44.808] galaxys surface request: 640x960 format 42475241 element 4 row 2560 alloc 2457600 -> decoded
+[     44.823] galaxys frame surface 2 at 41460000: created by backboardd[34], 1 references
+[     44.833] [galaxys-sgx] user memory 02a81000, 2457600 bytes: wired, first page 41460000
+[     44.842] [gx] backboardd[34]: gl: surface 2, 640x960, 2560 bytes a row, format 0x80e1 type 0x8367, target 0xde1: 02a81000 here, 00127000 for the GPU
+[     44.934] [gx] backboardd[34]: gl: program 210003 linked in 56 us (1 so far)
+[     44.995] [gx] backboardd[34]: gl: program 350005 linked in 61 us (2 so far)
+[     45.005] [galaxys-sgx] user memory 0197d000, 548864 bytes: wired, first page 4db55000
+[     45.013] [gx] backboardd[34]: gl: surface 3 at 0197d020, 2112 bytes a row: only good as a texture
+[     45.022] [gx] backboardd[34]: gl: surface 3, 528x258, 2112 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 0197d020 here, 005d7020 for the GPU
+[     45.049] [gx] backboardd[34]: gl: program 490007 linked in 64 us (3 so far)
+[     45.065] [galaxys-sgx] user memory 01b13000, 4096 bytes: wired, first page 4e196000
+[     45.074] [gx] backboardd[34]: gl: surface 4 at 01b13000, 16 bytes a row: only good as a texture
+[     45.084] [gx] backboardd[34]: gl: surface 4, 2x192, 16 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01b13000 here, 006e3000 for the GPU
+[     45.099] [galaxys-sgx] user memory 01a05000, 4096 bytes: wired, first page 4e173000
+[     45.107] [gx] backboardd[34]: gl: surface 5 at 01a05000, 8 bytes a row: only good as a texture
+[     45.116] [gx] backboardd[34]: gl: surface 5, 2x6, 8 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01a05000 here, 006e4000 for the GPU
+[     45.131] [gx] backboardd[34]: gl: surface 6 at 01a44020, 2400 bytes a row: only good as a texture
+[     45.143] galaxys asl: softwareupdated: 3ca92b88 : Cleaning up unused prepared updates
+[     45.151] [gx] backboardd[34]: gl: surface 6, 600x108, 2400 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01a44020 here, 006e5020 for the GPU
+[     45.168] [gx] backboardd[34]: gl: surface 7 at 01a84020, 2560 bytes a row: only good as a texture
+[     45.177] [gx] backboardd[34]: gl: surface 7, 640x162, 2560 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01a84020 here, 00725020 for the GPU
+[     45.192] [gx] backboardd[34]: gl: surface 8 at 01aea020, 1408 bytes a row: only good as a texture
+[     45.201] [gx] backboardd[34]: gl: surface 8, 348x44, 1408 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01aea020 here, 0078b020 for the GPU
+[     45.216] [gx] backboardd[34]: gl: surface 9 at 01afa020, 2432 bytes a row: only good as a texture
+[     45.225] [gx] backboardd[34]: gl: surface 9, 608x42, 2432 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01afa020 here, 0079b020 for the GPU
+[     45.240] [gx] backboardd[34]: gl: surface 10 at 01b3e020, 2560 bytes a row: only good as a texture
+[     45.249] [gx] backboardd[34]: gl: surface 10, 640x192, 2560 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01b3e020 here, 007b4020 for the GPU
+[     45.264] [gx] backboardd[34]: gl: surface 11 at 01b14000, 16 bytes a row: only good as a texture
+[     45.273] [gx] backboardd[34]: gl: surface 11, 2x192, 16 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01b14000 here, 0082d000 for the GPU
+[     45.314] [gx] backboardd[34]: gl: surface 12 at 01b15020, 1120 bytes a row: only good as a texture
+[     45.323] [gx] backboardd[34]: gl: surface 12, 276x52, 1120 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01b15020 here, 00c2e020 for the GPU
+[     45.339] [gx] backboardd[34]: gl: frame 1, renders done/begun before the flush: 2: 0/1
+[     45.347] [gx] backboardd[34]: gl: frame 1, renders done/begun after the flush: 2: 0/1
+[     45.356] [gx] backboardd[34]: gl: frame 1: 5 textures (5 direct), 3022 KiB: 57695 us copying, 2036 us in draws; memory: 53 new, 8452 KiB, 61041 us; 0 used again; 25 freed, 208 us
+[     45.371] [gx] backboardd[34]: gl: flush 1 waited 17184 us for the GPU (17184 on average, at most 17184), 0 surfaces were not finished (0 so far), 0 left to the display
+[     45.445] PE_GalaxyS: iOS display: first frame from 41460000, panel scaled 640x960 -> 480x720 (after 13 black)
+[     45.501] PE_GalaxyS: GPU present: frame copied by the CPU in 55774 us (1 so far, 55774 us on average)
+[     45.501] PE_GalaxyS: iOS display: frame 1 from 41460000 at 45501 ms
+[     45.515] galaxys surface request (601 bytes): <dict><key>IOSurfaceWidth</key><integer size="32">0x280</integer><key>IOSurfaceMemoryRegion</key><string>PurpleGfxMem</string><key>IOSurfaceIsGlobal</key><true/><key>IOSurfaceBytesPerRow</key><integer size="32">0xa00</i[     45.516] nteger><key>IOSurfacePixelFormat</key><integer size="32">0x42475241</integer><key>IOSurfaceBytesPerElement</key><integer size="32">0x4</integer><key>IOSurfaceCacheMode</key><integer size="32">0x400</integer><key>IOSurfaceAllocSize</key><integer size="32">0[     45.516] x258000</integer><key>IOSurfaceHeight</key><integer size="32">0x3c0</integer><key>IOSurfaceBufferTileMode</key><true/></dict>
+[     45.516] galaxys surface request: 640x960 format 42475241 element 4 row 2560 alloc 2457600 -> decoded
+[     45.520] galaxys frame surface 13 at 41761000: created by backboardd[34], 1 references
+[     45.522] [gx] backboardd[34]: gl: surface 13, 640x960, 2560 bytes a row, format 0x80e1 type 0x8367, target 0xde1: 03438000 here, 00c3d000 for the GPU
+[     45.536] [gx] backboardd[34]: gl: surface 14, 10x40, 40 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 0171d000 here, 00e95000 for the GPU
+[     45.541] [gx] backboardd[34]: gl: frame 2, renders done/begun before the flush: 13: 0/1 2: 1/1
+[     45.541] [gx] backboardd[34]: gl: frame 2, renders done/begun after the flush: 13: 0/1 2: 1/1
+[     45.551] [gx] backboardd[34]: gl: flush 2 waited 9965 us for the GPU (13574 on average, at most 17184), 1 surfaces were not finished (1 so far), 0 left to the display
+[     45.604] PE_GalaxyS: GPU present: frame copied by the CPU in 53109 us (2 so far, 54441 us on average)
+[     45.604] PE_GalaxyS: iOS display: frame 2 from 41761000 at 45604 ms
+[     45.658] PE_GalaxyS: GPU present: frame copied by the CPU in 53072 us (3 so far, 53985 us on average)
+[     45.658] PE_GalaxyS: iOS display: frame 3 from 41761000 at 45658 ms
+[     45.712] PE_GalaxyS: GPU present: frame copied by the CPU in 52209 us (4 so far, 53541 us on average)
+[     45.712] PE_GalaxyS: iOS display: frame 4 from 41761000 at 45712 ms
+[     45.754] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     45.755] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     45.770] disk0s1: ioctl(_IOR,'d',80,8) is unsupported.
+[     45.891] [gx] backboardd[34]: gl: surface 15, 276x52, 1120 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 036db020 here, 00e96020 for the GPU
+[     45.893] [gx] backboardd[34]: gl: frame 3, renders done/begun before the flush: 13: 1/1 2: 1/2
+[     45.893] [gx] backboardd[34]: gl: frame 3, renders done/begun after the flush: 13: 1/1 2: 1/2
+[     45.894] [gx] backboardd[34]: gl: flush 3 waited 514 us for the GPU (9221 on average, at most 17184), 1 surfaces were not finished (2 so far), 1 left to the display
+[     45.897] galaxys asl: SpringBoard: BTM: attaching to BTServer
+[     45.898] galaxys asl: SpringBoard: BTM: failed to attach with error 9
+[     45.957] PE_GalaxyS: GPU present: frame copied by the CPU in 52741 us (5 so far, 53381 us on average)
+[     45.958] PE_GalaxyS: iOS display: frame 5 from 41460000 at 45957 ms
+[     45.958] [galaxys-sgx] WRN GalaxySSGXTQ.c:328: tq: first frame queued: 00028000 -> 01b31000, at least 7540 bytes of kernel stack were free
+[     45.958] PE_GalaxyS: GPU present: blit queued in 591 us
+[     45.961] PE_GalaxyS: iOS display: frame 6 from 41460000 at 45961 ms
+[     45.971] PE_GalaxyS: GPU present: frame 1 from 41460000 on the panel after 3780 us (3780 us on average), 3456 of 3456 samples right
+[     45.973] PE_GalaxyS: GPU present: blit queued in 128 us
+[     45.976] PE_GalaxyS: iOS display: frame 7 from 41460000 at 45976 ms
+[     45.986] PE_GalaxyS: GPU present: frame 2 from 41460000 on the panel after 3698 us (3739 us on average), 3456 of 3456 samples right
+[     45.987] PE_GalaxyS: GPU present: blit queued in 126 us
+[     45.991] PE_GalaxyS: iOS display: frame 8 from 41460000 at 45991 ms
+[     46.001] PE_GalaxyS: GPU present: frame 3 from 41460000 on the panel after 3695 us (3724 us on average), 3456 of 3456 samples right
+[     46.002] PE_GalaxyS: GPU present: blit queued in 126 us
+[     46.005] PE_GalaxyS: iOS display: frame 9 from 41460000 at 46005 ms
+[     46.015] PE_GalaxyS: GPU present: frame 4 from 41460000 on the panel after 3687 us (3715 us on average), 3456 of 3456 samples right
+[     46.508] PE_GalaxyS: GPU present: blit queued in 136 us
+[     46.512] PE_GalaxyS: iOS display: frame 10 from 41460000 at 46512 ms
+[     46.522] PE_GalaxyS: GPU present: frame 5 from 41460000 on the panel after 3724 us (3716 us on average), 3456 of 3456 samples right
+[     46.523] PE_GalaxyS: GPU present: blit queued in 138 us
+[     46.527] PE_GalaxyS: iOS display: frame 11 from 41460000 at 46527 ms
+[     46.537] PE_GalaxyS: GPU present: frame 6 from 41460000 on the panel after 3714 us (3716 us on average), 3456 of 3456 samples right
+[     46.540] PE_GalaxyS: GPU present: blit queued in 130 us
+[     46.544] PE_GalaxyS: iOS display: frame 12 from 41460000 at 46544 ms
+[     46.554] PE_GalaxyS: GPU present: frame 7 from 41460000 on the panel after 3715 us (3716 us on average), 3456 of 3456 samples right
+[     46.569] PE_GalaxyS: GPU present: blit queued in 215 us
+[     46.572] PE_GalaxyS: iOS display: frame 13 from 41460000 at 46572 ms
+[     46.582] PE_GalaxyS: GPU present: frame 8 from 41460000 on the panel after 3773 us (3723 us on average), 3456 of 3456 samples right
+[     46.583] PE_GalaxyS: iOS display: frame 14 from 41460000 at 46583 ms
+[     46.591] PE_GalaxyS: iOS display: frame 15 from 41460000 at 46590 ms
+[     46.610] [gx] backboardd[34]: gl: frame 4, renders done/begun before the flush: 13: 1/2 2: 2/2
+[     46.610] [gx] backboardd[34]: gl: frame 4, renders done/begun after the flush: 13: 1/2 2: 2/2
+[     46.611] [gx] backboardd[34]: gl: flush 4 waited 677 us for the GPU (7085 on average, at most 17184), 1 surfaces were not finished (3 so far), 2 left to the display
+[     46.617] PE_GalaxyS: iOS display: frame 16 from 41761000 at 46617 ms
+[     46.623] PE_GalaxyS: iOS display: frame 17 from 41761000 at 46623 ms
+[     46.640] PE_GalaxyS: iOS display: frame 18 from 41761000 at 46640 ms
+[     46.646] galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+[     46.646] galaxys asl: SpringBoard: WiFi: no WiFi Hardware!
+[     46.703] galaxys asl: SpringBoard: SMS Plugin initialized.
+[     46.798] galaxys asl: mstreamd: (Note ) AS: <MSASDaemonModel: 0x1d59c890>: Database ready.
+[     46.835] galaxys asl: mstreamd: (Note ) AS: Shared Streams daemon starting.
+[     46.934] galaxys asl: SpringBoard: SIMToolkit plugin for SpringBoard initialized.
+[     46.977] galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+[     46.978] galaxys asl: SpringBoard: WiFi: no WiFi Hardware!
+[     46.982] galaxys asl: SpringBoard: WiFi picker plugin initialized
+[     47.010] galaxys asl: SpringBoard: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+[     47.145] galaxys asl: mstreamd: (Note ) AS: Loading Shared Streams plugin...
+[     47.163] IOS7LAB spawn trace parent=94 child=94 preferences=0 stage=activate error=0 flags=0 path=/Applications/MobilePhone.app/MobilePhone
+[     47.198] IOS7LAB spawn trace parent=93 child=93 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/SoftwareUpdateServices.framework/Support/softwareupdateservicesd
+[     47.410] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     47.412] galaxys asl: networkd: notifying connection 2 (connect-by hostname configuration.apple.com-443)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     47.413] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     47.427] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     47.433] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     47.451] galaxys asl: networkd: notifying connection 4 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     47.467] [galaxys-touch] HID down at panel 87,703 -> ios 116,885 (moves skipped 0)
+[     47.489] [gx] backboardd[34]: gl: surface 16, 276x52, 1120 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 036ec020 here, 00c2e020 for the GPU
+[     47.490] [gx] backboardd[34]: gl: frame 5, renders done/begun before the flush: 13: 2/2 2: 2/3
+[     47.490] [gx] backboardd[34]: gl: frame 5, renders done/begun after the flush: 13: 2/2 2: 2/3
+[     47.491] [gx] backboardd[34]: gl: flush 5 waited 616 us for the GPU (5791 on average, at most 17184), 1 surfaces were not finished (4 so far), 3 left to the display
+[     47.496] PE_GalaxyS: iOS display: frame 19 from 41460000 at 47496 ms
+[     47.500] PE_GalaxyS: iOS display: frame 20 from 41460000 at 47500 ms
+[     47.506] PE_GalaxyS: iOS display: frame 21 from 41460000 at 47506 ms
+[     47.528] [gx] backboardd[34]: gl: frame 6, renders done/begun before the flush: 13: 2/3 2: 3/3
+[     47.528] [gx] backboardd[34]: gl: frame 6, renders done/begun after the flush: 13: 2/3 2: 3/3
+[     47.528] [gx] backboardd[34]: gl: flush 6 waited 641 us for the GPU (4932 on average, at most 17184), 1 surfaces were not finished (5 so far), 4 left to the display
+[     47.536] PE_GalaxyS: iOS display: frame 22 from 41761000 at 47536 ms
+[     47.542] PE_GalaxyS: iOS display: frame 23 from 41761000 at 47542 ms
+[     47.561] [gx] backboardd[34]: gl: surface 17, 276x52, 1120 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 036fb020 here, 00ea5020 for the GPU
+[     47.563] [gx] backboardd[34]: gl: frame 7, renders done/begun before the flush: 13: 3/3 2: 3/4
+[     47.563] [gx] backboardd[34]: gl: frame 7, renders done/begun after the flush: 13: 3/3 2: 3/4
+[     47.563] [gx] backboardd[34]: gl: flush 7 waited 566 us for the GPU (4309 on average, at most 17184), 1 surfaces were not finished (6 so far), 5 left to the display
+[     47.570] PE_GalaxyS: iOS display: frame 24 from 41460000 at 47570 ms
+[     47.577] [gx] backboardd[34]: gl: frame 8, renders done/begun before the flush: 13: 3/4 2: 4/4
+[     47.577] [gx] backboardd[34]: gl: frame 8, renders done/begun after the flush: 13: 3/4 2: 4/4
+[     47.577] [gx] backboardd[34]: gl: flush 8 waited 634 us for the GPU (3849 on average, at most 17184), 1 surfaces were not finished (7 so far), 6 left to the display
+[     47.583] PE_GalaxyS: iOS display: frame 25 from 41761000 at 47583 ms
+[     47.593] [gx] backboardd[34]: gl: frame 9, renders done/begun before the flush: 13: 4/4 2: 4/5
+[     47.593] [gx] backboardd[34]: gl: frame 9, renders done/begun after the flush: 13: 4/4 2: 4/5
+[     47.593] [gx] backboardd[34]: gl: flush 9 waited 597 us for the GPU (3488 on average, at most 17184), 1 surfaces were not finished (8 so far), 7 left to the display
+[     47.600] PE_GalaxyS: iOS display: frame 26 from 41460000 at 47600 ms
+[     47.609] [gx] backboardd[34]: gl: frame 10, renders done/begun before the flush: 13: 4/5 2: 5/5
+[     47.609] [gx] backboardd[34]: gl: frame 10, renders done/begun after the flush: 13: 4/5 2: 5/5
+[     47.609] [gx] backboardd[34]: gl: flush 10 waited 634 us for the GPU (3202 on average, at most 17184), 1 surfaces were not finished (9 so far), 8 left to the display
+[     47.616] PE_GalaxyS: iOS display: frame 27 from 41761000 at 47616 ms
+[     47.627] [gx] backboardd[34]: gl: frame 11, renders done/begun before the flush: 13: 5/5 2: 5/6
+[     47.627] [gx] backboardd[34]: gl: frame 11, renders done/begun after the flush: 13: 5/5 2: 5/6
+[     47.632] PE_GalaxyS: iOS display: frame 28 from 41460000 at 47632 ms
+[     47.643] [gx] backboardd[34]: gl: frame 12, renders done/begun before the flush: 13: 5/6 2: 6/6
+[     47.644] [gx] backboardd[34]: gl: frame 12, renders done/begun after the flush: 13: 5/6 2: 6/6
+[     47.650] PE_GalaxyS: iOS display: frame 29 from 41761000 at 47650 ms
+[     47.666] PE_GalaxyS: iOS display: frame 30 from 41460000 at 47666 ms
+[     47.684] PE_GalaxyS: iOS display: frame 31 from 41761000 at 47684 ms
+[     47.700] PE_GalaxyS: iOS display: frame 32 from 41460000 at 47700 ms
+[     47.716] PE_GalaxyS: iOS display: frame 33 from 41761000 at 47716 ms
+[     47.732] PE_GalaxyS: iOS display: frame 34 from 41460000 at 47732 ms
+[     47.740] PE_GalaxyS: iOS display: frame 35 from 41460000 at 47740 ms
+[     47.766] PE_GalaxyS: iOS display: frame 36 from 41761000 at 47766 ms
+[     47.768] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     47.768] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     47.781] PE_GalaxyS: iOS display: frame 37 from 41460000 at 47781 ms
+[     47.801] PE_GalaxyS: iOS display: frame 38 from 41761000 at 47801 ms
+[     47.806] PE_GalaxyS: iOS display: frame 39 from 41761000 at 47806 ms
+[     47.823] PE_GalaxyS: iOS display: frame 40 from 41761000 at 47823 ms
+[     47.902] [galaxys-touch] HID up at panel 418,719 -> ios 558,906 (moves skipped 4)
+[     47.991] IOS7LAB spawn trace parent=95 child=95 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/EventKit.framework/Support/calaccessd
+[     48.005] galaxys asl: profiled: (Note ) profiled: Recomputing passcode requirement message
+[     48.045] galaxys audio: notify 'goin' -> 0
+[     48.045] galaxys audio: method 0 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     48.045] galaxys audio: map memory type 00000000 -> 0
+[     48.045] galaxys audio: map memory type 10000064 -> 0
+[     48.046] galaxys audio: map memory type 100000c8 -> 0
+[     48.081] galaxys sound: output speaker
+[     48.091] galaxys sound: codec for speaker: 1:1003 3:0100 ears 1c:00ed 1d:00ed 2d:0000 2e:0000 4c:1f25 54:0000 57:0000 60:0000 speaker 26:0079 27:0000 36:0002 level 402:00c0 420:0080
+[     48.223] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     48.232] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     48.257] IOS7LAB spawn trace parent=96 child=96 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mobileassetd
+[     48.414] PE_GalaxyS: iOS display: frame 41 from 41460000 at 48414 ms
+[     48.418] PE_GalaxyS: iOS display: frame 42 from 41460000 at 48418 ms
+[     48.439] PE_GalaxyS: iOS display: frame 43 from 41761000 at 48439 ms
+[     48.458] PE_GalaxyS: iOS display: frame 44 from 41460000 at 48458 ms
+[     48.478] PE_GalaxyS: iOS display: frame 45 from 41761000 at 48478 ms
+[     48.498] PE_GalaxyS: iOS display: frame 46 from 41460000 at 48498 ms
+[     48.514] PE_GalaxyS: iOS display: frame 47 from 41761000 at 48514 ms
+[     48.529] PE_GalaxyS: iOS display: frame 48 from 41460000 at 48529 ms
+[     48.548] PE_GalaxyS: iOS display: frame 49 from 41761000 at 48548 ms
+[     48.562] PE_GalaxyS: iOS display: frame 50 from 41460000 at 48562 ms
+[     48.576] PE_GalaxyS: iOS display: frame 51 from 41761000 at 48576 ms
+[     48.590] PE_GalaxyS: iOS display: frame 52 from 41460000 at 48590 ms
+[     48.607] PE_GalaxyS: iOS display: frame 53 from 41761000 at 48607 ms
+[     48.621] PE_GalaxyS: iOS display: frame 54 from 41460000 at 48621 ms
+[     48.636] PE_GalaxyS: iOS display: frame 55 from 41761000 at 48636 ms
+[     48.654] PE_GalaxyS: iOS display: frame 56 from 41460000 at 48654 ms
+[     48.669] PE_GalaxyS: iOS display: frame 57 from 41761000 at 48669 ms
+[     48.684] PE_GalaxyS: iOS display: frame 58 from 41460000 at 48684 ms
+[     48.699] PE_GalaxyS: iOS display: frame 59 from 41761000 at 48699 ms
+[     48.707] PE_GalaxyS: iOS display: frame 60 from 41761000 at 48706 ms
+[     48.824] [gx] backboardd[34]: gl: surface 18, 2x124, 16 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 0200c000 here, 010ee000 for the GPU
+[     48.856] [gx] backboardd[34]: gl: frame 39: 7 textures (7 direct), 2708 KiB: 48294 us copying, 1864 us in draws; memory: 1 new, 2400 KiB, 17032 us; 0 used again; 2 freed, 31 us
+[     48.869] [gx] backboardd[34]: gl: surface 19, 20x20, 80 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01e5a000 here, 0082d000 for the GPU
+[     48.870] [gx] backboardd[34]: gl: surface 20, 12x12, 48 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01e5b000 here, 006e3000 for the GPU
+[     48.872] [gx] backboardd[34]: gl: surface 21, 12x12, 48 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01e5c000 here, 006e4000 for the GPU
+[     48.935] [gx] backboardd[34]: gl: frame 43: 5 textures (5 direct), 283 KiB: 7811 us copying, 1415 us in draws; memory: 0 new, 0 KiB, 0 us; 0 used again; 0 freed, 0 us
+[     49.063] [gx] backboardd[34]: gl: frame 47: 8 textures (8 direct), 486 KiB: 26985 us copying, 4907 us in draws; memory: 0 new, 0 KiB, 0 us; 0 used again; 0 freed, 0 us
+[     49.310] IOS7LAB spawn trace parent=97 child=97 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/sandboxd
+[     49.547] galaxys asl: SpringBoard: Could not download configuration data Error Domain=NSURLErrorDomain Code=-1009 "The Internet connection appears to be offline." UserInfo=0x1d174c40 {NSErrorFailingURLStringKey=https://configuration.apple.com/configurations/pep/con[     49.548] fig/pepconfig.plist, NSErrorFailingURLKey=https://configuration.apple.
+[     49.576] galaxys asl: backupd: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+[     49.578] galaxys exit: softwareupdated[33] status 0 sig 0 code 0
+[     49.612] [galaxys-touch] HID down at panel 446,498 -> ios 595,611 (moves skipped 4)
+[     49.878] [galaxys-touch] HID up at panel 186,527 -> ios 248,650 (moves skipped 6)
+[     50.074] PE_GalaxyS: iOS display: frame 100 from 41761000 at 50074 ms
+[     50.154] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     50.168] PE_GalaxyS: GPU present: frame 100 from 41460000 on the panel after 3989 us (4490 us on average), 3456 of 3456 samples right
+[     50.179] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     50.182] galaxys asl: sandboxd: vending_apply: Policy not found
+[     50.380] galaxys asl: SpringBoard: 2026-12-21 16:00:48.269|77|0x1d16e4a0: Region monitoring not available or enabled. Trigger ignored!
+[     51.134] IOS7LAB spawn trace parent=98 child=98 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Versions/A/Resources/softwareupdated
+[     51.407] [gx] backboardd[34]: gl: 100 frames so far: 65 textures (65 direct), 7848 KiB: 166 ms copying, 21 ms in draws; memory: 54 new, 78 ms; 0 used again; 27 freed, 0 ms
+[     51.732] galaxys asl: MobilePhone: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+[     51.764] galaxys asl: atc: libMobileGestalt __wait_for_match_block_invoke_0: giving up waiting for match - runloop result is 3
+[     51.767] galaxys asl: atc: libMobileGestalt getDeviceTreeInt: value for udid-version property of IODeviceTree:/product is invalid ((null))
+[     51.769] galaxys asl: atc: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+[     52.143] PE_GalaxyS: iOS display: frame 200 from 41460000 at 52143 ms
+[     52.210] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     52.211] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     52.233] PE_GalaxyS: GPU present: frame 200 from 41460000 on the panel after 4000 us (4353 us on average), 3456 of 3456 samples right
+[     52.322] galaxys exit: passd[64] status 0 sig 0 code 0
+[     52.468] [gx] backboardd[34]: gl: texture 6020086, 672x736 level 0, internal 0x1908 format 0x1908 type 0x1401, no picture yet: the driver's way
+[     52.578] [gx] backboardd[34]: gl: surface 22, 496x36, 1984 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 03718020 here, 005d7020 for the GPU
+[     52.844] galaxys exit: OTACrashCopier[41] status 0 sig 0 code 0
+[     53.033] [gx] backboardd[34]: gl: surface 23, 2x6, 8 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 016a5000 here, 00c2e000 for the GPU
+[     53.156] [gx] backboardd[34]: gl: frame 135: 1 textures (1 direct), 1080 KiB: 119286 us copying, 713 us in draws; memory: 1 new, 1080 KiB, 6249 us; 0 used again; 0 freed, 0 us
+[     53.167] galaxys asl: softwareupdated: 3ca92b88 : Cleaning up unused prepared updates
+[     53.205] [gx] backboardd[34]: gl: frame 137: 3 textures (3 direct), 206 KiB: 20653 us copying, 563 us in draws; memory: 0 new, 0 KiB, 0 us; 0 used again; 0 freed, 0 us
+[     53.385] galaxys asl: softwareupdated: 20115000 : Purging any suspended/pended update...
+[     53.449] [gx] backboardd[34]: gl: surface 24, 30x30, 120 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01b19000 here, 00c2f000 for the GPU
+[     53.492] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x54 , Free: 0x589
+[     53.591] galaxys asl: mstreamd: (Note ) AS: Loaded class: PLPhotoSharingPlugin
+[     53.655] galaxys audio: notify 'halt' -> 0
+[     53.655] galaxys audio: method 1 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     53.655] galaxys audio: map memory type 00000000 -> 0
+[     53.655] galaxys audio: map memory type 10000064 -> 0
+[     53.656] galaxys audio: map memory type 100000c8 -> 0
+[     53.669] galaxys sound: played 5.6 s, loudest sample 12774, longest time between looks 86 ms, 15 rounds
+[     53.669] galaxys sound: after playing: DMA state 002000a7 fault 0 type 0 pc 4143501a source 42f7767c (ring 42f69000) | I2S con 8040c305 mod c0001800 fifo 00003f00
+[     53.977] [gx] backboardd[34]: gl: surface 25, 496x62, 1984 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 016be020 here, 007f3020 for the GPU
+[     54.057] galaxys audio: notify 'goin' -> 0
+[     54.058] galaxys audio: method 0 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     54.063] galaxys audio: map memory type 00000000 -> 0
+[     54.063] galaxys audio: map memory type 10000064 -> 0
+[     54.064] galaxys audio: map memory type 100000c8 -> 0
+[     54.094] [gx] backboardd[34]: gl: texture 6860098, 96x512 level 0, internal 0x1908 format 0x1908 type 0x1401, no picture yet: the driver's way
+[     54.131] [gx] backboardd[34]: gl: texture 6930099, 672x736 level 0, internal 0x1908 format 0x1908 type 0x1401, no picture yet: the driver's way
+[     54.212] [gx] backboardd[34]: gl: texture 7000100, 256x256 level 0, internal 0x190a format 0x190a type 0x1401: the driver's way
+[     54.214] [gx] backboardd[34]: gl: texture 0, 128x128 level 1, internal 0x190a format 0x190a type 0x1401: the driver's way
+[     54.215] [gx] backboardd[34]: gl: texture 0, 64x64 level 2, internal 0x190a format 0x190a type 0x1401: the driver's way
+[     54.216] [gx] backboardd[34]: gl: texture 0, 32x32 level 3, internal 0x190a format 0x190a type 0x1401: the driver's way
+[     54.216] [gx] backboardd[34]: gl: texture 0, 16x16 level 4, internal 0x190a format 0x190a type 0x1401: the driver's way
+[     54.216] [gx] backboardd[34]: gl: texture 0, 8x8 level 5, internal 0x190a format 0x190a type 0x1401: the driver's way
+[     54.217] [gx] backboardd[34]: gl: texture 0, 4x4 level 6, internal 0x190a format 0x190a type 0x1401: the driver's way
+[     54.217] [gx] backboardd[34]: gl: texture 0, 2x2 level 7, internal 0x190a format 0x190a type 0x1401: the driver's way
+[     54.218] [gx] backboardd[34]: gl: texture 0, 1x1 level 8, internal 0x190a format 0x190a type 0x1401: the driver's way
+[     54.257] [gx] backboardd[34]: gl: program 630009 linked in 68 us (4 so far)
+[     54.259] [gx] backboardd[34]: gl: frame 155: 9 textures (0 direct), 171 KiB: 5595 us copying, 4770 us in draws; memory: 1 new, 172 KiB, 2149 us; 0 used again; 0 freed, 0 us
+[     54.271] [gx] backboardd[34]: gl: surface 26, 20x20, 80 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01721000 here, 00c30000 for the GPU
+[     54.508] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x7c , Free: 0x561
+[     54.563] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     54.563] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     54.566] galaxys audio: notify 'halt' -> 0
+[     54.566] galaxys audio: method 1 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     54.566] galaxys audio: map memory type 00000000 -> 0
+[     54.567] galaxys audio: map memory type 10000064 -> 0
+[     54.567] galaxys audio: map memory type 100000c8 -> 0
+[     54.589] galaxys sound: played 0.5 s, loudest sample 0, longest time between looks 41 ms, 2 rounds
+[     54.589] galaxys sound: after playing: DMA state 002000a7 fault 0 type 0 pc 4143501a source 42f6f06c (ring 42f69000) | I2S con 8040cb05 mod c0001800 fifo 00003f00
+[     54.601] galaxys audio: notify 'goin' -> 0
+[     54.601] galaxys audio: method 0 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     54.601] galaxys audio: map memory type 00000000 -> 0
+[     54.602] galaxys audio: map memory type 10000064 -> 0
+[     54.602] galaxys audio: map memory type 100000c8 -> 0
+[     54.611] galaxys audio: notify 'halt' -> 0
+[     54.611] galaxys audio: method 1 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     54.611] galaxys audio: map memory type 00000000 -> 0
+[     54.611] galaxys audio: map memory type 10000064 -> 0
+[     54.612] galaxys audio: map memory type 100000c8 -> 0
+[     54.642] galaxys sound: played 0.0 s, loudest sample 0, longest time between looks 0 ms, 0 rounds
+[     54.642] galaxys sound: after playing: DMA state 002000a7 fault 0 type 0 pc 4143501a source 42f714f0 (ring 42f69000) | I2S con 8040cb05 mod c0001800 fifo 00003f00
+[     54.692] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x7c , Free: 0x561
+[     55.238] PE_GalaxyS: iOS display: frame 300 from 41761000 at 55238 ms
+[     55.334] PE_GalaxyS: GPU present: frame 300 from 41460000 on the panel after 4010 us (4374 us on average), 3456 of 3456 samples right
+[     55.424] IOS7LAB spawn trace parent=99 child=99 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/Search.framework/searchd
+[     55.627] [gx] backboardd[34]: gl: frame 200, renders done/begun before the flush: 13: 104/105 2: 106/106
+[     55.628] [gx] backboardd[34]: gl: frame 200, renders done/begun after the flush: 13: 104/105 2: 106/106
+[     55.628] [gx] backboardd[34]: gl: 200 frames so far: 81 textures (72 direct), 9374 KiB: 320 ms copying, 29 ms in draws; memory: 58 new, 111 ms; 1 used again; 30 freed, 0 ms
+[     55.628] [gx] backboardd[34]: gl: flush 200 waited 658 us for the GPU (185 on average, at most 10467), 1 surfaces were not finished (196 so far), 195 left to the display
+[     55.644] [gx] backboardd[34]: gl: frame 201, renders done/begun before the flush: 13: 105/105 2: 106/107
+[     55.644] [gx] backboardd[34]: gl: frame 201, renders done/begun after the flush: 13: 105/105 2: 106/107
+[     55.661] [gx] backboardd[34]: gl: frame 202, renders done/begun before the flush: 13: 105/106 2: 107/107
+[     55.661] [gx] backboardd[34]: gl: frame 202, renders done/begun after the flush: 13: 105/106 2: 107/107
+[     55.720] galaxys exit: calaccessd[95] status 0 sig 0 code 0
+[     56.405] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     56.407] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     56.748] galaxys asl: searchd: Finished getting 24 applications, took 0.139473 seconds
+[     57.209] [gx] backboardd[34]: gl: program 770011 linked in 60 us (5 so far)
+[     57.224] [gx] backboardd[34]: gl: surface 27, 10x10, 40 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 0169e000 here, 00c31000 for the GPU
+[     57.231] [gx] backboardd[34]: gl: frame 238: 7 textures (7 direct), 2489 KiB: 23994 us copying, 1419 us in draws; memory: 0 new, 0 KiB, 58 us; 1 used again; 0 freed, 0 us
+[     57.600] IOS7LAB spawn trace parent=100 child=100 preferences=1 stage=activate error=0 flags=0 path=/Applications/Preferences.app/Preferences
+[     57.608] PE_GalaxyS: iOS display: frame 400 from 41460000 at 57608 ms
+[     57.657] galaxys sound: output off
+[     57.667] galaxys sound: codec for off: 1:0003 3:0000 ears 1c:00ed 1d:00ed 2d:0000 2e:0000 4c:1f25 54:0000 57:0000 60:0000 speaker 26:0079 27:0000 36:0000 level 402:00c0 420:0200
+[     57.731] IOS7LAB spawn trace parent=101 child=101 preferences=0 stage=activate error=0 flags=0 path=/Applications/MobileMail.app/MobileMail
+[     57.771] PE_GalaxyS: GPU present: frame 400 from 41460000 on the panel after 3625 us (4382 us on average), 3456 of 3456 samples right
+[     57.819] galaxys asl: MobilePhone: libMobileGestalt __copyFrameBufferInfo_block_invoke_0: IOMobileFramebufferGetDotPitch failed: -536870201
+[     57.825] galaxys asl: MobilePhone: libMobileGestalt __copyFrameBufferInfo_block_invoke_0: screen parameters are unexpected: MGScreenClass640x960x2x0 SCREEN_TYPE( 640, 960,2,  0)
+[     58.010] galaxys exit: securityd[73] status 0 sig 0 code 0
+[     58.394] IOS7LAB spawn trace parent=102 child=102 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/Search.framework/AppIndexer
+[     58.409] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     58.410] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     58.948] galaxys asl: mstreamd: PSDLog: Can't return sharingPersonID because no Apple Account has Photo Sharing enabled
+[     59.179] galaxys asl: Preferences: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+[     59.351] galaxys asl: mstreamd: (Note ) AS: <MSIOSAlbumSharingDaemon: 0x1d59c280>: Not listening to push notifications.
+[     59.780] galaxys asl: mstreamd: (Note ) AS: <MSIOSAlbumSharingDaemon: 0x1d59c280>: Retrieved push tokens. Dev: 0, Prod: 0
+[     59.943] galaxys asl: MobileMail: LogLibraryErrors <t:0x1ed258d0> Error 14 on connection 0x1f819e60 attaching Protected Index: unable to open database: /var/mobile/Library/Mail/Protected Index
+[     60.006] IOS7LAB spawn trace parent=103 child=103 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/AppSupport.framework/Support/cplogd
+[     60.051] galaxys asl: backboardd: Could not get ideal gyro update interval, assuming 0.005000 s
+[     60.303] galaxys asl: Preferences: -[VPNConnectionStore vpnServicesForCurrentSet]: Internal error, there is no current network set
+[     60.407] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     60.411] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     60.412] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     60.424] galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     60.447] galaxys asl: MobileMail: Unexpected AppleKeyStore error: -536870212
+[     60.482] galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     60.491] galaxys asl: networkd: notifying connection 4 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     60.764] galaxys asl: MobileMail: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+[     60.803] galaxys exit: lockbot[82] status 0 sig 0 code 0
+[     60.943] galaxys asl: networkd: notifying connection 5 (connect-by hostname configuration.apple.com-443)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     60.946] galaxys asl: networkd: client_connection_cellular_start no interface match
+[     60.967] galaxys asl: networkd: notifying connection 6 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     61.109] [galaxys-battery] charge: wall charger, limit 600 mA, charging; 65% 3842 mV, 32.3 C (adc 800), CHGR 5d a0, STATUS2 2c, FSA 40 00
+[     61.130] galaxys asl: MobileMail: Could not download configuration data Error Domain=NSURLErrorDomain Code=-1009 "The Internet connection appears to be offline." UserInfo=0x1ed52700 {NSErrorFailingURLStringKey=https://configuration.apple.com/configurations/pep/conf[     61.130] ig/pepconfig.plist, NSErrorFailingURLKey=https://configuration.apple.
+[     61.148] galaxys asl: Preferences: BTM: attaching to BTServer
+[     61.153] galaxys asl: Preferences: BTM: failed to attach with error 9
+[     61.313] galaxys exit: vsassetd[91] status 0 sig 0 code 0
+[     61.386] IOS7LAB spawn trace parent=104 child=104 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/Accounts.framework/accountsd
+[     61.650] galaxys asl: cplogd: Starting.
+[     61.665] galaxys keystore: selector 23 from backupd -> unsupported
+[     61.665] galaxys asl: backupd: Unexpected AppleKeyStore error: -536870212
+[     61.720] galaxys asl: backupd: WARNING: MobileKeyBag: connect_to_service: Falling back to slow lookup
+[     61.724] galaxys asl: backupd: *** Terminating app due to uncaught exception 'MBException', reason: 'Error getting registered OTA keybag UUID: Error Domain=MBErrorDomain Code=100 "MKBKeyBagCopyUUID error (-1)" UserInfo=0x1e58e300 {NSLocalizedDescription=MKBKeyBagCo[     61.724] pyUUID error (-1)}'n*** First throw call stack:n(0x32e362a3 0x3aad
+[     61.802] galaxys asl: backupd: WARNING: MobileKeyBag: connect_to_service: Obtained connection
+[     61.804] galaxys signal: abort: backupd[28] signal 6: pending 0 blocked fffefedf waits 0 ignored 7848c005 caught 0, uthread 4 process 4000 800000 stat 2, exit thread 0, self 0xc14e3000 sched 0 ast 0 active 1
+[     61.804] galaxys ubt backupd: 4 threads, slide 01d0c000
+[     61.804] galaxys ubt t67 st 1 wait 00000000 pc 3afc8eb4 lr 3afc904d sp 2fd86010 | 32e0b045 32e09d5f 32d7cebd 32d7cd49 3369ff97 33743865 000918bf 3af12b20
+[     61.804] galaxys ubt t1a5 st 1 wait 00000000 pc 3afc9648 lr 3af024f1 sp 200106d0 | 3aef4df8 00000000
+[     61.804] galaxys ubt t266 st 4 wait 00000000 pc 3afd9350 lr 3af50123 sp 20114ca8 | 3af8c973 3a52ad4f 3a527ff9 3aadba77 3a52807b 3a528114 3a529513 3aadb9bf 000d71bf 000d8b4f 00086409 3af0090f 00086257 00082dc7
+[     61.805] galaxys ubt t467 st 4 wait 00000000 pc 3afc8eb4 lr 3afc904d sp 20092be0 | 3af1563d 3af182c7 32e241e9 32dc8021 336ce597 336ce537 371bc7dd 371bca01 3aef311f 3aef299b 3aef2895 3af01215 3af013b9 3af27a11
+[     61.805] galaxys ubt image 0007a000 /System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+[     61.808] galaxys exit: backupd[28] status 6 sig 6 code -1
+[     61.825] galaxys asl: UserEventAgent: WARNING: Failed to get a reply for message. Retrying once.
+[     61.854] IOS7LAB spawn trace parent=105 child=105 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+[     62.225] [gx] backboardd[34]: gl: texture 7700110, 32x2048 level 0, internal 0x1908 format 0x80e1 type 0x1401: the driver's way
+[     62.237] [gx] backboardd[34]: gl: texture 7770111, 16x2 level 0, internal 0x1908 format 0x80e1 type 0x1401: the driver's way
+[     62.240] [gx] backboardd[34]: gl: surface 28, 120x42, 480 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01b02020 here, 00c32020 for the GPU
+[     62.245] [gx] backboardd[34]: gl: surface 29, 20x26, 80 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01b0b000 here, 00c37000 for the GPU
+[     62.248] [gx] backboardd[34]: gl: surface 30, 382x42, 1536 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01b21020 here, 00644020 for the GPU
+[     62.254] [gx] backboardd[34]: gl: surface 31, 124x42, 512 bytes a row, format 0x80e1 type 0x1401, target 0xde1: 01bae020 here, 00654020 for the GPU
+[     62.291] [gx] backboardd[34]: gl: frame 256: 18 textures (16 direct), 1172 KiB: 21778 us copying, 15569 us in draws; memory: 1 new, 256 KiB, 8222 us; 1 used again; 1 freed, 14 us
+[     62.415] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     62.417] galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+[     62.648] galaxys asl: atc: [ML3ArtworkConversion] [<ML3MusicLibrary: 0x1e98a000>] <ML3MusicLibrary: 0x1e98a000> will convert in this process 69
+[     62.654] galaxys asl: atc: [ML3ArtworkConversion] [<ML3MusicLibrary: 0x1e98a000>] performing artwork conversion checks (checking to see if artwork conversion is necessary)
+[     62.685] galaxys asl: atc: [ML3ArtworkConversion] [<ML3MusicLibrary: 0x1e98a000>] noting unnecessary conversion from 0x21280128 to 0x1280128...
+[     62.700] galaxys asl: atc: [ML3ArtworkConversion] [<ML3MusicLibrary: 0x1e98a000>] starting artwork format conversion (from 0x1100110 to 0x11100110) of 0 items...
+[     62.706] galaxys asl: atc: [ML3ArtworkConversion] [<ML3MusicLibrary: 0x1e98a000>] finished artwork format conversion (from 0x1100110 to 0x11100110) - completed 0 of 0 items.
+[     62.711] galaxys asl: atc: [ML3ArtworkConversion] [<ML3MusicLibrary: 0x1e98a000>] noting unnecessary conversion from 0x550055 to 0x10550055...
+[     62.718] galaxys asl: atc: [ML3ArtworkConversion] [<ML3MusicLibrary: 0x1e98a000>] finished artwork conversion in 0.08 seconds
+[     62.727] galaxys asl: atc: [ML3ArtworkConversion] [<ML3MusicLibrary: 0x1e98a000>] waiting for artwork conversion / checks to complete before returning from -beginConvertingArtworkFormats
+[     62.731] galaxys asl: atc: [ML3ArtworkConversion] [<ML3MusicLibrary: 0x1e98a000>] DONE waiting for artwork conversion / checks to complete before returning from -beginConvertingArtworkFormats
+[     63.421] IOS7LAB spawn trace parent=106 child=106 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/PassKit.framework/passd
+[     63.475] [gx] backboardd[34]: gl: 300 frames so far: 107 textures (96 direct), 13052 KiB: 366 ms copying, 46 ms in draws; memory: 59 new, 120 ms; 3 used again; 31 freed, 0 ms
+[     63.478] galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+[     63.571] galaxys asl: softwareupdated: 3ca92b88 : Cleaning up unused prepared updates
+[     63.629] disk0s1: ioctl(_IOR,'d',80,8) is unsupported.
+[     63.726] galaxys exit: softwareupdated[98] status 0 sig 0 code 0
+[     63.957] galaxys asl: locationd: Launch Services: Registering unknown app identifier com.apple.PassKit failed
+[     63.962] galaxys asl: locationd: Launch Services: Unable to find app identifier com.apple.PassKit
+[     64.066] galaxys asl: searchd: Could not open updates file for com.apple.MobileSMS SMSSearch
+[     64.418] galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+[     64.461] IOS7LAB spawn trace parent=107 child=107 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/AssetsLibrary.framework/Support/assetsd
+[     64.611] galaxys exit: launchctl[10] status 0 sig 0 code 0
+[     65.100] IOS7LAB spawn trace parent=108 child=108 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/SyncedDefaults.framework/Support/syncdefaultsd
+[     66.169] IOS7LAB spawn trace parent=109 child=109 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/EventKit.framework/Support/calaccessd
+[     66.443] galaxys exit: mobileassetd[96] status 0 sig 0 code 0
+[     69.921] galaxys keystore: selector 23 from backupd -> unsupported
+[     69.934] galaxys signal: abort: backupd[105] signal 6: pending 0 blocked fffefedf waits 0 ignored 7848c005 caught 0, uthread 4 process 4000 800000 stat 2, exit thread 0, self 0xc137b51c sched 0 ast 0 active 1
+[     69.934] galaxys ubt backupd: 6 threads, slide 01d0c000
+[     69.934] galaxys ubt t46c st 1 wait 00000000 pc 3afc8eb4 lr 3afc904d sp 2fdac010 | 32e0b045 32e09d5f 32d7cebd 32d7cd49 3369ff97 33743865 0006b8bf 3af12b20
+[     69.934] galaxys ubt t47c st 1 wait 00000000 pc 3afc9648 lr 3af024f1 sp 200106d0 | 3aef4df8 00000000
+[     69.935] galaxys ubt t47d st 4 wait 00000000 pc 3afc8eb4 lr 3afc904d sp 20092be0 | 3af1563d 3af182c7 32e241e9 32dc8021 336ce597 336ce537 371bc7dd 371bca01 3aef311f 3aef299b 3aef2895 3af01215 3af013b9 3af27a11
+[     69.935] galaxys ubt t489 st 4 wait 00000000 pc 3afd9350 lr 3af50123 sp 20114ca8 | 3af8c973 3a52ad4f 3a527ff9 3aadba77 3a52807b 3a528114 3a529513 3aadb9bf 000b11bf 000b2b4f 00060409 3af0090f 00060257 0005cdc7
+[     69.935] galaxys ubt t4b0 st 1 wait c0ef0340 pc 3afd9d98 lr 3af27cfb sp 20196fac | 3af27a16 3af278a4
+[     69.935] galaxys ubt t4b5 st 1 wait c1766c80 pc 3afd9d98 lr 3af27cfb sp 20218fac | 3af27a16 3af278a4
+[     69.935] galaxys ubt image 00054000 /System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+[     69.936] galaxys exit: backupd[105] status 6 sig 6 code -1
+[     70.541] PE_GalaxyS: iOS display: frame 500 from 41460000 at 70541 ms
+[     70.643] PE_GalaxyS: GPU present: frame 500 from 41460000 on the panel after 4004 us (4358 us on average), 3456 of 3456 samples right
+[     70.744] [gx] backboardd[34]: gl: frame 318: 2 textures (2 direct), 26 KiB: 5332 us copying, 3637 us in draws; memory: 0 new, 0 KiB, 0 us; 0 used again; 0 freed, 0 us
+[     70.805] [gx] backboardd[34]: gl: frame 319: 2 textures (2 direct), 26 KiB: 14412 us copying, 3857 us in draws; memory: 1 new, 1024 KiB, 8534 us; 0 used again; 0 freed, 0 us
+[     71.233] galaxys exit: sandboxd[97] status 0 sig 0 code 0
+[     72.153] galaxys exit: calaccessd[109] status 0 sig 0 code 0
+[     73.526] galaxys exit: atc[69] status 0 sig 0 code 0
+[     73.574] [galaxys-keys] home down (0x0C/0x40) -> queued
+[     73.750] [galaxys-keys] home up (0x0C/0x40) -> queued
+[     73.825] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[     74.080] galaxys surface request (436 bytes): <dict><key>IOSurfaceWidth</key><integer size="32">0x280</integer><key>IOSurfaceIsGlobal</key><true/><key>IOSurfaceBytesPerRow</key><integer size="32">0xa00</integer><key>IOSurfaceBytesPerElement</key><integer size="32">[     74.080] 0x4</integer><key>IOSurfaceAllocSize</key><integer size="32">0x258000</integer><key>IOSurfacePixelFormat</key><integer size="64">0x42475241</integer><key>IOSurfaceHeight</key><integer size="32">0x3c0</integer></dict>
+[     74.081] galaxys surface request: 640x960 format 42475241 element 4 row 2560 alloc 2457600 -> decoded
+[     74.084] galaxys frame surface 67 at 41a62000: created by SpringBoard[77], 1 references
+[     74.086] galaxys frame surface 67 at 41a62000: looked up by backboardd[34], 2 references
+[     74.116] [gx] backboardd[34]: gl: program 910013 linked in 63 us (6 so far)
+[     74.140] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x7c , Free: 0x561
+[     74.147] [gx] backboardd[34]: gl: surface 67 given back
+[     74.148] galaxys frame surface 67 at 41a62000: given back by backboardd[34], 1 references
+[     74.233] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[     74.234] galaxys asl: backboardd: CoreAnimation: missing mask layer 0x0
+[     74.234] galaxys asl: backboardd: CoreAnimation: serialization error from context -1977857031
+[     74.307] PE_GalaxyS: iOS display: frame 600 from 41460000 at 74307 ms
+[     74.403] PE_GalaxyS: GPU present: frame 600 from 41460000 on the panel after 3519 us (4317 us on average), 3456 of 3456 samples right
+[     74.639] galaxys frame surface 67 at 41a62000: given back by SpringBoard[77], 0 references
+[     74.719] IOS7LAB spawn trace parent=110 child=110 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/sandboxd
+[     74.781] galaxys surface request (436 bytes): <dict><key>IOSurfaceWidth</key><integer size="32">0x280</integer><key>IOSurfaceIsGlobal</key><true/><key>IOSurfaceBytesPerRow</key><integer size="32">0xa00</integer><key>IOSurfaceBytesPerElement</key><integer size="32">[     74.781] 0x4</integer><key>IOSurfaceAllocSize</key><integer size="32">0x23f000</integer><key>IOSurfacePixelFormat</key><integer size="64">0x42475241</integer><key>IOSurfaceHeight</key><integer size="32">0x398</integer></dict>
+[     74.782] galaxys surface request: 640x920 format 42475241 element 4 row 2560 alloc 2355200 -> decoded
+[     74.822] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x7c , Free: 0x561
+[     77.329] [gx] backboardd[34]: gl: texture 13650195, 64x32 level 0, internal 0x1908 format 0x1908 type 0x1401, no picture yet: the driver's way
+[     77.381] [gx] backboardd[34]: gl: frame 397: 10 textures (10 direct), 5790 KiB: 102963 us copying, 5669 us in draws; memory: 3 new, 3096 KiB, 17702 us; 1 used again; 0 freed, 0 us
+[     77.420] [gx] backboardd[34]: gl: frame 398: 4 textures (4 direct), 228 KiB: 15540 us copying, 3763 us in draws; memory: 0 new, 0 KiB, 0 us; 0 used again; 0 freed, 0 us
+[     77.457] [gx] backboardd[34]: gl: frame 400, renders done/begun before the flush: 13: 204/205 2: 207/207
+[     77.458] [gx] backboardd[34]: gl: frame 400, renders done/begun after the flush: 13: 204/205 2: 207/207
+[     77.458] [gx] backboardd[34]: gl: 400 frames so far: 139 textures (128 direct), 19512 KiB: 538 ms copying, 88 ms in draws; memory: 63 new, 146 ms; 5 used again; 33 freed, 0 ms
+[     77.458] [gx] backboardd[34]: gl: flush 400 waited 648 us for the GPU (155 on average, at most 3500), 1 surfaces were not finished (396 so far), 395 left to the display
+[     77.472] [gx] backboardd[34]: gl: frame 401, renders done/begun before the flush: 13: 205/205 2: 207/208
+[     77.472] [gx] backboardd[34]: gl: frame 401, renders done/begun after the flush: 13: 205/205 2: 207/208
+[     77.487] [gx] backboardd[34]: gl: frame 402, renders done/begun before the flush: 13: 205/206 2: 208/208
+[     77.487] [gx] backboardd[34]: gl: frame 402, renders done/begun after the flush: 13: 205/206 2: 208/208
+[     78.778] PE_GalaxyS: iOS display: frame 700 from 41761000 at 78778 ms
+[     78.884] PE_GalaxyS: GPU present: frame 700 from 41460000 on the panel after 4007 us (4305 us on average), 3456 of 3456 samples right
+[     79.064] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x7c , Free: 0x561
+[     79.080] galaxys exit: voiced[92] status 0 sig 0 code 0
+[     79.132] galaxys exit: mtmergeprops[29] status 0 sig 0 code 0
+[     80.728] [gx] backboardd[34]: gl: 500 frames so far: 143 textures (132 direct), 19573 KiB: 539 ms copying, 91 ms in draws; memory: 63 new, 146 ms; 5 used again; 36 freed, 0 ms
+[     80.767] PE_GalaxyS: iOS display: frame 800 from 41761000 at 80767 ms
+[     80.866] PE_GalaxyS: GPU present: frame 800 from 41460000 on the panel after 4019 us (4290 us on average), 3456 of 3456 samples right
+[     81.141] [galaxys-battery] charge: wall charger, limit 600 mA, charging; 65% 3841 mV, 32.9 C (adc 788), CHGR 5d a0, STATUS2 2c, FSA 40 00 (set)
+[     81.566] [gx] backboardd[34]: gl: texture 14910213, 608x736 level 0, internal 0x1908 format 0x1908 type 0x1401, no picture yet: the driver's way
+[     82.161] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x7c , Free: 0x561
+[     82.220] galaxys audio: notify 'goin' -> 0
+[     82.220] galaxys audio: method 0 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     82.221] galaxys audio: map memory type 00000000 -> 0
+[     82.221] galaxys audio: map memory type 10000064 -> 0
+[     82.222] galaxys audio: map memory type 100000c8 -> 0
+[     82.255] galaxys sound: output speaker
+[     82.265] galaxys sound: codec for speaker: 1:1003 3:0100 ears 1c:00ed 1d:00ed 2d:0000 2e:0000 4c:1f25 54:0000 57:0000 60:0000 speaker 26:0079 27:0000 36:0002 level 402:00c0 420:0080
+[     82.378] [gx] backboardd[34]: gl: texture 15120216, 160x512 level 0, internal 0x1908 format 0x1908 type 0x1401, no picture yet: the driver's way
+[     82.414] [gx] backboardd[34]: gl: texture 15190217, 672x736 level 0, internal 0x1908 format 0x1908 type 0x1401, no picture yet: the driver's way
+[     82.536] galaxys audio: notify 'halt' -> 0
+[     82.536] galaxys audio: method 1 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     82.536] galaxys audio: map memory type 00000000 -> 0
+[     82.536] galaxys audio: map memory type 10000064 -> 0
+[     82.536] galaxys audio: map memory type 100000c8 -> 0
+[     82.552] galaxys sound: played 0.3 s, loudest sample 0, longest time between looks 84 ms, 1 rounds
+[     82.552] galaxys sound: after playing: DMA state 002000a7 fault 0 type 0 pc 4143501a source 42f734d4 (ring 42f69000) | I2S con 8040c305 mod c0001800 fifo 00003f00
+[     82.715] PE_GalaxyS: iOS display: frame 900 from 41460000 at 82715 ms
+[     82.748] galaxys audio: notify 'goin' -> 0
+[     82.764] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x84 , Free: 0x559
+[     82.748] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: [     82.799] galaxys audio: map memory type 00000000 -> 0
+[     82.799] galaxys audio: map memory type 10000064 -> 0
+[     82.799] galaxys audio: map memory type 100000c8 -> 0
+[     82.814] PE_GalaxyS: GPU present: frame 900 from 41761000 on the panel after 4002 us (4335 us on average), 3456 of 3456 samples right
+[     82.878] galaxys audio: notify 'halt' -> 0
+[     82.878] galaxys audio: method 1 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     82.879] galaxys audio: map memory type 00000000 -> 0
+[     82.879] galaxys audio: map memory type 10000064 -> 0
+[     82.879] galaxys audio: map memory type 100000c8 -> 0
+[     82.912] galaxys sound: played 0.1 s, loudest sample 0, longest time between looks 41 ms, 0 rounds
+[     82.912] galaxys sound: after playing: DMA state 002000a7 fault 0 type 0 pc 4143501a source 42f72cdc (ring 42f69000) | I2S con 8040c305 mod c0001800 fifo 00003f00
+[     83.273] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x84 , Free: 0x559
+[     83.646] [gx] backboardd[34]: gl: frame 600, renders done/begun before the flush: 13: 310/311 2: 314/314
+[     83.646] [gx] backboardd[34]: gl: frame 600, renders done/begun after the flush: 13: 310/311 2: 314/314
+[     83.646] [gx] backboardd[34]: gl: 600 frames so far: 143 textures (132 direct), 19573 KiB: 539 ms copying, 91 ms in draws; memory: 64 new, 150 ms; 7 used again; 39 freed, 0 ms
+[     83.647] [gx] backboardd[34]: gl: flush 600 waited 660 us for the GPU (168 on average, at most 7461), 1 surfaces were not finished (593 so far), 592 left to the display
+[     83.662] [gx] backboardd[34]: gl: frame 601, renders done/begun before the flush: 13: 311/311 2: 314/315
+[     83.662] [gx] backboardd[34]: gl: frame 601, renders done/begun after the flush: 13: 311/311 2: 314/315
+[     83.877] [gx] backboardd[34]: gl: frame 602, renders done/begun before the flush: 13: 311/312 2: 315/315
+[     83.877] [gx] backboardd[34]: gl: frame 602, renders done/begun after the flush: 13: 311/312 2: 315/315
+[     84.449] galaxys exit: passd[106] status 0 sig 0 code 0
+[     84.809] [gx] backboardd[34]: gl: frame 620: 5 textures (5 direct), 2382 KiB: 9808 us copying, 1120 us in draws; memory: 0 new, 0 KiB, 58 us; 1 used again; 0 freed, 0 us
+[     85.195] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[     85.240] PE_GalaxyS: iOS display: frame 1000 from 41460000 at 85240 ms
+[     85.342] PE_GalaxyS: GPU present: frame 1000 from 41460000 on the panel after 5405 us (4322 us on average), 3456 of 3456 samples right
+[     85.376] [gx] backboardd[34]: gl: texture 15610223, 32x2048 level 0, internal 0x1908 format 0x80e1 type 0x1401: the driver's way
+[     85.380] [gx] backboardd[34]: gl: texture 15680224, 16x2 level 0, internal 0x1908 format 0x80e1 type 0x1401: the driver's way
+[     85.414] [gx] backboardd[34]: gl: frame 638: 18 textures (16 direct), 1357 KiB: 8048 us copying, 6482 us in draws; memory: 0 new, 0 KiB, 148 us; 2 used again; 1 freed, 13 us
+[     85.929] galaxys sound: output off
+[     85.939] galaxys sound: codec for off: 1:0003 3:0000 ears 1c:00ed 1d:00ed 2d:0000 2e:0000 4c:1f25 54:0000 57:0000 60:0000 speaker 26:0079 27:0000 36:0000 level 402:00c0 420:0200
+[     86.226] [gx] backboardd[34]: gl: frame 647: 1 textures (1 direct), 212 KiB: 7518 us copying, 1437 us in draws; memory: 1 new, 1024 KiB, 6116 us; 0 used again; 0 freed, 0 us
+[     87.477] PE_GalaxyS: iOS display: frame 1100 from 41460000 at 87477 ms
+[     87.487] [gx] backboardd[34]: gl: 700 frames so far: 186 textures (173 direct), 24184 KiB: 568 ms copying, 126 ms in draws; memory: 65 new, 157 ms; 10 used again; 40 freed, 0 ms
+[     87.575] PE_GalaxyS: GPU present: frame 1100 from 41460000 on the panel after 3991 us (4331 us on average), 3456 of 3456 samples right
+[     88.631] [galaxys-keys] home down (0x0C/0x40) -> queued
+[     88.796] [galaxys-keys] home up (0x0C/0x40) -> queued
+[     89.118] galaxys surface request (436 bytes): <dict><key>IOSurfaceWidth</key><integer size="32">0x280</integer><key>IOSurfaceIsGlobal</key><true/><key>IOSurfaceBytesPerRow</key><integer size="32">0xa00</integer><key>IOSurfaceBytesPerElement</key><integer size="32">[     89.119] 0x4</integer><key>IOSurfaceAllocSize</key><integer size="32">0x258000</integer><key>IOSurfacePixelFormat</key><integer size="64">0x42475241</integer><key>IOSurfaceHeight</key><integer size="32">0x3c0</integer></dict>
+[     89.119] galaxys surface request: 640x960 format 42475241 element 4 row 2560 alloc 2457600 -> decoded
+[     89.123] galaxys frame surface 117 at 41a62000: created by SpringBoard[77], 1 references
+[     89.124] galaxys frame surface 117 at 41a62000: looked up by backboardd[34], 2 references
+[     89.165] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x84 , Free: 0x559
+[     89.172] [gx] backboardd[34]: gl: surface 117 given back
+[     89.173] galaxys frame surface 117 at 41a62000: given back by backboardd[34], 1 references
+[     89.249] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[     89.249] galaxys asl: backboardd: CoreAnimation: missing mask layer 0x0
+[     89.250] galaxys asl: backboardd: CoreAnimation: serialization error from context -1977857031
+[     89.706] galaxys frame surface 117 at 41a62000: given back by SpringBoard[77], 0 references
+[     89.781] galaxys surface request (436 bytes): <dict><key>IOSurfaceWidth</key><integer size="32">0x280</integer><key>IOSurfaceIsGlobal</key><true/><key>IOSurfaceBytesPerRow</key><integer size="32">0xa00</integer><key>IOSurfaceBytesPerElement</key><integer size="32">[     89.781] 0x4</integer><key>IOSurfaceAllocSize</key><integer size="32">0x23f000</integer><key>IOSurfacePixelFormat</key><integer size="64">0x42475241</integer><key>IOSurfaceHeight</key><integer size="32">0x398</integer></dict>
+[     89.782] galaxys surface request: 640x920 format 42475241 element 4 row 2560 alloc 2355200 -> decoded
+[     89.822] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x84 , Free: 0x559
+[     91.226] [gx] backboardd[34]: gl: frame 734: 5 textures (5 direct), 2382 KiB: 9462 us copying, 985 us in draws; memory: 0 new, 0 KiB, 21 us; 1 used again; 0 freed, 0 us
+[     91.505] PE_GalaxyS: iOS display: frame 1200 from 41761000 at 91505 ms
+[     91.584] PE_GalaxyS: GPU present: frame 1200 from 41460000 on the panel after 3860 us (4321 us on average), 3456 of 3456 samples right
+[     91.631] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[     91.759] [gx] backboardd[34]: gl: texture 21560308, 32x2048 level 0, internal 0x1908 format 0x80e1 type 0x1401: the driver's way
+[     91.763] [gx] backboardd[34]: gl: texture 21630309, 16x2 level 0, internal 0x1908 format 0x80e1 type 0x1401: the driver's way
+[     91.798] [gx] backboardd[34]: gl: frame 752: 18 textures (16 direct), 1172 KiB: 7266 us copying, 6963 us in draws; memory: 0 new, 0 KiB, 46 us; 2 used again; 1 freed, 13 us
+[     92.277] [galaxys-keys] home down (0x0C/0x40) -> queued
+[     92.453] [galaxys-keys] home up (0x0C/0x40) -> queued
+[     92.776] galaxys surface request: 640x960 format 42475241 element 4 row 2560 alloc 2457600 -> decoded
+[     92.779] galaxys frame surface 136 at 41a62000: created by SpringBoard[77], 1 references
+[     92.781] galaxys frame surface 136 at 41a62000: looked up by backboardd[34], 2 references
+[     92.818] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x84 , Free: 0x559
+[     92.825] [gx] backboardd[34]: gl: surface 136 given back
+[     92.826] galaxys frame surface 136 at 41a62000: given back by backboardd[34], 1 references
+[     92.896] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[     92.896] galaxys asl: backboardd: CoreAnimation: missing mask layer 0x0
+[     92.896] galaxys asl: backboardd: CoreAnimation: serialization error from context -1977857031
+[     93.309] galaxys frame surface 136 at 41a62000: given back by SpringBoard[77], 0 references
+[     93.400] galaxys surface request: 640x920 format 42475241 element 4 row 2560 alloc 2355200 -> decoded
+[     93.460] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0x84 , Free: 0x559
+[     94.359] [gx] backboardd[34]: gl: frame 755: 5 textures (5 direct), 2382 KiB: 9876 us copying, 1007 us in draws; memory: 0 new, 0 KiB, 23 us; 1 used again; 0 freed, 0 us
+[     94.810] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[     94.910] [gx] backboardd[34]: gl: texture 24500350, 32x2048 level 0, internal 0x1908 format 0x80e1 type 0x1401: the driver's way
+[     94.913] [gx] backboardd[34]: gl: texture 24570351, 16x2 level 0, internal 0x1908 format 0x80e1 type 0x1401: the driver's way
+[     94.948] [gx] backboardd[34]: gl: frame 774: 18 textures (16 direct), 1172 KiB: 7274 us copying, 6246 us in draws; memory: 0 new, 0 KiB, 41 us; 2 used again; 1 freed, 14 us
+[     96.328] PE_GalaxyS: iOS display: frame 1300 from 41761000 at 96328 ms
+[     96.457] PE_GalaxyS: GPU present: frame 1300 from 41460000 on the panel after 4966 us (4321 us on average), 3456 of 3456 samples right
+[     96.743] [gx] backboardd[34]: gl: frame 800, renders done/begun before the flush: 13: 410/411 2: 414/414
+[     96.743] [gx] backboardd[34]: gl: frame 800, renders done/begun after the flush: 13: 410/411 2: 414/414
+[     96.743] [gx] backboardd[34]: gl: 800 frames so far: 239 textures (222 direct), 32179 KiB: 609 ms copying, 151 ms in draws; memory: 65 new, 157 ms; 16 used again; 46 freed, 0 ms
+[     96.744] [gx] backboardd[34]: gl: flush 800 waited 654 us for the GPU (222 on average, at most 7349), 1 surfaces were not finished (793 so far), 792 left to the display
+[     96.759] [gx] backboardd[34]: gl: frame 801, renders done/begun before the flush: 13: 411/411 2: 414/415
+[     96.759] [gx] backboardd[34]: gl: frame 801, renders done/begun after the flush: 13: 411/411 2: 414/415
+[     96.776] [gx] backboardd[34]: gl: frame 802, renders done/begun before the flush: 13: 411/412 2: 415/415
+[     96.776] [gx] backboardd[34]: gl: frame 802, renders done/begun after the flush: 13: 411/412 2: 415/415
+[     97.225] galaxys audio: control 315: 0 -> 1
+[     97.229] galaxys audio: control 315: 1 -> 0
+[     97.237] galaxys audio: method 5 from mediaserverd in 1 [c8 0 0] struct 40 out 0/0 -> 0
+[     97.237] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[     97.237] galaxys audio: method 6 from mediaserverd in 2 [64 1 0] struct 0 out 0/0 -> 0
+[     97.240] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[     97.240] galaxys audio: method 6 from mediaserverd in 2 [c8 1 0] struct 0 out 0/0 -> 0
+[     97.241] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[     97.258] galaxys audio: control 314: 62 -> 55
+[     97.278] galaxys sound: volume -7 dB
+[     97.602] galaxys audio: control 314: 55 -> 50
+[     97.782] galaxys sound: volume -12 dB
+[     97.855] galaxys audio: notify 'goin' -> 0
+[     97.855] galaxys audio: method 0 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[     97.855] galaxys audio: map memory type 00000000 -> 0
+[     97.855] galaxys audio: map memory type 10000064 -> 0
+[     97.856] galaxys audio: map memory type 100000c8 -> 0
+[     97.890] galaxys sound: output speaker
+[     97.900] galaxys sound: codec for speaker: 1:1003 3:0100 ears 1c:00ed 1d:00ed 2d:0000 2e:0000 4c:1f25 54:0000 57:0000 60:0000 speaker 26:0079 27:0000 36:0002 level 402:00a0 420:0080
+[     98.437] galaxys audio: control 314: 50 -> 52
+[     98.477] galaxys sound: volume -10 dB
+[     98.527] galaxys audio: control 314: 52 -> 56
+[     98.562] galaxys sound: volume -6 dB
+[     98.605] galaxys audio: control 314: 56 -> 57
+[     98.647] galaxys sound: volume -5 dB
+[     99.504] galaxys audio: control 314: 57 -> 55
+[     99.511] galaxys sound: volume -7 dB
+[     99.584] galaxys audio: control 314: 55 -> 50
+[     99.596] galaxys sound: volume -12 dB
+[     99.778] galaxys audio: control 314: 50 -> 49
+[     99.804] galaxys sound: volume -13 dB
+[    100.321] [galaxys-keys] volume down down (0x0C/0xea) -> queued
+[    100.329] galaxys audio: control 314: 49 -> 47
+[    100.340] galaxys sound: volume -15 dB
+[    100.359] PE_GalaxyS: iOS display: frame 1400 from 41460000 at 100359 ms
+[    100.552] [galaxys-keys] volume down up (0x0C/0xea) -> queued
+[    100.739] [galaxys-keys] volume down down (0x0C/0xea) -> queued
+[    100.742] galaxys audio: control 314: 47 -> 45
+[    100.753] galaxys sound: volume -17 dB
+[    100.937] [galaxys-keys] volume down up (0x0C/0xea) -> queued
+[    101.357] [galaxys-keys] volume up down (0x0C/0xe9) -> queued
+[    101.360] galaxys audio: control 314: 45 -> 47
+[    101.379] galaxys sound: volume -15 dB
+[    101.395] PE_GalaxyS: GPU present: frame 1400 from 41460000 on the panel after 5556 us (4320 us on average), 3456 of 3456 samples right
+[    101.511] [galaxys-keys] volume up up (0x0C/0xe9) -> queued
+[    101.742] [galaxys-keys] volume up down (0x0C/0xe9) -> queued
+[    101.885] [galaxys-keys] volume up up (0x0C/0xe9) -> queued
+[    102.530] galaxys exit: mstreamd[70] status 0 sig 0 code 0
+[    103.018] [galaxys-keys] home down (0x0C/0x40) -> queued
+[    103.193] [galaxys-keys] home up (0x0C/0x40) -> queued
+[    103.555] galaxys surface request: 640x960 format 42475241 element 4 row 2560 alloc 2457600 -> decoded
+[    103.560] galaxys frame surface 177 at 41a62000: created by SpringBoard[77], 1 references
+[    103.568] galaxys frame surface 177 at 41a62000: looked up by backboardd[34], 2 references
+[    103.607] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0xa1 , Free: 0x53c
+[    103.614] [gx] backboardd[34]: gl: surface 177 given back
+[    103.628] galaxys frame surface 177 at 41a62000: given back by backboardd[34], 1 references
+[    103.804] galaxys asl: backboardd: Could not set all properties after too many retries. Giving up.
+[    103.833] galaxys asl: backboardd: CoreAnimation: missing mask layer 0x0
+[    103.834] galaxys asl: backboardd: CoreAnimation: serialization error from context -1977857031
+[    104.096] [gx] backboardd[34]: gl: 900 frames so far: 241 textures (224 direct), 32283 KiB: 611 ms copying, 153 ms in draws; memory: 65 new, 157 ms; 16 used again; 46 freed, 0 ms
+[    104.277] galaxys frame surface 177 at 41a62000: given back by SpringBoard[77], 0 references
+[    104.284] galaxys audio: notify 'halt' -> 0
+[    104.284] galaxys audio: method 1 from mediaserverd in 0 [0 0 0] struct 0 out 0/0 -> 0
+[    104.284] galaxys audio: map memory type 00000000 -> 0
+[    104.284] galaxys audio: map memory type 10000064 -> 0
+[    104.285] galaxys audio: map memory type 100000c8 -> 0
+[    104.288] galaxys audio: control 315: 0 -> 1
+[    104.293] galaxys sound: volume -15 dB, muted
+[    104.293] galaxys sound: played 6.4 s, loudest sample 22783, longest time between looks 84 ms, 18 rounds
+[    104.301] galaxys audio: control 315: 1 -> 0
+[    104.320] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[    104.320] galaxys audio: method 6 from mediaserverd in 2 [64 1 0] struct 0 out 0/0 -> 0
+[    104.331] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[    104.331] galaxys audio: method 6 from mediaserverd in 2 [c8 1 0] struct 0 out 0/0 -> 0
+[    104.334] galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+[    104.337] galaxys sound: volume -15 dB
+[    104.386] galaxys audio: control 314: 47 -> 62
+[    104.422] galaxys sound: volume 0 dB
+[    104.471] galaxys surface request: 640x920 format 42475241 element 4 row 2560 alloc 2355200 -> decoded
+[    104.555] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0xa1 , Free: 0x53c
+[    105.889] galaxys exit: misd[26] status 0 sig 0 code 0
+[    106.404] [galaxys-keys] power down (0x0C/0x30) -> queued
+[    107.315] galaxys sound: output off
+[    108.036] galaxys exit: profiled[88] status 0 sig 0 code 0
+[    109.529] PE_GalaxyS: iOS display: frame 1500 from 41761000 at 109529 ms
+[    109.624] PE_GalaxyS: GPU present: frame 1500 from 41761000 on the panel after 5632 us (4312 us on average), 3456 of 3456 samples right
+[    109.661] [galaxys-keys] power up (0x0C/0x30) -> queued
+[    111.183] [galaxys-battery] charge: no cable, limit 0 mA, off; 65% 3737 mV, 33.5 C (adc 773), CHGR 0a 80, STATUS2 00, FSA 00 00
+[    111.183] [galaxys-battery] 65% (raw 3cbe) 3737 mV, MAX8998 STATUS2 00: battery
+[    111.674] PE_GalaxyS: iOS display: frame 1600 from 41761000 at 111674 ms
+[    111.818] PE_GalaxyS: GPU present: frame 1600 from 41761000 on the panel after 4013 us (4297 us on average), 3456 of 3456 samples right
+[    112.959] [gx] backboardd[34]: gl: frame 1000, renders done/begun before the flush: 13: 510/511 2: 514/514
+[    112.959] [gx] backboardd[34]: gl: frame 1000, renders done/begun after the flush: 13: 510/511 2: 514/514
+[    112.960] [gx] backboardd[34]: gl: 1000 frames so far: 245 textures (228 direct), 32377 KiB: 611 ms copying, 155 ms in draws; memory: 65 new, 157 ms; 16 used again; 48 freed, 0 ms
+[    112.960] [gx] backboardd[34]: gl: flush 1000 waited 510 us for the GPU (205 on average, at most 11761), 1 surfaces were not finished (992 so far), 991 left to the display
+[    113.018] galaxys sigkill 2000: backboardd[34] -> Preferences[100]
+[    113.086] galaxys exit: MobilePhone[94] status 0 sig 0 code 0
+[    113.116] galaxys exit: MobileMail[101] status 0 sig 0 code 0
+[    113.185] galaxys exit: imagent[57] status 0 sig 0 code 0
+[    113.240] galaxys exit: Preferences[100] status 9 sig 9 code -1
+[    113.276] galaxys asl: backboardd: Application 'UIKitApplication:com.apple.Preferences[0x81e5]' quit with signal 9: Killed: 9
+[    113.398] com.apple.launchd                1        com.apple.launchd                                                1         System: Userspace shutdown begun at: Mon Dec 21 16:01:51 2026
+[    113.400] com.apple.launchd                1        com.apple.wifid                                                  22        (com.apple.wifid) Stopping job...
+[    113.405] galaxys exit: wifid[22] status 0 sig 0 code 0
+[    113.420] com.apple.launchd                1        com.apple.timed                                                  24        (com.apple.timed) Stopping job...
+[    113.420] galaxys exit: timed[24] status 9 sig 9 code -1
+[    113.427] com.apple.launchd                1        com.apple.timed                                                  24        (com.apple.timed) Sent job SIGKILL.
+[    113.428] com.apple.launchd                1        com.apple.librariand                                             85        (com.apple.librariand) Stopping job...
+[    113.429] com.apple.launchd                1        com.apple.mediaremoted                                       [    113.429] galaxys exit: librariand[85] status f sig 15 code -1
+    90        (com.apple.mediaremoted) Stopping job...
+[    113.437] galaxys exit: mediaremoted[90] status f sig 15 code -1
+[    113.445] com.apple.launchd                1        com.apple.sandboxd                                               110       (com.apple.sandboxd) Stopping job...
+[    113.445] galaxys exit: sandboxd[110] status f sig 15 code -1
+[    113.449] com.apple.launchd                1        com.apple.iaptransportd                                          30        (com.apple.iaptransportd) Stopping job...
+[    113.453] galaxys exit: iaptransportd[30] status f sig 15 code -1
+[    113.458] com.apple.launchd                1        com.apple.apsd                                                   81        (com.apple.apsd) Stopping job...
+[    113.459] com.apple.launchd                1        com.apple.ptpd                                                   31        (com.apple.ptpd) Stopping job...
+[    113.459] galaxys exit: ptpd[31] status f sig 15 code -1
+[    113.465] com.apple.launchd                1        com.apple.notifyd                                                71        (com.apple.notifyd) Stopping job...
+[    113.465] galaxys exit: notifyd[71] status f sig 15 code -1
+[    113.474] com.apple.launchd                1        com.apple.lsd                                                    89        (com.apple.lsd) Stopping job...
+[    113.474] galaxys exit: lsd[89] status 9 sig 9 code -1
+[    113.477] com.apple.launchd                1        com.apple.lsd                                                    89        (com.apple.lsd) Sent job SIGKILL.
+[    113.478] com.apple.launchd                1        com.apple.backboardd                                             34        (com.apple.backboardd) Stopping job...
+[    113.480] com.apple.launchd                1        com.apple.mDNSResponder                                          39        (com.apple.mDNSResponder) Stopping job...
+[    113.482] com.apple.launchd                1        com.apple.SpringBoard                                            77        (com.apple.SpringBoard) Stopping job...
+[    113.482] galaxys exit: SpringBoard[77] status f sig 15 code -1
+[    113.521] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0xa1 , Free: 0x53c
+[    113.531] [gx] backboardd[34]: gl: surface 2 given back
+[    113.534] [gx] backboardd[34]: WRN sgxrender_targets.c:497: PB Watermark Info - Alloc: 0xa1 , Free: 0x53c
+[    113.541] 000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,80000007,80000007,ff000000,00000000,00000000,00000000,00000000,000000[    113.541] 00
+[    113.564] com.apple.launchd                1        com.apple.syncdefaultsd                                          108       (com.apple.syncdefaultsd) Stopping job...
+[    113.567] com.apple.launchd                1        com.apple.aggregated                                             76        (com.apple.aggregated) Stopping job...
+[    113.569] galaxys exit: aggregated[76] status 0 sig 0 code 0
+[    113.593] com.apple.launchd                1        com.apple.tccd                                                   83        (com.apple.tccd) Stopping job...
+[    113.593] galaxys exit: tccd[83] status f sig 15 code -1
+[    113.596] com.apple.launchd                1        com.apple.syslogd                                                43        (com.apple.syslogd) Stopping job...
+[    113.596] galaxys exit: syslogd[43] status f sig 15 code -1
+[    113.599] com.apple.launchd                1        com.apple.UserEventAgent-System                                  21        (com.apple.UserEventAgent-System) Stopping job...
+[    113.602] com.apple.launchd                1        com.apple.CommCenter                                             45        (com.apple.CommCenter) Stopping job...
+[    113.608] com.apple.launchd                1        com.apple.mediaserverd                                           47        (com.apple.mediaserverd) Stopping job...
+[    113.609] com.apple.launchd                1        com.apple.powerd                                                 48        (com.apple.powerd) Stopping job...
+[    113.609] galaxys exit: powerd[48] status f sig 15 code -1
+[    113.616] galaxys exit: mediaserverd[47] status 0 sig 0 code 0
+[    113.628] com.apple.launchd                1        com.apple.wifiFirmwareLoader                                     49        (com.apple.wifiFirmwareLoader) Stopping job...
+[    113.628] galaxys exit: wifiFirmwareLoad[49] status f sig 15 code -1
+[    113.630] com.apple.launchd                1        com.apple.ubd                                                    86        (com.apple.ubd) Stopping job...
+[    113.648] com.apple.launchd                1        com.apple.fairplayd.N90                                          50        (com.apple.fairplayd.N90) Stopping job...
+[    113.650] galaxys exit: fairplayd.N90[50] status 0 sig 0 code 0
+[    113.658] com.apple.launchd                1        com.apple.search.appindexer                                      102       (com.apple.search.appindexer) Stopping job...
+[    113.658] galaxys exit: AppIndexer[102] status f sig 15 code -1
+[    113.668] com.apple.launchd                1        com.apple.mobile.lockdown                                        53        (com.apple.mobile.lockdown) Stopping job...
+[    113.668] galaxys exit: lockdownd[53] status f sig 15 code -1
+[    113.680] com.apple.launchd                1        com.apple.accountsd                                              104       (com.apple.accountsd) Stopping job...
+[    113.680] galaxys exit: accountsd[104] status 9 sig 9 code -1
+[    113.685] com.apple.launchd                1        com.apple.accountsd                                              104       (com.apple.accountsd) Sent job SIGKILL.
+[    113.685] com.apple.launchd                1        com.apple.locationd                                              54        (com.apple.locationd) Stopping job...
+[    113.686] com.apple.launchd                1        com.apple.FileCoordination                                       87        (com.apple.FileCoordination) Stopping job...
+[    113.687] galaxys exit: filecoordination[87] status f sig 15 code -1
+[    113.691] com.apple.launchd                1        com.apple.configd                                                56        (com.apple.configd) Stopping job...
+[    113.695] com.apple.launchd                1        com.apple.TextInput.kbd                                          59        (com.apple.TextInput.kbd) Stopping job...
+[    113.695] galaxys exit: kbd[59] status f sig 15 code -1
+[    113.707] com.apple.launchd                1        com.apple.appsupport.cplogd                                      103       (com.apple.appsupport.cplogd) Stopping job...
+[    113.709] galaxys exit: cplogd[103] status f sig 15 code -1
+[    113.711] com.apple.launchd                1        com.apple.assetsd                                                107       (com.apple.assetsd) Stopping job...
+[    113.711] galaxys exit: assetsd[107] status 9 sig 9 code -1
+[    113.720] com.apple.launchd                1        com.apple.assetsd                                                107       (com.apple.assetsd) Sent job SIGKILL.
+[    113.720] com.apple.launchd                1        com.apple.distnoted.xpc.daemon                                   84        (com.apple.distnoted.xpc.daemon) Stopping job...
+[    113.721] galaxys exit: distnoted[84] status 9 sig 9 code -1
+[    113.723] com.apple.launchd                1        com.apple.distnoted.xpc.daemon                                   84        (com.apple.distnoted.xpc.daemon) Sent job SIGKILL.
+[    113.724] com.apple.launchd                1        com.apple.mobile.installd                                        62        (com.apple.mobile.installd) Stopping job...
+[    113.724] galaxys exit: installd[62] status 9 sig 9 code -1
+[    113.727] com.apple.launchd                1        com.apple.mobile.installd                                        62        (com.apple.mobile.installd) Sent job SIGKILL.
+[    113.728] com.apple.launchd                1        com.apple.networkd                                               74        (com.apple.networkd) Stopping job...
+[    113.729] com.apple.launchd                1        com.apple.softwareupdateservicesd                                93        (com.apple.softwareupdateservicesd) Stopping job...
+[    113.730] galaxys exit: softwareupdatese[93] status 9 sig 9 code -1
+[    113.735] com.apple.launchd                1        com.apple.softwareupdateservicesd                                93        (com.apple.softwareupdateservicesd) Sent job SIGKILL.
+[    113.735] com.apple.launchd                1        com.apple.fseventsd                                              63        (com.apple.fseventsd) Stopping job...
+[    113.736] com.apple.launchd                1        com.apple.searchd                                                99        (com.apple.searchd) Stopping job...
+[    113.736] galaxys exit: searchd[99] status f sig 15 code -1
+[    113.748] com.apple.launchd                1        com.apple.itunesstored                                           80        (com.apple.itunesstored) Stopping job...
+[    113.748] galaxys exit: itunesstored[80] status 9 sig 9 code -1
+[    113.762] com.apple.launchd                1        com.apple.itunesstored                                           80        (com.apple.itunesstored) Sent job SIGKILL.
+[    113.762] com.apple.launchd                1        com.apple.mobile.deleted                                         65        (com.apple.mobile.deleted) Stopping job...
+[    113.762] galaxys exit: deleted[65] status 9 sig 9 code -1
+[    113.764] com.apple.launchd                1        com.apple.mobile.deleted                                         65        (com.apple.mobile.deleted) Sent job SIGKILL.
+[    113.765] com.apple.launchd                1        com.apple.networkd_privileged                                    75        (com.apple.networkd_privileged) Stopping job...
+[    113.766] com.apple.launchd                1        com.apple.coreservices.appleid.authentication                    67        (com.apple.coreservices.appleid.authentication) Stopping job...
+[    113.767] galaxys exit: AppleIDAuthAgent[67] status 9 sig 9 code -1
+[    113.769] com.apple.launchd                1        com.apple.coreservices.appleid.authentication                    67        (com.apple.coreservices.appleid.authentication) Sent job SIGKILL.
+[    113.784] galaxys exit: backboardd[34] status 0 sig 0 code 0
+[    113.785] galaxys frame surface 2 at 41460000: given back by kernel_task[0], 0 references
+[    113.787] galaxys frame surface 13 at 41761000: given back by kernel_task[0], 0 references
+[    113.829] galaxys exit: networkd_privile[75] status 9 sig 9 code -1
+[    113.909] galaxys exit: fseventsd[63] status 0 sig 0 code 0
+[    114.042] [galaxys-sgx] process 34 ended with 1 open connection(s): 26604 KiB of GPU pages freed, 0 mappings were left
+[    114.159] galaxys exit: apsd[81] status 0 sig 0 code 0
+[    114.173] galaxys exit: networkd[74] status 0 sig 0 code 0
+[    114.222] galaxys exit: ubd[86] status 0 sig 0 code 0
+[    114.466] galaxys exit: UserEventAgent[21] status 9 sig 9 code -1
+[    114.483] galaxys exit: syncdefaultsd[108] status 0 sig 0 code 0
+[    114.555] galaxys exit: CommCenterClassi[45] status 0 sig 0 code 0
+[    114.558] galaxys exit: mDNSResponder[39] status 0 sig 0 code 0
+[    114.567] CommCenterClassi[45]: usermode prefetch abort, EXC_BAD_ACCESS at 0x000caf48 in map 0xc0fc8b50 (pmap 0xc0fcca5c) (Translation fault on page) 
+[    114.567] Thread has ARM register state:
+[    114.567]     r0: 0x002a3b28  r1: 0x1f521a20  r2: 0x000caf49  r3: 0x00000001
+[    114.567]     r4: 0x1f521c40  r5: 0x1f521c4c  r6: 0x00000000  r7: 0x20080d98
+[    114.567]     r8: 0x20081048  r9: 0x0000ed00 r10: 0x00000000 r11: 0x00000000
+[    114.567]    r12: 0x1f521c60  sp: 0x20080d8c  lr: 0x000b0383  pc: 0x000caf48
+[    114.567]   cpsr: 0x60000030
+[    114.568] dyld_all_image_info_addr: 0x2fec9bf0   dyld_all_image_info_size: 0x00000054
+[    114.579] galaxys exit: configd[56] status 0 sig 0 code 0
+[    114.863] galaxys exit: locationd[54] status 100 sig 0 code 1
+[    118.402] com.apple.launchd                1        com.apple.launchd                                                1         System: Still alive with 1/0 (normal/anonymous) children.
+[    118.402] com.apple.launchd                1        com.apple.SpringBoard                                            77        (com.apple.SpringBoard) PID is still valid
+[    118.640] com.apple.launchd                1        com.apple.SpringBoard                                            0         (com.apple.SpringBoard) Job was last to exit during shutdown of: System.
+[    118.643] com.apple.launchd                1        com.apple.launchd                                                1         System: Userspace shutdown finished at: Mon Dec 21 16:01:56 2026
+[    118.644] com.apple.launchd                1        com.apple.launchd                                                1         System: Userspace shutdown took approximately 5 seconds.
+[    118.644] com.apple.launchd                1        com.apple.launchd                                                1         System: About to call: reboot(RB_HALT).
+[    118.644] Kext loading now disabled.
+[    118.644] Kext unloading now disabled.
+[    118.644] Kext autounloading now disabled.
+[    118.644] PMRD: PagingOff all drivers took 0 ms
+[    118.645] syncing disks... Killing all processes 
+[    118.645] 
+[    118.645] continuing
+[    119.285] done
+[    119.285] CPU halted
+[    119.285] PE_GalaxyS: power off (PS_HOLD low)

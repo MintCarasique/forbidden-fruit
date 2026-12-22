@@ -2263,3 +2263,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   A test at every start compares processor, DMA and DMA with interrupt; without agreement the processor reads as before. Writes and the panic log are unchanged. `galaxys_sd_dma=0` switches it off.
 - **Tested** in QEMU against its Samsung SD host controller: `tools/tests/sd-test.sh` takes the driver out of the patches and runs it with lost interrupts, transfer errors, a wrong buffer address, `galaxys_sd_dma=0` and after a panic.
   721 checks, 0 failed. This says nothing about caches and timing of the real chip. The QEMU lab itself has another controller and does not use this driver.
+- **Ran in QEMU** with the final 16 patches: sound (12), swipes (61), shutdown 20 of 20, the fault loop test with each of its steps; no panic.
+
+## 2026-12-22 — Phone run 0121: DMA works, iOS draws 17 s earlier
+- **Ran on the phone** (booter 0121, `69088c4bfc054e6f635a391c8ce88434af12223807716ce09f544a415f80d80d`, `docs/hw/logs/phone-ios6-0121.log`, 119 s, no panic, ended by a clean power off). The owner: works, perhaps faster.
+- **Card**: 128 KB take 21.2 ms by the processor, 12.5 ms by DMA, 11.8 ms by DMA with the interrupt, that is 11.1 MB/s instead of 6.2. The self-test agreed, no lost interrupt, no DMA error later on.
+- **Start**, against run 0119: backboardd starts at 9.2 s instead of 16.1, SpringBoard at 17.2 instead of 24.5, backboardd gets its GL context at 44.7 instead of 62.1.
+- **CommCenterClassic** did not abort this time; it crashed once during the shutdown.
+- **Fault, reported by the owner**: no animation when an app is left with Home. After every such press backboardd logs `CoreAnimation: missing mask layer 0x0` and `serialization error from context`. Not new: the same lines follow Home since
+  run 0094.
+- Next: find out which layer is missing.

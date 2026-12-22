@@ -1651,3 +1651,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   owners within the first 25 operations on the old code and none in about 165,000 on the new; the same kind of test on
   mutexes finds nothing (55,000 locks). Two iOS boots in parallel, 540 s each (guest 740 s): SpringBoard stays up, no
   panic. Not proven: that the two bugs are the only cause of that panic; it was seen once.
+
+## 2026-12-22 — The first drawing job for the SGX540: transfer-queue fills from the kernel (0087); built, not yet run on the phone
+- Patch 0087 builds the DDK client library's transfer queue (3D core path) next to srvinit. After the 20 test commands
+  the bring-up creates a memory context and a transfer context, fills a 64x64 ARGB8888 surface with one colour, then a
+  rectangle not aligned to the 16x16 tiles with another, and compares all 4096 pixels (`sgx/GalaxySSGXTQ.c`).
+- `tools/sgx-ukernel.sh` now also assembles the transfer queue's shaders and PDS programs, identical to the DDK's prebuilt ones.
+- The QEMU stand-in does the bookkeeping of transfer commands (context CCB, sync objects, status values) and draws nothing.
+- Checked, **ran in QEMU** (`docs/logs/qemu-sgx-fill-0087.log`): both fills are queued, taken by the stand-in through the
+  context's own page tables with no page fault, and completed; the pixel check then reports 4096 wrong pixels, as it
+  must there. So the driver path is proven and the drawing is not: only the phone can show it.
+- Also fixed: `gsgx_k_map_phys` printed a backtrace per call (`IOMemoryMap::getVirtualAddress` does that here).
+- The same kernel booted iOS in QEMU (330 s, guest 380 s): 20 of 20 commands, both fills completed, SpringBoard started, no panic.
+- **Built**: booter `cbe4226c029e5df837887fe7b474d5c9621b646ad0950f38fa3de384eeca5623` (0084-0087), kernel `f3eb6fc9…`.
+  Expected on the phone: `20 of 20 test commands answered, 20 interrupts`, then `GPU fill test PASSED`. On a failure the log has the
+  wrong pixels, the MMU fault address and the 3D core's registers (`tq: regs`).
+- Next: the phone run; then a fill of the real framebuffer.

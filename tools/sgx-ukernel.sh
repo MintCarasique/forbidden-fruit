@@ -58,7 +58,23 @@ pds loopback_pds UKERNEL_LB $D/loopback.pds.asm
 pds vdmcontextstore_pds VDMCONTEXT_STORE $D/pds_vdmcontextstore.asm
 pds tastaterestore_pds TASTATERESTORE $D/tastaterestorepds.asm
 pds tasarestore_pds TASARESTORE $D/tasarestore.pds.asm
+# 3. the transfer queue's programs (srvclient/devices/sgx, Linux.mk): fixed blit shaders and their PDS programs
+C=$E/services4/srvclient/devices/sgx; INC="$INC -I$C -I$E/codegen/pds"
+tqpds() { n=$1; l=$2; s=$3; shift 3; KINC=$INC; INC="$INC $*"; pds $n $l $C/$s; INC=$KINC; }
+for i in 0 1 2 3; do L=TQ_${i}SRC; [ $i = 0 ] && L=TQ_KICKONLY; tqpds pds_tq_${i}src_primary $L pds_tq_primary.asm -DTQ_PDS_PRIM_SRCS=$i; done
+tqpds pds_iter_primary TQ_ITER pds_iter_primary.asm
+tqpds pds_secondary TQ_BASIC pds_secondary.asm -DTQ_PDS_SEC_ATTR=0
+tqpds pds_dma_secondary TQ_DMA_ONLY pds_secondary.asm -DTQ_PDS_SEC_ATTR=0 -DTQ_PDS_SEC_DMA
+for i in 1 3 4 6 7; do tqpds pds_${i}attr_secondary TQ_${i}ATTR pds_secondary.asm -DTQ_PDS_SEC_ATTR=$i; done
+for i in 4 5; do tqpds pds_${i}attr_dma_secondary TQ_${i}ATTR_DMA pds_secondary.asm -DTQ_PDS_SEC_ATTR=$i -DTQ_PDS_SEC_DMA; done
+KINC=$INC; INC="$INC -DTILE_EXTRA_SHIFTX=0 -DTILE_EXTRA_SHIFTY=0"; pds pixelevent PixelEvent $E/codegen/pds/pixelevent.asm; INC=$KINC
+pds pixelevent_tilexy PixelEvent_TileXY $E/codegen/pds/pixelevent_tilexy.asm
+UKNAME=transferqueue_use uk transferqueue_use TQUSE_ $C/transferqueue_use.asm
+UKNAME=subtwiddled_eot uk subtwiddled_eot TQUSE_ $C/subtwiddled_eot.asm
 # the reference headers must match what this script generates (array syntax aside, same bytes)
-for m in ukernel ukernelTA ukernelSPM ukernel3D ukernel2D; do cmp -s $m.bin $R/$m/$m.bin || echo "note: $m differs from the prebuilt (newer sgx_utils.asm)"; done
-for m in sgxinit_primary1_pds sgxinit_primary2_pds sgxinit_secondary_pds eventhandler_pds loopback_pds vdmcontextstore_pds tastaterestore_pds tasarestore_pds; do
+for m in ukernel ukernelTA ukernelSPM ukernel3D ukernel2D transferqueue_use subtwiddled_eot; do cmp -s $m.bin $R/$m/$m.bin || echo "note: $m differs from the prebuilt (newer sgx_utils.asm)"; done
+for m in sgxinit_primary1_pds sgxinit_primary2_pds sgxinit_secondary_pds eventhandler_pds loopback_pds vdmcontextstore_pds tastaterestore_pds tasarestore_pds \
+  pds_tq_0src_primary pds_tq_1src_primary pds_tq_2src_primary pds_tq_3src_primary pds_iter_primary pds_secondary pds_dma_secondary \
+  pds_1attr_secondary pds_3attr_secondary pds_4attr_secondary pds_4attr_dma_secondary pds_5attr_dma_secondary pds_6attr_secondary pds_7attr_secondary \
+  pixelevent pixelevent_tilexy; do
   cmp -s $m.h $R/$m/$m.h && echo "pds $m: same as prebuilt" || echo "pds $m: DIFFERS from prebuilt"; done

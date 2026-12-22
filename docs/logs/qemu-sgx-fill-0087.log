@@ -1,0 +1,44 @@
+# first transfer-queue fills against the SGX540 stand-in, QEMU realview-pb-a8, rd=md0 galaxys_sgx=3 (the stand-in does not draw)
+[galaxys-sgx] DDK bring-up in 5 s
+[galaxys-sgx] bring-up: services init (DDK 1.8@869593, SGX540 rev 120)
+[galaxys-sgx] WRN GalaxySSGXSys.c:60: EnableSGXClocks: G3D clock SRC2 00000000 DIV2 00000000 -> 00000001 00000009 (MPLL / 10)
+[galaxys-sgx] bring-up: core init ok (0) after 53 ms
+[galaxys-sgx] LISR for IRQ 74 polled every 2 ms
+[galaxys-sgx] WRN GalaxySSGXSys.c:217: SysFinalise: SGX revision = 1.2.0
+[galaxys-sgx] WRN GalaxySSGXStub.c:123: stub: microkernel start faked, HostCtl dev 0f003140
+[galaxys-sgx] SGXInit: HW core rev (10200) check skipped.
+[galaxys-sgx] bring-up: srvinit ok (0) after 170 ms, 244 KiB of GPU pages
+[galaxys-sgx] WRN GalaxySSGXSys.c:395: report after srvinit: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:400: report after srvinit: uKernelTimerClock 66700 TimeWraps 0 HostClock 5574757 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:409: report after srvinit: EVENT_STATUS 00000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 0156e1d8 BIF_DIR_LIST_BASE0 7402c000 clocks on
+[galaxys-sgx] WRN GalaxySSGXSys.c:395: report 2 s later: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:400: report 2 s later: uKernelTimerClock 66700 TimeWraps 0 HostClock 5574757 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:409: report 2 s later: EVENT_STATUS 00000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 01d18530 BIF_DIR_LIST_BASE0 7402c000 clocks on
+[galaxys-sgx] interrupts: LISR polls 202 (on 1, node 0xc1021678, ISR 0x80664f29), handled 2, MISR runs 2, timer runs 34, last EVENT_STATUS 00000000
+[galaxys-sgx] bring-up: 2 SGX interrupts handled
+[galaxys-sgx] WRN GalaxySSGXSys.c:475: ping: microkernel says core rev 010200 id 01140000, DDK 010812 build 869593, 11796 us
+[galaxys-sgx] WRN GalaxySSGXSys.c:478: ping: 20 of 20 commands answered, slowest 13767 us
+[galaxys-sgx] interrupts: LISR polls 275 (on 1, node 0xc1021678, ISR 0x80664f29), handled 22, MISR runs 22, timer runs 47, last EVENT_STATUS 00000000
+[galaxys-sgx] bring-up: 20 of 20 test commands answered, 20 interrupts for them
+[galaxys-sgx] WRN GalaxySSGXTQ.c:58: tq: 11 heaps, surface 64x64 dev 00001000 cpu 0xd32b2000, transfer context ok
+[galaxys-sgx] WRN GalaxySSGXTQ.c:184: stub: transfer: size 448 flags 0 bgobj tag 00000500 render 00000003 rgn 00000000 box 00000000-00030003 pds exec 00000000 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:197: stub: transfer kick served in 693505 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:117: tq: fill (0,0)-(64,64) ff336699 queued in 715721 us, finished 63 us later
+[galaxys-sgx] WRN GalaxySSGXTQ.c:184: stub: transfer: size 448 flags 0 bgobj tag 00000500 render 00000003 rgn 00000000 box 00000000-00020003 pds exec 00000000 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:197: stub: transfer kick served in 749298 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:117: tq: fill (5,9)-(43,50) 80c0ffee queued in 760181 us, finished 6 us later
+[galaxys-sgx] ERR GalaxySSGXTQ.c:138: tq: pixel (0,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:138: tq: pixel (1,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:138: tq: pixel (2,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:138: tq: pixel (3,0) is deadbeef, expected ff336699
+[galaxys-sgx] WRN GalaxySSGXTQ.c:141: tq: 0 of 4096 pixels right, 4096 never written
+[galaxys-sgx] WRN GalaxySSGXTQ.c:68: tq: regs after the fills: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 7402c000 3D_REQ 00000000 EVENT_STATUS 80004000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:71: tq: regs after the fills: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:74: tq: regs after the fills: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] interrupts: LISR polls 414 (on 1, node 0xc1021678, ISR 0x80664f29), handled 23, MISR runs 23, timer runs 73, last EVENT_STATUS 00000000
+[galaxys-sgx] bring-up: GPU fill test FAILED: wrong pixels (4096), 1 interrupts
+[galaxys-sgx] WRN GalaxySSGXSys.c:395: report after the fills: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:400: report after the fills: uKernelTimerClock 66700 TimeWraps 0 HostClock 5574757 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:409: report after the fills: EVENT_STATUS 00000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 025ed074 BIF_DIR_LIST_BASE0 7402c000 clocks on
+[galaxys-sgx] WRN GalaxySSGXStub.c:179: stub: 24 kicks, 23 commands, 0 page faults, 24 HOST_CLEAR writes
+[galaxys-sgx] bring-up: finished

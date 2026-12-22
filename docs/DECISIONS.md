@@ -644,7 +644,9 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Speaker or headphones** are chosen in the driver from the jack switch. The speaker is mono.
 - **Headphone jack** (0115, phone run 0118). iOS is told of a change with `{ 300, 'cval', new state }`; it then opens the level and mute of the other output (306/307 headphones, 314/315 speaker) by itself. The driver
   still switches at once and is silent until iOS has opened the new output; after 1.5 s it takes the other output's level, so that sound does not stay away.
-  For ringtones iOS opens both outputs at once; the driver plays to one, the headphones if they are in.
+  For ringtones iOS opens both outputs at once.
+- **Both outputs** (0116, ran in QEMU). While headphones are in and iOS has opened both, both play. They share one DAC level: it follows the louder output, and the other is turned down in its own output stage (1 dB steps,
+  at most 45 dB for the headphones and 57 dB for the speaker). The outputs are off while the pair changes, so the ears never get the speaker's level. Sound is mono then.
 - **Fallback.** If anything does not start (power, clock, codec, DMA rate off by more than a tenth) the silent device of D-035 stays, and the log says why.
 - **Boot arguments.** `galaxys_sound=0`: the silent device; `galaxys_chime=0`: no start sound. The start sound tells a fault in the hardware part from one between iOS and the driver.
 - **Master clock** (0112, after phone run 0113). The 24 MHz on XCLKOUT are switched on by the driver, not taken over from the boot loader: our U-Boot runs after Samsung's SBL and skips its own clock

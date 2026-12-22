@@ -153,6 +153,59 @@ int main(int argc, char **argv)
         else CHECK(l.mute);
     }
 
+    /* 0116: ringtones on both outputs */
+    GSndTrim trim = { -16, 0 };
+    writes = 0; stuckServo = 0;
+    CHECK(gsnd_path(GSND_BOTH, trim) && reg[1] == 0x1303 && reg[3] == 0x130 && reg[0x420] == 0x80 && reg[0x60] == 0xEE && reg[0x4C] == 0x9F25 && reg[0x36] == 2);
+    CHECK(reg[0x1C] == (0x1C0 | (0x2D - 16)) && reg[0x1D] == reg[0x1C] && reg[0x26] == 0x179 && !(reg[0x27] & 0x40));
+    bool muted = false;                                             /* silent until the stages have their values */
+    for (unsigned i = 0; i < writes; i++) {
+        if (journal[i].reg == 0x420) muted = (journal[i].val & 0x200) != 0;
+        else if (journal[i].reg != 0x54) CHECK(muted);
+    }
+    CHECK(!muted);
+    CHECK(gsnd_path(GSND_HEADPHONES) && reg[1] == 0x303 && reg[3] == 0x30 && reg[0x36] == 0 && reg[0x420] == 0 && reg[0x1C] == 0x1ED && reg[0x1D] == 0x1ED);
+    CHECK(gsnd_path(GSND_SPEAKER) && reg[1] == 0x1003 && reg[3] == 0x100 && reg[0x60] == 0 && reg[0x26] == 0x179 && reg[0x2D] == 0);
+    stuckServo = 1;                                                 /* the headphones fail: the speaker alone */
+    CHECK(!gsnd_path(GSND_BOTH, trim) && reg[1] == 0x1003 && reg[3] == 0x100 && reg[0x60] == 0 && reg[0x420] == 0x80 && reg[0x36] == 2);
+    stuckServo = 0;
+    CHECK(gsnd_path(GSND_OFF) && reg[1] == 3 && reg[3] == 0);
+    for (int m = 0; m < 16; m++) {
+        GSndLevel ear = { -20, (m & 1) != 0 }, speaker = { -8, (m & 2) != 0 };
+        GSndPath p = gsnd_choose((m & 8) != 0, (m & 4) != 0, ear, speaker);
+        CHECK(p == (!(m & 8) ? GSND_OFF : !(m & 4) ? GSND_SPEAKER : (m & 3) ? GSND_HEADPHONES : GSND_BOTH));
+    }
+    /* each output has the level iOS wants, and between two mixes neither is louder than the louder of its two levels */
+    GSndMix last = GSndMix(); int lastEar = 0, lastSpeaker = 0;
+    last.mute = true; lastEar = lastSpeaker = -999;
+    for (int i = 0; i < 4000; i++) {
+        GSndLevel ear = { rand() % 63 - 62, false }, speaker = { rand() % 63 - 62, false };
+        int master = rand() % 4 ? 0 : -(rand() % 20);
+        bool mute = rand() % 10 == 0;
+        GSndMix to = gsnd_mix(GSND_BOTH, ear, ear, speaker, master, mute);
+        int e = mute || ear.db + master <= -62 ? -999 : ear.db + master, sp = mute || speaker.db + master <= -62 ? -999 : speaker.db + master;
+        if (i == 0) { gsnd_volume(0, true); gsnd_trim(to.trim); last.trim = to.trim; }
+        uint16_t d = reg[0x402], a = reg[0x1C], b = reg[0x26];
+        writes = 0;
+        CHECK(gsnd_mix_set(last, to));
+        for (unsigned k = 0; k <= writes; k++) {
+            double level = (d & 0xFF) ? ((d & 0xFF) - 0xC0) * 0.375 : -999;
+            double le = !(a & 0x40) || level < -900 ? -999 : level + (a & 0x3F) - 0x2D, ls = !(b & 0x40) || level < -900 ? -999 : level + (b & 0x3F) - 0x39;
+            double me = lastEar > e ? lastEar : e, ms = lastSpeaker > sp ? lastSpeaker : sp;
+            /* a stage at its end (0) is 45 dB below normal for the ears and 57 for the speaker: near silence, not the exact level */
+            CHECK((ls <= ms + 0.6 || ((b & 0x3F) == 0 && ls <= -57)) && (le <= me + 0.6 || ((a & 0x3F) == 0 && le <= -45)));
+            if (k == writes) {
+                if (e < -900) CHECK(le < -900); else CHECK(le > e - 0.6 && (le < e + 0.6 || ((a & 0x3F) == 0 && le <= -45)));
+                if (sp < -900) CHECK(ls < -900); else CHECK(ls > sp - 0.6 && (ls < sp + 0.6 || ((b & 0x3F) == 0 && ls <= -57)));
+                break;
+            }
+            if (journal[k].reg == 0x402) d = journal[k].val;
+            if (journal[k].reg == 0x1C) a = journal[k].val;
+            if (journal[k].reg == 0x26) b = journal[k].val;
+        }
+        last = to; lastEar = e; lastSpeaker = sp;
+    }
+
     /* DMA program: three rounds and a bit */
     for (int barrier = 0; barrier < 2; barrier++) {
         uint8_t prog[256]; memset(prog, 0xFF, sizeof(prog));

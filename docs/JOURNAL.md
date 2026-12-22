@@ -2199,3 +2199,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Charging**: at 101 and 109 s writing the charger's settings failed (`WRITE FAILED`, registers at their defaults), not seen in runs 0115 to 0116. The cable came off at 107 s and the write worked at 113 s. Probably a loose
   contact at the cable next to the jack; the cause is not shown.
 - Next: whether a ringtone is louder or quieter after the volume buttons; ringtones to both outputs.
+
+## 2026-12-22 — Ringtones to the headphones and the speaker (0116)
+- **Why**: for ringtones iOS opens both outputs (phone run 0118); the driver played to the headphones only, so nobody else would hear the phone ring.
+- **Patch 0116**: both outputs play when headphones are in and iOS has opened both. One common digital level for the louder output, the other is turned down in its own output stage. Only registers that already worked on the
+  phone. Outputs off before the pair changes; if the headphones do not start, the speaker plays alone. The registers of each combination go into the log (`codec for ...`).
+- **Host tests**: 41500 checks, 0 failed, among them 4000 random changes of both levels: in no step is an output louder than the louder of its old and new level, except at the end of an output stage, near silence. 3989 for charging, 0 failed.
+- **Ran in QEMU** (`docs/logs/qemu-sound-0116.log`, `galaxys_bothtest=7`): both outputs went on and off 5 times with the right registers and separate levels, 12 system sounds, no panic. The lab opens both outputs by itself there;
+  iOS asking for it has been seen on the phone only. Second run (`docs/logs/qemu-sound-0116-jack.log`): headphones in and out every 20 s, 61 swipes, no panic.
+- **Built for the phone, on the card, not run yet**: booter 0119, `44ef1dee1640b76f23eebb8cc39fc2c145fc5e7ff0d61bc1325826060b88a814`. Copied at the owner's word before the QEMU runs had ended; they passed afterwards.
+- Next: phone run with a ringtone: both outputs, volume buttons while it plays, plugging and unplugging.

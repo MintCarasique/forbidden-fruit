@@ -2047,3 +2047,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Ran in QEMU**: GL plugin as before, no panic, complete shutdown, 51 swipes in a second run, the timeline prints. QEMU has not enough CPU to show the idle pause.
 - **Built for the phone, on the card, not run yet**: booter `6592fb319ef298a95e2c4a39eecb4c26603fd9b5cf33d8e349083cceaeecf4e6`.
 - Next: phone run; the marks should name the wait.
+
+## 2026-12-22 — Phone run 0108: the pause after a release is in our display driver, not in the touch driver (0107)
+- **Ran on the phone** (booter `6592fb319ef298a95e2c4a39eecb4c26603fd9b5cf33d8e349083cceaeecf4e6`, `docs/hw/logs/phone-ios6-0108.log`, 240 s, no panic): 29 `galaxys jerk` lines (59 in run 0107; the two runs were not
+  the same gestures). The log ends in the middle of the shutdown, without the power off lines; not explained.
+- **What the marks say** (jerks 4, 10, 11, 12, 15: 61 to 69 ms without a frame, 40 to 51 ms of it idle). The event goes to iOS in the same 0.1 ms in which the chip's release message is read, and SpringBoard runs 1 to 2 ms
+  later. The time after that: first vsync tick for SpringBoard about 16 ms after the last frame, second one at 33 ms, backboardd's own tick, in another phase, at 42 ms, present at 58 ms, frame on the panel at 62 ms.
+- **Patch 0107**: all clients get vsync on one grid, the first tick after switching on is sent at once if the client has not had it; backboardd's ticks come 5 ms after the others; the present returns while the GPU still
+  copies, a thread waits for the end (`galaxys_async_present=0` for the old way); the GPU interrupt status is read every clock tick while the GPU works. Expected by calculation, not measured: 40 to 45 ms instead of 62.
+- **Ran in QEMU**: 49 swipes sent (`docs/logs/qemu-swipes-0107.log`), no panic; a second run: complete shutdown up to "MACH Reboot"; GL plugin as before. **Not covered there**: a present that returns while a real GPU
+  copy is under way (the five GPU frames of that run were of the first eight, which are waited for), and the length of the pause.
+- **Built for the phone, on the card, not run yet**: booter `f1ffccb1f308e13d94f9e14c12cca4251d910e992f5f33020a132263da856fad`. It was copied at the owner's word before the QEMU runs had ended; they passed afterwards.
+- Next: phone run: length of the pause, stripes or torn frames, the end of the shutdown.

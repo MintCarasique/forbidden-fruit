@@ -1,0 +1,817 @@
+From: galaxys
+Subject: [PATCH] galaxys: run the battery charger and show the cable to iOS (D-042)
+
+The driver only read the charger: the current stayed at whatever the PMIC had, and iOS was told that no cable is
+connected. Now the MAX8998 charger is set as Samsung's kernel does (475 mA from a PC port, 600 mA from a wall
+charger told apart by the FSA9480, 4.2 V, stop when full, too hot or too cold), and iOS sees the real state.
+The register write is limited to four registers and checked bit by bit on the bus. QEMU lab: a chip model
+with galaxys_battery_sim=1. Host test: tools/tests/charge-test.sh.
+---
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
+@@ -0,0 +1,240 @@
++/*
++ * Galaxy S battery charging: I2C bit-bang and the charge rules (0090, D-042).
++ *
++ * Kept apart from GalaxySBattery.cpp so that the same code runs in the kernel, in the QEMU lab and in the
++ * host test (tools/tests/charge-test.cpp), the last two against the chip model in galaxys_charge_sim.h.
++ * The includer defines gbb_delay(bus) and, before use, GBB_IRQ_OFF()/GBB_IRQ_ON(state).
++ *
++ * Values: Samsung's drivers/power/s5pc110_battery.c for this phone (CyanogenMod android_kernel_samsung_aries);
++ * meaning of the current codes: charger_current_table in Linux drivers/regulator/max8998.c.
++ */
++#ifndef GALAXYS_CHARGE_H
++#define GALAXYS_CHARGE_H
++
++#define GBAT_GPJ3           0x2A0           /* bank: CON +0, DAT +4, PUD +8 */
++#define GBAT_GPJ4           0x2C0
++#define GBAT_MP05           0x360
++#define GBAT_MAX17040       0x36
++#define GBAT_MAX8998        0x66
++#define GBAT_MAX8998_RTC    0x06            /* RTC of the MAX8998, same bus (Linux rtc-max8998) */
++#define GBAT_FSA9480        0x25            /* USB switch: tells a wall charger from a PC port */
++
++#define GPM_IRQ3            0x02            /* bit 2: top-off current reached; cleared by reading */
++#define GPM_STATUS2         0x09            /* 6 done, 5 VDCIN, 4 no battery, 3 charging */
++#define GPM_CHGR1           0x0C            /* 7:5 top-off, 4:3 restart (3 = off), 2:0 current */
++#define GPM_CHGR2           0x0D            /* 7:6 SAFEOUT, 5:4 timer, 3 0 = 4.2 V, 2:1 0 = 105 C, 0 1 = off */
++#define GPM_ONOFF1          0x11            /* 7:4 BUCK1-4 (CPU, core, memory!), 1 = LDO4 */
++#define GPM_LDO4            0x1E            /* VADC, 1.6 V + 0.1 V * n */
++
++#define GCHG_CHGR1_AC       ((2U << 5) | (3U << 3) | 5U)    /* 600 mA */
++#define GCHG_CHGR1_USB      ((6U << 5) | (3U << 3) | 2U)    /* 475 mA */
++
++struct GalaxySBitBang {
++    volatile uint32_t *gpio;
++    uint32_t bank;
++    unsigned sda, scl;
++};
++
++static void gbb_set(const GalaxySBitBang *b, unsigned pin, bool high)
++{
++    volatile uint32_t *con = b->gpio + b->bank / 4, *dat = b->gpio + (b->bank + 4) / 4;
++    if (high) {
++        *con = *con & ~(0xFU << (4 * pin));                         /* input: released, pulled up */
++    } else {
++        *dat = *dat & ~(1U << pin);
++        *con = (*con & ~(0xFU << (4 * pin))) | (1U << (4 * pin));   /* output 0 */
++    }
++    gbb_delay(b);
++}
++
++static bool gbb_get(const GalaxySBitBang *b, unsigned pin)
++{
++    return (b->gpio[(b->bank + 4) / 4] >> pin) & 1;
++}
++
++static bool gbb_scl_high(const GalaxySBitBang *b)
++{
++    gbb_set(b, b->scl, true);
++    for (unsigned i = 0; i < 200 && !gbb_get(b, b->scl); ++i) gbb_delay(b);   /* clock stretching */
++    return gbb_get(b, b->scl);
++}
++
++static void gbb_start(const GalaxySBitBang *b)
++{
++    gbb_set(b, b->sda, true); gbb_scl_high(b);
++    gbb_set(b, b->sda, false); gbb_set(b, b->scl, false);
++}
++
++/*
++ * STOP. If a chip still holds SDA low afterwards (it lost step and is sending), clock it with SDA released until it
++ * lets go, then STOP again. The first STOP comes before any extra clock, so a half-sent write is dropped, not completed.
++ */
++static void gbb_stop(const GalaxySBitBang *b)
++{
++    for (unsigned i = 0; i < 10; ++i) {
++        gbb_set(b, b->scl, false); gbb_set(b, b->sda, false);
++        gbb_scl_high(b); gbb_set(b, b->sda, true);
++        if (gbb_get(b, b->sda)) return;
++        gbb_set(b, b->scl, false);
++        gbb_scl_high(b);
++    }
++}
++
++static bool gbb_write(const GalaxySBitBang *b, uint8_t v)
++{
++    for (int i = 7; i >= 0; --i) {
++        gbb_set(b, b->sda, (v >> i) & 1);
++        gbb_scl_high(b);
++        gbb_set(b, b->scl, false);
++    }
++    gbb_set(b, b->sda, true);
++    gbb_scl_high(b);
++    bool ack = !gbb_get(b, b->sda);
++    gbb_set(b, b->scl, false);
++    return ack;
++}
++
++static uint8_t gbb_read(const GalaxySBitBang *b, bool ack)
++{
++    uint8_t v = 0;
++    gbb_set(b, b->sda, true);
++    for (int i = 0; i < 8; ++i) {
++        gbb_scl_high(b);
++        v = (uint8_t) ((v << 1) | gbb_get(b, b->sda));
++        gbb_set(b, b->scl, false);
++    }
++    gbb_set(b, b->sda, !ack);
++    gbb_scl_high(b);
++    gbb_set(b, b->scl, false);
++    gbb_set(b, b->sda, true);
++    return v;
++}
++
++/*
++ * As gbb_write, for register writes: the line is read back before, during and after each clock. On a mismatch the
++ * byte is left unfinished (the caller sends STOP), so the chip never takes a disturbed address or value.
++ */
++static bool gbb_write_checked(const GalaxySBitBang *b, uint8_t v)
++{
++    for (int i = 7; i >= 0; --i) {
++        bool bit = (v >> i) & 1;
++        gbb_set(b, b->sda, bit);
++        if (gbb_get(b, b->sda) != bit) return false;
++        if (!gbb_scl_high(b) || gbb_get(b, b->sda) != bit) return false;
++        gbb_set(b, b->scl, false);
++        if (i && gbb_get(b, b->sda) != bit) return false;       /* after bit 0 the chip may already acknowledge */
++    }
++    gbb_set(b, b->sda, true);
++    bool ack = gbb_scl_high(b) && !gbb_get(b, b->sda);
++    gbb_set(b, b->scl, false);
++    return ack;
++}
++
++/* Register read: START addr+W reg, repeated START addr+R, n bytes, STOP. */
++static bool gbb_read_regs(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, uint8_t *out, unsigned n)
++{
++    bool ok = false;
++    GBB_IRQ_OFF();
++    gbb_start(b);
++    if (gbb_write(b, (uint8_t) (addr << 1)) && gbb_write(b, reg)) {
++        gbb_start(b);
++        if (gbb_write(b, (uint8_t) ((addr << 1) | 1))) {
++            for (unsigned i = 0; i < n; ++i) out[i] = gbb_read(b, i + 1 < n);
++            ok = true;
++        }
++    }
++    gbb_stop(b);
++    GBB_IRQ_ON();
++    return ok;
++}
++
++/*
++ * The only register write in this driver. The MAX8998 also makes the CPU, core and memory voltages, so just four
++ * registers are allowed, and only this way: ONOFF1 may gain the LDO4 bit and nothing else may change in it.
++ */
++static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
++{
++    switch (reg) {
++    case GPM_CHGR1:  return val == GCHG_CHGR1_AC || val == GCHG_CHGR1_USB;
++    case GPM_CHGR2:  return (val & 0xC0) == (old & 0xC0) && (val & 0x3E) == 0x20;    /* 4.2 V, 105 C, timer on */
++    case GPM_LDO4:   return val == 0x11;                                             /* 3.3 V */
++    case GPM_ONOFF1: return val == (old | 0x02) && (old & 0xC0) == 0xC0;             /* BUCK1, BUCK2 must read on */
++    }
++    return false;
++}
++
++/* 0 already so, 1 written and read back, -1 refused or failed */
++static int gpm_set(const GalaxySBitBang *b, uint8_t reg, uint8_t keep, uint8_t bits)
++{
++    uint8_t old = 0, again = 0;
++    bool ok = false;
++    if (!gbb_read_regs(b, GBAT_MAX8998, reg, &old, 1) || !gbb_read_regs(b, GBAT_MAX8998, reg, &again, 1) || old != again)
++        return -1;
++    uint8_t val = (uint8_t) ((old & keep) | bits);
++    if (val == old) return 0;
++    if (!gpm_write_allowed(reg, old, val)) return -1;
++    GBB_IRQ_OFF();
++    gbb_start(b);
++    if (gbb_write_checked(b, GBAT_MAX8998 << 1) && gbb_write_checked(b, reg)) ok = gbb_write_checked(b, val);
++    gbb_stop(b);
++    GBB_IRQ_ON();
++    return ok && gbb_read_regs(b, GBAT_MAX8998, reg, &again, 1) && again == val ? 1 : -1;
++}
++
++/* Battery thermistor on ADC channel 6: Samsung's temper_table (mach-aries.c), every 5 C, tenths of a degree. */
++#define GCHG_NO_TEMP (-10000)
++static int gchg_temp(int adc)
++{
++    static const struct { short adc, t; } tab[] = {
++        { 264, 650 }, { 306, 600 }, { 381, 550 }, { 457, 500 }, { 533, 450 }, { 636, 400 }, { 738, 350 }, { 852, 300 },
++        { 966, 250 }, { 1084, 200 }, { 1202, 150 }, { 1324, 100 }, { 1445, 50 }, { 1559, 0 }, { 1667, -70 } };
++    const unsigned n = sizeof(tab) / sizeof(tab[0]);
++    if (adc < 50 || adc > 2500) return GCHG_NO_TEMP;        /* ADC not running or no thermistor */
++    if (adc <= tab[0].adc) return tab[0].t;
++    for (unsigned i = 1; i < n; ++i)
++        if (adc <= tab[i].adc)
++            return tab[i - 1].t + (tab[i].t - tab[i - 1].t) * (adc - tab[i - 1].adc) / (tab[i].adc - tab[i - 1].adc);
++    return tab[n - 1].t;
++}
++
++/*
++ * The charge rules. Samsung stops at 63 C and resumes at 58 C on this phone; we use the tighter limits it uses on the
++ * sister models (50 / 42 C). Full: the top-off interrupt, believed only near 4.2 V. The hardware timer (6-7 h) stays on.
++ */
++enum { GCHG_FULL = 1, GCHG_HOT = 2, GCHG_COLD = 4 };
++#define GCHG_FULL_MV        4130
++#define GCHG_RESTART_MV     4080
++#define GCHG_WALL_MASK      0x70            /* FSA9480 device type 1: dedicated, USB charger, car kit */
++
++struct GalaxySCharge {
++    unsigned stop;                          /* GCHG_* reasons, 0 = charge */
++    bool wall;
++    uint8_t chgr1;                          /* wanted */
++};
++
++static void gchg_decide(GalaxySCharge *c, bool external, bool topoff, unsigned mV, int temp, uint8_t dev1)
++{
++    if (!external) {                        /* leave the charger ready at the safe current for the next plug-in */
++        c->stop = 0; c->wall = false; c->chgr1 = GCHG_CHGR1_USB;
++        return;
++    }
++    if (temp != GCHG_NO_TEMP) {
++        if (temp >= 500) c->stop |= GCHG_HOT; else if (temp <= 420) c->stop &= ~GCHG_HOT;
++        if (temp <= 0) c->stop |= GCHG_COLD; else if (temp >= 20) c->stop &= ~GCHG_COLD;
++    }
++    if (mV) {
++        if (topoff && mV >= GCHG_FULL_MV) c->stop |= GCHG_FULL;
++        else if (mV < GCHG_RESTART_MV) c->stop &= ~GCHG_FULL;
++    }
++    c->wall = (dev1 & GCHG_WALL_MASK) != 0;
++    c->chgr1 = c->wall && temp != GCHG_NO_TEMP ? GCHG_CHGR1_AC : GCHG_CHGR1_USB;    /* no 600 mA without a thermometer */
++}
++
++/* -1 failed, else the number of registers changed. Off before a current change is not needed: the PMIC ramps. */
++static int gchg_apply(const GalaxySBitBang *pmic, const GalaxySCharge *c)
++{
++    int a = gpm_set(pmic, GPM_CHGR1, 0, c->chgr1);
++    int b = gpm_set(pmic, GPM_CHGR2, 0xC0, (uint8_t) (0x20 | (c->stop ? 1 : 0)));
++    return a < 0 || b < 0 ? -1 : a + b;
++}
++#endif
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
+@@ -0,0 +1,67 @@
++/*
++ * Model of the three I2C chips the battery driver talks to (0090): bit level, for the QEMU lab and the host test.
++ * gbb_delay() of the driver calls gsim_step() after every pin change, so the real bit-bang code is exercised.
++ */
++#ifndef GALAXYS_CHARGE_SIM_H
++#define GALAXYS_CHARGE_SIM_H
++struct GSimBus {
++    uint32_t bank; unsigned sda, scl;
++    uint8_t addr;                           /* chip */
++    uint8_t reg[64];
++    unsigned writes, badWrites;             /* register writes; writes outside CHGR1/CHGR2/LDO4/ONOFF1 */
++    bool lastSda, lastScl, pull, active, haveReg, reading, selected, nack;
++    uint8_t ptr, shift; unsigned bit;       /* bit 0-7 data, 8 = acknowledge */
++};
++static uint32_t gsim_gpio[1024];
++static GSimBus gsim_bus[3] = {
++    { 0x360, 1, 0, 0x36, { 0 }, 0, 0, true, true, false, false, false, false, false, false, 0, 0, 0 },   /* MAX17040 */
++    { 0x2C0, 0, 3, 0x66, { 0 }, 0, 0, true, true, false, false, false, false, false, false, 0, 0, 0 },   /* MAX8998 */
++    { 0x2A0, 4, 5, 0x25, { 0 }, 0, 0, true, true, false, false, false, false, false, false, 0, 0, 0 },   /* FSA9480 */
++};
++static bool gsim_line(const GSimBus *s, unsigned pin)       /* pull-up unless driven low */
++{
++    return !(((gsim_gpio[s->bank / 4] >> (4 * pin)) & 0xF) == 1 && !((gsim_gpio[(s->bank + 4) / 4] >> pin) & 1));
++}
++static void gsim_step(uint32_t bank)
++{
++    GSimBus *s = 0;
++    for (unsigned i = 0; i < 3; ++i) if (gsim_bus[i].bank == bank) s = &gsim_bus[i];
++    if (!s) return;
++    bool scl = gsim_line(s, s->scl), sda = gsim_line(s, s->sda) && !s->pull;
++    if (scl && s->lastScl && s->lastSda && !sda) {          /* START */
++        s->active = true; s->selected = false; s->reading = false; s->bit = 0; s->shift = 0; s->nack = false;
++    } else if (scl && s->lastScl && !s->lastSda && sda) {   /* STOP */
++        s->active = s->selected = s->haveReg = false;
++    } else if (s->active && scl && !s->lastScl) {           /* rising clock: sample */
++        if (s->bit < 8 && !(s->selected && s->reading)) s->shift = (uint8_t) ((s->shift << 1) | sda);
++        else if (s->bit == 8 && s->selected && s->reading && sda) s->nack = true;
++        s->bit++;
++    } else if (s->active && !scl && s->lastScl) {           /* falling clock: drive */
++        s->pull = false;
++        if (s->bit == 8 && !(s->selected && s->reading)) {  /* byte done: take it, acknowledge */
++            if (!s->selected) {
++                if ((s->shift >> 1) == s->addr) { s->selected = true; s->pull = true; s->reading = false; s->nack = s->shift & 1; if (!s->nack) s->haveReg = false; }
++                else s->active = false;
++            } else if (!s->haveReg) { s->ptr = s->shift & 63; s->haveReg = true; s->pull = true; }
++            else {
++                s->reg[s->ptr] = s->shift; s->writes++; s->pull = true;
++                if (s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D && s->ptr != 0x11 && s->ptr != 0x1E)) s->badWrites++;
++                s->ptr = (s->ptr + 1) & 63;
++            }
++        } else if (s->bit >= 9) {
++            if (s->selected && s->nack && !s->reading) { s->reading = true; s->nack = false; }  /* addr+R acknowledged */
++            else if (s->reading && s->nack) s->active = false;
++            else if (s->reading) s->ptr = (s->ptr + 1) & 63;
++            s->bit = 0; s->shift = 0;
++        }
++        if (s->active && s->reading && s->bit < 8) s->pull = !((s->reg[s->ptr] >> (7 - s->bit)) & 1);
++        if (s->reading && s->bit == 8) s->pull = false;
++        sda = gsim_line(s, s->sda) && !s->pull;
++    }
++    s->lastScl = scl; s->lastSda = sda;
++    /* pins that are inputs show the line */
++    uint32_t *dat = &gsim_gpio[(s->bank + 4) / 4], con = gsim_gpio[s->bank / 4];
++    if (!((con >> (4 * s->sda)) & 0xF)) *dat = (*dat & ~(1U << s->sda)) | ((uint32_t) sda << s->sda);
++    if (!((con >> (4 * s->scl)) & 0xF)) *dat = (*dat & ~(1U << s->scl)) | ((uint32_t) scl << s->scl);
++}
++#endif
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+@@ -7,126 +7,72 @@
+  *   - MAX17040 @0x36 on MP05-1 SDA / MP05-0 SCL: VCELL 0x02-03 (1.25 mV per bit after >> 4),
+  *     SOC 0x04-05 (percent in the high byte), converted with Samsung's correction as in U-Boot;
+  *   - MAX8998 @0x66 on GPJ4-0 SDA / GPJ4-3 SCL: STATUS2 0x09, bit 3 charging, bit 4 no battery,
+- *     bit 5 VBUS present, bit 6 charge done. The PMIC charges on its own; this driver only reads.
++ *     bit 5 VBUS present, bit 6 charge done;
++ *   - FSA9480 @0x25 on GPJ3-4 SDA / GPJ3-5 SCL (read only): wall charger or PC port (0090).
+  * Pins are driven open-drain style (low = output 0, high = input; the board has pull-ups).
+- * Polled every 20 s on a work-loop timer. Boot-arg galaxys_battery=0 disables the driver.
++ *
++ * 0090 (D-042): the driver runs the charger as Samsung's kernel does: 475 mA from a PC port, 600 mA from a wall
++ * charger, 4.2 V, stop when full, too hot or too cold (rules and register writes: galaxys_charge.h).
++ * The cable is looked at every 2 s, the rest every 20 s. Boot-args: galaxys_battery=0 no driver,
++ * galaxys_charge=0 only read the PMIC, galaxys_battery_ac=0 hide the cable from iOS (D-029).
++ * QEMU lab: galaxys_battery_sim=1 (or 2: battery at 4 %) runs it against a model of the three chips.
+  */
+-#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab */
++#if !defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#define GBAT_SIM 1
++#endif
+ #include <IOKit/pwr_mgt/IOPMPowerSource.h>
+ #include <IOKit/IOWorkLoop.h>
+ #include <IOKit/IOTimerEventSource.h>
+ #include <IOKit/IOLib.h>
+ #include <libkern/c++/OSSymbol.h>
+ extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
++#define GBB_IRQ_OFF()       boolean_t gbb_istate = ml_set_interrupts_enabled(FALSE)
++#define GBB_IRQ_ON()        ((void) ml_set_interrupts_enabled(gbb_istate))
++#if GBAT_SIM
++#include "galaxys_charge_sim.h"
++#define gbb_delay(b)        gsim_step((b)->bank)
++#else
++#define gbb_delay(b)        IODelay(5)
++#endif
++#include "galaxys_charge.h"
+ 
+ #define GBAT_GPIO_BASE      0xE0200000U
+-#define GBAT_GPJ4           0x2C0           /* bank: CON +0, DAT +4, PUD +8 */
+-#define GBAT_MP05           0x360
+-#define GBAT_MAX17040       0x36
+-#define GBAT_MAX8998        0x66
+-#define GBAT_MAX8998_RTC    0x06    /* RTC of the MAX8998, same bus (Linux rtc-max8998) */
+-
+-struct GalaxySBitBang {
+-    volatile uint32_t *gpio;
+-    uint32_t bank;
+-    unsigned sda, scl;
+-};
+-
+-static void gbb_set(const GalaxySBitBang *b, unsigned pin, bool high)
+-{
+-    volatile uint32_t *con = b->gpio + b->bank / 4, *dat = b->gpio + (b->bank + 4) / 4;
+-    if (high) {
+-        *con = *con & ~(0xFU << (4 * pin));                         /* input: released, pulled up */
+-    } else {
+-        *dat = *dat & ~(1U << pin);
+-        *con = (*con & ~(0xFU << (4 * pin))) | (1U << (4 * pin));   /* output 0 */
+-    }
+-    IODelay(5);
+-}
+-
+-static bool gbb_get(const GalaxySBitBang *b, unsigned pin)
+-{
+-    return (b->gpio[(b->bank + 4) / 4] >> pin) & 1;
+-}
+-
+-static bool gbb_scl_high(const GalaxySBitBang *b)
+-{
+-    gbb_set(b, b->scl, true);
+-    for (unsigned i = 0; i < 200 && !gbb_get(b, b->scl); ++i) IODelay(5);   /* clock stretching */
+-    return gbb_get(b, b->scl);
+-}
+-
+-static void gbb_start(const GalaxySBitBang *b)
+-{
+-    gbb_set(b, b->sda, true); gbb_scl_high(b);
+-    gbb_set(b, b->sda, false); gbb_set(b, b->scl, false);
+-}
+-
+-static void gbb_stop(const GalaxySBitBang *b)
+-{
+-    gbb_set(b, b->sda, false); gbb_scl_high(b); gbb_set(b, b->sda, true);
+-}
+-
+-static bool gbb_write(const GalaxySBitBang *b, uint8_t v)
+-{
+-    for (int i = 7; i >= 0; --i) {
+-        gbb_set(b, b->sda, (v >> i) & 1);
+-        gbb_scl_high(b);
+-        gbb_set(b, b->scl, false);
+-    }
+-    gbb_set(b, b->sda, true);
+-    gbb_scl_high(b);
+-    bool ack = !gbb_get(b, b->sda);
+-    gbb_set(b, b->scl, false);
+-    return ack;
+-}
+-
+-static uint8_t gbb_read(const GalaxySBitBang *b, bool ack)
+-{
+-    uint8_t v = 0;
+-    gbb_set(b, b->sda, true);
+-    for (int i = 0; i < 8; ++i) {
+-        gbb_scl_high(b);
+-        v = (uint8_t) ((v << 1) | gbb_get(b, b->sda));
+-        gbb_set(b, b->scl, false);
+-    }
+-    gbb_set(b, b->sda, !ack);
+-    gbb_scl_high(b);
+-    gbb_set(b, b->scl, false);
+-    gbb_set(b, b->sda, true);
+-    return v;
+-}
+-
+-/* Register read: START addr+W reg, repeated START addr+R, n bytes, STOP. Never writes data. */
++#define GBAT_ADC_BASE       0xE1700000U     /* CON +0, DLY +8, DAT0 +C, MUX +1C */
++#define GBAT_CLK_BASE       0xE0100000U     /* CLK_GATE_IP3 +46C, bit 24 = ADC */
++#define GBAT_ADC_CONTROL    0xE010E818U     /* bit 0 = ADC on */
++
+ static void gbb_log_rtc(const struct GalaxySBitBang *b, const char *when);
+-static bool gbb_read_regs(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, uint8_t *out, unsigned n)
+-{
+-    bool ok = false;
+-    boolean_t istate = ml_set_interrupts_enabled(FALSE);
+-    gbb_start(b);
+-    if (gbb_write(b, (uint8_t) (addr << 1)) && gbb_write(b, reg)) {
+-        gbb_start(b);
+-        if (gbb_write(b, (uint8_t) ((addr << 1) | 1))) {
+-            for (unsigned i = 0; i < n; ++i) out[i] = gbb_read(b, i + 1 < n);
+-            ok = true;
+-        }
+-    }
+-    gbb_stop(b);
+-    ml_set_interrupts_enabled(istate);
+-    return ok;
+-}
++
++/*
++ * D-029 hid the cable from iOS: SpringBoard then prepared the charging chime, waited for mediaserverd, which hung
++ * without an audio device, and killed itself. The audio driver (0080) ended that, so it is shown again (0090).
++ */
++static int gbb_report_ac = 1;
++static int gbb_charge = 1;                                      /* 0 = never write to the PMIC */
++
+ 
+ class GalaxySBattery : public IOPMPowerSource {
+     OSDeclareDefaultStructors(GalaxySBattery)
+     IOMemoryDescriptor *gpioMem;
+     IOMemoryMap *gpioMap;
+-    GalaxySBitBang fuel, pmic;
++    GalaxySBitBang fuel, pmic, usb;
++    IOMemoryMap *adcMap;
++    GalaxySCharge charge;
++    unsigned ticks, sincePlug, writeFailures, chargeLogs;
++    bool topoff;
++    uint8_t dev[2], cableStatus;
++    bool adcStart(void);
++    int adcRead(unsigned channel);
++    void chargeStart(void);
++    void chargeStep(bool external, unsigned mV, uint8_t status, unsigned percent);
+     IOWorkLoop *loop;
+     IOTimerEventSource *timer;
+     unsigned logs, failures;
+     int lastSoc, lastStatus;
+     static void tick(OSObject *owner, IOTimerEventSource *source);
+     void poll(void);
++    void look(void);
+ public:
+     virtual bool init(void);
+     virtual bool start(IOService *provider);
+@@ -137,27 +83,37 @@
+ bool GalaxySBattery::init(void)
+ {
+     if (!IOPMPowerSource::init()) return false;
+-    gpioMem = 0; gpioMap = 0; loop = 0; timer = 0; logs = failures = 0; lastSoc = lastStatus = -1;
++    gpioMem = 0; gpioMap = adcMap = 0; loop = 0; timer = 0;
++    bzero(&charge, sizeof(charge)); ticks = sincePlug = writeFailures = chargeLogs = 0;
++    topoff = false; dev[0] = dev[1] = cableStatus = 0;
++    logs = failures = 0; lastSoc = lastStatus = -1;
+     return true;
+ }
+ 
+ bool GalaxySBattery::start(IOService *provider)
+ {
+     if (!IOPMPowerSource::start(provider)) return false;
++#if GBAT_SIM
++    volatile uint32_t *gpio = gsim_gpio;
++#else
+     gpioMem = IOMemoryDescriptor::withPhysicalAddress(GBAT_GPIO_BASE, 4096, kIODirectionInOut);
+     gpioMap = gpioMem ? gpioMem->map(kIOMapInhibitCache) : 0;
+     if (!gpioMap) { IOLog("[galaxys-battery] GPIO mapping failed\n"); return false; }
+     volatile uint32_t *gpio = (volatile uint32_t *) gpioMap->getVirtualAddress();
+-    fuel.gpio = pmic.gpio = gpio;
++#endif
++    fuel.gpio = pmic.gpio = usb.gpio = gpio;
++    usb.bank = GBAT_GPJ3; usb.sda = 4; usb.scl = 5;
+     fuel.bank = GBAT_MP05; fuel.sda = 1; fuel.scl = 0;
+     pmic.bank = GBAT_GPJ4; pmic.sda = 0; pmic.scl = 3;
+     IOLog("[galaxys-battery] before: MP05CON %08x DAT %02x PUD %04x, GPJ4CON %08x DAT %02x PUD %04x\n",
+           gpio[GBAT_MP05 / 4], gpio[(GBAT_MP05 + 4) / 4] & 0xFF, gpio[(GBAT_MP05 + 8) / 4] & 0xFFFF,
+           gpio[GBAT_GPJ4 / 4], gpio[(GBAT_GPJ4 + 4) / 4] & 0xFF, gpio[(GBAT_GPJ4 + 8) / 4] & 0xFFFF);
+-    /* No internal pulls on the four bus pins (external pull-ups, as in the Linux pinctrl). */
++    /* No internal pulls on the six bus pins (external pull-ups, as in the Linux pinctrl). */
+     gpio[(GBAT_MP05 + 8) / 4] = gpio[(GBAT_MP05 + 8) / 4] & ~0xFU;                  /* MP05-0, -1 */
+     gpio[(GBAT_GPJ4 + 8) / 4] = gpio[(GBAT_GPJ4 + 8) / 4] & ~((3U << 0) | (3U << 6)); /* GPJ4-0, -3 */
++    gpio[(GBAT_GPJ3 + 8) / 4] = gpio[(GBAT_GPJ3 + 8) / 4] & ~(0xFU << 8);           /* GPJ3-4, -5 */
+     gbb_set(&fuel, fuel.sda, true); gbb_set(&fuel, fuel.scl, true);
++    gbb_set(&usb, usb.sda, true); gbb_set(&usb, usb.scl, true);
+     gbb_set(&pmic, pmic.sda, true); gbb_set(&pmic, pmic.scl, true);
+     uint8_t ver[2] = { 0, 0 };
+     bool fg = gbb_read_regs(&fuel, GBAT_MAX17040, 0x08, ver, 2);
+@@ -168,11 +124,12 @@
+     setExternalConnected(false); setExternalChargeCapable(false); setIsCharging(false);
+     setAtWarnLevel(false); setAtCriticalLevel(false); setVoltage(3800); setAmperage(0);
+     setTimeRemaining(0); setAdapterInfo(0); setLocation(0);
++    chargeStart();
+     poll();
+     loop = IOWorkLoop::workLoop();
+     timer = IOTimerEventSource::timerEventSource(this, tick);
+     if (!loop || !timer || loop->addEventSource(timer) != kIOReturnSuccess) return false;
+-    timer->setTimeoutMS(20000);
++    timer->setTimeoutMS(2000);
+     return true;
+ }
+ 
+@@ -181,6 +138,7 @@
+     if (timer) timer->cancelTimeout();
+     if (loop && timer) loop->removeEventSource(timer);
+     if (timer) timer->release(); if (loop) loop->release();
++    if (adcMap) adcMap->release();
+     if (gpioMap) gpioMap->release(); if (gpioMem) gpioMem->release();
+     IOPMPowerSource::free();
+ }
+@@ -188,16 +146,170 @@
+ void GalaxySBattery::tick(OSObject *owner, IOTimerEventSource *source)
+ {
+     GalaxySBattery *battery = OSDynamicCast(GalaxySBattery, owner);
+-    if (battery) battery->poll();
+-    source->setTimeoutMS(20000);
+-}
+-
+-/*
+- * D-029: external power is not shown to iOS by default. With it, SpringBoard sets up system sounds
+- * at start (power-connected chime), waits ~30 s on mediaserverd (no audio hardware here, it hangs)
+- * and kills itself, in a loop. The real state is still logged. galaxys_battery_ac=1 shows it.
+- */
+-static int gbb_report_ac = 0;
++    if (battery) battery->look();
++    source->setTimeoutMS(2000);
++}
++
++#if GBAT_SIM
++/* Lab: the cable goes at 330 s and comes back at 350 s; the battery gains 1 % every 30 s on the cable. */
++static int gsim_mode = 1;
++static void gsim_world(unsigned ticks)
++{
++    static unsigned level;
++    unsigned sec = ticks * 2;
++    bool plugged = sec < 330 || sec >= 350;
++    uint8_t *f = gsim_bus[0].reg, *p = gsim_bus[1].reg, *u = gsim_bus[2].reg;
++    if (!level) {
++        level = (gsim_mode == 2 ? 4 : 50) * 15; f[8] = 0; f[9] = 2;
++        p[GPM_CHGR1] = 0x1A; p[GPM_CHGR2] = 0x4F; p[GPM_ONOFF1] = 0xF9; p[GPM_LDO4] = 0x02;
++    }
++    bool charging = plugged && !(p[GPM_CHGR2] & 1);
++    if (charging && ticks) level++;
++    unsigned raw = 3800U * 4 / 5;                               /* 1.25 mV per bit */
++    f[2] = (uint8_t) (raw >> 4); f[3] = (uint8_t) (raw << 4); f[4] = (uint8_t) (level / 15); f[5] = (uint8_t) ((level % 15) * 17);
++    p[GPM_STATUS2] = plugged ? (charging ? 0x2C : 0x20) : 0;
++    u[0x0A] = plugged ? 0x40 : 0; u[0x0B] = 0;
++}
++#endif
++
++/* Every 2 s: did the cable change, did the charge current reach the top-off level? Every 20 s: everything. */
++void GalaxySBattery::look(void)
++{
++    uint8_t status = 0, irq = 0;
++    ++ticks;
++#if GBAT_SIM
++    gsim_world(ticks);
++#endif
++    bool ok = gbb_read_regs(&pmic, GBAT_MAX8998, GPM_STATUS2, &status, 1);
++    if (ok && (status & (1U << 5)) && gbb_read_regs(&pmic, GBAT_MAX8998, GPM_IRQ3, &irq, 1) && (irq & 4)) topoff = true;
++    bool changed = ok && ((status ^ cableStatus) & 0x20);
++    if (changed) sincePlug = 0;
++    /* the FSA9480 needs up to a second to tell the charger type: ask again shortly after plug-in */
++    if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0) poll();
++}
++
++bool GalaxySBattery::adcStart(void)
++{
++#if !GBAT_SIM
++    int ldo = gpm_set(&pmic, GPM_LDO4, 0, 0x11), on = gpm_set(&pmic, GPM_ONOFF1, 0xFF, 0x02);     /* VADC 3.3 V */
++    IOMemoryDescriptor *mem = IOMemoryDescriptor::withPhysicalAddress(GBAT_CLK_BASE, 4096, kIODirectionInOut);
++    IOMemoryMap *map = mem ? mem->map(kIOMapInhibitCache) : 0;
++    uint32_t gate = 0, control = 0;
++    if (map) {
++        volatile uint32_t *r = (volatile uint32_t *) (map->getVirtualAddress() + 0x46C);
++        GBB_IRQ_OFF();
++        gate = *r; *r = gate | (1U << 24);
++        GBB_IRQ_ON();
++        map->release();
++    }
++    if (mem) mem->release();
++    mem = IOMemoryDescriptor::withPhysicalAddress(GBAT_ADC_CONTROL & ~0xFFFU, 4096, kIODirectionInOut);
++    map = mem ? mem->map(kIOMapInhibitCache) : 0;
++    if (map) {
++        volatile uint32_t *r = (volatile uint32_t *) (map->getVirtualAddress() + (GBAT_ADC_CONTROL & 0xFFF));
++        control = *r;
++        if (!(control & 1)) *r = control | 1;
++        map->release();
++    }
++    if (mem) mem->release();
++    mem = IOMemoryDescriptor::withPhysicalAddress(GBAT_ADC_BASE, 4096, kIODirectionInOut);
++    adcMap = mem ? mem->map(kIOMapInhibitCache) : 0;
++    if (mem) mem->release();
++    if (!adcMap) { IOLog("[galaxys-battery] ADC mapping failed\n"); return false; }
++    IOLog("[galaxys-battery] ADC: LDO4 %d/%d, CLK_GATE_IP3 %08x, ADC_CONTROL %08x\n", ldo, on, gate, control);
++    IODelay(1000);
++#endif
++    return true;
++}
++
++/* One 12-bit conversion as in Samsung's adc.c (prescaler 65, stand-by between conversions); -1 = no answer. */
++int GalaxySBattery::adcRead(unsigned channel)
++{
++#if GBAT_SIM
++    return channel == 6 ? 806 : 0;                              /* 32 C */
++#else
++    if (!adcMap) return -1;
++    volatile uint32_t *adc = (volatile uint32_t *) adcMap->getVirtualAddress();
++    const uint32_t con = (1U << 16) | (1U << 14) | (65U << 6);  /* 12 bit, prescaler on, not stand-by */
++    int value = -1;
++    adc[0x08 / 4] = 10000;
++    adc[0x00 / 4] = con;
++    adc[0x1C / 4] = channel & 0xF;
++    IODelay(10);
++    adc[0x00 / 4] = con | 1;
++    for (unsigned i = 0; i < 200 && value < 0; ++i) {
++        IODelay(5);
++        uint32_t v = adc[0x00 / 4];
++        if (!(v & 1) && (v & (1U << 15))) value = (int) (adc[0x0C / 4] & 0xFFF);
++    }
++    adc[0x00 / 4] = (con & ~(1U << 14)) | (1U << 2);
++    return value;
++#endif
++}
++
++void GalaxySBattery::chargeStart(void)
++{
++    uint8_t r[2] = { 0, 0 }, on[4] = { 0, 0, 0, 0 }, ldo4 = 0, irq[4], dt[2] = { 0, 0 }, id = 0;
++#if GBAT_SIM
++    gsim_world(0);
++#endif
++    bool ok = gbb_read_regs(&pmic, GBAT_MAX8998, GPM_CHGR1, r, 2);
++    gbb_read_regs(&pmic, GBAT_MAX8998, GPM_ONOFF1, on, 4);
++    gbb_read_regs(&pmic, GBAT_MAX8998, GPM_LDO4, &ldo4, 1);
++    gbb_read_regs(&pmic, GBAT_MAX8998, 0, irq, 4);              /* drops events from before this boot */
++    bool fsa = gbb_read_regs(&usb, GBAT_FSA9480, 0x01, &id, 1) && gbb_read_regs(&usb, GBAT_FSA9480, 0x0A, dt, 2);
++    IOLog("[galaxys-battery] charger as found: CHGR1 %02x CHGR2 %02x%s, ONOFF %02x %02x %02x %02x, LDO4 %02x; FSA9480 %s id %02x type %02x %02x\n",
++          r[0], r[1], ok ? "" : " (read failed)", on[0], on[1], on[2], on[3], ldo4, fsa ? "found" : "NOT FOUND", id, dt[0], dt[1]);
++    if (gbb_charge) adcStart();
++}
++
++/* Battery temperature: 6 conversions without the lowest and the highest, as Samsung does. */
++static int gchg_average(const int *v, unsigned n)
++{
++    int lo = v[0], hi = v[0], sum = 0;
++    for (unsigned i = 0; i < n; ++i) {
++        if (v[i] < 0) return -1;
++        if (v[i] < lo) lo = v[i];
++        if (v[i] > hi) hi = v[i];
++        sum += v[i];
++    }
++    return (sum - lo - hi) / (int) (n - 2);
++}
++
++void GalaxySBattery::chargeStep(bool external, unsigned mV, uint8_t status, unsigned percent)
++{
++    int v[6], temp;
++    GalaxySCharge was = charge;
++    if (!gbb_charge) { cableStatus = status; topoff = false; return; }
++    for (unsigned i = 0; i < 6; ++i) v[i] = adcRead(6);
++    int raw = gchg_average(v, 6);
++    temp = gchg_temp(raw);
++    dev[0] = dev[1] = 0;
++    if (external) gbb_read_regs(&usb, GBAT_FSA9480, 0x0A, dev, 2);
++    gchg_decide(&charge, external, topoff, mV, temp, dev[0]);
++    if (topoff && !(charge.stop & GCHG_FULL) && chargeLogs++ < 400)
++        IOLog("[galaxys-battery] top-off reported at %u mV, not full yet: ignored\n", mV);
++    topoff = false;
++    int rc = 0;
++    if (writeFailures < 5) {
++        rc = gchg_apply(&pmic, &charge);
++        if (rc < 0 && ++writeFailures == 5) IOLog("[galaxys-battery] charger registers cannot be set, left alone from now on\n");
++        if (rc >= 0) writeFailures = 0;
++    }
++    /* a line on every change, and one a minute for judging the charge rate */
++    if (rc || charge.stop != was.stop || charge.wall != was.wall || ((status ^ cableStatus) & 0x68) || ticks % 30 == 0) {
++        uint8_t r[2] = { 0, 0 };
++        gbb_read_regs(&pmic, GBAT_MAX8998, GPM_CHGR1, r, 2);
++        if (chargeLogs++ < 400)
++            IOLog("[galaxys-battery] charge: %s, limit %u mA, %s%s%s%s; %u%% %u mV, %d.%d C (adc %d), CHGR %02x %02x, STATUS2 %02x, FSA %02x %02x%s\n",
++                  !external ? "no cable" : charge.wall ? "wall charger" : "USB port", charge.chgr1 == GCHG_CHGR1_AC ? 600 : 475,
++                  !external ? "off" : charge.stop ? "stopped" : status & 8 ? "charging" : "not charging",
++                  charge.stop & GCHG_FULL ? " (full)" : "", charge.stop & GCHG_HOT ? " (hot)" : "", charge.stop & GCHG_COLD ? " (cold)" : "",
++                  percent, mV, temp == GCHG_NO_TEMP ? 0 : temp / 10, temp == GCHG_NO_TEMP ? 0 : (temp < 0 ? -temp : temp) % 10, raw,
++                  r[0], r[1], status, dev[0], dev[1], rc < 0 ? " (WRITE FAILED)" : rc ? " (set)" : "");
++    }
++    cableStatus = status;
++}
+ 
+ /* Read-only look at the PMIC RTC: does it keep time across battery pulls? (Linux layout: BCD sec, min,
+  * hour (bit7 12h, bit5 PM), weekday, date, month (0-based in Linux), year % 100, century) */
+@@ -222,7 +334,7 @@
+     bool okS = gbb_read_regs(&fuel, GBAT_MAX17040, 0x04, soc, 2);
+     bool okP = gbb_read_regs(&pmic, GBAT_MAX8998, 0x09, &status, 1);
+     static unsigned rtcLogs;
+-    if (rtcLogs < 4 && ++rtcLogs > 1) gbb_log_rtc(&pmic, "+20 s");
++    if (rtcLogs < 2 && ++rtcLogs > 1) gbb_log_rtc(&pmic, "next poll");
+     if (!okV || !okS) {
+         if (failures++ < 8) IOLog("[galaxys-battery] MAX17040 read failed\n");
+         if (!okP) return;
+@@ -236,7 +348,8 @@
+     if (percent > 100) percent = 100;
+     if (!okS) percent = lastSoc >= 0 ? (unsigned) lastSoc : 50;
+     bool external = okP && (status & (1U << 5)), charging = external && (status & (1U << 3));
+-    bool full = external && (status & (1U << 6)), installed = !okP || !(status & (1U << 4));
++    if (okP) chargeStep(external, mV, status, percent);
++    bool full = external && ((charge.stop & GCHG_FULL) || (status & (1U << 6))), installed = !okP || !(status & (1U << 4));
+     if ((int) percent != lastSoc || (int) status != lastStatus) {
+         if (logs++ < 40)
+             IOLog("[galaxys-battery] %u%% (raw %02x%02x) %u mV, MAX8998 STATUS2 %02x%s: %s%s%s\n", percent, soc[0],
+@@ -251,8 +364,10 @@
+     setExternalConnected(shown);
+     setExternalChargeCapable(shown);
+     setIsCharging(charging && gbb_report_ac);
+-    setAtWarnLevel(percent <= 20);
+-    setAtCriticalLevel(percent <= 5);
++    /* iOS powers off at the critical level even on a cable: not while it charges, unless the voltage is really low */
++    bool safe = charging && gbb_report_ac && mV >= 3450;
++    setAtWarnLevel(percent <= 20 && !safe);
++    setAtCriticalLevel(percent <= 5 && !safe);
+     if (mV) setVoltage(mV);
+     const OSSymbol *fullKey = OSSymbol::withCString("FullyCharged");
+     if (fullKey) { setPSProperty(fullKey, (full || (external && percent >= 100)) && gbb_report_ac ? kOSBooleanTrue : kOSBooleanFalse);
+@@ -264,11 +379,17 @@
+ 
+ void galaxys_register_battery(IOService *platform)
+ {
++#if GBAT_SIM
++    if (!PE_parse_boot_argn("galaxys_battery_sim", &gsim_mode, sizeof(gsim_mode)) || !gsim_mode) return;
++    gsim_gpio[GBAT_GPJ4 / 4] = 0x00001000; gsim_gpio[(GBAT_GPJ4 + 4) / 4] = 0x09;
++#else
+     galaxys_register_sgx(platform);
++#endif
+     int enabled = 1;
+     if (PE_parse_boot_argn("galaxys_battery", &enabled, sizeof(enabled)) && enabled == 0) return;
+     (void) PE_parse_boot_argn("galaxys_battery_ac", &gbb_report_ac, sizeof(gbb_report_ac));
+-    IOLog("[galaxys-battery] external power shown to iOS: %s\n", gbb_report_ac ? "yes" : "no (D-029)");
++    (void) PE_parse_boot_argn("galaxys_charge", &gbb_charge, sizeof(gbb_charge));
++    IOLog("[galaxys-battery] cable shown to iOS: %s, charger control: %s\n", gbb_report_ac ? "yes" : "no (D-029)", gbb_charge ? "on" : "off");
+     GalaxySBattery *battery = new GalaxySBattery;
+     if (!battery) return;
+     bool attached = battery->init() && battery->attach(platform);
+@@ -276,4 +397,4 @@
+     else if (attached) battery->detach(platform);
+     battery->release();
+ }
+-#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
++#endif /* BOARD_CONFIG_ARMPBA8 */
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+@@ -377,8 +377,10 @@
+ #if defined(GALAXYS_SGX_DDK)
+ void galaxys_register_sgx(IOService *platform); /* 0084: GalaxySSGX.cpp, against GalaxySSGXStub.c */
+ #endif
++void galaxys_register_battery(IOService *platform); /* 0090: GalaxySBattery.cpp with galaxys_battery_sim=1 */
+ void ios7lab_register_hid_touch(IOService *platform)
+ {
++    galaxys_register_battery(platform);
+ #if defined(GALAXYS_SGX_DDK)
+     galaxys_register_sgx(platform);
+ #endif
+@@ -396,6 +398,7 @@
+ #if defined(GALAXYS_SGX_DDK)
+ #include "GalaxySSGX.cpp"       /* 0084: QEMU lab, galaxys_sgx=3 */
+ #endif
++#include "GalaxySBattery.cpp"   /* 0090: QEMU lab, chip model */
+ #endif /* RealView transport is not active in Leo entry-only image. */
+ #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+ #include "GalaxySTouch.cpp"     /* M9.1: mXT224 touchscreen */

@@ -1728,3 +1728,20 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   so this looks like the largest part of the boot time that can still be saved. Not measured separately.
 - Battery: on the cable from the start until about 373 s, "charging" all the time, 54.4 % -> 53.8 % (raw 366a -> 35c8). It loses charge.
 - mediaserverd kills itself, now twice (239 s, 373 s; the second time within a second of the cable being pulled).
+
+## 2026-12-22 — battery charging: the driver runs the charger, iOS sees the cable (0090, D-042)
+- Owner: "fix charging in the system". Two causes: nobody set the charge current (the driver only read the PMIC; the
+  value in its registers was never logged), and iOS was told that no cable is there (D-029).
+- 0090: charge current, limits and the full/hot/cold stops as in D-042, `galaxys_charge.h`. The cable is looked at every 2 s (was
+  20 s). Battery temperature from ADC channel 6. A `[galaxys-battery] charge:` line on every change and once a minute: cable
+  type, limit, percent, mV, temperature, registers. The registers as found at boot are logged too.
+- **Host test** `tools/tests/charge-test.sh`: 3967 checks, 0 failed. It found a real fault in the first version: a disturbed
+  bus could put a wrong value into a neighbouring PMIC register. Now each bit is read back; the bus disturbed at 431 points, no
+  wrong register or value.
+- **Ran in QEMU** (`docs/logs/qemu-charging-0090.log`, the driver against the chip model `galaxys_battery_sim`): three iOS boots of
+  430 s, no panic. Unplug and plug-in are followed within one poll. With the cable shown, SpringBoard keeps its pid to the end (the D-029
+  loop does not come back). At 4 % on the cable iOS stays on. mediaserverd kills itself once in all three, also
+  with the cable hidden, so that is not new.
+- **Not shown by QEMU**: the ADC sequence, the FSA9480 answers, the real charge rate, and whether the charging chime (audio
+  StartIO works on the phone only) upsets mediaserverd. The status bar icon was not looked at.
+- **Built, not run on the phone**: booter `7cffbc41a59e69e381707cc43b6a6f119e27ea7e65fdd9ece15339836e51e960` (0084-0090), kernel `cfe1400e…`.

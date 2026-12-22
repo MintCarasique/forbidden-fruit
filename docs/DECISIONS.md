@@ -578,3 +578,20 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Not this.** Rendering is still done by iOS's software renderer; only the last step moves. Apple's GL stack on the
   SGX540 remains D-038 step 3.
 - **Cost / risk.** 30 MB of surfaces and panel become writable for the GPU; a hung GPU costs one 500 ms stall.
+
+## D-042 · 2026-12-22 · The driver runs the battery charger, and iOS sees the cable again (replaces D-026 "read only" and D-029)
+- **Context.** D-026 left the MAX8998 charger alone, D-029 hid the cable from iOS. On the phone the charge does not rise
+  while the phone is used on a cable: MAX17040 54.4 % -> 53.8 % within 6 minutes (log 0089), 56 -> 55 % in 0087 and 0088,
+  although STATUS2 says "charging". Because iOS thought it was on battery, it also powered off at 5 % with the cable in.
+- **Decision** (owner: "fix charging in the system"). Set the charger as Samsung's kernel for this phone does
+  (`s5pc110_battery.c`): 475 mA from a PC port, 600 mA from a wall charger (the FSA9480 tells which), 4.2 V, safety timer on.
+  Stop when full (top-off interrupt, believed only from 4.13 V; again below 4.08 V), above 50 C (again below 42 C) and at 0 C or
+  below (again from 2 C). Samsung uses 63/58 C here; we take its tighter limits from the sister models. Without a
+  working thermometer the current stays at 475 mA. Show the real cable, charging and full state to iOS; its critical level
+  is held back only while the battery charges and has at least 3.45 V.
+- **Safety of the write.** The MAX8998 also makes the CPU, core and memory voltages. The write function accepts four
+  registers (CHGR1, CHGR2, LDO4, and ONOFF1 only to add the LDO4 bit), checks the bus bit by bit and breaks off before
+  the chip takes a disturbed byte. `tools/tests/charge-test.sh` runs this code against a bit-level chip model.
+- **Way back.** `galaxys_charge=0` never writes, `galaxys_battery_ac=0` hides the cable again.
+- **Cost / risk.** 475 mA may still be about what the running phone uses, so on a PC port the charge may only hold.
+  More than Samsung's 600 mA is not planned.

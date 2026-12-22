@@ -75,6 +75,8 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     }
 #if defined(GX_DDK)
     gx_cpu_upload = !(level & 64);
+    gx_pool = !(level & 256);
+    gx_direct = !(level & 512);
     if (info.test) {
         int bad = gx_self_test(info.level);
         gx_log("self-test %s", bad ? "FAILED" : "passed");

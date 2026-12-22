@@ -1,0 +1,57 @@
+From: galaxys
+Subject: [PATCH] galaxys: clear GPU memory through the cache; note short stops of the picture too
+
+- New memory for the GPU was cleared through its strongly ordered mapping, one bus access after another. It is now
+  cleared through the cached one, before the cache flush that is needed there anyway. Every new texture pays for this.
+- The jerk log only knew stops of 60 ms and more. Stops of 34 to 60 ms are two to three lost frames and can be seen:
+  they get a line each (at most 150) if the CPU was busy for more than half of the time.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
+@@ -336,6 +336,7 @@
+ {
+     void *kva = IOMallocContiguous(size, 4096, 0);
+     if (!kva) return 0;
++    bzero(kva, size);   /* 0108: here and not through the uncached alias, which takes many times as long */
+     /* The pages stay mapped cacheable at kva: write back and drop their cache lines now, so that no dirty line
+      * from an earlier owner lands on top of what the GPU and the uncached alias write later. */
+     flush_dcache((vm_offset_t) kva, size, FALSE);
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
+@@ -302,8 +302,7 @@
+ 		gsgx_k_free_pages(cookie);
+ 		return PVRSRV_ERROR_OUT_OF_MEMORY;
+ 	}
+-	OSMemSet(lin, 0, size);
+-	gsgx_alloc_track(m, IMG_TRUE);
++	gsgx_alloc_track(m, IMG_TRUE);	/* cleared by gsgx_k_alloc_pages */
+ 	gsgx_alloc_bytes += size;
+ 	if (gsgx_alloc_bytes > gsgx_alloc_peak) gsgx_alloc_peak = gsgx_alloc_bytes;
+ 	*ppvLinAddr = lin;
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -381,7 +381,7 @@
+ void
+ galaxys_perf_frame(void)
+ {
+-    static unsigned stalls, jerks;
++    static unsigned stalls, jerks, shorts;
+     static uint32_t lastgap;            /* 0103 */
+     uint32_t gap, prevgap;
+     int jerk;
+@@ -405,6 +405,15 @@
+     /* 0103: a short stop in the middle of a movement, 60 to 300 ms ("jerk") */
+     gap = before && now - before < 0x7fffffff ? (uint32_t) (now - before) : 0x7fffffff; prevgap = lastgap; lastgap = gap;
+     jerk = gap >= 60000 && gap < 300000 && prevgap < 60000 && galaxys_perf_touched && now - galaxys_perf_touched < 1500000;
++    if (!jerk && gap >= 34000 && gap < 60000 && idle < gap / 2 && shorts < 150 && galaxys_perf_touched && now - galaxys_perf_touched < 1500000) {
++        /* 0108: two or three frames lost to work */
++        len = snprintf(line, sizeof(line), "galaxys short %u: %u ms, touch %u ms ago%s | idle %u", ++shorts, gap / 1000,
++                       (unsigned) ((now - galaxys_perf_touched) / 1000), galaxys_perf_finger ? ", finger down" : "", idle / 1000);
++        for (i = 0; i < GALAXYS_PERF_WHO && len < (int) sizeof(line) - 40; ++i)
++            if (who[i].us >= 5000) len += snprintf(line + len, sizeof(line) - len, ", %s %u", who[i].name, who[i].us / 1000);
++        printf("%s\n", line);
++        return;
++    }
+     if (jerk) {
+         if (jerks >= 200) return;
+         ++jerks;

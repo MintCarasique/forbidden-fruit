@@ -139,24 +139,294 @@ static void x_glPixelStorei(void *ctx, GLenum name, GLint value)
 	else if (name != 0x85B2 /* UNPACK_CLIENT_STORAGE_APPLE: only a hint */) d_glPixelStorei(ctx, name, value);
 }
 
+static int drawn;		/* something was drawn since the last frame */
+static int loaded;		/* textures since the last frame: the driver writes them to device memory in the next draws */
+static void loaded_more(IMG_UINT32 t0, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *data)
+{
+	if (!data) return;
+	loaded++;
+	gx_stats.tex++;
+	gx_stats.tex_kib += (w * h * pixel_bytes(format, type) + 512) >> 10;
+	gx_stats.tex_us += PVRSRVClockus() - t0;
+}
+
+static void x_glDrawArrays(void *ctx, GLenum mode, GLint first, GLsizei n)
+{
+	IMG_UINT32 t0 = loaded ? PVRSRVClockus() : 0;
+	drawn = 1;
+	d_glDrawArrays(ctx, mode, first, n);
+	if (loaded) gx_stats.draw_us += PVRSRVClockus() - t0;
+}
+
+static void x_glDrawElements(void *ctx, GLenum mode, GLsizei n, GLenum type, const GLvoid *at)
+{
+	IMG_UINT32 t0 = loaded ? PVRSRVClockus() : 0;
+	drawn = 1;
+	d_glDrawElements(ctx, mode, n, type, at);
+	if (loaded) gx_stats.draw_us += PVRSRVClockus() - t0;
+}
+
+/* once a frame: what the textures of this one cost, if it was much, and now and then the sums */
+static void loaded_report(unsigned frame)
+{
+	static struct gx_stats last;
+	static unsigned lines;
+	struct gx_stats n = gx_stats;
+	unsigned us = n.tex_us - last.tex_us + n.draw_us - last.draw_us;
+	if (us >= 8000 && lines < 150) {
+		lines++;
+		gx_log("gl: frame %u: %u textures (%u direct), %u KiB: %u us copying, %u us in draws; memory: %u new, %u KiB, %u us; %u used again; %u freed, %u us",
+			   frame, n.tex - last.tex, n.direct - last.direct, n.tex_kib - last.tex_kib, n.tex_us - last.tex_us, n.draw_us - last.draw_us, n.mem - last.mem,
+			   n.mem_kib - last.mem_kib, n.mem_us - last.mem_us, n.again - last.again, n.freed - last.freed, n.free_us - last.free_us);
+	}
+	if (frame % 100 == 0)
+		gx_log("gl: %u frames so far: %u textures (%u direct), %u KiB: %u ms copying, %u ms in draws; memory: %u new, %u ms; %u used again; %u freed, %u ms",
+			   frame, n.tex, n.direct, n.tex_kib, n.tex_us / 1000, n.draw_us / 1000, n.mem, n.mem_us / 1000, n.again, n.freed, n.free_us / 1000);
+	last = n;
+	loaded = drawn = 0;
+}
+
+/*
+ * The driver copies a picture into a buffer of its own and at the next draw from there to device memory, in an order that suits
+ * the GPU. That took most of a second for a screen on the phone (run 0099). A picture that is not a power of two (so it cannot
+ * repeat or have mipmaps) goes straight to device memory here, row after row, and the texture reads it there, as with an
+ * IOSurface. galaxys_gl bit 512: off.
+ */
+typedef struct GX_OWN {
+	GX_IMAGE i;
+	PVRSRV_CLIENT_MEM_INFO *mem, part;	/* part: a piece of a chunk looks like memory of its own */
+	struct chunk *chunk;
+	unsigned first, pages;
+	GX_SHARE *share;
+	struct GX_NAME *name;
+} GX_OWN;
+/*
+ * What we know about a texture. The driver's names are multiples of 70001, so 4096 in a row fall into different places. A
+ * texture whose place is taken goes the driver's way.
+ */
+typedef struct GX_NAME {
+	unsigned name;
+	GX_OWN *own;				/* its memory, if it is ours now */
+	unsigned short w, h;		/* glTexImage2D came without a picture: QuartzCore brings it with glTexSubImage2D */
+	GLint internal;
+} GX_NAME;
+#define NAMES 4096
+static GX_NAME names[NAMES], no_name;
+
+static GX_NAME *bound_name(GX_CONTEXT *c)	/* &no_name: not one we look after */
+{
+	static GX_SHARE *first;		/* names are only unique within a share group: we look after the first one */
+	GX_NAME *t;
+	GLint name = 0;
+	no_name.w = 0;
+	if (!first) first = c->share;
+	if (c->share != first) return &no_name;
+	GX_IN(c);
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);
+	t = &names[(unsigned) name % NAMES];
+	if (!name) return &no_name;
+	if (t->name != (unsigned) name) {
+		if (t->own) return &no_name;
+		t->name = name;
+		t->w = 0;
+	}
+	return t;
+}
+
+static unsigned row_from(GX_CONTEXT *c, unsigned line)	/* bytes from one row of the caller's picture to the next */
+{
+	GLint align = 4;
+	if (c->row_bytes) return c->row_bytes;
+	glGetIntegerv(GL_UNPACK_ALIGNMENT, &align);
+	return (line + align - 1) & ~(unsigned) (align - 1);
+}
+
+static void rows_copy(char *to, unsigned row, const char *data, unsigned from, unsigned line, unsigned h)
+{
+	unsigned y;
+	if (from == row) memcpy(to, data, row * (h - 1) + line);
+	else for (y = 0; y < h; y++) memcpy(to + y * row, data + y * from, line);
+	__asm__ volatile("dsb sy" ::: "memory");
+}
+
+/*
+ * Memory from the kernel costs milliseconds, however small the piece. So textures up to 512 KiB are pieces of chunks of 1 MiB,
+ * which stay. What is given back is free from the next frame on: by then the GPU has finished this one (frame_done).
+ */
+#define CHUNKS 12
+#define CHUNK_PAGES 256
+#define PAGE_USED ~0u
+static struct chunk { PVRSRV_CLIENT_MEM_INFO *mem; unsigned from[CHUNK_PAGES]; } chunks[CHUNKS];	/* from: the frame from which a page is free */
+static pthread_mutex_t chunk_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int chunk_new(struct chunk *k)
+{
+	SrvSysContext *sys = gx_gl_sys();
+	if (PVRSRVAllocDeviceMem(&sys->s3D, sys->hGeneralHeap, PVRSRV_MEM_READ | PVRSRV_MEM_WRITE, CHUNK_PAGES * 4096, 4096, &k->mem) == PVRSRV_OK) return 1;
+	k->mem = 0;
+	return 0;
+}
+
+static int chunk_piece(GX_OWN *o, unsigned size)
+{
+	static int began;
+	unsigned pages = (size + 4095) / 4096, p, n;
+	struct chunk *k;
+	if (pages > CHUNK_PAGES / 2) return 0;
+	pthread_mutex_lock(&chunk_lock);
+	if (!began) for (began = 1, k = chunks; k < chunks + 4; k++) chunk_new(k);
+	for (k = chunks; k < chunks + CHUNKS; k++) {
+		if (!k->mem && !chunk_new(k)) break;
+		for (p = n = 0; p < CHUNK_PAGES && n < pages; p++) n = k->from[p] != PAGE_USED && (int) (gx_frame - k->from[p]) >= 0 ? n + 1 : 0;
+		if (n < pages) continue;
+		o->chunk = k;
+		o->first = p - pages;
+		o->pages = pages;
+		for (p = o->first; p < o->first + pages; p++) k->from[p] = PAGE_USED;
+		o->part = *k->mem;
+		o->part.pvLinAddr = (char *) k->mem->pvLinAddr + o->first * 4096;
+		o->part.sDevVAddr.uiAddr += o->first * 4096;
+		o->part.uAllocSize = pages * 4096;
+		o->mem = &o->part;
+		break;
+	}
+	pthread_mutex_unlock(&chunk_lock);
+	return o->mem != 0;
+}
+
+static void own_free(GX_OWN *o)
+{
+	unsigned p;
+	if (o->chunk) {
+		pthread_mutex_lock(&chunk_lock);
+		for (p = o->first; p < o->first + o->pages; p++) o->chunk->from[p] = gx_frame + 1;
+		pthread_mutex_unlock(&chunk_lock);
+	} else if (o->mem) PVRSRVFreeDeviceMem(&gx_gl_sys()->s3D, o->mem);
+	free(o);
+}
+
+static void own_release(GX_IMAGE *i)		/* the driver drops its reference when the GPU no longer needs the texture */
+{
+	GX_OWN *o = (GX_OWN *) i;
+	__sync_bool_compare_and_swap(&o->name->own, o, 0);
+	own_free(o);
+}
+
+static PVRSRV_PIXEL_FORMAT pixel_format(unsigned format, unsigned type);
+static int load_direct(GX_CONTEXT *c, GLenum target, GLint level, GLint internal, unsigned w, unsigned h, GLint border, GLenum format, GLenum type,
+					   const char *data)
+{
+	SrvSysContext *sys = gx_gl_sys();
+	unsigned line = w * 4, from, row = ((w + 7) & ~7u) * 4;
+	GX_NAME *t;
+	GX_OWN *o;
+	if (!gx_direct || !data || target != GL_TEXTURE_2D || level || border || !w || !h || w > 2048 || h > 2048) return 0;
+	if ((type != GL_UNSIGNED_BYTE && type != 0x8367) || (format != GL_BGRA_EXT && format != GL_RGBA)) return 0;
+	if (internal != GL_RGBA && internal != GL_BGRA_EXT && internal != 0x8058) return 0;
+	if (!(w & (w - 1)) && !(h & (h - 1))) return 0;
+	if ((t = bound_name(c)) == &no_name) return 0;
+	from = row_from(c, line);
+	if (from < line || !(o = calloc(1, sizeof(*o)))) return 0;
+	if (!chunk_piece(o, row * h) &&
+		PVRSRVAllocDeviceMem(&sys->s3D, sys->hGeneralHeap, PVRSRV_MEM_READ | PVRSRV_MEM_WRITE, row * h, 128, &o->mem) != PVRSRV_OK) {
+		free(o);
+		return 0;
+	}
+	rows_copy(o->mem->pvLinAddr, row, data, from, line, h);
+	o->name = t;
+	o->share = c->share;
+	o->i.refs = 1;
+	o->i.release = own_release;
+	o->i.image.ui32Width = w;
+	o->i.image.ui32Height = h;
+	o->i.image.ePixelFormat = pixel_format(format, type);
+	o->i.image.ui32Stride = row;
+	o->i.image.pvLinSurfaceAddress = o->mem->pvLinAddr;
+	o->i.image.ui32HWSurfaceAddress = o->mem->sDevVAddr.uiAddr;
+	o->i.image.psMemInfo = o->mem;
+	o->i.image.hImage = &o->i;
+	watch(c, "before a texture");
+	glEGLImageTargetTexture2DOES(target, &o->i);
+	if (glGetError() != GL_NO_ERROR) {
+		static int logs;
+		if (logs++ < 5) gx_log("gl: texture %u, %ux%u: the driver does not take it directly", t->name, w, h);
+		KEGLUnbindImage(&o->i);
+		return 0;
+	}
+	t->own = o;
+	KEGLUnbindImage(&o->i);			/* the driver holds its own reference */
+	gx_stats.direct++;
+	return 1;
+}
+
+static void x_glDeleteTextures(void *ctx, GLsizei n, const GLuint *list)
+{
+	GLsizei i;
+	for (i = 0; i < n; i++) {
+		GX_NAME *t = &names[list[i] % NAMES];
+		if (t->name == list[i] && (!t->own || t->own->share == ((GX_CONTEXT *) ctx)->share)) { t->own = 0; t->name = t->w = 0; }
+	}
+	d_glDeleteTextures(ctx, n, list);
+}
+
 static void x_glTexImage2D(void *ctx, GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format,
 						   GLenum type, const GLvoid *data)
 {
 	GLint align;
-	char *copy = rows_begin(ctx, w, h, format, type, &data, &align);
+	IMG_UINT32 t0 = PVRSRVClockus();
+	char *copy;
+	GX_NAME *t = target == GL_TEXTURE_2D && !level ? bound_name(ctx) : &no_name;
+	static int logs;
+	t->own = 0;				/* the driver keeps the old picture for as long as the GPU needs it */
+	t->w = 0;
+	if (!data && !border && w > 0 && h > 0 && w <= 2048 && h <= 2048) {
+		t->w = w;
+		t->h = h;
+		t->internal = internal;
+	}
+	if (load_direct(ctx, target, level, internal, w, h, border, format, type, data)) {
+		loaded_more(t0, w, h, format, type, data);
+		return;
+	}
+	if (gx_direct && logs < 24 && logs++ >= 0)
+		gx_log("gl: texture %u, %dx%d level %d, internal %#x format %#x type %#x%s: the driver's way", t->name, (int) w, (int) h, (int) level,
+			   (unsigned) internal, format, type, data ? "" : ", no picture yet");
+	copy = rows_begin(ctx, w, h, format, type, &data, &align);
 	if (format == GL_BGRA_EXT && internal == GL_RGBA) internal = GL_BGRA_EXT;
 	if (internal == 0x8058 /* RGBA8 */) internal = format;
 	d_glTexImage2D(ctx, target, level, internal, w, h, border, format, plain_type(type), data);
 	rows_done(copy, align);
+	loaded_more(t0, w, h, format, type, data);
 }
 
 static void x_glTexSubImage2D(void *ctx, GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
 							  const GLvoid *data)
 {
 	GLint align;
-	char *copy = rows_begin(ctx, w, h, format, type, &data, &align);
+	IMG_UINT32 t0 = PVRSRVClockus();
+	char *copy;
+	GX_NAME *t = target == GL_TEXTURE_2D && !level && data && w > 0 && h > 0 ? bound_name(ctx) : &no_name;
+	GX_OWN *o = t->own;
+	if (o && x >= 0 && y >= 0 && (unsigned) (x + w) <= o->i.image.ui32Width && (unsigned) (y + h) <= o->i.image.ui32Height &&
+		(type == GL_UNSIGNED_BYTE || type == 0x8367) && pixel_format(format, type) == o->i.image.ePixelFormat && row_from(ctx, w * 4) >= (unsigned) w * 4) {
+		if (drawn) d_glFinish(ctx);	/* a draw of this frame may still want the old picture, and there is only one */
+		rows_copy((char *) o->mem->pvLinAddr + y * o->i.image.ui32Stride + x * 4, o->i.image.ui32Stride, data, row_from(ctx, w * 4), w * 4, h);
+		loaded_more(t0, w, h, format, type, data);
+		return;
+	}
+	if (t->w == w && t->h == h && !x && !y) {
+		t->w = 0;
+		if (load_direct(ctx, target, 0, t->internal, w, h, 0, format, type, data)) {
+			loaded_more(t0, w, h, format, type, data);
+			return;
+		}
+	}
+	if (o && drawn) d_glFinish(ctx);
+	t->w = 0;				/* the driver has a part of the picture now */
+	copy = rows_begin(ctx, w, h, format, type, &data, &align);
 	d_glTexSubImage2D(ctx, target, level, x, y, w, h, format, plain_type(type), data);
 	rows_done(copy, align);
+	loaded_more(t0, w, h, format, type, data);
 }
 
 /*
@@ -258,6 +528,8 @@ static void frame_done(void *ctx)
 	us = PVRSRVClockus() - t0;
 	sum += us;
 	if (us > longest) longest = us;
+	gx_frame++;
+	loaded_report(frames + 1);
 	if (++frames <= 10 || frames % 200 == 0) {
 		gx_log("gl: flush %u waited %u us for the GPU (%u on average, at most %u), %u surfaces were not finished (%u so far)", frames,
 			   (unsigned) us, frames <= 10 ? sum / frames : sum / (frames == 200 ? 190 : 200), longest, n, late);
@@ -275,6 +547,7 @@ static const struct { short slot; void *f; } dispatch[] = {
 static const struct { void *of, *f; } instead[] = {
 	{ d_glGetError, x_glGetError }, { d_glGetString, x_glGetString }, { d_glTexImage2D, x_glTexImage2D },
 	{ d_glTexSubImage2D, x_glTexSubImage2D }, { d_glPixelStorei, x_glPixelStorei }, { d_glShaderSource, x_glShaderSource }, { d_glCompileShader, x_glCompileShader }, { d_glLinkProgram, x_glLinkProgram },
+	{ d_glDeleteTextures, x_glDeleteTextures }, { d_glDrawArrays, x_glDrawArrays }, { d_glDrawElements, x_glDrawElements },
 	{ d_glFlush, frame_done }, { d_glFinish, x_glFinish },
 };
 
@@ -491,7 +764,12 @@ static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
 								format, type, target, (unsigned) base, (unsigned) mem->sDevVAddr.uiAddr);
 	}
 	if (target == GL_RENDERBUFFER) glEGLImageTargetRenderbufferStorageOES(target, &s->i);
-	else glEGLImageTargetTexture2DOES(target, &s->i);
+	else {
+		GX_NAME *t = bound_name(ctx);
+		t->own = 0;
+		t->w = 0;
+		glEGLImageTargetTexture2DOES(target, &s->i);
+	}
 	e = glGetError();
 	KEGLUnbindImage(&s->i);				/* the driver holds its own reference */
 	if (e == GL_NO_ERROR) return 0;

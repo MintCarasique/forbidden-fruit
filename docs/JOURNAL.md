@@ -2059,3 +2059,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   copy is under way (the five GPU frames of that run were of the first eight, which are waited for), and the length of the pause.
 - **Built for the phone, on the card, not run yet**: booter `f1ffccb1f308e13d94f9e14c12cca4251d910e992f5f33020a132263da856fad`. It was copied at the owner's word before the QEMU runs had ended; they passed afterwards.
 - Next: phone run: length of the pause, stripes or torn frames, the end of the shutdown.
+
+## 2026-12-22 — Phone run 0109: hangs are left on the home screen; textures loaded in one copy (0108)
+- **Ran on the phone** (booter `f1ffccb1f308e13d94f9e14c12cca4251d910e992f5f33020a132263da856fad`, `docs/hw/logs/phone-ios6-0109.log`, about 203 s, no panic, power off up to "PS_HOLD low"). Presents that do not wait
+  work with the real GPU: no error, no wrong picture reported. One pause after a release is left in the log (47 ms from release to frame, 57 to 66 before). The owner: the hangs are still there, it seems only on the home screen.
+- **What the log says.** On the home screen the CPU is busy during the stops (jerk 16: 139 ms, backboardd 104 ms, much of it in memcpy; 17, 19, 20 alike, partly inside our GL driver), and half of the busy time
+  is spent in the kernel. That fits the loading of textures, but the log had no counters there: **a hypothesis, not proven**.
+- **Changes.** (1) GL plugin: D-045, one copy instead of two, memory from chunks; what the driver still allocates itself is reused. (2) Patch 0108: new GPU memory is cleared through the cache, not through the strongly
+  ordered mapping. (3) The log now has `gl: frame N: ... textures` (what loading cost) and `galaxys short N` (stops of 34 to 60 ms with a busy CPU, not logged before).
+- Two mistakes on the way: the first test image stood in Setup, so there was no home screen to load; and the driver counts names in steps of 70001, so a table for names up to 4096 never matched ("0 direct").
+- **Ran in QEMU** with the image without Setup, new and old way side by side: about 50 swipes each, no panic; complete shutdown up to "MACH Reboot" in a third run. The biggest batch of small pictures: 33 in 239 ms, before
+  38 in 606 ms (`docs/logs/qemu-swipes-0108.log`). One run each, and QEMU has no caches.
+- **Not covered by QEMU**: whether the pictures look right (the GPU stand-in draws nothing), whether pages really turned (screenshots show only the text console), and the effect on the hangs.
+- **Built for the phone, on the card, not run yet**: booter `a764b308ee333a72238f7c763823c28cefb8fff4619004c60097c6485677e458`.
+- Next: phone run; look at the icons first (stripes, wrong colours), then at `gl: frame` and `galaxys short`.

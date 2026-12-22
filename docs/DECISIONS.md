@@ -617,3 +617,11 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Way back.** `build-kernel.sh hd2 debug <machine>` and `KCONF=DEBUG` for the booter scripts; DEBUG is unchanged. Use it to look for a bug that an assert would catch.
 - **Cost / risk.** Missing `volatile` or barriers can show only now, and QEMU has neither caches nor reordering. Reviewed: the SD driver (no DMA, all `volatile`), the register access of the SGX glue, the
   TLB flushes (a missing `dsb` was found and added). Not every file was read.
+
+## D-045 · 2026-12-22 · Textures go straight to GPU memory, row after row
+- **Context.** IMG's driver copies a picture into a buffer of its own and at the next draw into device memory, in the order the GPU likes best. On the phone that took 700 to 980 ms for 640x960 pixels
+  (run 0099). iOS loads some 40 pictures for a page of the home screen.
+- **Decision.** Our glue copies 32-bit pictures once, into device memory the texture reads row after row, the way it already reads an IOSurface. Pieces of up to 512 KiB come from chunks of 1 MiB that are
+  never given back (at most 12). Everything else (8 and 16 bits, both sides a power of two, compressed, mipmaps) still goes the driver's way.
+- **Way back.** `galaxys_gl` bit 512: the driver's way for all; bit 256: no reuse of memory.
+- **Cost / risk.** The GPU reads rows less efficiently than its own order when a picture is turned or shrunk. A picture changed in the middle of a frame costs a `glFinish`. Up to 12 MiB stay taken.

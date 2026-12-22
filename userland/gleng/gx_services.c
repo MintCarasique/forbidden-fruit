@@ -228,6 +228,163 @@ IMG_EXPORT IMG_VOID IMG_CALLCONV PVRSRVFreeUserModeMem(IMG_PVOID pvMem) { free(p
 IMG_EXPORT IMG_VOID PVRSRVMemCopy(IMG_VOID *pvDst, const IMG_VOID *pvSrc, IMG_SIZE_T uSize) { memcpy(pvDst, pvSrc, uSize); }
 IMG_EXPORT IMG_VOID PVRSRVMemSet(IMG_VOID *pvDest, IMG_UINT8 ui8Value, IMG_SIZE_T uSize) { memset(pvDest, ui8Value, uSize); }
 
+/*
+ * iOS loads a texture for every layer that comes into view, and drops it soon after: a page of the home screen has some 40 of
+ * them. Each cost new device memory (contiguous pages searched, cleared through an uncached mapping, mapped into the kernel, the
+ * GPU and this process; all of it undone later) and one or two new malloc blocks (a page fault for each 4 KiB). So what the GL
+ * driver gives back is kept for the next texture. Only build-gleng.sh's group "gles2" comes here. galaxys_gl bit 256: off.
+ */
+int gx_pool = 1, gx_direct = 1;
+unsigned gx_frame;
+struct gx_stats gx_stats;
+static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
+extern size_t malloc_size(const void *);
+
+#define DEV_SLOTS 160
+#define DEV_BYTES (12u << 20)
+#define DEV_LARGEST (3u << 20)
+static struct dev_slot {
+	PVRSRV_CLIENT_MEM_INFO *mem;
+	const PVRSRV_DEV_DATA *dev;
+	IMG_HANDLE heap;
+	IMG_UINT32 attribs, align, size;
+	unsigned frame;
+} dev_kept[DEV_SLOTS], dev_used[1024];	/* used: what a block was asked for with; one that is not listed is not kept */
+static unsigned dev_bytes;
+
+static void dev_release(struct dev_slot *s)	/* pool_lock held */
+{
+	dev_bytes -= s->size;
+	PVRSRVFreeDeviceMem(s->dev, s->mem);
+	s->mem = 0;
+}
+
+static int dev_oldest(void)
+{
+	int i, best = -1;
+	for (i = 0; i < DEV_SLOTS; i++) if (dev_kept[i].mem && (best < 0 || (int) (dev_kept[i].frame - dev_kept[best].frame) < 0)) best = i;
+	return best;
+}
+
+static int dev_idle(const PVRSRV_CLIENT_MEM_INFO *m)
+{
+	PVRSRV_SYNC_DATA *d = m->psClientSyncInfo ? m->psClientSyncInfo->psSyncData : 0;
+	return !d || (d->ui32WriteOpsPending == d->ui32WriteOpsComplete && d->ui32ReadOpsPending == d->ui32ReadOpsComplete);
+}
+
+PVRSRV_ERROR IMG_CALLCONV gx_alloc_device_mem(const PVRSRV_DEV_DATA *dev, IMG_HANDLE heap, IMG_UINT32 attribs, IMG_SIZE_T size,
+											  IMG_SIZE_T align, PVRSRV_CLIENT_MEM_INFO **mem)
+{
+	IMG_UINT32 t0 = PVRSRVClockus(), want = (size + 4095) & ~4095u;
+	struct dev_slot *best = 0;
+	PVRSRV_ERROR e = PVRSRV_OK;
+	int i;
+	pthread_mutex_lock(&pool_lock);
+	for (i = 0; gx_pool && i < DEV_SLOTS; i++) {
+		struct dev_slot *s = &dev_kept[i];
+		if (!s->mem || s->dev != dev || s->heap != heap || s->attribs != attribs || s->align != align || s->frame == gx_frame) continue;
+		if (s->size < want || s->size > want + want / 4 || (best && best->size <= s->size) || !dev_idle(s->mem)) continue;
+		best = s;
+	}
+	if (best) {
+		*mem = best->mem;
+		want = best->size;
+		dev_bytes -= best->size;
+		best->mem = 0;
+		gx_stats.again++;
+	} else {
+		e = PVRSRVAllocDeviceMem(dev, heap, attribs, size, align, mem);
+		while (e != PVRSRV_OK && (i = dev_oldest()) >= 0) {
+			dev_release(&dev_kept[i]);
+			e = PVRSRVAllocDeviceMem(dev, heap, attribs, size, align, mem);
+		}
+		gx_stats.mem++;
+		gx_stats.mem_kib += want >> 10;
+	}
+	if (e == PVRSRV_OK && want <= DEV_LARGEST) for (i = 0; i < (int) (sizeof(dev_used) / sizeof(dev_used[0])); i++) if (!dev_used[i].mem) {
+		dev_used[i] = (struct dev_slot) { *mem, dev, heap, attribs, align, want, 0 };
+		break;
+	}
+	gx_stats.mem_us += PVRSRVClockus() - t0;
+	pthread_mutex_unlock(&pool_lock);
+	return e;
+}
+
+PVRSRV_ERROR IMG_CALLCONV gx_free_device_mem(const PVRSRV_DEV_DATA *dev, PVRSRV_CLIENT_MEM_INFO *mem)
+{
+	IMG_UINT32 t0 = PVRSRVClockus();
+	PVRSRV_ERROR e = PVRSRV_OK;
+	struct dev_slot s = { 0 };
+	int i, k = -1;
+	if (!mem) return PVRSRVFreeDeviceMem(dev, mem);
+	pthread_mutex_lock(&pool_lock);
+	for (i = 0; i < (int) (sizeof(dev_used) / sizeof(dev_used[0])); i++) if (dev_used[i].mem == mem) {
+		s = dev_used[i];
+		dev_used[i].mem = 0;
+		break;
+	}
+	if (gx_pool && s.mem) {
+		while ((dev_bytes + s.size > DEV_BYTES) && (i = dev_oldest()) >= 0) dev_release(&dev_kept[i]);
+		for (i = 0; i < DEV_SLOTS && k < 0; i++) if (!dev_kept[i].mem) k = i;
+		if (k < 0) dev_release(&dev_kept[k = dev_oldest()]);
+		s.frame = gx_frame;
+		dev_kept[k] = s;
+		dev_bytes += s.size;
+	} else {
+		e = PVRSRVFreeDeviceMem(dev, mem);
+	}
+	gx_stats.freed++;
+	gx_stats.free_us += PVRSRVClockus() - t0;
+	pthread_mutex_unlock(&pool_lock);
+	return e;
+}
+
+#define RAM_SLOTS 24
+#define RAM_SMALLEST (16u << 10)
+#define RAM_LARGEST (3u << 20)
+#define RAM_BYTES (6u << 20)
+static struct { void *p; unsigned size; } ram_kept[RAM_SLOTS];
+static unsigned ram_bytes, ram_next;
+
+void *gx_malloc(size_t n)
+{
+	int i, best = -1;
+	void *p = 0;
+	if (n < RAM_SMALLEST || n > RAM_LARGEST || !gx_pool) return malloc(n);
+	pthread_mutex_lock(&pool_lock);
+	for (i = 0; i < RAM_SLOTS; i++)
+		if (ram_kept[i].p && ram_kept[i].size >= n && ram_kept[i].size <= n * 2 && (best < 0 || ram_kept[i].size < ram_kept[best].size)) best = i;
+	if (best >= 0) {
+		p = ram_kept[best].p;
+		ram_bytes -= ram_kept[best].size;
+		ram_kept[best].p = 0;
+	}
+	pthread_mutex_unlock(&pool_lock);
+	return p ? p : malloc(n);
+}
+
+void gx_free(void *p)
+{
+	unsigned size = p && gx_pool ? malloc_size(p) : 0, i;
+	void *old[RAM_SLOTS];
+	int n = 0;
+	if (size < RAM_SMALLEST || size > RAM_LARGEST) { free(p); return; }
+	pthread_mutex_lock(&pool_lock);
+	for (i = 0; i < RAM_SLOTS && ram_kept[i].p; i++) { }
+	if (i == RAM_SLOTS) i = ram_next++ % RAM_SLOTS;
+	if (ram_kept[i].p) { ram_bytes -= ram_kept[i].size; old[n++] = ram_kept[i].p; }
+	ram_kept[i].p = p;
+	ram_kept[i].size = size;
+	ram_bytes += size;
+	for (unsigned k = i + 1; ram_bytes > RAM_BYTES && k < i + RAM_SLOTS; k++) if (ram_kept[k % RAM_SLOTS].p) {
+		ram_bytes -= ram_kept[k % RAM_SLOTS].size;
+		old[n++] = ram_kept[k % RAM_SLOTS].p;
+		ram_kept[k % RAM_SLOTS].p = 0;
+	}
+	pthread_mutex_unlock(&pool_lock);
+	while (n) free(old[--n]);
+}
+
 IMG_EXPORT IMG_UINT32 PVRSRVClockus(IMG_VOID)
 {
 	struct timeval tv;

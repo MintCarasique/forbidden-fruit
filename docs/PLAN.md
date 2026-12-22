@@ -2,7 +2,11 @@
 
 This document is written as a specification for an executor (a human or an agent) who did not take part
 in the discussion. Rationale is in [DECISIONS.md](DECISIONS.md), chronology in [JOURNAL.md](JOURNAL.md),
-working rules in [../AGENTS.md](../AGENTS.md). Revision: 2026-12-19.
+working rules in [../AGENTS.md](../AGENTS.md). Revision: 2026-12-22.
+
+**How to read it.** The milestones in section 2 are the original specification of 2026-12-19 and mostly done; where the work
+went another way, the table at the start of section 2 names the decision that replaced them. Some files named in
+the milestones were never needed and do not exist. What is open is in section 5.
 
 Notation:
 - **[AGENT]**: the executor at the computer can do it.
@@ -145,6 +149,20 @@ M8 (GPU investigation): in parallel with M5–M7, decision before M9
 ---
 
 ## 2. Milestones
+
+| Milestone | State on 2026-12-22 |
+| --- | --- |
+| M0, M0.5 preparation, backup, U-Boot, debugging without UART | done (D-006, D-007, D-011) |
+| M1 reproducible kernel build, QEMU | done; S5L8930X does not build and is not needed |
+| M2 `S5PV210_GALAXYS` target | done (D-010) |
+| M3 iOS 6.1.3 userland in QEMU | done, up to the Home screen (D-008, D-017) |
+| M4 booter, M5 kernel on the phone | done (D-011, D-012) |
+| M6 display | A and B done (D-015); C, our own panel initialisation, not started, the display runs as U-Boot leaves it |
+| M7 microSD | done with PIO (D-013, D-014, D-037); DMA not done |
+| M8 GPU | done for the system UI: our own SGX540 driver and GL plugin (D-038, D-039, D-041, D-043, D-046) |
+| M9 touch, buttons, battery | done with one finger (D-025, D-026, D-042) |
+| M9 sound | driver written (D-047), waits for the phone |
+| M9 accelerometer, USB | not started |
 
 ### M0. Preparation: done (2026-12-19)
 - [x] Goal, version, baseline; `references/`; PLAN/DECISIONS/JOURNAL; git at the root.
@@ -392,26 +410,17 @@ Criterion: SpringBoard (or the chosen UI) is shown and reacts to touch.
 
 ---
 
-## 3. Repository layout to create
+## 3. Repository layout
 
-```
-AGENTS.md                rules for the executor
-docs/                    PLAN, DECISIONS, JOURNAL, hw/, logs/, userland/, gpu-research.md
-patches/xnu/             patches to references/xnu-hd2 (git format-patch), applied in order
-booter/                  galaxys-booter (GenericBooter fork) or a submodule
-devicetree/              Galaxy S DeviceTree source
-tools/                   docker/, build-kernel.sh, build-uboot.sh, apply-patches.sh,
-                         extract-rootfs.sh, make-labroot.sh, make-sdcard.sh, hello-uart/
-work/   (in .gitignore)  working copies of the trees and builds
-local/  (in .gitignore)  IPSW, keys, rootfs, kernelcache, backups: owner only
-```
+See the table in the [README](../README.md#where-to-read). Not in git: `work/` (working copies and builds) and `local/`
+(everything that belongs to others, backups, images).
 
 ## 4. Risks
 
 | Risk | Likelihood / impact | What we do |
 | --- | --- | --- |
-| Toolchain/kernel does not build (M1) | high / blocking | Docker trusty + darwin-sdk; fallback paths in M1; 4-week time box |
-| GPU: the iOS 6 UI does not come up without GL | high / critical | M8 before the UI; options (a)/(b)/(c) |
+| Toolchain/kernel does not build (M1) | solved | Docker trusty + darwin-sdk |
+| GPU: the iOS 6 UI does not come up without GL | did not happen: iOS draws with the CPU, only slowly | the GPU draws since D-043, the CPU stays the fallback |
 | Brick / loss of EFS-IMEI | low if the rules are followed / critical | M0.5 backup; flash only KERNEL; do not touch SPL; never write OneNAND |
 | No UART jig (a fact) | present / slows M4–M5 a lot | screen checkpoints, RAM log → SD, ums/fastboot (D-007); jig optional |
 | 512 MB (464 available, 384 for the kernel) | medium / medium | trim daemons; later bank0 as extra memory; LZ4 compression as in the nano port |
@@ -420,13 +429,11 @@ local/  (in .gitignore)  IPSW, keys, rootfs, kernelcache, backups: owner only
 | MobileGestalt/daemons wait for iPhone hardware | high / medium | N90AP DeviceTree, IOKit service stubs, trimmed daemons |
 | Legal | — | Apple files only in `local/`, never published |
 
-## 5. Next tasks (in order)
+## 5. Next tasks
 
-1. ~~M1~~, ~~M3 (criterion)~~, ~~M2 (build)~~: done. **2026-12-19: XNU ran on the phone**: U-Boot v4 → booter → kernel up to
-   "Waiting on root device" (M5 by the screen, JOURNAL). With the darwin-on-arm ramdisk (D-012): **userland up to `login:`** on the phone. M0.5.4 (U-Boot) and M4 (booter) are built and
-   wait to be run on the phone per `docs/hw/uboot.md` (D-011). Next: M0.5: check U-Boot aries against
-   the CM7 MTD layout before any flashing; M4: the booter; M3.5: daemons (`powerd`/IOPM).
-2. M0.5.1, M0.5.2, M0.5.4: phone check, backup, U-Boot build with the debug menu: hand over to the owner.
-3. M2.4: audit of the `QSD8250_LEO` blocks (can run in parallel with M1, code reading only).
-4. M0.5.6–M0.5.8: capture the FIMD state and check hello-fb (as soon as the owner has U-Boot).
-5. M2.1–M2.3: target registration, `pe_s5pv210_galaxys.c`, the timer.
+1. **Sound on the phone** (D-047): run it, read `galaxys sound:` in the log. Later: tell iOS about the headphone jack.
+2. **Small drivers**, together in one booter: several fingers on the touchscreen, brightness (panel commands), vibration (PWM1).
+3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
+4. **GPU for applications**, OpenGL ES 1.1 (D-043 step 6).
+5. BMA023 accelerometer; USB gadget; DMA for the SD card; Wi-Fi (BCM4329).
+6. Known faults: a short Power press reacts slowly; backupd and fud crash; one mediaserverd ends itself early in every boot.

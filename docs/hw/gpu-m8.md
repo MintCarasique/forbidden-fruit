@@ -1,6 +1,7 @@
 # M8: GPU investigation (SGX535 driver of iOS 6 vs the SGX540 of the Galaxy S)
 
-Status: first pass, 2026-12-21. Static analysis only; nothing has run on the GPU yet.
+Status: closed. This is the first pass of 2026-12-21, static analysis only. It led to D-038; since then the GPU draws the UI of iOS, see
+[gpu-gles.md](gpu-gles.md).
 
 ## Sources
 - Apple: iPhone3,1 10B329 kernelcache (`local/`, not in git). Prelinked kexts extracted with

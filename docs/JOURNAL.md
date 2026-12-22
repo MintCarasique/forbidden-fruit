@@ -2112,3 +2112,18 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Profile** (`galaxys prof 2`): backboardd spends 40 % of its time in gestures in the kernel (8711 of 21758 ticks). In user space QuartzCore leads, then libsystem_c (malloc, mutexes) and our GL driver. The names of
   kernel functions from the RELEASE kernel are not reliable (few symbols), so which calls these are is not known yet.
 - Next, to choose: backboardd's kernel time for a steady 60 Hz, or D-043 step 6 (GPU for applications, GLES 1.1).
+
+## 2026-12-22 — A real sound driver: WM8994, I2S0 and an endless DMA (0111, D-047)
+- **Patch 0111.** The output stream's ring buffer is played by PDMA0 without interrupts, the time stamps come from the place the DMA has reached, the codec makes the clock. Speaker or headphones by the jack
+  switch, volume from the controls of VirtualAudio, a short start sound, and the silent device as the fallback. The bit-banged I2C moved to `galaxys_i2c.h`; changing a pin is now safe against a second bus on the same bank.
+- **Host tests** (`tools/tests/sound-test.sh`): codec registers through a bit-level I2C model, the DMA program through an interpreter, the clock, the volume and the start sound; 5423 checks, none failed. The battery test
+  passes with the moved header (3989 checks).
+- **Ran in QEMU** (`docs/logs/qemu-sound-0111.log`): the sound path from mediaserverd to the ring buffer. iOS wrote real samples (loudest 15936 of 32767), 12 system sounds in a row returned, the output went on and off with the IO,
+  no panic. A second run with 61 swipes had no panic either. mediaserverd did not write a volume in these runs, so the speaker stayed at -12 dB.
+- **Not covered by QEMU**: everything that is hardware. There the codec's registers are an array and the DMA place comes from the clock. Whether anything is heard is open.
+- **Built for the phone, on the card, not run yet**: booter `9d9c15201bbdfcf829d00f6ce664a5e90e53389ef3f9f36b7ccfaf5c2e55ee7b`.
+- Next: phone run. Two bell notes from the speaker early in the boot mean that the hardware part works; then lock and key sounds from iOS. In the log look for `galaxys sound:`.
+
+## 2026-12-22 — The repository made ready to be public
+- Pictures and the phone's personal identifiers are gone from the files and from the whole history, which was rewritten for it: every commit has a new hash, contents are otherwise the same.
+- README rewritten; plan, build guide and hardware notes brought up to date.

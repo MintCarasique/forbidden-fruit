@@ -1,6 +1,6 @@
 # Build: environment, kernel, QEMU lab
 
-Checked 2026-12-19 on Windows 11 + WSL2 Ubuntu 24.04 (root, Docker inside WSL).
+Checked 2026-12-22 on Windows 11 + WSL2 Ubuntu 24.04 (root, Docker inside WSL).
 All scripts run **from WSL** as root; working copies and builds live in `/root/galaxys-work`
 (the native WSL FS: case sensitivity and speed; do not build XNU on `/mnt/d`).
 
@@ -13,7 +13,11 @@ wsl -d Ubuntu-24.04 -- bash tools/fetch-sources.sh
 ## 1. External sources
 `tools/fetch-sources.sh` clones darwin-on-arm (darwin-sdk, xnu, GenericBooter, DeviceTrees,
 dtc-AppleDeviceTree, ramdisk, image3maker), HTC-Leo GenericBooter, u-boot-aries, xpwn, cctools-port
-into `/root/galaxys-work/src`. Versions: `tools/docker/versions.txt`.
+into `/root/galaxys-work/src`. Versions: `tools/docker/versions.txt`. The kernel tree is cloned by hand:
+```powershell
+git clone -b xnu/hd2-source https://github.com/Garysss123/xnu-hd2 references/xnu-hd2
+git -C references/xnu-hd2 checkout 8137aa25
+```
 
 ## 2. Toolchain (Docker image `galaxys-darwin-toolchain`)
 `tools/build-toolchain-image.sh` builds `tools/docker/Dockerfile`: Ubuntu 14.04, clang-3.4,
@@ -42,6 +46,9 @@ Builds (2026-12-19): `doa armpba8`, `hd2 armpba8`, `hd2 qsd8250_leo` (with diagn
 serial console to `/root/galaxys-work/logs/qemu-hd2-last.log`.
 
 ## Patches to xnu-hd2 (why)
+The first ones, needed for anything to build and boot. Every later patch says in its own header what it is for; the reasons are
+in [DECISIONS.md](DECISIONS.md), the results in [JOURNAL.md](JOURNAL.md).
+
 | Patch | What it fixes |
 | --- | --- |
 | `root/0001-nokextd-allow-lab-and-galaxys` | no-kextd mode allowed for ARMPBA8 and S5PV210_GALAXYS, not only LEO |
@@ -105,3 +112,33 @@ wsl -d Ubuntu-24.04 -- bash tools/build-booter.sh
   `/root/galaxys-work/booter-galaxys/out/{booter.bin,booter-dry.bin}`. Variables: `RAMDISK=<file>`,
   `BOOTARGS="..."` (default `-v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb`).
   The image must be ≤ 32 MiB (checked). Flashing and running: `docs/hw/uboot.md`.
+
+## GPU (D-038, D-039, D-043)
+
+Needs the PowerVR DDK 1.8 in `local/sgx/ddk`. It is not ours and not in git. Without it everything still builds, and iOS
+draws with the CPU. With it, `build-kernel.sh` calls `sgx-prep.sh` (kernel part and microkernel) and `build-gleng.sh` (the GL plugin from
+`userland/gleng/`) by itself.
+
+## SD image and the booter for iOS
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash tools/build-booter-sdcard.sh
+wsl -d Ubuntu-24.04 -- bash tools/make-sdcard.sh local/flash/sdcard-ios6/card/galaxys/booter.bin
+```
+The image is written to the card once ([hw/uboot.md](hw/uboot.md)); after that only `galaxys/booter.bin` on its FAT partition is
+replaced. The boot arguments for the GPU go into `GALAXYS_EXTRA_BOOTARGS="galaxys_gl=21"`.
+
+## Log of a run on the phone
+
+The kernel writes its log to `galaxys-xnulog.bin` on the FAT partition while it runs (D-030):
+```powershell
+python tools/galaxys-xnulog.py F:\galaxys-xnulog.bin run.log
+```
+
+## Host tests
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash tools/tests/charge-test.sh
+wsl -d Ubuntu-24.04 -- bash tools/tests/sound-test.sh
+```
+They take the battery and sound code out of the patches and run it against models of the chips. No kernel tree and no phone needed.

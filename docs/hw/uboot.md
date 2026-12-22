@@ -1,7 +1,7 @@
 # U-Boot aries and the booter on the phone: instructions for the owner (M0.5.5, M4)
 
-Status at the time of writing: **built, not yet run on the phone.** There is no QEMU for the S5PV210, so the first check happens
-on the phone. Decisions: D-011.
+Status: **runs on the phone** since 2026-12-19 (U-Boot v5). Decisions: D-011, D-012. The files under `local/` are built with
+`tools/build-uboot.sh` and `tools/build-booter-sdcard.sh`; they are not in git.
 
 ## What is flashed and where
 
@@ -11,7 +11,7 @@ on the phone. Decisions: D-011.
 | `local/flash/sdcard/galaxys/booter.bin` | a **file** on microSD (FAT32), not flashed | see `local/flash/SHA256SUMS` |
 | `local/flash/cm7-boot.img` | back to CM7: into KERNEL again | `8fd5c310d4b587a6f8e823c78cc29adac7cb40e330c6a06f38d4c9ef45bbdd4d` |
 
-The SD card currently holds the **dry-run** booter: it does all the preparation (kernel, DeviceTree, boot_args),
+For the first start use the **dry-run** booter: it does all the preparation (kernel, DeviceTree, boot_args),
 prints everything to the screen and the RAM log and **stops before jumping into the kernel**. The real one
 (`local/flash/booter-full.bin`) replaces it after a successful dry run.
 

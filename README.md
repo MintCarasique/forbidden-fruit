@@ -1,49 +1,82 @@
 # forbidden-fruit: iOS 6.1.3 on the Samsung Galaxy S (GT-I9000)
 
-A long-term research port: XNU + the 32-bit iPhone 4 userland (iOS 6.1.3, 10B329) on the
-Samsung Galaxy S GT-I9000 (S5PV210 / Hummingbird, Cortex-A8).
+A research port: the XNU kernel and the 32-bit iPhone 4 userland (iOS 6.1.3, 10B329) running natively on a 2010
+Samsung Galaxy S (Samsung S5PV210 "Hummingbird", Cortex-A8). No emulation: our kernel patches, drivers and booter bring
+up the hardware, and the iOS system files run on top, as Apple shipped them
+apart from the disk table, a few settings and the disabled Setup Assistant.
 
-Inspirations: [xnu-hd2](https://github.com/Garysss123/xnu-hd2) (iOS 7 on the HTC HD2, 2026-10) and
-[iOS on iPod nano](https://github.com/nfzerox/iOSOniPodNano) (iPhone OS 1–10 on the iPod nano 7G, 2026-11).
+Inspired by [xnu-hd2](https://github.com/Garysss123/xnu-hd2) (iOS 7 on the HTC HD2), whose kernel tree is the base, and by
+[iOS on iPod nano](https://github.com/nfzerox/iOSOniPodNano).
 
-**Status (2026-12-21):** the kernel boots on the phone from microSD and iOS 6 userland reaches the
-Setup screen (slide to unlock, language list); the touchscreen and battery work. Audio is missing, so
-mediaserverd and SpringBoard restart in a loop (D-035, in progress). The full history is in
-[docs/JOURNAL.md](docs/JOURNAL.md), the detailed spec in `docs/PLAN.md`, the agent rules in `AGENTS.md`,
-build instructions in [docs/build.md](docs/build.md).
+> **There is no ready image here, and there will not be one.** The repository holds only our own patches, code, scripts and
+> notes. Apple's files and the PowerVR driver sources are not included; see [What is not included](#what-is-not-included).
 
-## Target
+## Status (2026-12-22)
 
-- Device: GT-I9000 (galaxysmtd), Samsung S5PV210, Cortex-A8 1 GHz, 512 MB RAM,
-  480×800 Super AMOLED (FIMD + s6e63m0 panel), PowerVR SGX540, OneNAND (bootloaders, EFS) + moviNAND 8/16 GB, microSD.
-- OS: **iOS 6.1.3, build 10B329, iPhone 4 (iPhone3,1 / N90AP), armv7**; rationale in
-  [docs/DECISIONS.md](docs/DECISIONS.md).
-- Base: the XNU port `xnu-hd2` (target `QSD8250_LEO`, ARMv7 Thumb); SoC board code modelled on
-  `pe_s5l8930x.c` (Apple A4, a relative of the S5PV210), see D-004.
-- Bootloader: U-Boot aries (already boots from microSD); fallback path SBL/Heimdall.
-- Not goals of the first stage: telephony, GPU acceleration, App Store, everyday usability.
+The phone boots from a microSD card to the lock screen and the Home screen, reacts to touch and buttons, draws its UI with
+the GPU, and shuts down properly. It is an experiment, not something for daily use.
 
-## Layout
+| Part | State |
+| --- | --- |
+| Boot: U-Boot → our booter → XNU, root on microSD | works |
+| Display 480×800 (iOS draws 640×960, the GPU scales it) | works; not locked to the panel's refresh |
+| Touchscreen (MXT224) | works, one finger only |
+| Buttons: Home, Power, volume | work; a short Power press reacts slowly |
+| GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
+| Battery gauge and charging (MAX17040, MAX8998) | work |
+| Power off | works |
+| Sound (WM8994 codec, I2S, DMA) | driver written; the iOS side ran in QEMU, not yet tried on the phone |
+| OpenGL ES in applications, multitouch, brightness, vibration, accelerometer | not yet |
+| Sleep, USB, Wi-Fi | not yet |
+| Phone calls, Bluetooth, cameras | not planned |
+
+Setup Assistant is skipped in the SD image, and there is no App Store or activation.
+
+## How it works
+
+1. **U-Boot** (our cut-down build of U-Boot aries, in the KERNEL partition) loads `galaxys/booter.bin` from the card. It is
+   the only thing written to the phone's internal storage.
+2. **The booter** ([booter/](booter/), on top of GenericBooter) lays out the kernel, the device tree and the boot arguments.
+3. **XNU** (xnu-hd2 at a pinned commit + [patches/xnu/](patches/xnu/)) has the S5PV210 platform code and the drivers.
+4. **iOS 6.1.3** starts from the card's HFS+ partitions.
+5. **The GL plugin** ([userland/gleng/](userland/gleng/)) takes the place of Apple's GPU driver in backboardd and SpringBoard.
+
+The same iOS image also runs in QEMU (`realview-pb-a8`). Everything that does not need the real hardware is tested there first.
+
+## Where to read
 
 | Path | What it is |
 | --- | --- |
-| `AGENTS.md` | rules for the executor (agent) |
-| `docs/PLAN.md` | detailed spec: milestones M0.5–M9, hardware map, boot contract, risks |
-| `docs/DECISIONS.md` | log of decisions taken (version, build, hardware) |
-| `docs/JOURNAL.md` | chronological progress journal |
-| `docs/build.md` | how to build the toolchain, the kernel and the QEMU lab |
-| `booter/` | the Galaxy S booter (platform code, device tree) |
-| `tools/`, `patches/` | build scripts and patches to xnu-hd2 |
-| `references/xnu-hd2/` | clone of the reference XNU port for the HD2 (branch `xnu/hd2-source`) |
-| `references/linux-s5pv210/` | mainline DTS for the Galaxy S (hardware map, addresses, interrupts) |
+| [docs/build.md](docs/build.md) | building the toolchain, the kernel, the QEMU lab, the SD image and the booter |
+| [docs/PLAN.md](docs/PLAN.md) | milestones, hardware map, boot contract, what is next |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | why things are the way they are (D-001 …) |
+| [docs/JOURNAL.md](docs/JOURNAL.md) | what was done day by day, with failures |
+| [docs/hw/](docs/hw/) | the phone: backup, U-Boot, GPU notes, logs of the runs on the phone |
+| [docs/logs/](docs/logs/) | logs of the QEMU runs |
+| [patches/](patches/) | patches to XNU, to the rest of the xnu-hd2 tree and to the GPU services |
+| [tools/](tools/) | build scripts, log decoder, host tests |
+| [references/linux-s5pv210/](references/linux-s5pv210/) | device tree sources of the Galaxy S from mainline Linux |
+| [AGENTS.md](AGENTS.md) | working rules; much of the code was written with an AI agent |
 
-`references/xnu-hd2/` is not in git (an external clone with its own git, see `.gitignore`); the DTS files in
-`references/linux-s5pv210/` are kept in the repository (GPL-2.0, from mainline Linux).
+## What is not included
 
-## Working rules
+- **Apple:** firmware (IPSW), system files, kernelcache, device trees, decryption keys. You need your own copy of the
+  iPhone 4 firmware.
+- **Imagination Technologies / Samsung:** the PowerVR SGX driver sources and microkernel. Without them the kernel still
+  builds, and the UI is drawn by the CPU.
+- **xnu-hd2:** clone it yourself, see [docs/build.md](docs/build.md).
 
-- Proprietary Apple components (IPSW, userland, dumps) are never committed: only our own code,
-  scripts and references. For local experiments they live outside git.
-- Before any flashing: back up EFS/IMEI (lives in OneNAND) and the original Android image.
-- U-Boot and everything else live on microSD; the KERNEL partition is touched only deliberately.
-- Every step is recorded in `docs/JOURNAL.md`: what was done, how it was checked, what does not work.
+All of these belong in `local/` or `references/xnu-hd2/`, which git ignores. Please do not add them in issues or pull requests.
+
+## Before you try this on a phone
+
+Flashing can destroy a phone. Back up EFS (it holds the IMEI) first: [docs/hw/backup.md](docs/hw/backup.md). Write only the
+KERNEL partition and never the bootloaders: [docs/hw/uboot.md](docs/hw/uboot.md). It was tried on one GT-I9000 with
+CyanogenMod 7.2; other models of the Galaxy S family are different. You do this at your own risk.
+
+## Licences
+
+Patches follow the licence of the code they change: XNU is under the Apple Public Source License 2.0, U-Boot under the GPL.
+The files in `references/linux-s5pv210/` are GPL-2.0, from Linux. No licence has been chosen yet for the rest.
+
+This project is not affiliated with Apple, Samsung or Imagination Technologies. iOS and iPhone are trademarks of their owners.

@@ -2195,6 +2195,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Levels**: normal sounds use 39 for the headphones (306) and 62 for the speaker (314). The ringtone slider moves both, each on its own curve, the headphones lower (38 and 54).
 - **Ringtones** (category 'crnp'): iOS opens the speaker and the headphones at the same time. The driver plays to one, so with headphones in the speaker is silent. Not changed yet.
 - **Volume buttons**: 13 presses reached iOS, no control changed. That does not decide it: no sound that uses the ringer level was playing then, and iOS may keep that level until the next one.
+  The owner saw the volume display on the screen, so iOS does act on the buttons.
 - **Charging**: at 101 and 109 s writing the charger's settings failed (`WRITE FAILED`, registers at their defaults), not seen in runs 0115 to 0116. The cable came off at 107 s and the write worked at 113 s. Probably a loose
   contact at the cable next to the jack; the cause is not shown.
-- Next: whether the volume buttons show anything on the screen; ringtones to both outputs.
+- Next: whether a ringtone is louder or quieter after the volume buttons; ringtones to both outputs.

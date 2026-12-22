@@ -431,7 +431,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 
 ## 5. Next tasks
 
-1. **Sound, the rest** (D-047): find out whether the volume buttons work; ringtones to the speaker and the headphones together, as iOS asks for.
+1. **Sound, the rest** (D-047): the volume buttons bring up iOS's display (run 0118), check that they change the sound; ringtones to the speaker and the headphones together, as iOS asks for.
 2. **Small drivers**, together in one booter: several fingers on the touchscreen, brightness (panel commands), vibration (PWM1).
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 1.1 (D-043 step 6).

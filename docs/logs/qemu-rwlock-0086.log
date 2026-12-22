@@ -1,0 +1,44 @@
+# rw lock and mutex stress test (5 kernel threads each, 6 s), QEMU realview-pb-a8, temporary test code
+
+## 0085 only
+RWS BAD try-exclusive: readers 0 writers 1 word 0000800c
+RWS BAD upgraded: readers 3 writers 0 word 00058000
+RWS BAD shared: readers 4 writers 1 word 00068000
+RWS BAD upgraded: readers 3 writers 1 word 00078000
+RWS BAD upgraded: readers 2 writers 1 word 00088000
+RWS BAD upgraded: readers 2 writers 0 word 00098000
+RWS done: live 0 bad 7 word 00068000 | shared 3 upgraded 8 upgrade-lost 0 excl 4 try-ok 7 try-busy 1
+
+## 0085 + 0086
+MTS RWS result: live 0 bad 0 word 00000000 | locked 55259, try-busy 6324
+RWS done: live 0 bad 0 word 00008000 | shared 40931 upgraded 32218 upgrade-lost 8683 excl 40737 try-ok 25160 try-busy 15880
+
+# iOS boots, 0084 + 0085 + 0086, 540 s wall time each, in parallel; tick/top lines every 10 s of guest time
+
+## galaxys_sgx=3: 0 panics
+         can't perform kext scan: no kext summary[galaxys-sgx] WRN GalaxySSGXSys.c:470: ping: 20 of 20 commands answered, slowest 35754 us
+[galaxys-sgx] bring-up: 20 of 20 test commands answered, 20 interrupts for them
+IOS7LAB spawn trace parent=73 child=73 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+galaxys exit: mediaserverd[47] status 9 sig 9 code -1
+galaxys top 9: idle 77% kernel 0% | cc_fips_test[20] 22%
+galaxys top 17: idle 22% kernel 0% | fairplayd.N90[50] 18% backboardd[34] 8% itunescloudd[38] 7% mediaserverd[47] 7% CommCenterClassi[45] 5%
+galaxys top 25: idle 92% kernel 0% | lskdd[68] 1% ptpd[31] 1%
+galaxys top 33: idle 97% kernel 0% | securityd[97] 0%
+galaxys top 41: idle 95% kernel 0% | voiced[101] 1% atc[69] 1% MobileMail[104] 1%
+galaxys top 49: idle 97% kernel 0% | calaccessd[115] 1%
+galaxys top 57: idle 99% kernel 0% | locationd[54] 0%
+galaxys top 65: idle 99% kernel 0% | backboardd[34] 0%
+galaxys top 73: idle 99% kernel 0% | kbd[59] 0%
+
+## galaxys_sgx=0: 0 panics
+IOS7LAB spawn trace parent=73 child=73 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+galaxys exit: mediaserverd[47] status 9 sig 9 code -1
+galaxys top 9: idle 72% kernel 0% | cc_fips_test[20] 27%
+galaxys top 17: idle 25% kernel 0% | fairplayd.N90[50] 15% CommCenterClassi[45] 9% backboardd[34] 8% mstreamd[70] 6% kbd[59] 5% timed[24] 4%
+galaxys top 25: idle 81% kernel 0% | lockdownd[53] 5% mobileassetd[84] 3% itunesstored[77] 2% backupd[28] 1% locationd[54] 1% ptpd[31] 1%
+galaxys top 33: idle 94% kernel 0% | SpringBoard[73] 3% backupd[97] 1%
+galaxys top 41: idle 93% kernel 0% | Setup[100] 3% cplogd[106] 1%
+galaxys top 49: idle 97% kernel 0% | calaccessd[116] 0%
+galaxys top 57: idle 99% kernel 0% | SpringBoard[73] 0%
+galaxys top 65: idle 99% kernel 0% | librariand[85] 0%
+galaxys top 73: idle 99% kernel 0% | SpringBoard[73] 0%

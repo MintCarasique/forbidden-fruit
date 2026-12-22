@@ -562,5 +562,5 @@ the next steps, once it is confirmed that iOS accepts the events.
   working kernel preemption all along.
 - **Decision.** Use the fixed path on all boards, together with the compare missing in `irq_restore_kernel`, and make
   `ml_delay_should_spin` spin below 100 us instead of never.
-- **Cost / risk.** Kernel code is now really preempted, so races hidden so far can surface. Drivers that rely on short
+- **Cost / risk.** Kernel code is now really preempted, so races hidden so far can surface. The first ones were in the rw locks (patch 0086). Drivers that rely on short
   IODelays keep their timing; delays of 100 us and more give the CPU away.

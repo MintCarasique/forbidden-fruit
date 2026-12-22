@@ -1636,7 +1636,18 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   because `ml_delay_should_spin` was a stub returning FALSE, and the PIO SD driver does one IODelay per word. It now spins below 100 us.
 - Checked, **ran in QEMU**: `LISR polls 322, handled 22, MISR runs 22`, 20 of 20 commands answered with 20 interrupts, 0
   page faults (first run of the fix); the same bring-up during an iOS boot (`docs/logs/qemu-sgx-stub-0085.log`); iOS
-  reaches SpringBoard without a panic, at about the speed of the old kernel (guest 220 s against 190 s, hosts loaded differently).
-- **Built**, not run on the phone: booter `8858f5e0c61e9c76b762806aaaf67367f9fdab323a28936be4b5ba65b8113abc`.
-  Expected there: SGX interrupts handled > 0 and 20 of 20 test commands. The preemption change touches the whole system.
+  reaches SpringBoard at about the speed of the old kernel (guest 220 s against 190 s, hosts loaded differently).
+- **Correction:** the same iOS run panicked later, at guest 290 s, in the rw locks (next entry). Booter
+  `8858f5e0c61e9c76b762806aaaf67367f9fdab323a28936be4b5ba65b8113abc` has that bug and must not be used.
 - Next: the first drawing command: a fill through the DDK's transfer queue, checked by the CPU reading the memory back.
+
+## 2026-12-22 — Working preemption exposed two bugs in the ARM rw locks (0086)
+- Panic with 0085 in QEMU, iOS, guest 290 s, process backupd: `lck_rw_lock_shared_to_exclusive(): lock` … not held, from
+  vm_fault. Two bugs in `osfmk/arm/hw_lock.s` (unmodified xnu-hd2 code), both need another thread to run while the lock is held:
+  - `lck_rw_try_lock_exclusive` ignored `want_upgrade`, so it also took a lock that another thread held after an upgrade;
+  - `lck_rw_lock_shared_to_exclusive` with other readers present jumped to the *shared* slow path. The right function
+    was in `locks_arm.c` all along, with nothing referring to it.
+- Checked, **ran in QEMU** (`docs/logs/qemu-rwlock-0086.log`): a temporary in-kernel stress test (5 threads, 6 s) finds two
+  owners within the first 25 operations on the old code and none in about 165,000 on the new; the same kind of test on
+  mutexes finds nothing (55,000 locks). Two iOS boots in parallel, 540 s each (guest 740 s): SpringBoard stays up, no
+  panic. Not proven: that the two bugs are the only cause of that panic; it was seen once.

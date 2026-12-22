@@ -51,11 +51,12 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     if (talk) dlopen("/private/var/GLENGINE", RTLD_LAZY);   /* once more: OpenGLES.framework unloads us after every failed try */
     if (talk) gx_log("GLENGINE loaded, %d accelerator service(s), options %#x, GPU %s", n, options, info.gpu ? "ready" : "not available");
 #if defined(GX_DDK)
+    gx_cpu_upload = !(level & 64);
     if (info.test) {
         int bad = gx_self_test(info.level);
         gx_log("self-test %s", bad ? "FAILED" : "passed");
         if (!bad || (info.level & 4)) bad = gx_gl_test(info.level & 8);
-        if (!bad || (info.level & 4)) gx_upload_test();
+        if ((info.level & 32) && (!bad || (info.level & 4))) gx_upload_test(); /* 15 s on the phone */
     }
 #endif
 }

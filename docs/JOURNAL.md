@@ -1916,3 +1916,26 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   wrong there because the stand-in draws nothing, so QEMU says nothing about the line.
 - **Built, not run on the phone**: booter `903db0a04a1c49130bf6a435c3ac1a5a3f51471a34ba372c8e50571ca72f8f45` (0084-0098 and the new plugin, `galaxys_gl=21`), kernel `8e0d6d2d…`.
 - Next: the phone run: is the line gone, what does "upload test" say. Then the G3D clock from 66.7 to 200 MHz.
+
+## 2026-12-22 — phone run 0099: no lines seen; "slide to power off" now meant to switch the phone off (patch 0099)
+- **Ran on the phone** (booter `903db0a0…`, `docs/hw/logs/phone-ios6-0099.log`, 245 s, no panic). The owner noticed no artifacts. No failed surface allocation, over 600 frames by the
+  GPU, 5 to 9 ms each, all checked samples right.
+- **Texture test**: 0 wrong rows in 8 pictures loaded the driver's way and in 4 loaded by the CPU. So the suspicion about the ring is **not confirmed**: either the test does not
+  catch it or the cause is another one. The lines came only now and then and this run was short, so they do not count as fixed. The CPU's way stays. The test cost about 14 s
+  before the lock screen; it now runs only with bit 32 of `galaxys_gl`, and bit 64 gives the driver's way back.
+- **The owner**: "slide to power off" does not switch the phone off, it ends in a black screen with the blinking square.
+- **Correction**: the entries for runs 0088 to 0098 say "normal shutdown". That was wrong. launchd had begun the shutdown and the log stopped soon after; no phone log shows
+  the disks being synced or the kernel's last step.
+- **Why, two causes**:
+  - `ubd` never ends, not even by SIGKILL. It sits in `gethostuuid()`, which waits in the kernel, uninterruptible, for `IOPlatformUUID`, and nothing published that. launchd
+    waits 20 s for it and then some more. In run 0099 all other processes had ended 3.4 s after the start of the shutdown.
+  - The kernel's halt function did a reset (SWRESET) for "halt" as well.
+- **Patch 0099**: the kernel publishes an `IOPlatformUUID` (made up, the same on every device). "Halt" clears PS_HOLD (0xE010E81C bit 8), as U-Boot and Linux do on this phone.
+  Before that the RAM log goes to the card once more. Jobs that are still there 6 s after backboardd was told to end are killed. "Restart" is still SWRESET.
+- **Ran in QEMU** (`docs/logs/qemu-power-off-0099.log`, new boot-arg `galaxys_offtest=60`: SIGTERM to launchd): the shutdown takes 6 s instead of 27, `ubd` ends by SIGTERM, nobody had to
+  be killed, disks synced, "MACH Reboot". A second run with the GL plugin: 10 frames of iOS, backboardd and SpringBoard alive, no panic.
+- **Not covered by QEMU**: that test ends in "restart", not in "halt", and there is no PMIC. Read from backboardd's code: the slider calls `reboot2(RB_HALT)`, which the kernel turns into
+  the new branch.
+- **Built, not run on the phone**: booter `8978c4c56b8035cb230ee80fa8676506d80b2a928a4018158aef68c7efaf0ce5` (0084-0099, `galaxys_gl=21`), kernel `4df0018e…`.
+- Next: the phone run: power off without the cable first, then with it (the PMIC may keep the power on while a charger is there; the screen should stay dark). Then the G3D clock
+  from 66.7 to 200 MHz.

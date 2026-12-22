@@ -287,7 +287,7 @@ IMG_EXPORT IMG_BOOL PVRSRVGetAppHint(IMG_VOID *pvHintState, const IMG_CHAR *pszH
 		*(IMG_UINT32 *) pvReturn = 2; /* GLES2_HINT_KICK_3D, the same number in the ES 1.1 driver */
 		return IMG_TRUE;
 	}
-	/* the GPU copies a texture through a ring of 128 KiB, 16 or 32 rows at a time: see gx_upload_test */
+	/* the GPU copies a texture through a ring of 128 KiB, 16 or 32 rows at a time: galaxys_gl bit 64 goes back to that */
 	if (eDataType == IMG_UINT_TYPE && !strcmp(pszHintName, "DisableHWTQTextureUpload")) {
 		*(IMG_UINT32 *) pvReturn = gx_cpu_upload;
 		return IMG_TRUE;

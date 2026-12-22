@@ -369,7 +369,7 @@ out:
  * A thin line across the wallpaper (phone run 0098): is a large texture complete after glTexImage2D? Each round loads a new
  * 640x960 picture whose pixels tell their row and round, draws it 1:1 and compares every row. First with the driver's way (the
  * GPU copies it out of a small ring that the CPU refills meanwhile), then with the CPU writing the texture. iOS gets the CPU's
- * way unless this shows that only the GPU's is right.
+ * way unless this shows that only the GPU's is right. On the phone both were right (run 0099), so it is off: galaxys_gl bit 32.
  */
 #define UW 640
 #define UH 960

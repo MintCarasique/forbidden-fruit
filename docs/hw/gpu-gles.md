@@ -102,7 +102,8 @@ ABGR8888, XRGB8888, XBGR8888; the 8-bit ones (alpha, luminance, video planes) ar
 - **Tile mode (0098).** With a GL renderer QuartzCore wants tiled frame buffers (`IOSurfaceBufferTileMode`) and compares that with `IOSurfaceIsTiled` before it uses a
   buffer again. The kernel must report the mode it was asked for, or iOS takes a new buffer each time until none is left. The pixels are linear all the same.
 - **Texture upload (0099).** By default the driver has the GPU copy a texture out of a ring of 128 KiB, 16 or 32 rows at a time. Suspected of the thin lines of phone run 0098, so
-  contexts now get `DisableHWTQTextureUpload` and the CPU writes the texture. `gx_upload_test` compares both ways row by row at the start.
+  contexts now get `DisableHWTQTextureUpload` and the CPU writes the texture. Phone run 0099: `gx_upload_test` found no wrong row with either way, so the
+  suspicion is not confirmed. The test takes about 14 s there and only runs with bit 32 of `galaxys_gl`; bit 64 gives the ring back.
 - `glFlush` and the swap notification wait for the GPU: `glFinish`, then the write counter of every IOSurface (0097). `glFinish` alone waits for the target
   bound now, and iOS has already taken its surface off. On Apple's hardware the kernel orders the work of all processes; here the display, the transfer queue and other processes
   do not know that a render is under way.

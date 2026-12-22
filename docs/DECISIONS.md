@@ -595,3 +595,16 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Way back.** `galaxys_charge=0` never writes, `galaxys_battery_ac=0` hides the cable again.
 - **Cost / risk.** 475 mA may still be about what the running phone uses, so on a PC port the charge may only hold.
   More than Samsung's 600 mA is not planned.
+
+## D-043 · 2026-12-22 · iOS renders through our own GLEngine built on IMG's GLES driver (D-038 step 3) — PROPOSED, waits for the owner
+- **Context.** D-038 step 3 assumed we had to emulate Apple's SGX535 user clients and translate its commands. The analysis in
+  `docs/hw/gpu-gles.md` found a higher seam: OpenGLES.framework loads its whole GL as one plugin with 17 named functions, and
+  QuartzCore changes from the software to the GL renderer by itself as soon as an EAGLContext can be created.
+- **Proposal.** Replace that plugin with ours: the GLES 2.0 driver of the DDK 1.8 (the version whose microkernel already runs on the
+  phone) plus our glue to EAGL, IOSurface and the kernel. Apple's kext, microkernel, GL driver and command format are not needed.
+  158 of 163 C files already compile for armv7 iOS; nothing is linked or run yet.
+- **Alternatives.** Blits with CPU fallback in the software renderer: quicker, but only part of the drawing, and thrown away later.
+  Emulating Apple's SGX535 driver: closed formats, months, may fail.
+- **Way back.** `galaxys_gl=0` leaves Apple's path in place and iOS draws in software as now.
+- **Cost / risk.** The largest piece of work so far; from step 3 on it can only be tested on the phone. The driver sources stay in
+  `local/`, so without them the system still builds and draws in software.

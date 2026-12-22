@@ -1764,3 +1764,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Ran in QEMU** (`docs/logs/qemu-charging-0091.log`): cable out for 140 s, then in: 600 mA set again, no failed write. Host test: 3989 checks, 0 failed.
 - **Built, not run on the phone**: booter `0e71dfaeccd029db854fb34ff4c62e61472d4d8f1c072e367f53424889a3839d` (0084-0091), kernel `e64617ef…`.
 - Owner's next task: the GPU (D-038 step 3).
+
+## 2026-12-22 — GPU for the iOS UI: how it is drawn now, and a way in (analysis, D-043 proposed)
+- Static analysis of QuartzCore, OpenGLES.framework and GLEngine (10B329): `docs/hw/gpu-gles.md`. backboardd uses the software renderer only
+  because no EAGLContext can be created; it asks again while it has none. GL is one plugin with 17 `gli*` functions.
+- Compile probe: IMG's GLES 2.0 driver, GLSL compiler and services client for armv7 iOS: 158 of 163 C files build. Not linked, not run.
+- No kernel change, no new booter.
+- Next: the owner's decision on D-043, then step 1 (our plugin loads in QEMU and reports "no context").

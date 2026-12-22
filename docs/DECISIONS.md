@@ -608,3 +608,11 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Way back.** `galaxys_gl=0` leaves Apple's path in place and iOS draws in software as now.
 - **Cost / risk.** The largest piece of work so far; from step 3 on it can only be tested on the phone. The driver sources stay in
   `local/`, so without them the system still builds and draws in software.
+
+## D-044 · 2026-12-22 · The phone runs the RELEASE kernel, built with -O2
+- **Context.** Phone run 0101: with the GPU at 200 MHz the CPU limits, and most of that time is spent in the kernel. Our kernel was the DEBUG configuration: `-O0`, `mach_assert`,
+  stack protector in every function, checks of the free page lists. This tree has `-O0` for RELEASE on ARM too.
+- **Decision** (the owner agreed on 2026-12-22). RELEASE with `-O2` (patch 0101) for the phone and the lab. Our own log, the tick statistics and the log on the SD card do not depend on DEBUG and stay.
+- **Way back.** `build-kernel.sh hd2 debug <machine>` and `KCONF=DEBUG` for the booter scripts; DEBUG is unchanged. Use it to look for a bug that an assert would catch.
+- **Cost / risk.** Missing `volatile` or barriers can show only now, and QEMU has neither caches nor reordering. Reviewed: the SD driver (no DMA, all `volatile`), the register access of the SGX glue, the
+  TLB flushes (a missing `dsb` was found and added). Not every file was read.

@@ -11,7 +11,7 @@ set -u
 TREE="${1:-hd2}"; SECS="${2:-120}"; shift 2 2>/dev/null || true
 ARGS="${*:-rd=md0 debug=0x16e serial=3 -v symbolicate_panics=1}"
 WORK="${GALAXYS_WORK:-/root/galaxys-work}"; LAB="$WORK/lab-$TREE"
-OUT="$WORK/logs/qemu-$TREE-$(date +%Y%m%d-%H%M%S).log"; mkdir -p "$WORK/logs"
+OUT="$WORK/logs/qemu-$TREE-$(date +%Y%m%d-%H%M%S)-$$.log"; mkdir -p "$WORK/logs"
 echo "boot-args: $ARGS"; echo "log: $OUT"
 STOP_RE="${STOP_RE:-panic\\(|Waiting for remote debugger|recursive abort}"
 : > "$OUT"

@@ -3,7 +3,7 @@
 #   build-kernel.sh <tree> <kernel_config> <machine> [extra make args...]
 #   <tree>: hd2 - references/xnu-hd2 (whole repository: xnu/, nokextd/, network-port/) + patches/xnu
 #           doa - darwin-on-arm/xnu (reference for checking the toolchain)
-#   FRESH=1 - recreate the working copy.  Example: build-kernel.sh hd2 debug armpba8
+#   FRESH=1 - recreate the working copy.  Example: build-kernel.sh hd2 release armpba8
 set -euo pipefail
 TREE="${1:?tree}"; KCONF="${2:?config}"; MACH="${3:?machine}"; shift 3
 WORK="${GALAXYS_WORK:-/root/galaxys-work}"

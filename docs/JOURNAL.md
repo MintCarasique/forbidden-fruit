@@ -1969,3 +1969,24 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   back on, which stands for all the time spent with interrupts off. Services that iOS starts after the unlock add to the load.
 - The kernel is the DEBUG configuration: `-O0`, `mach_assert`, stack protector everywhere. `-O0` is also what this tree sets for RELEASE on ARM.
 - Next: the RELEASE configuration with `-O2`, first in QEMU.
+
+## 2026-12-22 — RELEASE kernel with -O2 (0101, D-044): the phone boots faster; the GPU did not start, fixed
+- **Patch 0101 and D-044**: RELEASE instead of DEBUG (no asserts, no stack protector), and `-O2` for RELEASE on ARM. The lab kernel shrank from 11.5 to 7.1 MB. The booter scripts take RELEASE
+  by default, `KCONF=DEBUG` brings the old one back.
+- `OSMemSet` of our SGX glue, the second hottest function of phone run 0101, wrote byte by byte; it is `memset` now. `OSMemCopy` uses `memcpy` for word-aligned pointers.
+- **TLB flushes** had no `dsb` before the invalidation: a table walk could still read the old entry. Found by reading, no failure seen. QEMU cannot show this.
+- QEMU: the PL181 driver no longer waits 1 us after each word. `run-lab-qemu.sh` puts the process id into the log name: two runs started in the same second had written into one file, their
+  results were thrown away.
+- **Ran on the phone: run 0102** (booter `a381cc7acb2e4967cdfc3968569d7c8eb9f5a5f3c686c2cb643682f86c9bcb07`, without the `dsb`; `docs/hw/logs/phone-ios6-0102.log`, 155 s, no panic, shutdown to
+  "power off"). launchd starts at 4.7 s (0101: 10.2), backboardd at 22.9 s (35.0), SpringBoard at 36.2 s (59.7).
+  - The owner saw wrong scaling. **The GPU did not start**: "Mismatch in SGXMKIF structure sizes", so iOS drew in software and the CPU copied and scaled the frames, 54 ms each (GPU: 5 ms).
+  - Cause: the microkernel was built with `DEBUG`, which makes `SGXMKIF_HWPBDESC` 4 bytes larger and sets a bit in the build options. Our kernel part had `DEBUG` only because the whole kernel was
+    a DEBUG build. The SGX sources define it themselves now.
+  - The booter had gone to the phone before the QEMU run of the GPU path had ended; that run then failed too (the plugin refused the kernel: "Build option mismatch"). The GPU model copied our own
+    sizes; it reports the 13 sizes and the options (00368019) of the real microkernel now, taken from this phone log.
+- **Ran in QEMU** (`docs/logs/qemu-release-o2-0101.log`): the fixed RELEASE kernel starts the GPU services against the real sizes, iOS gets OpenGL ES 2.0, 10 frames, no panic (the pixel tests fail
+  there as always, the model draws nothing). A second run: complete shutdown up to "MACH Reboot".
+- **Built for the phone, not run yet**: booter `19204d5453e00663e8069d10c5d1960989f28b4e8cc2b9a64c6111c8bf7d4963`.
+- Seen elsewhere: https://github.com/devilAPI/ios3ds (iOS 4.2.1 on the Nintendo 3DS, GPL-3.0, so ideas only). It replaces the GL engine of OpenGLES.framework as we do. Its notes on boot time name
+  Mail being started by SpringBoard (`SBDisableMailAutoLaunch`); here it started at 167 s in run 0101, while the CPU was at its limit.
+- Next: phone run with the GPU; then the load of syslogd (up to 44 % of the CPU in run 0101), Mail at start, blits of unchanged frames.

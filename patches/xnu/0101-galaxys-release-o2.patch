@@ -1,0 +1,140 @@
+From: galaxys
+Subject: [PATCH] galaxys: a RELEASE kernel that is optimised
+
+This tree sets -O0 for every ARM configuration, RELEASE too (ARM64, i386 and x86_64 have -O2). RELEASE is -O2 now.
+DEBUG stays as it was, with its asserts.
+
+OSMemSet and OSMemCopy of the SGX glue wrote one byte at a time; the DDK clears every new buffer with OSMemSet, and
+on the phone it was the second hottest function. They use memset, and memcpy for word-aligned pointers, now: these
+only do aligned stores there, which strongly ordered mappings accept.
+
+The SGX sources are always built with DEBUG: the microkernel was, and its structures are larger then (phone run 0102).
+The GPU model for QEMU reports the sizes of the real microkernel now, not a copy of ours.
+
+The TLB flushes had a dsb only after the invalidation. Without one before it, a table walk can still read the old
+entry from memory; optimised code leaves less time for the store to get there.
+
+QEMU only: the PL181 driver no longer waits 1 us after each word it has moved.
+---
+--- a/makedefs/MakeInc.def
++++ b/makedefs/MakeInc.def
+@@ -411,7 +411,7 @@
+ export CFLAGS_DEBUGX86_64 = -O0
+ export CFLAGS_PROFILEX86_64 = -O2
+ 
+-export CFLAGS_RELEASEARM = -O0
++export CFLAGS_RELEASEARM = -O2
+ export CFLAGS_DEVELOPMENTARM = -O0
+ export CFLAGS_DEBUGARM = -O0
+ export CFLAGS_PROFILEARM = -O0
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
+@@ -143,14 +143,17 @@
+ {
+ 	volatile IMG_UINT8 *d = pvDst;
+ 	const IMG_UINT8 *s = pvSrc;
+-	/* byte copy: destinations may be uncached (strongly ordered) mappings, which fault on unaligned words */
++	/* destinations may be uncached (strongly ordered) mappings, which fault on unaligned words */
++	if (!(((IMG_UINTPTR_T) pvDst | (IMG_UINTPTR_T) pvSrc) & 3)) {
++		memcpy(pvDst, pvSrc, ui32Size);
++		return;
++	}
+ 	while (ui32Size--) *d++ = *s++;
+ }
+ 
+ IMG_VOID OSMemSet(IMG_VOID *pvDest, IMG_UINT8 ui8Value, IMG_SIZE_T ui32Size)
+ {
+-	volatile IMG_UINT8 *d = pvDest;
+-	while (ui32Size--) *d++ = ui8Value;
++	memset(pvDest, ui8Value, ui32Size);     /* osfmk/arm/bzero.s: aligns first, then blocks of 64 bytes (0101) */
+ }
+ 
+ IMG_SIZE_T OSGetPageSize(IMG_VOID)
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/env/galaxys_sgx_config.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/env/galaxys_sgx_config.h
+@@ -1,5 +1,10 @@
+ /* galaxys SGX540 port (D-038/D-039): DDK 1.8@869593 kernel configuration for XNU. Mirrors the TI omap4430 debug
+  * config_kernel.h the microkernel was built against (feature flags change SGXMKIF layouts), minus Linux. */
++/* The microkernel in the DDK was built with DEBUG, which adds members to the structures it shares with the host and a
++ * bit to SGX_BUILD_OPTIONS. Without this a RELEASE kernel fails with "Mismatch in SGXMKIF structure sizes" (0101). */
++#ifndef DEBUG
++#define DEBUG 1
++#endif
+ #define SGXCORE 540
+ #define SGX540 1
+ #define SUPPORT_SGX540 1
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/umenv/galaxys_sgx_um_config.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/umenv/galaxys_sgx_um_config.h
+@@ -1,6 +1,11 @@
+ /* galaxys SGX port (D-038): configuration for the DDK's user-side services (srvinit + the client library it needs),
+  * which this port runs inside the kernel. Same core/feature flags as galaxys_sgx_config.h and the TI omap4430 config.h
+  * the microkernel was built with; no Linux, no pthreads. */
++/* The microkernel in the DDK was built with DEBUG, which adds members to the structures it shares with the host and a
++ * bit to SGX_BUILD_OPTIONS. Without this a RELEASE kernel fails with "Mismatch in SGXMKIF structure sizes" (0101). */
++#ifndef DEBUG
++#define DEBUG 1
++#endif
+ #define SGXCORE 540
+ #define SGX540 1
+ #define SUPPORT_SGX540 1
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
+@@ -165,9 +165,19 @@
+ 	psInfo->sSGXFeatures.ui32CoreID = gsgx_stub_regs[EUR_CR_CORE_ID / 4];
+ 	psInfo->sSGXFeatures.ui32DDKVersion = (PVRVERSION_MAJ << 16) | (PVRVERSION_MIN << 8) | PVRVERSION_BRANCH;
+ 	psInfo->sSGXFeatures.ui32DDKBuild = PVRVERSION_BUILD;
+-	psInfo->sSGXFeatures.ui32BuildOptions = SGX_BUILD_OPTIONS;
++	psInfo->sSGXFeatures.ui32BuildOptions = 0x00368019;     /* as the phone's microkernel says (0101) */
+ 	if (psInfo->ui32MiscInfoFlags & PVRSRV_USSE_MISCINFO_GET_STRUCT_SIZES)
+-		psInfo->sSGXStructSizes = psDevInfo->sSGXStructSizes; /* nothing to compare against here */
++	{
++		/* the sizes the microkernel on the phone reports (run 0102), so that a wrong configuration fails here too */
++		SGX_MISCINFO_STRUCT_SIZES *z = &psInfo->sSGXStructSizes;
++		z->ui32Sizeof_CMDTA = 0x2c4;            z->ui32Sizeof_CMDTA_SHARED = 0x228;
++		z->ui32Sizeof_TRANSFERCMD = 0x4d4;      z->ui32Sizeof_TRANSFERCMD_SHARED = 0x124;
++		z->ui32Sizeof_3DREGISTERS = 0x98;       z->ui32Sizeof_HWPBDESC = 0x40;
++		z->ui32Sizeof_HWRENDERCONTEXT = 0x44;   z->ui32Sizeof_HWRENDERDETAILS = 0x1e4;
++		z->ui32Sizeof_HWRTDATA = 0x44;          z->ui32Sizeof_HWRTDATASET = 0x5c;
++		z->ui32Sizeof_HWTRANSFERCONTEXT = 0xfc; z->ui32Sizeof_HOST_CTL = 0x44;
++		z->ui32Sizeof_COMMAND = 0x20;
++	}
+ 	psInfo->ui32MiscInfoFlags |= PVRSRV_USSE_MISCINFO_READY;
+ 	gsgx_k_unmap(cookie);
+ }
+--- a/osfmk/arm/armv/cpufunc-v7.s
++++ b/osfmk/arm/armv/cpufunc-v7.s
+@@ -64,6 +64,7 @@
+ END(arm_context_switch)
+ 
+ ENTRY(arm_tlb_flushID_ASID)
++	dsb				@ 0101: the new entry is in memory first
+ #ifdef MULTIPROCESSOR
+ 	mcr	p15, 0, r0, c8, c3, 2	@ flush I+D tlb per ASID inner
+ #else
+@@ -75,6 +76,7 @@
+ END(arm_tlb_flushID_ASID)
+ 
+ ENTRY(arm_tlb_flushID)
++	dsb				@ 0101: the new entry is in memory first
+ 	mov r0, #0
+ #ifdef MULTIPROCESSOR
+ 	mcr	p15, 0, r0, c8, c3, 0	@ flush I+D tlb all
+@@ -104,6 +106,7 @@
+ END(arm_tlb_flushID_RANGE)
+ 
+ ENTRY(arm_tlb_flushID_SE)
++	dsb				@ 0101: the new entry is in memory first
+ #ifdef MULTIPROCESSOR
+ 	mcr	p15, 0, r0, c8, c3, 1	@ flush I+D tlb single entry
+ #else
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
+@@ -185,7 +185,7 @@
+             if (writing) writeReg(0x80,(UInt32)bytes[p]|((UInt32)bytes[p+1]<<8)|
+                                       ((UInt32)bytes[p+2]<<16)|((UInt32)bytes[p+3]<<24));
+             else { UInt32 word=readReg(0x80); for (unsigned b=0;b<4;++b) bytes[p+b]=(UInt8)(word>>(b*8)); }
+-            ++words;
++            if (++words<128) continue; /* 0101: more data may be there already */
+         }
+         if (words==128 && (status&(1U<<8)) && (status&(1U<<10)) && readReg(0x30)==0) break;
+         if (n==pollLimit-1) result=kIOReturnTimeout;

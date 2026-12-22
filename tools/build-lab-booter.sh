@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # QEMU lab (M1): RealView DeviceTree + Image3 (kernel, DT, ramdisk) + GenericBooter for realview-pb-a8.
-# Run in WSL as root after build-kernel.sh hd2 debug armpba8.
+# Run in WSL as root after build-kernel.sh hd2 release armpba8 (KCONF=DEBUG: the debug kernel).
 #   build-lab-booter.sh [kernel_tree=hd2] [ramdisk.dmg]
 set -euo pipefail
 TREE="${1:-hd2}"
 WORK="${GALAXYS_WORK:-/root/galaxys-work}"
 RAMDISK="${2:-$WORK/src/darwin-on-arm__ramdisk/ramdisk.dmg}"
-case "$TREE" in hd2) KERN="$WORK/xnu-hd2/xnu/BUILD/obj/DEBUG_ARM_ARMPBA8/mach_kernel" ;;
-                doa) KERN="$WORK/xnu-doa/BUILD/obj/DEBUG_ARM_ARMPBA8/mach_kernel" ;; esac
+case "$TREE" in hd2) KERN="$WORK/xnu-hd2/xnu/BUILD/obj/${KCONF:-RELEASE}_ARM_ARMPBA8/mach_kernel" ;;
+                doa) KERN="$WORK/xnu-doa/BUILD/obj/${KCONF:-RELEASE}_ARM_ARMPBA8/mach_kernel" ;; esac
 LAB="$WORK/lab-$TREE"; rm -rf "$LAB"; mkdir -p "$LAB"
 for r in dtc-AppleDeviceTree DeviceTrees GenericBooter; do
   git -C "$WORK/src/darwin-on-arm__$r" archive --format=tar --prefix="$r/" HEAD | tar -xf - -C "$LAB"

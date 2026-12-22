@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Booter for the Galaxy S (M4): GenericBooter + galaxys board + DeviceTree + Image3 (kernel, DT, ramdisk).
-# Run in WSL as root after build-kernel.sh hd2 debug s5pv210_galaxys.
+# Run in WSL as root after build-kernel.sh hd2 release s5pv210_galaxys (KCONF=DEBUG: the debug kernel).
 #   build-booter.sh                 - booter.bin (jumps into XNU) and booter-dry.bin (stops before the jump)
 #   RAMDISK=<file> BOOTARGS="..."    - custom ramdisk / XNU command line
 # Output: $WORK/booter-galaxys/out/{booter.bin,booter-dry.bin,SHA256SUMS}. On microSD: galaxys/booter.bin.
 set -euo pipefail
 WORK="${GALAXYS_WORK:-/root/galaxys-work}"; REPO="$(cd "$(dirname "$0")/.." && pwd)"
-KERN="$WORK/xnu-hd2/xnu/BUILD/obj/DEBUG_ARM_S5PV210_GALAXYS/mach_kernel"
+KERN="$WORK/xnu-hd2/xnu/BUILD/obj/${KCONF:-RELEASE}_ARM_S5PV210_GALAXYS/mach_kernel"
 B="$WORK/booter-galaxys"; rm -rf "$B"; mkdir -p "$B/out"
 if [ "${RAMDISK:-}" = darwin ]; then RAMDISK="$WORK/src/darwin-on-arm__ramdisk/ramdisk.dmg"; BOOTARGS="${BOOTARGS:-rd=md0 -v debug=0x8 serial=3 -galaxys-kprintf-fb}"; fi
 for r in dtc-AppleDeviceTree DeviceTrees GenericBooter; do

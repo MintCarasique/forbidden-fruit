@@ -1709,7 +1709,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   50-200 ms and more in between.
 - **What limits now** (tick samples while the owner used it, 140-200 s): `GalaxyS_putc` alone takes 11-40 % of the ticks. The
   kernel sends every log character to a UART nobody has connected, 87 us each, also the lines that the RAM log
-  filters out. On top, 7-42 % of the ticks are missing (interrupts off for longer than a tick), and 8-24 % land on the
+  filters out. On top, 8-43 % of the ticks are missing (interrupts off for longer than a tick), and 9-24 % land on the
   instruction after interrupts come back on; most of that is probably the same printing, not proven.
 - Patch 0089: kernel log on the UART only with `galaxys_uart=1`. RAM log, SD card log and screen console unchanged.
 - **Built, not run**: booter `22417c2c87b175f212946deee8c490a423a35a909008914a055863724789db99` (0084-0089), kernel `5ebd269c…`. The QEMU

@@ -645,3 +645,7 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Fallback.** If anything does not start (power, clock, codec, DMA rate off by more than a tenth) the silent device of D-035 stays, and the log says why.
 - **Boot arguments.** `galaxys_sound=0`: the silent device; `galaxys_chime=0`: no start sound. The start sound tells a fault in the hardware part from one between iOS and the driver.
 - **Lab.** QEMU has no codec: the registers are an array there and the DMA place comes from the clock. The register sequences, the DMA program and the I2C are checked by `tools/tests/sound-test.sh`.
+
+## D-048 · 2026-12-22 · Licence: MIT for our own code
+- **Decision.** MIT for everything we wrote; patches keep the licence of the code they change. Details in the README.
+- **Why.** Our code is linked with XNU (APSL 2.0) and applied next to GPL code. MIT fits both; GPL for our drivers would not go together with the APSL.

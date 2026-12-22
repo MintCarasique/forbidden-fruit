@@ -74,9 +74,14 @@ Flashing can destroy a phone. Back up EFS (it holds the IMEI) first: [docs/hw/ba
 KERNEL partition and never the bootloaders: [docs/hw/uboot.md](docs/hw/uboot.md). It was tried on one GT-I9000 with
 CyanogenMod 7.2; other models of the Galaxy S family are different. You do this at your own risk.
 
-## Licences
+## Licence
 
-Patches follow the licence of the code they change: XNU is under the Apple Public Source License 2.0, U-Boot under the GPL.
-The files in `references/linux-s5pv210/` are GPL-2.0, from Linux. No licence has been chosen yet for the rest.
+Our own code, scripts and notes are under the [MIT licence](LICENSE). It does not cover what belongs to others:
+
+- Patches follow the licence of the code they change: Apple Public Source License 2.0 for XNU, GPL for U-Boot (`tools/uboot/patches/`)
+  and xpwn (`tools/docker/xpwn-readlink.patch`), and the terms of the PowerVR DDK for `patches/sgx/`.
+- Files the xnu-hd2 author added to XNU carry no licence of their own ("provided for inspection", see its `LICENSE-NOTICE.md`). Lines of
+  them quoted in our patches stay under those terms.
+- The files in `references/linux-s5pv210/` are GPL-2.0, from Linux.
 
 This project is not affiliated with Apple, Samsung or Imagination Technologies. iOS and iPhone are trademarks of their owners.

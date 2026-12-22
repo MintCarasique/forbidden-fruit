@@ -2126,4 +2126,5 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 
 ## 2026-12-22 — The repository made ready to be public
 - Pictures and the phone's personal identifiers are gone from the files and from the whole history, which was rewritten for it: every commit has a new hash, contents are otherwise the same.
+- Our own code is under the MIT licence (D-048).
 - README rewritten; plan, build guide and hardware notes brought up to date.

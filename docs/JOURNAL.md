@@ -2161,3 +2161,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **iOS** played three times (14.2, 5.6 and 5.6 s, loudest sample 13090 of 32767); the DMA had no fault and never stood still, at most 64 ms between two looks.
 - **Not tried**: headphones; the log shows no volume change either, it stayed at -12 dB.
 - Next: volume buttons and headphones on the phone.
+
+## 2026-12-22 — Headphones work; the volume works (0114, phone run 0116)
+- **Second phone run of booter 0115** (`docs/hw/logs/phone-ios6-0115b.log`, 185 s, no panic): the owner heard the headphones; the driver saw them at the start and saw them taken out at 88 s, and went over to the speaker.
+  The volume slider in Settings changed nothing; the driver stayed at -12 dB.
+- **Cause** (CoreAudio 10B329, static): method 2 of the IOAudio2Device user client sets a control, (control ID, new value) -> the value the driver took. We had it as "get" and answered with the old value; CoreAudio compares and
+  takes that for a refusal. Old logs already showed it: control 315 came with 1 and with 0. The note of 2026-12-21 that the method arguments still had to be checked was right. Method 6 is (stream ID, active), not a control.
+- **Patch 0114**: method 2 stores the value within the limits of the control and answers with it; changes go into the log (`galaxys audio: control`).
+- **Ran in QEMU** (`docs/logs/qemu-sound-0114.log`): iOS sets control 314 from 50 to 62 and the driver goes from -12 to 0 dB; 12 system sounds, no panic. The simulated volume keys did not move control 314 there. A second run
+  with 61 swipes had no panic either.
+- **Ran on the phone** (booter `74809dba8cb0f8539c0a401b4dede46f42df2e2d081cadf728616bd734643d9b`, `docs/hw/logs/phone-ios6-0116.log`, no panic): the owner confirms that the volume can be changed. The log shows control 314
+  between 37 and 62 and the codec following from -25 to 0 dB within 40 ms while it plays. The booter was copied at the owner's word before the QEMU runs had ended.
+- **Not seen in this log**: the volume buttons (no key event), so their effect is not confirmed; in 0115b the keys reached iOS, but there the volume could not change.
+- README brought up to date.
+- Next: the volume buttons; tell iOS about the headphone jack.

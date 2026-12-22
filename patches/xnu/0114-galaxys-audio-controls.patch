@@ -1,0 +1,66 @@
+From: galaxys
+Subject: [PATCH] galaxys: audio: iOS can set the controls, so the volume works
+
+Phone run 0115: the volume slider changed nothing. Method 2 of the IOAudio2Device user client was taken for "get control
+value". CoreAudio 10B329 (+0x13f50) shows that it is "set": (control ID, new value) -> the value the driver took. We answered
+with the old value, CoreAudio compared, found its change refused and told nobody. The value is stored now, within the limits
+of the control. Method 6 is (stream ID, active), not a control. Every change of a control goes into the log.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp
+@@ -17,9 +17,9 @@
+  *    host time at +8 written by the driver once per ring-buffer period (zero time stamps), u64 output
+  *    and input end sample written by the HAL at +24/+32. 0x1xxxxxxx / 0x2xxxxxxx | stream ID = the
+  *    stream's ring buffer (io buffer frame size x bytes per frame).
+- *  - methods: 0 start IO, 1 stop IO, 2 (2 in, 1 out) get control value, 3 (32-byte struct) config change
++ *  - methods: 0 start IO, 1 stop IO, 2 (2 in, 1 out) set control value, 3 (32-byte struct) config change
+  *    done, 4 (8-byte Float64) set sample rate, 5 (1 scalar + 40-byte ASBD) set stream format,
+- *    6 (2 in) set control value, 7 (3 in) set control value, 8 (struct in/out) custom property.
++ *    6 (2 in: stream ID, on) stream active, 7 (3 in) set control value, 8 (struct in/out) custom property.
+  * Output (0111): the ring buffer of the output stream is played by the DMA controller for ever, straight from the memory
+  * iOS writes to; time comes from the place the DMA has reached. What has been played is wiped behind it, so a late iOS
+  * gives silence and not an echo. The outputs of the codec go on with the IO and off 3 s after it. Headphones are found by
+@@ -939,8 +939,17 @@
+         OSNumber *n = c ? OSDynamicCast(OSNumber, c->getObject("control ID")) : 0;
+         if (!n || n->unsigned32BitValue() != id) continue;
+         OSNumber *v = OSDynamicCast(OSNumber, c->getObject("value"));
+-        if (set) { if (v) v->setValue(newValue); }
+-        else if (value) *value = v ? v->unsigned32BitValue() : 0;
++        if (set && v && c->getObject("read only") != kOSBooleanTrue) {
++            OSArray *map = OSDynamicCast(OSArray, c->getObject("range map"));       /* a level: 0 .. steps */
++            OSDictionary *range = map ? OSDynamicCast(OSDictionary, map->getObject(0)) : 0;
++            OSNumber *steps = range ? OSDynamicCast(OSNumber, range->getObject("integer steps")) : 0;
++            if (steps && newValue > steps->unsigned32BitValue()) newValue = steps->unsigned32BitValue();
++            uint32_t old = v->unsigned32BitValue();
++            v->setValue(newValue);
++            static unsigned lines;
++            if (old != newValue && lines++ < 200) IOLog("galaxys audio: control %u: %u -> %u\n", (unsigned) id, (unsigned) old, (unsigned) newValue);
++        }
++        if (value) *value = v ? v->unsigned32BitValue() : 0;        /* what it is now: the HAL compares */
+         return kIOReturnSuccess;
+     }
+     return kIOReturnNotFound;
+@@ -1015,9 +1024,9 @@
+     switch (selector) {
+     case 0: r = dev->startIO(); break;
+     case 1: r = dev->stopIO(); break;
+-    case 2:     /* (control ID, ?) -> value */
+-        if (a->scalarInputCount >= 1 && a->scalarOutputCount >= 1) {
+-            r = dev->controlValue((uint32_t) in[0], &v, false, 0);
++    case 2:     /* 0114: (control ID, new value) -> the value it has now */
++        if (a->scalarInputCount >= 2 && a->scalarOutputCount >= 1) {
++            r = dev->controlValue((uint32_t) in[0], &v, true, (uint32_t) in[1]);
+             a->scalarOutput[0] = v;
+         }
+         break;
+@@ -1026,9 +1035,7 @@
+         r = kIOReturnSuccess;
+         break;
+     case 5: r = kIOReturnSuccess; break;            /* stream format: only the one we publish */
+-    case 6:     /* (control ID, value) */
+-        if (a->scalarInputCount >= 2) r = dev->controlValue((uint32_t) in[0], 0, true, (uint32_t) in[1]);
+-        break;
++    case 6: r = kIOReturnSuccess; break;            /* 0114: (stream ID, active) */
+     case 7:     /* (control ID, ?, value) */
+         if (a->scalarInputCount >= 3) r = dev->controlValue((uint32_t) in[0], 0, true, (uint32_t) in[2]);
+         break;

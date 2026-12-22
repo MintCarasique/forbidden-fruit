@@ -648,6 +648,7 @@ the next steps, once it is confirmed that iOS accepts the events.
   set-up. The driver measures the clock through the codec; if the crystal gives nothing it takes EPLL / 4.
 - **DMA pace** (0113, after phone run 0114). The peripheral request is flushed after every word, as in Samsung's kernel; otherwise the DMA does not wait for the I2S. The bus rate is measured without the DMA, by hand-fed
   words, and the DMA must keep to it; four ways (PDMA0 or PDMA1, with or without a barrier) are tried. A rate other than 44100 Hz is taken as it is: a wrong pitch is better than silence.
+- **Volume** (0114, after phone run 0115). VirtualAudio sets the level of codec element 4 (control 314, in dB) through method 2 of the user client; the driver adds the master level (305) and writes the sum to the DAC volume.
 - **Lab.** QEMU has no codec: the registers are an array there and the DMA place comes from the clock. The register sequences, the DMA program and the I2C are checked by `tools/tests/sound-test.sh`.
 
 ## D-048 · 2026-12-22 · Licence: MIT for our own code

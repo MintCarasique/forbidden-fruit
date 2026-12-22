@@ -14,19 +14,20 @@ Inspired by [xnu-hd2](https://github.com/Garysss123/xnu-hd2) (iOS 7 on the HTC H
 ## Status (2026-12-22)
 
 The phone boots from a microSD card to the lock screen and the Home screen, reacts to touch and buttons, draws its UI with
-the GPU, and shuts down properly. It is an experiment, not something for daily use.
+the GPU, plays sound through the speaker or headphones, and shuts down properly. It is an experiment, not something for
+daily use.
 
 | Part | State |
 | --- | --- |
 | Boot: U-Boot → our booter → XNU, root on microSD | works |
 | Display 480×800 (iOS draws 640×960, the GPU scales it) | works; not locked to the panel's refresh |
 | Touchscreen (MXT224) | works, one finger only |
-| Buttons: Home, Power, volume | work; a short Power press reacts slowly |
+| Buttons: Home, Power, volume | Home and Power work, a short Power press reacts slowly; volume keys reach iOS, their effect on the volume is not confirmed yet |
 | GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
 | Battery gauge and charging (MAX17040, MAX8998) | work |
 | Power off | works |
-| Sound (WM8994 codec, I2S, DMA) | works on the phone through the speaker; headphones not tried yet |
-| OpenGL ES in applications, multitouch, brightness, vibration, accelerometer | not yet |
+| Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (found by the driver) and the volume slider; iOS does not know about the headphone jack yet, so both share one volume |
+| Microphone, OpenGL ES in applications, multitouch, brightness, vibration, accelerometer | not yet |
 | Sleep, USB, Wi-Fi | not yet |
 | Phone calls, Bluetooth, cameras | not planned |
 

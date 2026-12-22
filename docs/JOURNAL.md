@@ -1897,3 +1897,22 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built, not run on the phone**: booter `1def3ea1d93d3480f524c1f2d66b0bdffcd3e3423a856db73d2ad6b0ad274d9e` (0084-0098, `galaxys_gl=21`), kernel `7a96e64b…`.
 - Seen, not looked into: iOS shows each finished frame about 5 times (1000 swaps for 200 frames), and every time the GPU copies it again.
 - Next: the phone run: is the flicker gone, is there tearing while scrolling (one panel buffer). Then the G3D clock from 66.7 to 200 MHz.
+
+## 2026-12-22 — phone run 0098: the flicker is gone; sometimes a thin dark line (0099)
+- **Ran on the phone** (booter `1def3ea1…`, `docs/hw/logs/phone-ios6-0098.log`, 321 s, normal shutdown, no panic). The fix of 0098 works: 4 requests for frame-sized surfaces,
+  no failed allocation (82 in run 0097). The GPU stayed on, over 1100 frames, about 6.7 ms each, all checked samples right.
+- **The owner**: better, but sometimes there are lines on the screen. The photo of the lock screen shows one dark line across the full width of the wallpaper, one panel row
+  thick, near iOS row 508 (error a few rows). The check in 0088 looks at every 10th row only and would miss it.
+- **Suspected cause, not proven**: how large textures are loaded. The wallpaper is one 640x960 texture of 2.4 MB (seen in QEMU). IMG's driver lets the GPU copy it out of a
+  ring of 128 KiB, 16 or 32 rows at a time, while the CPU refills the ring. Row 512 is a border between two such pieces. If a piece is overwritten or read at the wrong moment,
+  one row is wrong, and only now and then. Against it: the brightness of the line changes at about x = 256 and 512, which this does not explain.
+  Another candidate is the rendering itself: row 512 is also a border between the GPU's macrotiles.
+- **0099, plugin only** (no kernel patch):
+  - The CPU writes textures directly (the driver's own hint `DisableHWTQTextureUpload`), without the ring.
+  - New self-test at the start of backboardd: loads 640x960 pictures whose pixels tell their row and round, draws them 1:1, compares every row; 8 pictures with the
+    driver's way, 4 with the CPU's. It logs wrong rows and whose content they show. If only the GPU's way is right, iOS gets that one.
+- **How to read the next log**: wrong rows only with "GPU" = the cause is found. None at all = the test does not catch it. Wrong rows with both = the rendering.
+- **Ran in QEMU** (`docs/logs/qemu-texture-upload-0099.log`): both ways run through, no GL error, 10 frames of iOS, backboardd and SpringBoard stay alive, no panic. Every row is
+  wrong there because the stand-in draws nothing, so QEMU says nothing about the line.
+- **Built, not run on the phone**: booter `903db0a04a1c49130bf6a435c3ac1a5a3f51471a34ba372c8e50571ca72f8f45` (0084-0098 and the new plugin, `galaxys_gl=21`), kernel `8e0d6d2d…`.
+- Next: the phone run: is the line gone, what does "upload test" say. Then the G3D clock from 66.7 to 200 MHz.

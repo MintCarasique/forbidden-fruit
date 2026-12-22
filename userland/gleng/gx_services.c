@@ -262,7 +262,9 @@ PVRSRV_ERROR IMG_CALLCONV PVRSRVDestroyMutex(PVRSRV_MUTEX_HANDLE hMutex)
 IMG_VOID IMG_CALLCONV PVRSRVLockMutex(PVRSRV_MUTEX_HANDLE hMutex) { pthread_mutex_lock((pthread_mutex_t *) hMutex); }
 IMG_VOID IMG_CALLCONV PVRSRVUnlockMutex(PVRSRV_MUTEX_HANDLE hMutex) { pthread_mutex_unlock((pthread_mutex_t *) hMutex); }
 
-/* ---------------------------------------------------------------- application hints: always the driver's defaults */
+/* ---------------------------------------------------------------- application hints: the driver's defaults but for two */
+int gx_cpu_upload = 1;
+
 IMG_EXPORT IMG_VOID PVRSRVCreateAppHintState(IMG_MODULE_ID eModuleID, const IMG_CHAR *pszAppName, IMG_VOID **ppvState)
 {
 	PVR_UNREFERENCED_PARAMETER(eModuleID);
@@ -283,6 +285,11 @@ IMG_EXPORT IMG_BOOL PVRSRVGetAppHint(IMG_VOID *pvHintState, const IMG_CHAR *pszH
 	/* glFlush and glFinish start the render, as iOS expects; the driver would only process the geometry and wait for a swap */
 	if (eDataType == IMG_UINT_TYPE && !strcmp(pszHintName, "FlushBehaviour")) {
 		*(IMG_UINT32 *) pvReturn = 2; /* GLES2_HINT_KICK_3D, the same number in the ES 1.1 driver */
+		return IMG_TRUE;
+	}
+	/* the GPU copies a texture through a ring of 128 KiB, 16 or 32 rows at a time: see gx_upload_test */
+	if (eDataType == IMG_UINT_TYPE && !strcmp(pszHintName, "DisableHWTQTextureUpload")) {
+		*(IMG_UINT32 *) pvReturn = gx_cpu_upload;
 		return IMG_TRUE;
 	}
 	if (eDataType == IMG_STRING_TYPE) strcpy(pvReturn, pvDefault);

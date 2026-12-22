@@ -10,6 +10,7 @@
 #include "egl_internal.h"
 #include "srv.h"
 #include "drvgl2.h"
+#include "drvgl2ext.h"
 #include "glsl.h"
 #include "glsl2uf.h"
 #include "esbinshader.h"
@@ -362,4 +363,101 @@ out:
 	if (d) gx_drawable_destroy(sys, d);
 	gx_log("gl test: context and surface destroyed");
 	return bad;
+}
+
+/*
+ * A thin line across the wallpaper (phone run 0098): is a large texture complete after glTexImage2D? Each round loads a new
+ * 640x960 picture whose pixels tell their row and round, draws it 1:1 and compares every row. First with the driver's way (the
+ * GPU copies it out of a small ring that the CPU refills meanwhile), then with the CPU writing the texture. iOS gets the CPU's
+ * way unless this shows that only the GPU's is right.
+ */
+#define UW 640
+#define UH 960
+
+static IMG_UINT32 up_px(int x, int y, int round)
+{
+	return 0xFF000000u | (y * 37 & 255) << 16 | ((y >> 8) * 64 + (round & 7) * 8) << 8 | (x * 5 & 255);
+}
+
+/* number of wrong rows, < 0: could not be tried */
+static int upload_rounds(SrvSysContext *sys, int cpu, int rounds, IMG_UINT32 *pic, IMG_UINT32 *row)
+{
+	static const char vs[] = "attribute vec4 pos; attribute vec2 tex; varying vec2 t; void main() { gl_Position = pos; t = tex; }";
+	static const char fs[] = "precision mediump float; varying highp vec2 t; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, t); }";
+	static const GLfloat quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 }, st[] = { 0, 0, 1, 0, 0, 1, 1, 1 };
+	const char *who = cpu ? "CPU" : "GPU";
+	GX_DRAWABLE *d;
+	EGLContextHandle gc = IMG_NULL;
+	int bad = -1, r = 0, x, y, logs = 0;
+	IMG_UINT32 t0, load = 0;
+	GLuint p, tex;
+	gx_cpu_upload = cpu;
+	d = gx_drawable_create(sys, UW, UH);
+	if (d) gc = gx_context_create(sys, IMG_NULL);
+	if (!gc) goto out;
+	sGLES2FunctionTable.pfnGLESMakeCurrentGC(&d->surface, &d->surface, gc);
+	p = test_program(vs, fs);
+	if (p) {
+		bad = 0;
+		glUseProgram(p);
+		glUniform1i(glGetUniformLocation(p, "s"), 0);
+		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+		glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, st);
+		glEnableVertexAttribArray(0);
+		glEnableVertexAttribArray(1);
+		glViewport(0, 0, UW, UH);
+		for (r = 0; r < rounds; r++) {
+			for (y = 0; y < UH; y++) for (x = 0; x < UW; x++) pic[y * UW + x] = up_px(x, y, r);
+			glGenTextures(1, &tex);
+			glBindTexture(GL_TEXTURE_2D, tex);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			t0 = PVRSRVClockus();
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, UW, UH, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, pic);
+			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);	/* the driver loads a texture when it is first drawn */
+			glFinish();
+			load += PVRSRVClockus() - t0;
+			for (y = 0; y < UH; y++) {
+				int n = 0, first = 0, last = 0;
+				memcpy(row, (char *) d->mem->pvLinAddr + y * d->params.ui32Stride, UW * 4);
+				for (x = 0; x < UW; x++) if (!near(row[x], up_px(x, y, r))) {
+					if (!n++) first = x;
+					last = x;
+				}
+				if (!n) continue;
+				bad++;
+				if (logs++ < 12) {	/* whose pixel is it? */
+					int y2, r2, yf = -1, rf = -1;
+					for (r2 = 0; r2 < 8; r2++) for (y2 = 0; y2 < UH; y2++) if (yf < 0 && near(row[first], up_px(first, y2, r2))) { yf = y2; rf = r2; }
+					gx_log("upload test: %s, round %d: row %d: %d wrong pixels, %d to %d, first %08x, like row %d of round %d", who, r, y, n, first,
+						   last, (unsigned) row[first], yf, rf);
+				}
+			}
+			glDeleteTextures(1, &tex);
+			if (bad > UH) { r++; break; }	/* nothing is right (QEMU has no 3D core) */
+		}
+	}
+	gx_log("upload test: textures loaded by the %s: %d wrong rows in %d pictures, %u us each, GL error %#x", who, bad, r, (unsigned) (r ? load / r : 0),
+		   (unsigned) glGetError());
+	sGLES2FunctionTable.pfnGLESMakeUnCurrentGC();
+out:
+	if (gc) sGLES2FunctionTable.pfnGLESDestroyGC(gc);
+	if (d) gx_drawable_destroy(sys, d);
+	return bad;
+}
+
+void gx_upload_test(void)
+{
+	SrvSysContext *sys = gx_gl_sys();
+	IMG_UINT32 *pic = malloc(UW * UH * 4 + UW * 4);
+	int gpu, cpu;
+	if (sys && pic) {
+		gpu = upload_rounds(sys, 0, 8, pic, pic + UW * UH);
+		cpu = upload_rounds(sys, 1, 4, pic, pic + UW * UH);
+		gx_cpu_upload = !(gpu == 0 && cpu != 0);
+		gx_log("upload test: iOS gets textures loaded by the %s", gx_cpu_upload ? "CPU" : "GPU");
+	}
+	free(pic);
 }

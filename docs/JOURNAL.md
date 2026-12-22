@@ -1667,3 +1667,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   Expected on the phone: `20 of 20 test commands answered, 20 interrupts`, then `GPU fill test PASSED`. On a failure the log has the
   wrong pixels, the MMU fault address and the 3D core's registers (`tq: regs`).
 - Next: the phone run; then a fill of the real framebuffer.
+
+## 2026-12-22 — **Ran on the phone: the SGX540 draws under XNU** (0084-0087, D-038 step 2 done)
+- Booter `cbe4226c…`, log `docs/hw/logs/phone-ios6-0087-sgxfill.log` (236 s, no panic, SpringBoard not restarted).
+- `GPU fill test PASSED`: both transfer-queue fills are pixel-exact, 4096 of 4096. Queued in 251 and 217 us, finished 220
+  and 192 us later; 2 interrupts. `BIF_FAULT` 0, no lockups. `BIF_INT_STAT` reads 00008000 afterwards; not looked into.
+- The interrupt fix (0085) works on the hardware: 20 of 20 test commands with 20 interrupts; one command takes 59-89 us.
+- Unchanged from earlier runs: mediaserverd kills itself once, backupd aborts twice, fud faults once.
+- Reading the dump: the RAM log file keeps the tail of an older, longer run behind the valid part. Use
+  `tools/galaxys-xnulog.py`, which cuts at the length in the header.
+- Next: a GPU fill and copy into the real framebuffer, then the scaling of the iOS frame to the panel on the GPU.

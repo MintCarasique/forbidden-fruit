@@ -1,0 +1,58 @@
+galaxys ubt mediaserverd: 8 threads, slide 01b4b000
+galaxys ubt t77 st 4 wait 00000000 pc 2feb2e28 lr 3cf339fb sp 2fd5c7bc | 2feb2f1d 2feadd43 2feb35b9 2feb371d 2feb3787 2feb3e37 2feb37e7 2feab379 2feaa927 2fea4e2b 2fea89af 3ad51949 32c026ed 32c02569
+galaxys ubt tc7 st 1 wait 00000000 pc 3ae08648 lr 3ad414f1 sp 200106d0 | 3ad33df8 00000000
+galaxys ubt t13c st 4 wait 00000000 pc 3ae17838 lr 331ef26f sp 20113da4 | 331eed45 331eef43 331ef451 32c3f5db 32c4a173 32c4a117 32c48f99 32bbbebd 32c1a9bb 331ef147 331bf893 3ad71311 3ad711d8
+galaxys ubt t13d st 1 wait 00000000 pc 3ae07eb4 lr 3ae0804d sp 20196080 | 32c4a045 32c48da3 32bbbebd 32c1a9bb 33c92405 331bf893 3ad71311 3ad711d8
+galaxys ubt t13e st 1 wait 00000000 pc 3ae07eb4 lr 3ae0804d sp 20218070 | 32c4a045 32c48da3 32bbbebd 32c1a9bb 33c9259b 331bf893 3ad71311 3ad711d8
+galaxys ubt t14e st 1 wait c12b0a20 pc 3ae1808c lr 3ad69d2f sp 2031cd9c | 3ad73f19 331a18b1 331e98dd 331bf893 3ad71311 3ad711d8
+galaxys ubt t158 st 1 wait c13de680 pc 3ae18d98 lr 3ad66cfb sp 20092fac | 3ad66a16 3ad668a4
+galaxys ubt t16d st 1 wait 00000000 pc 3ae07eb4 lr 3ae0804d sp 2029a180 | 32c4a045 32c48da3 32bbbebd 32c1a9bb 00253949 3ad71311 3ad711d8
+galaxys ubt image 000a2000 /usr/sbin/mediaserverd
+galaxys ubt image 00140000 /Library/Audio/Plug-Ins/HAL/AirTunesHAL.pdev/AirTunesHAL
+galaxys ubt image 00242000 /Library/Audio/Plug-Ins/HAL/BTAudioHALPlugIn.pdev/BTAudioHALPlugIn
+galaxys ubt image 0026b000 /Library/Audio/Plug-Ins/HAL/LEAudioHALPlugin.pdev/LEAudioHALPlugin
+galaxys signal: abort: backupd[28] signal 6: pending 0 blocked fffefedf waits 0 ignored 7848c005 caught 0, uthread 4 process 4000 800000 stat 2, exit thread 0, self 0xc161451c sched 0 ast 0 active 1
+galaxys ubt backupd: 4 threads, slide 01b4b000
+galaxys ubt t64 st 1 wait 00000000 pc 3ae07eb4 lr 3ae0804d sp 2fd71010 | 32c4a045 32c48d5f 32bbbebd 32bbbd49 334def97 33582865 000a68bf 3ad51b20
+galaxys ubt t283 st 1 wait 00000000 pc 3ae08648 lr 3ad414f1 sp 200106d0 | 3ad33df8 00000000
+galaxys ubt t3ae st 4 wait 00000000 pc 3ae18350 lr 3ad8f123 sp 20114ca8 | 3adcb973 3a369d4f 3a366ff9 3a91aa77 3a36707b 3a367114 3a368513 3a91a9bf 000ec1bf 000edb4f 0009b409 3ad3f90f 0009b257 00097dc7
+galaxys ubt t4b2 st 1 wait c0eec600 pc 3ae18d98 lr 3ad66cfb sp 20092fac | 3ad66a16 3ad668a4
+galaxys ubt image 0008f000 /System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+galaxys signal: test: SIGABRT of backupd[28] is lost
+galaxys signal: abort: backupd[28] signal 6: pending 0 blocked fffefedf waits 0 ignored 7848c005 caught 0, uthread 4 process 4000 800000 stat 2, exit thread 0, self 0xc161451c sched 0 ast 0 active 1
+galaxys ubt backupd: 4 threads, slide 01b4b000
+galaxys ubt t64 st 1 wait 00000000 pc 3ae07eb4 lr 3ae0804d sp 2fd71010 | 32c4a045 32c48d5f 32bbbebd 32bbbd49 334def97 33582865 000a68bf 3ad51b20
+galaxys ubt t283 st 1 wait 00000000 pc 3ae08648 lr 3ad414f1 sp 200106d0 | 3ad33df8 00000000
+galaxys ubt t3ae st 4 wait 00000000 pc 3ae18350 lr 3ad8f123 sp 20114c88 | 3adcb9f7 3adcb994 3a369d4f 3a366ff9 3a91aa77 3a36707b 3a367114 3a368513 3a91a9bf 000ec1bf 000edb4f 0009b409 3ad3f90f 0009b257
+galaxys ubt t4b2 st 1 wait c0eec600 pc 3ae18d98 lr 3ad66cfb sp 20092fac | 3ad66a16 3ad668a4
+galaxys ubt image 0008f000 /System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+galaxys signal: test: SIGABRT of backupd[28] is lost
+backupd[28]: usermode prefetch abort, EXC_BAD_ACCESS at 0x00000000 in map 0xc10967a0 (pmap 0xc1194e58) (Translation fault on page) 
+galaxys signal: backupd[28] blocks or ignores signal 10 for its own fault: default action
+galaxys exit: backupd[28] status a sig 10 code -1
+galaxys signal: abort: backupd[102] signal 6: pending 0 blocked fffefedf waits 0 ignored 7848c005 caught 0, uthread 4 process 4000 800000 stat 2, exit thread 0, self 0xc16c3000 sched 0 ast 0 active 1
+galaxys ubt backupd: 6 threads, slide 01b4b000
+galaxys ubt t4ba st 1 wait 00000000 pc 3ae07eb4 lr 3ae0804d sp 2fd91010 | 32c4a045 32c48d5f 32bbbebd 32bbbd49 334def97 33582865 000868bf 3ad51b20
+galaxys ubt t4d0 st 1 wait 00000000 pc 3ae08648 lr 3ad414f1 sp 208106d0 | 3ad33df8 00000000
+galaxys ubt t4d1 st 4 wait 00000000 pc 3ae18350 lr 3ad8f123 sp 20892ca8 | 3adcb973 3a369d4f 3a366ff9 3a91aa77 3a36707b 3a367114 3a368513 3a91a9bf 000cc1bf 000cdb4f 0007b409 3ad3f90f 0007b257 00077dc7
+galaxys ubt t4d4 st 4 wait 00000000 pc 3ae07eb4 lr 3ae0804d sp 20914be0 | 00000080
+galaxys ubt t4d9 st 1 wait c160bf00 pc 3ae18d98 lr 3ad66cfb sp 20996fac | 3ad66a16 3ad668a4
+galaxys ubt t4da st 1 wait c1698580 pc 3ae18d98 lr 3ad66cfb sp 20a18fac | 3ad66a16 3ad668a4
+galaxys ubt image 0006f000 /System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+galaxys signal: test: SIGABRT of backupd[102] is lost
+galaxys signal: abort: backupd[102] signal 6: pending 0 blocked fffefedf waits 0 ignored 7848c005 caught 0, uthread 4 process 4000 800000 stat 2, exit thread 0, self 0xc16c3000 sched 0 ast 0 active 1
+galaxys ubt backupd: 6 threads, slide 01b4b000
+galaxys ubt t4ba st 1 wait 00000000 pc 3ae07eb4 lr 3ae0804d sp 2fd91010 | 32c4a045 32c48d5f 32bbbebd 32bbbd49 334def97 33582865 000868bf 3ad51b20
+galaxys ubt t4d0 st 1 wait 00000000 pc 3ae08648 lr 3ad414f1 sp 208106d0 | 3ad33df8 00000000
+galaxys ubt t4d1 st 4 wait 00000000 pc 3ae18350 lr 3ad8f123 sp 20892c88 | 3adcb9f7 3adcb994 3a369d4f 3a366ff9 3a91aa77 3a36707b 3a367114 3a368513 3a91a9bf 000cc1bf 000cdb4f 0007b409 3ad3f90f 0007b257
+galaxys ubt t4d4 st 1 wait c1339a40 pc 3ae18d98 lr 3ad66cfb sp 20914fac | 3ad66a16 3ad668a4
+galaxys ubt t4d9 st 1 wait c160bf00 pc 3ae18d98 lr 3ad66cfb sp 20996fac | 3ad66a16 3ad668a4
+galaxys ubt t4da st 1 wait c1698580 pc 3ae18d98 lr 3ad66cfb sp 20a18fac | 3ad66a16 3ad668a4
+galaxys ubt image 0006f000 /System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+galaxys signal: test: SIGABRT of backupd[102] is lost
+backupd[102]: usermode prefetch abort, EXC_BAD_ACCESS at 0x00000000 in map 0xc02617e0 (pmap 0xc0dddbf4) (Translation fault on page) 
+galaxys signal: backupd[102] blocks or ignores signal 10 for its own fault: default action
+galaxys exit: backupd[102] status a sig 10 code -1
+galaxys exit: backupd[115] status 0 sig 0 code 0
+[gx] backboardd[34]: sound test 11
+[gx] backboardd[34]: sound test 11: back

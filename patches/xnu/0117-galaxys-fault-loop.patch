@@ -1,0 +1,221 @@
+From: galaxys
+Subject: [PATCH] galaxys: end a process that faults in a loop
+
+Phone run 0119: CommCenterClassic called abort(). Its SIGABRT did not end it, abort() then blocked all signals but SIGILL and SIGTRAP
+and ran into pc 0. The SIGSEGV for that fault was only marked as pending, the thread went back and faulted again, 600 times a
+second, and filled the log.
+
+- A signal for a fault is delivered even if the thread blocks it or the process ignores it, with the default action (as the kernel
+  already does for a stack overflow, and as Linux does).
+- The same fault of a thread is printed 3 times, no more. If it comes back after that and the process has no handler for it: the
+  signal state is logged once and SIGKILL sent; if that does not end it, the thread is terminated.
+- A thread that sends itself SIGABRT gets it, also if it is marked as aborted: check_actforsig refuses such threads and
+  psignal_internal then drops the signal without a word. Whether that is what happened on the phone is not known yet; the log now
+  says it, and shows who called abort().
+
+launchd is left alone. Lab: galaxys_faulttest: 1 loses the SIGABRT of backupd, which aborts in every boot; 2 also leaves out the
+forced signal, 4 also SIGKILL.
+---
+--- a/osfmk/arm/trap.c
++++ b/osfmk/arm/trap.c
+@@ -342,6 +342,26 @@
+     ml_set_interrupts_enabled(istate);
+ }
+ 
++/* galaxys (0117): how often this thread has had this very fault in a row. */
++extern void galaxys_fault_stuck(int again);      /* bsd/kern/kern_sig.c */
++static int galaxys_fault_again(abort_information_context_t *ctx, uint32_t far)
++{
++    static struct { uint64_t tid; uint32_t pc, sp, lr, far; int n; } last[4];
++    uint64_t tid = current_thread()->thread_id;
++    unsigned i = (unsigned) tid & 3;
++    if (last[i].tid == tid && last[i].pc == ctx->pc && last[i].sp == ctx->sp && last[i].lr == ctx->lr && last[i].far == far)
++        return ++last[i].n;
++    last[i].tid = tid; last[i].pc = ctx->pc; last[i].sp = ctx->sp; last[i].lr = ctx->lr; last[i].far = far;
++    return last[i].n = 0;
++}
++void galaxys_thread_state(thread_t thread, uint32_t *sched, uint32_t *ast, int *active);
++void galaxys_thread_state(thread_t thread, uint32_t *sched, uint32_t *ast, int *active)
++{
++    *sched = thread->sched_flags;
++    *ast = thread->ast;
++    *active = thread->active;
++}
++
+ /* galaxys (0067): user backtraces of all threads of the current task (self-SIGKILL). */
+ void galaxys_user_backtrace_self(const char *why);
+ void galaxys_user_backtrace_self(const char *why)
+@@ -428,6 +448,7 @@
+     abort_information_context_t *arm_ctx =
+         (abort_information_context_t *) context;
+     thread_t thread = current_thread();
++    int galaxys_again = 0;      /* 0117 */
+ 
+     /*
+      * Make sure we get the correct registers only if required.
+@@ -743,6 +764,8 @@
+                     /*
+                      * Debug only.
+                      */
++                    galaxys_again = galaxys_fault_again(arm_ctx, arm_ctx->pc);
++                    if (galaxys_again < 3) {
+                     printf
+                         (ANSI_COLOR_RED "%s[%d]: " ANSI_COLOR_YELLOW "usermode prefetch abort, EXC_BAD_ACCESS at 0x%08x in map %p (pmap %p) (%s)" ANSI_COLOR_RESET" \n",
+                          proc_name_address(thread->task->bsd_info),
+@@ -775,6 +798,7 @@
+                     printf("dyld_all_image_info_addr: 0x%08x   dyld_all_image_info_size: 0x%08x\n",
+                             thread->task->all_image_info_addr, thread->task->all_image_info_size);
+                     galaxys_crash_peek(arm_ctx); /* 0063 */
++                    }
+ 
+                 } else {
+                     /*
+@@ -907,6 +931,8 @@
+                     /*
+                      * Only for debug.
+                      */
++                    galaxys_again = galaxys_fault_again(arm_ctx, dfar);
++                    if (galaxys_again < 3) {
+                     printf
+                         (ANSI_COLOR_RED "%s[%d]: " ANSI_COLOR_BLUE "usermode data abort, EXC_BAD_ACCESS at 0x%08x in map %p (pmap %p) (%s)" ANSI_COLOR_RESET "\n",
+                          proc_name_address(thread->task->bsd_info),
+@@ -938,6 +964,7 @@
+                            arm_ctx->lr, arm_ctx->pc, arm_ctx->cpsr);
+                     printf("dyld_all_image_info_addr: 0x%08x   dyld_all_image_info_size: 0x%08x\n",
+                             thread->task->all_image_info_addr, thread->task->all_image_info_size);
++                    }
+                 } else {
+                     /*
+                      * Retry execution of instruction.
+@@ -1004,7 +1031,10 @@
+             doexception(exception_type, ios7lab_exception_code, leo037_prefetch_bad_address);
+         } else
+ #endif
++        {
++        if (galaxys_again >= 3) galaxys_fault_stuck(galaxys_again);     /* 0117: doexception does not come back */
+         doexception(exception_type, exception_subcode, 0);
++        }
+     }
+ 
+     /*
+--- a/bsd/uxkern/ux_exception.c
++++ b/bsd/uxkern/ux_exception.c
+@@ -328,6 +328,22 @@
+ 		    }
+ 	    }
+ 	    /*
++	     * galaxys (0117): a fault comes back at once if its signal is blocked or ignored: default action.
++	     */
++	    if (p != NULL && p->p_pid != 1 && (ux_signal == SIGSEGV || ux_signal == SIGBUS || ux_signal == SIGILL || ux_signal == SIGFPE)) {
++		    extern int galaxys_faulttest(void);
++		    int mask = sigmask(ux_signal);
++		    if (((p->p_sigignore | ut->uu_sigwait | ut->uu_sigmask) & mask) && !(galaxys_faulttest() & 2)) {
++			    printf("galaxys signal: %s[%d] blocks or ignores signal %d for its own fault: default action\n",
++				   p->p_comm, p->p_pid, ux_signal);
++			    p->p_sigignore &= ~mask;
++			    p->p_sigcatch &= ~mask;
++			    p->p_sigacts->ps_sigact[ux_signal] = SIG_DFL;
++			    ut->uu_sigwait &= ~mask;
++			    ut->uu_sigmask &= ~mask;
++		    }
++	    }
++	    /*
+ 	     *	Send signal.
+ 	     */
+ 	    if (ux_signal != 0) {
+--- a/bsd/kern/kern_sig.c
++++ b/bsd/kern/kern_sig.c
+@@ -1088,6 +1088,61 @@
+ 	return(__semwait_signal_nocancel(p, (struct __semwait_signal_nocancel_args *)uap, retval));
+ }
+ 
++/* galaxys (0117): signals of a process that cannot go on */
++#include <pexpert/pexpert.h>
++extern void galaxys_thread_state(thread_t thread, uint32_t *sched, uint32_t *ast, int *active);
++extern void galaxys_user_backtrace_self(const char *why);
++extern void galaxys_fault_stuck(int again);
++extern int galaxys_faulttest(void);
++int
++galaxys_faulttest(void)
++{
++	static int test = -1;
++	if (test < 0) {
++		int v = 0;
++		PE_parse_boot_argn("galaxys_faulttest", &v, sizeof(v));
++		test = v;
++	}
++	return test;
++}
++
++static void
++galaxys_signal_state(const char *what, proc_t p, int signum)
++{
++	struct uthread *uth = (struct uthread *)get_bsdthread_info(current_thread());
++	uint32_t sched, ast;
++	int active;
++	static unsigned lines;
++	if (lines++ >= 40)
++		return;
++	galaxys_thread_state(current_thread(), &sched, &ast, &active);
++	printf("galaxys signal: %s: %s[%d] signal %d: pending %x blocked %x waits %x ignored %x caught %x, uthread %x process %x %x stat %d, exit thread %p, self %p sched %x ast %x active %d\n",
++	       what, p->p_comm, p->p_pid, signum, uth->uu_siglist, uth->uu_sigmask, uth->uu_sigwait, p->p_sigignore, p->p_sigcatch,
++	       uth->uu_flag, p->p_flag, p->p_lflag, p->p_stat, p->exit_thread, current_thread(), sched, ast, active);
++}
++
++/* From sleh_abort: the same fault for the again-th time in a row, and its signal has not changed anything. */
++void
++galaxys_fault_stuck(int again)
++{
++	proc_t p = current_proc();
++	struct uthread *uth = (struct uthread *)get_bsdthread_info(current_thread());
++	int faults = sigmask(SIGSEGV) | sigmask(SIGBUS);
++	if (p == PROC_NULL || p->p_pid == 1 || again > 60)
++		return;
++	if (again == 3)
++		galaxys_signal_state("the same fault again", p, 0);
++	if ((p->p_sigcatch & faults) && !(uth->uu_sigmask & faults))
++		return;						/* its handler wants it so */
++	if (again == 3 && !(galaxys_faulttest() & 4)) {
++		psignal_uthread(current_thread(), SIGKILL);
++		galaxys_signal_state("SIGKILL sent", p, SIGKILL);
++	} else if (again >= 6) {
++		galaxys_signal_state("still there: this thread is terminated", p, 0);
++		(void) thread_terminate(current_thread());
++	}
++}
++
+ int
+ __semwait_signal_nocancel(__unused proc_t p, struct __semwait_signal_nocancel_args *uap,
+                               __unused int32_t *retval)
+@@ -1184,6 +1239,31 @@
+ 		goto out;
+ 	}
+ 
++	/* galaxys (0117): abort() */
++	if (signum == SIGABRT && target_act == current_thread()) {
++		static unsigned aborts;
++		proc_t self = current_proc();
++		int mask = sigmask(SIGABRT);
++		if (aborts++ < 12)
++			galaxys_signal_state("abort", self, signum);
++		if (aborts <= 4)
++			galaxys_user_backtrace_self(self->p_comm);
++		if ((galaxys_faulttest() & 1) && !strncmp(self->p_comm, "backupd", 8)) {
++			printf("galaxys signal: test: SIGABRT of %s[%d] is lost\n", self->p_comm, self->p_pid);
++			goto out;
++		}
++		psignal_uthread(target_act, signum);
++		proc_lock(self);
++		if (!(uth->uu_siglist & mask) && !(self->p_sigignore & mask) && !(self->p_lflag & P_LEXIT) && !(uth->uu_sigwait & mask)) {
++			uth->uu_siglist |= mask;
++			proc_unlock(self);
++			galaxys_signal_state("SIGABRT was not taken: posted by hand", self, signum);
++			act_set_astbsd(target_act);
++			goto out;
++		}
++		proc_unlock(self);
++		goto out;
++	}
+ 	if (signum)
+ 		psignal_uthread(target_act, signum);
+ out:

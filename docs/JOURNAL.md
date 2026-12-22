@@ -2218,3 +2218,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   all signals but SIGILL and SIGTRAP and ran into its end. SIGSEGV is then blocked, so the kernel only marks it, goes back and faults again. The process burns processor time until the phone is switched off.
 - **Not known**: why it aborted, and why SIGABRT did not end it (backupd ends that way every time). Not seen in the earlier phone logs. No sign that the sound patch causes it, but it began 0.2 s after the ringtone.
 - Next: end a process whose fault signal is blocked, print repeated faults only a few times, and log the signal state once to find out about SIGABRT.
+
+## 2026-12-22 — A process that faults in a loop is ended (0117)
+- **Why**: phone run 0119, CommCenterClassic: SIGSEGV blocked, so the kernel marked it and went back to the same fault, 600 times a second.
+- **Patch 0117**, three steps: (1) a blocked or ignored signal of a thread's own fault is delivered with the default action; (2) if the same fault comes back a fourth time and the process has no handler for it, SIGKILL;
+  (3) if that does not end it either, the thread is terminated. launchd is left alone. A repeated fault is printed 3 times at most. Every `abort()` now logs the signal state and who called it.
+- **Likely cause of the lost SIGABRT, not proven**: `check_actforsig` refuses a thread that is marked as aborted, and `psignal_internal` then drops the signal without a word. A thread that sends itself SIGABRT now gets it also then.
+- **Ran in QEMU** (`docs/logs/qemu-fault-loop-0117-t*.log`): `galaxys_faulttest` loses the SIGABRT of backupd, which aborts in every boot. The process then reaches the very state of the phone (pc 0, r7 0xffffffe7). Each step was
+  tested with the ones before it switched off: ended by signal 10, ended by signal 9, thread terminated. 61 swipes, 12 sounds, no panic.
+- The first version called step 2 after `doexception`, which does not come back, so steps 2 and 3 never ran; the test showed it.
+- **Built for the phone, not run yet**: booter 0120, `3809fdc5d7ce5e1a4efd1d34f949b975f3d1f86660b9f990b121d99671d11e18`.
+- Next: phone run 0120; its log should say why CommCenterClassic aborts.

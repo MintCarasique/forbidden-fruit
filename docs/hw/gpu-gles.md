@@ -1,7 +1,7 @@
 # GPU rendering for iOS: how the UI is drawn and where our GL goes in (D-043)
 
-Status: 2026-12-22, static analysis of the 10B329 dyld shared cache and a compile probe. Nothing here has run yet, neither
-in QEMU nor on the phone. Addresses are unslid shared cache addresses.
+Status: 2026-12-22. Steps 1-3 ran in QEMU, which has no SGX: the whole driver path runs there, but nothing is drawn. Nothing has run on
+the phone. The interfaces for step 4 come from static analysis of the 10B329 dyld shared cache. Addresses are unslid cache addresses.
 
 ## How iOS draws the UI today
 - backboardd owns the screen. QuartzCore's `CA::WindowServer::EAGLServer` (0x32da6798) renders each update.
@@ -12,7 +12,7 @@ in QEMU nor on the phone. Addresses are unslid shared cache addresses.
   `CA_ENABLE_OGL` in the environment is Apple's own switch for it.
 - The GL renderer (`GLContext` / `GLESContext`) writes GLSL ES source and compiles it at run time. It needs OpenGL ES 2.0, IOSurface
   textures and render targets (`-[EAGLContext texImageIOSurface:...]`, `attachImage:toCoreSurface:invertedRender:`);
-  `GL_EXT_shader_framebuffer_fetch` is named too. Which extensions are mandatory is not checked yet.
+  `GL_EXT_shader_framebuffer_fetch` is named too, but every extension it looks for is optional (see "What QuartzCore needs").
 - QuartzCore imports no `gl*` function. It calls through the context's dispatch table (`EAGLGetCurrentMacroContextPrivate`).
 
 CPU share, phone log 0089 (1000 ticks per second): 3026 of 8657 ticks were backboardd in the window with the first frames, and 1967 of
@@ -42,7 +42,7 @@ usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 r
   Linux OS layer (`osfunc_mutex.c`, `osfunc_um.c`, `pvr_apphint.c`, `pvr_mmap.c`), which we replace anyway.
 - Unresolved symbols, apart from what those five files define: libc / libm / pthread, compiler helpers (`__divsi3` ...), and the EGL
   side (`KEGLGetDrawableParameters`, `KEGLCreateRenderSurface`, `KEGLBindImage` and five more), which our glue has to provide.
-- Not linked, not run.
+- Since then linked into the plugin (150 objects, 1.4 MB) with our own OS layer (`userland/gleng/gx_services.c`) and EGL stand-in (`gx_gl.c`).
 
 ## Options compared
 | | (A) blits with CPU fallback | (B) our own GLEngine | (C) emulate Apple's SGX535 driver |
@@ -53,19 +53,50 @@ usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 r
 | Dead end? | yes, thrown away once (B) exists | no | likely |
 
 ## Steps for (B)
-1. **Plugin loads.** The kernel writes our file to `/private/var/GLENGINE` and redirects the path; the plugin reports "no context", so the UI stays on
+1. **Plugin loads.** (0092, ran in QEMU) The kernel writes our file to `/private/var/GLENGINE` and redirects the path; the plugin reports "no context", so the UI stays on
    the software renderer. Check in QEMU: a log line per process, the UI unchanged. Boot-arg `galaxys_gl=0` leaves the path alone.
-2. **User processes reach the GPU.** A device node carries the DDK bridge calls, maps GPU memory into the process, and frees
+2. **User processes reach the GPU.** (0093, ran in QEMU) A device node carries the DDK bridge calls, maps GPU memory into the process, and frees
    everything when the process dies. Check: the bridge in QEMU, a memory test and a blit from a user process on the phone.
-3. **First GL frame.** The driver linked into the plugin draws a textured, blended quad off screen and compares the pixels.
+3. **First GL frame.** (driver path ran in QEMU, no pixels there) The driver linked into the plugin draws a textured, blended quad off screen and compares the pixels.
    Phone only: QEMU has no SGX540.
 4. **EAGL.** Dispatch table, contexts and share groups, IOSurface textures and render targets.
 5. **The UI on the GPU.** backboardd gets a context; compare frame time and CPU share with log 0089. Then the G3D clock,
    66.7 MHz now, 200 MHz by the vendor kernel.
 6. **Apps**: GL in other processes, then OpenGL ES 1.1.
 
+## Interfaces for step 4 (static analysis, not run)
+**Dispatch table.** 914 slots; slot = (offset - 20) / 4 in the private struct of EAGLContext. All 213 ES 2.0 slots agree between GLEngine's
+`gliInitDispatchTable` and the `gl*` functions of OpenGLES.framework. Every entry gets the GLI context as an extra first argument.
+
+**EAGLContext private struct** (its pointer is in thread slot 120): +4 share group, +8 API (2 = ES 2.0), +12 flags, +16 GLI context, +20 dispatch table
+(3656 bytes), +3676 a second table. It is created with `gliCreateContextWithShared(&p[16], pixel format = &group[12], shared = group[64],
+&p[20], &p[3676], API bits)`, API bits 8 for ES 2.0 and 4 for ES 1.1, 0 = success.
+
+**Pixel format.** `gliGetVersion` must return non-zero, then `gliChoosePixelFormat` 0 and a list: next at +0, renderer id at +4, flags at +8, bit 0
+of byte +9 set. 52 bytes are copied to the share group (+12).
+
+**Share group.** `-[EAGLSharegroup loadGLIPlugin:sharedWithCompute:]` calls `gfxCreateSharedState` in libGFXShared, which looks for a registered
+driver and device: plugin+264 = id & 0xff00, device+8 = id & ~0xff, and calls plugin[+320] to create the shared state. The functions that
+register them are not exported: `gfxAddDevice` 0x325a0848, `gfxAddPlugin` 0x325a0890, next to the exported `gfxGetPlugins` 0x325a0778.
+
+**IOSurface.** `gliSetInteger(ctx, 910, {surface id, target, internal format, width, height, format, type, plane, 0})`, then
+`gliSetInteger(ctx, 921, {target, inverted})`; 0 = success. IMG's driver takes foreign memory as a texture or render target through
+`glEGLImageTargetTexture2DOES`, with any row length, and asks our EGL stand-in for the address. Formats: RGB565, ARGB4444, ARGB1555, ARGB8888,
+ABGR8888, XRGB8888, XBGR8888; the 8-bit ones (alpha, luminance, video planes) are missing. The kernel has to wrap the surface's memory for the GPU
+(`OSAcquirePhysPageAddr`, now "not supported").
+
+### What QuartzCore needs
+- About 55 GL functions. IMG's driver has all but `glFinishObjectAPPLE` (slot 470) and `glFramebufferParameteriAPPLE` (902); the second is only used if
+  an extension that we do not report is there. 64 of the 213 slots are missing in the driver (fences, queries, pipelines, sync, texture storage).
+- It draws into a texture made from the display's IOSurface, attached to a framebuffer object.
+- Shaders are GLSL ES with precision qualifiers. The fixed ones (blur, threshold and others) say `sampler2DRect` / `texture2DRect`, which ES does not know.
+  Open: whether QuartzCore replaces the names before compiling, or our `glShaderSource` has to.
+- `gl_LastFragData` is written only if framebuffer fetch is reported, which IMG's compiler
+  does not know; the blend modes that need it then have to go another way.
+
 ## Risks
 - Steps 3-6 can only be tested on the phone, one log per try.
 - A GPU hang now stops the UI, not only the last copy. The way back is `galaxys_gl=0`.
-- The layout of the GLI dispatch table for this build has to be derived from GLEngine; a wrong slot crashes backboardd.
+- A wrong slot in the dispatch table crashes backboardd. The shader compiler calls `abort()` on internal errors, with the same result.
+- CPU caches: the GPU does not see them. Reading back what the GPU drew needs an invalidate; writes are fine while the caches are write-through.
 - Memory: each GL process gets its own parameter buffer and heaps on a 512 MB phone.

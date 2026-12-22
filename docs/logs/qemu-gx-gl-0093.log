@@ -1,0 +1,108 @@
+# QEMU (ARMPBA8 lab, xnu-hd2 + 0001-0093), 2026-12-22, boot-args galaxys_gpu_present=0 galaxys_gl=7. GPU lines only, cut at 220 characters.
+# QEMU has no SGX: the stand-in completes the commands but draws nothing, so every pixel check has to fail here.
+[galaxys-sgx] DDK bring-up in 5 s
+[galaxys-sgx] bring-up: services init (DDK 1.8@869593, SGX540 rev 120)
+[galaxys-sgx] WRN GalaxySSGXSys.c:60: EnableSGXClocks: G3D clock SRC2 00000000 DIV2 00000000 -> 00000001 00000009 (MPLL / 10)
+[galaxys-sgx] bring-up: core init ok (0) after 197 ms
+[galaxys-sgx] LISR for IRQ 74 polled every 2 ms
+[galaxys-sgx] WRN GalaxySSGXSys.c:217: SysFinalise: SGX revision = 1.2.0
+[galaxys-sgx] WRN GalaxySSGXStub.c:135: stub: microkernel start faked, HostCtl dev 0f003140
+[galaxys-sgx] SGXInit: HW core rev (10200) check skipped.
+[galaxys-sgx] bring-up: srvinit ok (0) after 320 ms, 244 KiB of GPU pages
+[galaxys-sgx] WRN GalaxySSGXSys.c:395: report after srvinit: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:400: report after srvinit: uKernelTimerClock 66700 TimeWraps 0 HostClock 5769605 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:409: report after srvinit: EVENT_STATUS 00000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 0162ca88 BIF_DIR_LIST_BASE0 73dda000 clocks on
+[galaxys-sgx] WRN GalaxySSGXSys.c:395: report 2 s later: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:400: report 2 s later: uKernelTimerClock 66700 TimeWraps 0 HostClock 5769605 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:409: report 2 s later: EVENT_STATUS 00000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 01e66030 BIF_DIR_LIST_BASE0 73dda000 clocks on
+[galaxys-sgx] interrupts: LISR polls 13 (on 1, node 0xc1009ef8, ISR 0x80669dd9), handled 2, MISR runs 2, timer runs 5, last EVENT_STATUS 00000000
+[galaxys-sgx] bring-up: 2 SGX interrupts handled
+[galaxys-sgx] WRN GalaxySSGXSys.c:475: ping: microkernel says core rev 010200 id 01140000, DDK 010812 build 869593, 6378 us
+[gx] GLEngine path at 0x344d09a5 -> "/../../../../var/GLENGINE" (kr 0)
+[galaxys-sgx] WRN GalaxySSGXSys.c:478: ping: 20 of 20 commands answered, slowest 16047 us
+[galaxys-sgx] interrupts: LISR polls 55 (on 1, node 0xc1009ef8, ISR 0x80669dd9), handled 22, MISR runs 22, timer runs 25, last EVENT_STATUS 80004000
+[galaxys-sgx] bring-up: 20 of 20 test commands answered, 20 interrupts for them
+[galaxys-sgx] WRN GalaxySSGXTQ.c:61: tq: 11 heaps, surface 64x64 dev 00001000 cpu 0xd338d000, transfer context ok
+[galaxys-sgx] WRN GalaxySSGXTQ.c:455: stub: transfer: size 448 flags 0 bgobj tag 00000500 render 00000003 rgn 00000000 box 00000000-00030003 pds exec 00000000 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:474: stub: transfer kick served in 18318 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:120: tq: fill (0,0)-(64,64) ff336699 queued in 39904 us, finished 49 us later
+[galaxys-sgx] WRN GalaxySSGXTQ.c:455: stub: transfer: size 448 flags 0 bgobj tag 00000500 render 00000003 rgn 00000000 box 00000000-00020003 pds exec 00000000 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:474: stub: transfer kick served in 17736 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:120: tq: fill (5,9)-(43,50) 80c0ffee queued in 22957 us, finished 5 us later
+[galaxys-sgx] ERR GalaxySSGXTQ.c:141: tq: pixel (0,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:141: tq: pixel (1,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:141: tq: pixel (2,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:141: tq: pixel (3,0) is deadbeef, expected ff336699
+[galaxys-sgx] WRN GalaxySSGXTQ.c:144: tq: 0 of 4096 pixels right, 4096 never written
+[galaxys-sgx] WRN GalaxySSGXTQ.c:71: tq: regs after the fills: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73dda000 3D_REQ 00000000 EVENT_STATUS 00000000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:74: tq: regs after the fills: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:77: tq: regs after the fills: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] interrupts: LISR polls 68 (on 1, node 0xc1009ef8, ISR 0x80669dd9), handled 24, MISR runs 24, timer runs 27, last EVENT_STATUS 80004000
+[galaxys-sgx] bring-up: GPU fill test FAILED: wrong pixels (4096), 2 interrupts
+[galaxys-sgx] WRN GalaxySSGXSys.c:395: report after the fills: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:400: report after the fills: uKernelTimerClock 66700 TimeWraps 0 HostClock 5769605 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:409: report after the fills: EVENT_STATUS 00000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 03f0c9dc BIF_DIR_LIST_BASE0 73dda000 clocks on
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 73a77000+4000 is at 00024000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:455: stub: transfer: size 448 flags 0 bgobj tag 02000500 render 00000003 rgn 00000000 box 00000000-00030003 pds exec 00000030 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:474: stub: transfer kick served in 14593 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:306: tq: blit 64x64 -> 48x48: queued in 32972 us, finished 78 us later; 2304 of 2304 pixels right, 0 never written, 0 touched outside; largest error 0 (position), 1 (filter), shift 0,0 th
+[galaxys-sgx] WRN GalaxySSGXTQ.c:71: tq: regs after the blits: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73dda000 3D_REQ 00000000 EVENT_STATUS 80004000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:74: tq: regs after the blits: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:77: tq: regs after the blits: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] WRN GalaxySSGXTQ.c:361: tq: blit test PASSED
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 3e000000+1808000 is at 00028000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 746eb000+177000 is at 01830000 for the GPU
+[galaxys-sgx] bring-up: iOS frames go through the GPU (0)
+[galaxys-sgx] user processes can use the GPU now (/dev/gx)
+[galaxys-sgx] WRN GalaxySSGXStub.c:194: stub: 25 kicks, 24 commands, 0 page faults, 25 HOST_CLEAR writes
+[galaxys-sgx] bring-up: finished
+[gx] /private/var/GLENGINE written, 1394516 bytes -> err 0 resid 0
+[gx] backboardd[34]: GLENGINE loaded, 0 accelerator service(s), options 0x40000000, GPU ready
+[gx] backboardd[34]: test: connected, 11 heaps, surface at 00001000 for the GPU, 0x187e000 here
+[gx] backboardd[34]: test: memory ok, 0 wrong words, page entry 74868133 = normal uncached
+[galaxys-sgx] WRN GalaxySSGXTQ.c:455: stub: transfer: size 448 flags 0 bgobj tag 00000500 render 00000003 rgn 00000000 box 00000000-00030003 pds exec 00000000 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:474: stub: transfer kick served in 13119 us
+[gx] backboardd[34]: test: fill (0,0)-(64,64) ff336699 queued in 48371 us, finished within 230 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:474: stub: transfer kick served in 15423 us
+[gx] backboardd[34]: test: fill (5,9)-(43,50) 80c0ffee queued in 36199 us, finished within 26 us
+[gx] backboardd[34]: test: GPU fills from a user process FAILED: 0 of 4096 pixels right, 4096 untouched
+[gx] backboardd[34]: test: closed (transfer context 0, surface 0, memory context 0, connection 0)
+[gx] backboardd[34]: test: child 96 ends without closing anything
+[gx] backboardd[34]: self-test FAILED
+[gx] backboardd[34]: gl: services ready
+[gx] backboardd[34]: gl test: surface ok, context ok
+[gx] backboardd[34]: gl test: PowerVR SGX 540, OpenGL ES 2.0 build 1.8@869593, OpenGL ES GLSL ES 1.00 build 1.8@869593
+[galaxys-sgx] WRN GalaxySSGXTQ.c:499: stub: render: size 768 flags 71 render flags 10, status values 7/3, render target data 0f00ad20
+[gx] backboardd[34]: gl test: clear: finished in 55089 us, GL error 0
+[gx] backboardd[34]: gl test: clear: pixel (0,0) is deadbeef, not ff336699
+[gx] backboardd[34]: gl test: clear: pixel (127,95) is deadbeef, not ff336699
+[gx] backboardd[34]: gl test: clear: pixel (64,48) is deadbeef, not ff336699
+[gx] backboardd[96]: test: connected, 11 heaps, surface at 00001000 for the GPU, 0x138000 here
+galaxys exit: backboardd[96] status 0 sig 0 code 0
+[gx] backboardd[34]: gl test: program 70001: compiled and linked = 1 in 2019459 us 
+[galaxys-sgx] process 96 ended with 1 open connection(s): 244 KiB of GPU pages freed, 0 mappings were left
+[galaxys-sgx] WRN GalaxySSGXTQ.c:499: stub: render: size 768 flags 70 render flags 10, status values 7/3, render target data 0f00ad20
+[gx] backboardd[34]: gl test: triangle: finished in 101055 us, GL error 0
+[gx] backboardd[34]: gl test: triangle: pixel (4,4) is deadbeef, not ffff6600
+[gx] backboardd[34]: gl test: triangle: pixel (32,24) is deadbeef, not ffff6600
+[gx] backboardd[34]: gl test: triangle background: pixel (124,92) is deadbeef, not ff336699
+[gx] backboardd[34]: gl test: program 280004: compiled and linked = 1 in 399095 us 
+[galaxys-sgx] WRN GalaxySSGXTQ.c:499: stub: render: size 768 flags 70 render flags 10, status values 7/3, render target data 0f00ad20
+[gx] backboardd[34]: gl test: texture: finished in 56946 us, GL error 0
+[gx] backboardd[34]: gl test: texture red: pixel (48,36) is deadbeef, not ffff0000
+[gx] backboardd[34]: gl test: texture green: pixel (80,36) is deadbeef, not ff00ff00
+[gx] backboardd[34]: gl test: texture blue: pixel (48,60) is deadbeef, not ff0000ff
+[gx] backboardd[34]: gl test: texture white: pixel (80,60) is deadbeef, not ffffffff
+[gx] backboardd[34]: gl test: beside the texture: pixel (4,4) is deadbeef, not ffff6600
+[galaxys-sgx] WRN GalaxySSGXTQ.c:474: stub: transfer kick served in 8300 us
+[gx] backboardd[34]: gl test: framebuffer object status 0x8cd5
+[galaxys-sgx] WRN GalaxySSGXTQ.c:499: stub: render: size 768 flags 61 render flags 0, status values 7/3, render target data 0f040500
+[galaxys-sgx] WRN GalaxySSGXTQ.c:499: stub: render: size 768 flags 62 render flags 400, status values 7/3, render target data 0f040500
+[galaxys-sgx] WRN GalaxySSGXTQ.c:499: stub: render: size 768 flags 60 render flags 10, status values 7/3, render target data 0f00ad20
+[galaxys-sgx] WRN GalaxySSGXTQ.c:499: stub: render: size 768 flags 60 render flags 10, status values 7/3, render target data 0f00ad20
+[gx] backboardd[34]: gl test: render to texture: finished in 37203 us, GL error 0
+[gx] backboardd[34]: gl test: fbo border: pixel (4,4) is deadbeef, not ff009933
+[gx] backboardd[34]: gl test: fbo red: pixel (48,36) is deadbeef, not ffff0000
+[gx] backboardd[34]: gl test: fbo white: pixel (80,60) is deadbeef, not ffffffff
+[gx] backboardd[34]: gl test: OpenGL ES 2.0 frames FAILED (14 wrong points)
+[gx] backboardd[34]: no GL yet: the software renderer stays

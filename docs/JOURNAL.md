@@ -1781,3 +1781,21 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - backboardd asks for GL again and again (over 30 times in this run), so a working plugin will be picked up without a restart.
 - A mistake on the way: the first path address (0x325959b9) was the tail of the string; the kernel refused to patch it. Right is 0x325959a5.
 - Not run on the phone. Next: step 2, user processes reach the GPU.
+
+## 2026-12-22 — GPU steps 2 and 3: user processes reach the GPU, IMG's GL driver runs inside iOS (0093)
+- **Step 2.** `/dev/gx` carries the PowerVR services bridge for user processes. GPU memory is mapped into the process as normal uncached memory; when a
+  process ends, the kernel closes its connection and frees what it left. `patches/sgx/0002` makes the DDK's memory barriers real.
+- **Step 3.** The plugin now contains IMG's GLES 2.0 driver, its shader compiler and services client (150 objects, 1.4 MB) with our own OS layer and EGL
+  stand-in. The first process that loads it runs a self-test: two GPU fills, then four off-screen GL frames (clear, triangle, texture, render to texture),
+  checked at 14 points altogether (the fills are checked at all 4096 pixels).
+- The plugin still reports "no pixel format", so iOS keeps drawing in software.
+- **Ran in QEMU** (`docs/logs/qemu-gx-gl-0093.log`, `galaxys_gl=7`): connection, 11 heaps, memory, command queue, GL context, both shader programs, framebuffer
+  object complete, GL error 0 everywhere. The child that dies with everything open is cleaned up (244 KiB). backboardd stays alive, 24 frames, no panic.
+  **Pixels are not checked there**: QEMU has no SGX, the stand-in only completes the commands, so the tests end with FAILED by design.
+- A mistake on the way: the stand-in ignored 3D and clean-up commands, the driver waited for them and crashed backboardd while it destroyed its context.
+  The stand-in completes them now, and after a failed test the context is left alone.
+- `tools/build-gleng.sh` failed without the DDK after the rewrite; fixed, both ways build.
+- **Built, not run on the phone**: booter `751d80048c772a948681007c004c81f7993daac9622378f6bb7a9373f838541e` (0084-0093, boot-arg `galaxys_gl=7`), kernel `a60b00c5…`. It
+  also holds 0091, which has not run on the phone either.
+- Interfaces for step 4 (dispatch table, contexts, share groups, IOSurface) are written down in `docs/hw/gpu-gles.md`.
+- Next: the phone run of this booter; meanwhile step 4 (EAGL).

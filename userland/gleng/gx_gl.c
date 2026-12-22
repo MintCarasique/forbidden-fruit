@@ -1,0 +1,334 @@
+/*
+ * GLENGINE and IMG's GLES 2.0 driver (D-043 step 3): what the driver expects from EGL, and a first frame.
+ * The driver (eurasiacon/opengles2) asks its EGL library for render surfaces, drawables and images. srv.c and srv_sgx.c of
+ * that library are used as they are; the rest is here, without displays, windows and EGL's own thread state. The shader
+ * compiler is linked in, so "loading" it only hands out its functions.
+ */
+#include <pthread.h>
+#include <string.h>
+#include "egl_internal.h"
+#include "srv.h"
+#include "drvgl2.h"
+#include "glsl.h"
+#include "glsl2uf.h"
+#include "esbinshader.h"
+#include "gx_gl.h"
+#include "gx.h"
+
+extern const IMG_OGLES2EGL_Interface sGLES2FunctionTable;
+
+/* ---------------------------------------------------------------- the connection, one per process */
+static pthread_mutex_t gl_lock = PTHREAD_MUTEX_INITIALIZER;
+static IMGEGLAppHints gl_hints;
+static SrvSysContext gl_sys;
+static int gl_up;
+
+SrvSysContext *gx_gl_sys(void)
+{
+	pthread_mutex_lock(&gl_lock);
+	if (!gl_up) {
+		gl_hints.ui32PDSFragBufferSize = EGL_DEFAULT_PDS_FRAG_BUFFER_SIZE;
+		gl_hints.ui32ParamBufferSize = EGL_DEFAULT_PARAMETER_BUFFER_SIZE;
+		gl_hints.ui32MaxParamBufferSize = EGL_DEFAULT_MAX_PARAMETER_BUFFER_SIZE;
+		gl_hints.ui32ExternalZBufferMode = EXTERNAL_ZBUFFER_MODE_DEFAULT;
+		gl_up = SRV_ServicesInit(&gl_sys, &gl_hints, 0.0f) ? 1 : -1;
+		gx_log("gl: services %s", gl_up > 0 ? "ready" : "FAILED");
+	}
+	pthread_mutex_unlock(&gl_lock);
+	return gl_up > 0 ? &gl_sys : IMG_NULL;
+}
+
+/* ---------------------------------------------------------------- drawables: a handle is our GX_DRAWABLE */
+IMG_EXPORT IMG_BOOL IMG_CALLCONV KEGLGetDrawableParameters(EGLDrawableHandle hDrawable, EGLDrawableParams *psParams,
+														   IMG_BOOL bAllowSurfaceRecreate)
+{
+	GX_DRAWABLE *d = hDrawable;
+	PVR_UNREFERENCED_PARAMETER(bAllowSurfaceRecreate);
+	if (!d) return IMG_FALSE;
+	*psParams = d->params;
+	return IMG_TRUE;
+}
+
+/* An off-screen drawable, first row = top of the picture for a window system (PVRSRV_FLIP_Y as for EGL's pbuffers) */
+GX_DRAWABLE *gx_drawable_create(SrvSysContext *sys, unsigned w, unsigned h)
+{
+	GX_DRAWABLE *d = calloc(1, sizeof(*d));
+	EGLDrawableParams *p;
+	unsigned stride = ((w + EURASIA_TAG_STRIDE_ALIGN0 - 1) & ~(EURASIA_TAG_STRIDE_ALIGN0 - 1)) * 4;
+	if (!d) return IMG_NULL;
+	p = &d->params;
+	if (PVRSRVAllocDeviceMem(&sys->s3D, sys->hGeneralHeap, PVRSRV_MEM_READ | PVRSRV_MEM_WRITE | PVRSRV_MEM_NO_SYNCOBJ,
+							 stride * ((h + 3) & ~3u), 4096, &d->mem) != PVRSRV_OK) {
+		free(d);
+		return IMG_NULL;
+	}
+	p->ui32Width = p->ui32AccumWidth = w;
+	p->ui32Height = p->ui32AccumHeight = h;
+	p->ui32Stride = p->ui32AccumStride = stride;
+	p->ePixelFormat = p->eAccumPixelFormat = PVRSRV_PIXEL_FORMAT_ARGB8888;
+	p->eRotationAngle = p->eAccumRotationAngle = PVRSRV_FLIP_Y;
+	p->eDrawableType = EGL_DRAWABLETYPE_PBUFFER;
+	p->pvLinSurfaceAddress = d->mem->pvLinAddr;
+	p->ui32HWSurfaceAddress = p->ui32AccumHWAddress = d->mem->sDevVAddr.uiAddr;
+	p->psRenderSurface = &d->surface;
+	d->surface.bFirstKick = IMG_TRUE;
+	d->surface.bDepthStencilBits = IMG_TRUE;
+	d->surface.hEGLSurface = d;
+	if (!KEGLCreateRenderSurface(sys, p, IMG_FALSE, IMG_FALSE, IMG_FALSE, &d->surface)) {
+		PVRSRVFreeDeviceMem(&sys->s3D, d->mem);
+		free(d);
+		return IMG_NULL;
+	}
+	p->psSyncInfo = p->psAccumSyncInfo = d->surface.psSyncInfo;
+	return d;
+}
+
+void gx_drawable_destroy(SrvSysContext *sys, GX_DRAWABLE *d)
+{
+	KEGLDestroyRenderSurface(sys, &d->surface);
+	PVRSRVFreeDeviceMem(&sys->s3D, d->mem);
+	free(d);
+}
+
+/* ---------------------------------------------------------------- images: memory of others (IOSurfaces) as textures */
+IMG_EXPORT IMG_BOOL IMG_CALLCONV KEGLGetImageSource(IMG_VOID *hEGLImage, EGLImage **ppsImage)
+{
+	GX_IMAGE *i = hEGLImage;
+	if (!i) return IMG_FALSE;
+	*ppsImage = &i->image;
+	return IMG_TRUE;
+}
+
+IMG_EXPORT IMG_VOID IMG_CALLCONV KEGLBindImage(IMG_VOID *hImage)
+{
+	__sync_fetch_and_add(&((GX_IMAGE *) hImage)->refs, 1);
+}
+
+IMG_EXPORT IMG_VOID IMG_CALLCONV KEGLUnbindImage(IMG_VOID *hImage)
+{
+	GX_IMAGE *i = hImage;
+	if (__sync_sub_and_fetch(&i->refs, 1) == 0 && i->release) i->release(i);
+}
+
+/* ---------------------------------------------------------------- "libraries": the shader compiler */
+static const struct { const char *name; void *f; } compiler[] = {
+	{ "GLSLInitCompiler", GLSLInitCompiler },
+	{ "GLSLCompileToUniflex", GLSLCompileToUniflex },
+	{ "GLSLFreeCompiledUniflexProgram", GLSLFreeCompiledUniflexProgram },
+	{ "GLSLDisplayMetrics", GLSLDisplayMetrics },
+	{ "GLSLShutDownCompiler", GLSLShutDownCompiler },
+	{ "SGXBS_CreateBinaryProgram", SGXBS_CreateBinaryProgram },
+};
+
+IMG_EXPORT IMG_HANDLE PVRSRVLoadLibrary(const IMG_CHAR *pszLibraryName)
+{
+	PVR_UNREFERENCED_PARAMETER(pszLibraryName);
+	return (IMG_HANDLE) compiler;
+}
+
+IMG_EXPORT PVRSRV_ERROR PVRSRVUnloadLibrary(IMG_HANDLE hExtDrv)
+{
+	PVR_UNREFERENCED_PARAMETER(hExtDrv);
+	return PVRSRV_OK;
+}
+
+IMG_EXPORT PVRSRV_ERROR PVRSRVGetLibFuncAddr(IMG_HANDLE hExtDrv, const IMG_CHAR *pszFunctionName, IMG_VOID **ppvFuncAddr)
+{
+	unsigned i;
+	PVR_UNREFERENCED_PARAMETER(hExtDrv);
+	for (i = 0; i < sizeof(compiler) / sizeof(compiler[0]); i++)
+		if (!strcmp(compiler[i].name, pszFunctionName)) {
+			*ppvFuncAddr = compiler[i].f;
+			return PVRSRV_OK;
+		}
+	*ppvFuncAddr = IMG_NULL;
+	return PVRSRV_ERROR_UNABLE_GET_FUNC_ADDR;
+}
+
+/* ---------------------------------------------------------------- contexts */
+EGLContextHandle gx_context_create(SrvSysContext *sys, EGLContextHandle share)
+{
+	EGLcontextMode mode;
+	EGLContextHandle gc = IMG_NULL;
+	memset(&mode, 0, sizeof(mode));
+	mode.ui32RedBits = mode.ui32GreenBits = mode.ui32BlueBits = mode.ui32AlphaBits = 8;
+	mode.ui32ColorBits = 32;
+	mode.ui32DepthBits = 24;
+	mode.ui32StencilBits = 8;
+	mode.ui32MaxViewportX = mode.ui32MaxViewportY = EURASIA_RENDERSIZE_MAXX;
+#if defined(SUPPORT_SGX_LOW_LATENCY_SCHEDULING)
+	mode.eContextPriority = SGX_CONTEXT_PRIORITY_MEDIUM;
+#endif
+	return sGLES2FunctionTable.pfnGLESCreateGC(sys, &gc, &mode, share) ? gc : IMG_NULL;
+}
+
+/* ---------------------------------------------------------------- self-test: a frame drawn by the 3D core, looked at by the CPU */
+#define W 128
+#define H 96
+
+static GLuint test_shader(GLenum type, const char *src)
+{
+	GLuint s = glCreateShader(type);
+	GLint ok = 0;
+	char log[120] = "";
+	glShaderSource(s, 1, &src, 0);
+	glCompileShader(s);
+	glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+	if (!ok) {
+		glGetShaderInfoLog(s, sizeof(log), 0, log);
+		gx_log("gl test: %s shader does not compile: %s", type == GL_VERTEX_SHADER ? "vertex" : "fragment", log);
+	}
+	return s;
+}
+
+static GLuint test_program(const char *vs, const char *fs)
+{
+	GLuint p = glCreateProgram();
+	GLint ok = 0;
+	char log[120] = "";
+	IMG_UINT32 t0 = PVRSRVClockus();
+	glAttachShader(p, test_shader(GL_VERTEX_SHADER, vs));
+	glAttachShader(p, test_shader(GL_FRAGMENT_SHADER, fs));
+	glBindAttribLocation(p, 0, "pos");
+	glBindAttribLocation(p, 1, "tex");
+	glLinkProgram(p);
+	glGetProgramiv(p, GL_LINK_STATUS, &ok);
+	if (!ok) glGetProgramInfoLog(p, sizeof(log), 0, log);
+	gx_log("gl test: program %u: compiled and linked = %d in %u us %s", (unsigned) p, (int) ok,
+		   (unsigned) (PVRSRVClockus() - t0), log);
+	return ok ? p : 0;
+}
+
+/* the surface is read directly (it is uncached for the CPU); y counts from the bottom as in GL */
+static IMG_UINT32 px(GX_DRAWABLE *d, int x, int y)
+{
+	volatile IMG_UINT32 *p = d->mem->pvLinAddr;
+	return p[(H - 1 - y) * (d->params.ui32Stride / 4) + x];
+}
+
+static int near(IMG_UINT32 a, IMG_UINT32 b)
+{
+	int i, bad = 0;
+	for (i = 0; i < 32; i += 8) {
+		int x = (int) ((a >> i) & 255) - (int) ((b >> i) & 255);
+		if (x > 2 || x < -2) bad = 1;
+	}
+	return !bad;
+}
+
+static int check(GX_DRAWABLE *d, const char *what, int x, int y, IMG_UINT32 want)
+{
+	IMG_UINT32 got = px(d, x, y);
+	if (near(got, want)) return 0;
+	gx_log("gl test: %s: pixel (%d,%d) is %08x, not %08x", what, x, y, (unsigned) got, (unsigned) want);
+	return 1;
+}
+
+static void finish(const char *what)
+{
+	IMG_UINT32 t0 = PVRSRVClockus();
+	glFinish();
+	gx_log("gl test: %s: finished in %u us, GL error %#x", what, (unsigned) (PVRSRVClockus() - t0), (unsigned) glGetError());
+}
+
+int gx_gl_test(void)
+{
+	static const char vs1[] = "attribute vec4 pos; void main() { gl_Position = pos; }";
+	static const char fs1[] = "precision mediump float; uniform vec4 col; void main() { gl_FragColor = col; }";
+	static const char vs2[] = "attribute vec4 pos; attribute vec2 tex; varying vec2 t; uniform mat4 m;"
+							  "void main() { gl_Position = m * pos; t = tex; }";
+	static const char fs2[] = "precision mediump float; varying vec2 t; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, t); }";
+	static const GLfloat tri[] = { -1, -1, 1, -1, -1, 1 };                      /* the lower left half */
+	static const GLfloat quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+	static const GLfloat st[] = { 0, 0, 1, 0, 0, 1, 1, 1 };
+	static const GLfloat m[] = { .5f, 0, 0, 0, 0, .5f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };  /* half size, in the middle */
+	static const GLubyte img[] = { 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255 };
+	SrvSysContext *sys = gx_gl_sys();
+	GX_DRAWABLE *d = IMG_NULL;
+	EGLContextHandle gc = IMG_NULL;
+	int bad = 0, i;
+	GLuint p, tex, fbo;
+	if (!sys) return 1;
+	d = gx_drawable_create(sys, W, H);
+	if (d) gc = gx_context_create(sys, IMG_NULL);
+	gx_log("gl test: surface %s, context %s", d ? "ok" : "FAILED", gc ? "ok" : "FAILED");
+	if (!gc) { bad = 1; goto out; }
+	for (i = 0; i < (int) (d->params.ui32Stride / 4 * H); i++) ((volatile IMG_UINT32 *) d->mem->pvLinAddr)[i] = 0xDEADBEEF;
+	sGLES2FunctionTable.pfnGLESMakeCurrentGC(&d->surface, &d->surface, gc);
+	gx_log("gl test: %s, %s, %s", (const char *) glGetString(GL_RENDERER), (const char *) glGetString(GL_VERSION),
+		   (const char *) glGetString(GL_SHADING_LANGUAGE_VERSION));
+
+	/* 1: clear only */
+	glClearColor(0.2f, 0.4f, 0.6f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+	finish("clear");
+	bad += check(d, "clear", 0, 0, 0xFF336699) + check(d, "clear", W - 1, H - 1, 0xFF336699) + check(d, "clear", W / 2, H / 2, 0xFF336699);
+
+	/* 2: a triangle through a compiled shader */
+	p = test_program(vs1, fs1);
+	if (!p) { bad++; goto off; }
+	glUseProgram(p);
+	glUniform4f(glGetUniformLocation(p, "col"), 1.0f, 0.4f, 0.0f, 1.0f);
+	glEnableVertexAttribArray(0);
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, tri);
+	glDrawArrays(GL_TRIANGLES, 0, 3);
+	finish("triangle");
+	bad += check(d, "triangle", 4, 4, 0xFFFF6600) + check(d, "triangle", W / 4, H / 4, 0xFFFF6600)
+		 + check(d, "triangle background", W - 4, H - 4, 0xFF336699);
+
+	/* 3: a texture, half transparent colours blended over the picture, as the UI is drawn */
+	p = test_program(vs2, fs2);
+	if (!p) { bad++; goto off; }
+	glGenTextures(1, &tex);
+	glBindTexture(GL_TEXTURE_2D, tex);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+	glUseProgram(p);
+	glUniformMatrix4fv(glGetUniformLocation(p, "m"), 1, GL_FALSE, m);
+	glUniform1i(glGetUniformLocation(p, "s"), 0);
+	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, st);
+	glEnableVertexAttribArray(1);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	finish("texture");
+	bad += check(d, "texture red", W * 3 / 8, H * 3 / 8, 0xFFFF0000) + check(d, "texture green", W * 5 / 8, H * 3 / 8, 0xFF00FF00)
+		 + check(d, "texture blue", W * 3 / 8, H * 5 / 8, 0xFF0000FF) + check(d, "texture white", W * 5 / 8, H * 5 / 8, 0xFFFFFFFF)
+		 + check(d, "beside the texture", 4, 4, 0xFFFF6600);
+
+	/* 4: render to a texture (iOS draws everything into framebuffer objects), then draw that texture over all */
+	{
+		static const GLfloat one[] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+		GLuint t2;
+		glGenTextures(1, &t2);
+		glBindTexture(GL_TEXTURE_2D, t2);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+		glGenFramebuffers(1, &fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t2, 0);
+		gx_log("gl test: framebuffer object status %#x", (unsigned) glCheckFramebufferStatus(GL_FRAMEBUFFER));
+		glViewport(0, 0, 64, 64);
+		glClearColor(0.0f, 0.6f, 0.2f, 1.0f);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glBindTexture(GL_TEXTURE_2D, tex);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		glViewport(0, 0, W, H);
+		glBindTexture(GL_TEXTURE_2D, t2);
+		glUniformMatrix4fv(glGetUniformLocation(p, "m"), 1, GL_FALSE, one);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		finish("render to texture");
+		bad += check(d, "fbo border", 4, 4, 0xFF009933) + check(d, "fbo red", W * 3 / 8, H * 3 / 8, 0xFFFF0000)
+			 + check(d, "fbo white", W * 5 / 8, H * 5 / 8, 0xFFFFFFFF);
+	}
+	gx_log("gl test: OpenGL ES 2.0 frames %s (%d wrong points)", bad ? "FAILED" : "PASSED", bad);
+off:
+	sGLES2FunctionTable.pfnGLESMakeUnCurrentGC();
+	if (bad) return bad;	/* the driver may still wait for the GPU: leave everything as it is */
+out:
+	if (gc) sGLES2FunctionTable.pfnGLESDestroyGC(gc);
+	if (d) gx_drawable_destroy(sys, d);
+	return bad;
+}

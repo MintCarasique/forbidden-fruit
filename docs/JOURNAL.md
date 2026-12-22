@@ -1939,3 +1939,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built, not run on the phone**: booter `8978c4c56b8035cb230ee80fa8676506d80b2a928a4018158aef68c7efaf0ce5` (0084-0099, `galaxys_gl=21`), kernel `4df0018e…`.
 - Next: the phone run: power off without the cable first, then with it (the PMIC may keep the power on while a charger is there; the screen should stay dark). Then the G3D clock
   from 66.7 to 200 MHz.
+- **Second phone run of booter `903db0a0…`** (`docs/hw/logs/phone-ios6-0099b.log`, 546 s, the longest so far with the GPU; no panic, no GL error, no failed surface allocation, all checked
+  samples right). The texture test again found no wrong row. The log holds no shutdown, so it says nothing about power off. mediaserverd killed itself twice (189 s and 267 s) and was
+  started again, as before. Battery at 8 % on a wall charger, 3.68 V, unchanged over 4 minutes with an idle system.
+- Booter `8978c4c5…` is on the card (hash checked), not run yet.

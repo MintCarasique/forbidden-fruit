@@ -10,7 +10,8 @@ void gx_upload_test(void);                                                   /* 
 extern int gx_cpu_upload;                                                   /* new contexts: 1 = the CPU writes textures, 0 = the GPU copies them */
 extern int gx_pool;                                                         /* 1 = memory that the GL driver gives back is kept and used again */
 extern int gx_direct;                                                       /* 1 = textures are copied once, straight to where the GPU reads them */
-extern unsigned gx_frame;                                                    /* frames the GPU has finished */
+extern unsigned gx_lag;                                                      /* what one frame gives back is free this many frames later: 1, or 2 if the next one is prepared while the GPU draws */
+extern unsigned gx_frame;                                                    /* frames so far; the GPU has finished all but the last gx_lag - 1 */
 struct gx_stats { unsigned tex, direct, tex_kib, tex_us, draw_us, mem, mem_kib, mem_us, again, freed, free_us; };
 extern struct gx_stats gx_stats;                                             /* since the start; written by the drawing thread */
 int gx_eagl_pixel_format(void **pf);                                         /* 1 = there is one: iOS draws with us */

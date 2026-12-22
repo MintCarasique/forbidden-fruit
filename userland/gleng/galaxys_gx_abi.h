@@ -29,6 +29,11 @@ struct gx_pte {                 /* the page table entry of an address in this pr
 	unsigned int addr, pte;
 };
 
+struct gx_fence {               /* 0109: the display waits for the renders into a surface, up to the last one begun */
+	unsigned int services, sync;    /* handle of the surface's sync object */
+	unsigned int surface;           /* IOSurface id */
+};                              /* EBUSY: not a surface of the display, or no room: the caller has to wait itself */
+
 /* Darwin's _IOWR/_IO, spelled out: the DDK's headers use the same names for something else */
 #define GX_IOWR(n, t) (0xC0000000u | ((unsigned int)sizeof(t) << 16) | ('G' << 8) | (n))
 #define GX_IO(n)      (0x20000000u | ('G' << 8) | (n))
@@ -40,4 +45,5 @@ struct gx_pte {                 /* the page table entry of an address in this pr
 #define GXIOC_OPEN   GX_IO(6)   /* a services connection of this process begins ... */
 #define GXIOC_CLOSE  GX_IO(7)   /* ... and ends; the end of the process ends all of them */
 #define GXIOC_REPORT GX_IO(8)   /* the state of the GPU goes to the kernel log (0094) */
+#define GXIOC_FENCE  GX_IOWR(9, struct gx_fence)
 #endif

@@ -67,7 +67,8 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     level = info.level;
     talk = tries++ == 0;
     if (talk) dlopen("/private/var/GLENGINE", RTLD_LAZY);   /* once more: OpenGLES.framework unloads us after every failed try */
-    if (talk) gx_log("GLENGINE loaded, %d accelerator service(s), options %#x, GPU %s", n, options, info.gpu ? "ready" : "not available");
+    if (talk) gx_log("GLENGINE loaded, %d accelerator service(s), options %#x, GPU %s, gliInitializeLibrary at %p", n, options,
+                     info.gpu ? "ready" : "not available", (void *) gliInitializeLibrary);
     if (talk && (level & 128) && !strcmp(getprogname(), "backboardd")) {
         static void *thread;
         int (*create)(void **, const void *, void *(*)(void *), void *) = dlsym(RTLD_DEFAULT, "pthread_create");
@@ -77,6 +78,7 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     gx_cpu_upload = !(level & 64);
     gx_pool = !(level & 256);
     gx_direct = !(level & 512);
+    gx_lag = level & 1024 ? 1 : 2;
     if (info.test) {
         int bad = gx_self_test(info.level);
         gx_log("self-test %s", bad ? "FAILED" : "passed");

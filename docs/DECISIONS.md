@@ -625,3 +625,12 @@ the next steps, once it is confirmed that iOS accepts the events.
   never given back (at most 12). Everything else (8 and 16 bits, both sides a power of two, compressed, mipmaps) still goes the driver's way.
 - **Way back.** `galaxys_gl` bit 512: the driver's way for all; bit 256: no reuse of memory.
 - **Cost / risk.** The GPU reads rows less efficiently than its own order when a picture is turned or shrunk. A picture changed in the middle of a frame costs a `glFinish`. Up to 12 MiB stay taken.
+
+## D-046 · 2026-12-22 · The display waits for the GPU, one frame ahead at most
+- **Context.** iOS hands a frame over after `glFlush` and lets its kernel put the work in order. We waited for the GPU in `glFlush`, so SpringBoard, backboardd and the GPU worked one after the other (phone run 0110).
+- **Decision.** The plugin tells the kernel which surface has a render under way (`GXIOC_FENCE`). The kernel holds the surface's sync object and the number of that render; the present returns at once and the present
+  thread copies the picture when the render has ended. The next flush waits for the last frame, so there is never more than one ahead. Memory given back is used again two frames later instead of one.
+- **Only for frame buffers**, that is surfaces that have been on the panel. Pictures drawn for other programs are still waited for: nobody else knows of the render.
+- **Alternative.** The GPU could wait by itself if the panel copy named the render's sync object as its source. No CPU wait at all, but harder to look into; possible later.
+- **Way back.** `galaxys_gl` bit 1024.
+- **Cost / risk.** Up to 1 ms until the present thread notices the end of a render. A texture changed while the last frame still reads it would show as flicker; the places we know of wait.

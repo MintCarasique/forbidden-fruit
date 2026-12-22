@@ -8,6 +8,7 @@
  */
 #include <pthread.h>
 #include <string.h>
+#include <stdio.h>
 #include <dlfcn.h>
 #include <sys/ioctl.h>
 #include "egl_internal.h"
@@ -251,7 +252,7 @@ static void rows_copy(char *to, unsigned row, const char *data, unsigned from, u
 
 /*
  * Memory from the kernel costs milliseconds, however small the piece. So textures up to 512 KiB are pieces of chunks of 1 MiB,
- * which stay. What is given back is free from the next frame on: by then the GPU has finished this one (frame_done).
+ * which stay. What is given back is free gx_lag frames later: by then the GPU has finished this one (frame_done).
  */
 #define CHUNKS 12
 #define CHUNK_PAGES 256
@@ -299,7 +300,7 @@ static void own_free(GX_OWN *o)
 	unsigned p;
 	if (o->chunk) {
 		pthread_mutex_lock(&chunk_lock);
-		for (p = o->first; p < o->first + o->pages; p++) o->chunk->from[p] = gx_frame + 1;
+		for (p = o->first; p < o->first + o->pages; p++) o->chunk->from[p] = gx_frame + gx_lag;
 		pthread_mutex_unlock(&chunk_lock);
 	} else if (o->mem) PVRSRVFreeDeviceMem(&gx_gl_sys()->s3D, o->mem);
 	free(o);
@@ -399,6 +400,13 @@ static void x_glTexImage2D(void *ctx, GLenum target, GLint level, GLint internal
 	loaded_more(t0, w, h, format, type, data);
 }
 
+static void ahead_wait(int release);
+static void quiet(void *ctx)		/* no draw still wants the old picture of a texture, and there is only one */
+{
+	if (drawn) d_glFinish(ctx);
+	ahead_wait(0);
+}
+
 static void x_glTexSubImage2D(void *ctx, GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
 							  const GLvoid *data)
 {
@@ -409,7 +417,7 @@ static void x_glTexSubImage2D(void *ctx, GLenum target, GLint level, GLint x, GL
 	GX_OWN *o = t->own;
 	if (o && x >= 0 && y >= 0 && (unsigned) (x + w) <= o->i.image.ui32Width && (unsigned) (y + h) <= o->i.image.ui32Height &&
 		(type == GL_UNSIGNED_BYTE || type == 0x8367) && pixel_format(format, type) == o->i.image.ePixelFormat && row_from(ctx, w * 4) >= (unsigned) w * 4) {
-		if (drawn) d_glFinish(ctx);	/* a draw of this frame may still want the old picture, and there is only one */
+		quiet(ctx);
 		rows_copy((char *) o->mem->pvLinAddr + y * o->i.image.ui32Stride + x * 4, o->i.image.ui32Stride, data, row_from(ctx, w * 4), w * 4, h);
 		loaded_more(t0, w, h, format, type, data);
 		return;
@@ -421,7 +429,7 @@ static void x_glTexSubImage2D(void *ctx, GLenum target, GLint level, GLint x, GL
 			return;
 		}
 	}
-	if (o && drawn) d_glFinish(ctx);
+	if (o) quiet(ctx);
 	t->w = 0;				/* the driver has a part of the picture now */
 	copy = rows_begin(ctx, w, h, format, type, &data, &align);
 	d_glTexSubImage2D(ctx, target, level, x, y, w, h, format, plain_type(type), data);
@@ -514,16 +522,27 @@ static void x_glLinkProgram(void *ctx, GLuint program)
 
 /*
  * After glFlush iOS hands the surface over to the display or to another process, and on its hardware the kernel orders the
- * work of all of them. Here nobody else knows that a render is under way, so a flush waits for it.
+ * work of all of them. Here the display does so for its own surfaces: it is told of the render (surfaces_ahead), and the next
+ * frame is prepared while the GPU draws this one. Nobody else knows that a render is under way, so for all other surfaces a
+ * flush waits. galaxys_gl bit 1024: it always does.
  */
-static unsigned surfaces_finish(void);
+static unsigned surfaces_finish(void), surfaces_ahead(unsigned *left);
+static void surfaces_note(unsigned frame, const char *when);
 static void frame_done(void *ctx)
 {
-	static unsigned frames, sum, longest, late;
+	static unsigned frames, sum, longest, late, ahead;
 	IMG_UINT32 t0 = PVRSRVClockus(), us;
 	unsigned n;
-	d_glFinish(ctx);			/* starts what has not been started */
-	n = surfaces_finish();
+	if (gx_lag > 1) {
+		ahead_wait(1);			/* one frame ahead, not more */
+		surfaces_note(frames + 1, "before");
+		d_glFlush(ctx);			/* starts what has not been started */
+		surfaces_note(frames + 1, "after");
+		n = surfaces_ahead(&ahead);
+	} else {
+		d_glFinish(ctx);
+		n = surfaces_finish();
+	}
 	late += n;
 	us = PVRSRVClockus() - t0;
 	sum += us;
@@ -531,8 +550,8 @@ static void frame_done(void *ctx)
 	gx_frame++;
 	loaded_report(frames + 1);
 	if (++frames <= 10 || frames % 200 == 0) {
-		gx_log("gl: flush %u waited %u us for the GPU (%u on average, at most %u), %u surfaces were not finished (%u so far)", frames,
-			   (unsigned) us, frames <= 10 ? sum / frames : sum / (frames == 200 ? 190 : 200), longest, n, late);
+		gx_log("gl: flush %u waited %u us for the GPU (%u on average, at most %u), %u surfaces were not finished (%u so far), %u left to the display", frames,
+			   (unsigned) us, frames <= 10 ? sum / frames : sum / (frames == 200 ? 190 : 200), longest, n, late, ahead);
 		if (frames >= 10) sum = longest = 0;
 	}
 }
@@ -655,6 +674,77 @@ static unsigned surfaces_finish(void)
 	}
 }
 
+static void surfaces_note(unsigned frame, const char *when)	/* renders begun and finished, for a look at a few frames */
+{
+	char line[150];
+	int n = 0;
+	GX_SURFACE *s;
+	if (frame > 12 && frame % 200 > 2) return;
+	line[0] = 0;
+	pthread_mutex_lock(&lock);
+	for (s = surfaces; s && n < 110; s = s->next) {
+		const PVRSRV_CLIENT_SYNC_INFO *sync = s->i.image.psMemInfo->psClientSyncInfo;
+		if (s->i.image.ui32Height == 960 && sync)
+			n += snprintf(line + n, sizeof(line) - n, " %u: %u/%u", s->id, (unsigned) sync->psSyncData->ui32WriteOpsComplete,
+						  (unsigned) sync->psSyncData->ui32WriteOpsPending);
+	}
+	pthread_mutex_unlock(&lock);
+	gx_log("gl: frame %u, renders done/begun %s the flush:%s", frame, when, line);
+}
+
+/*
+ * The renders of the last frame that the display waits for. The GPU may be busy with them while the next frame is prepared:
+ * what they read must stay as it is (ahead_wait).
+ */
+int gx_fence(const PVRSRV_CONNECTION *c, const PVRSRV_CLIENT_SYNC_INFO *sync, unsigned surface);
+static struct { GX_SURFACE *s; IMG_UINT32 until; } ahead[4];
+static int aheads;
+
+static void ahead_wait(int release)
+{
+	static int logs;
+	SrvSysContext *sys = gx_gl_sys();
+	IMG_UINT32 t0 = PVRSRVClockus();
+	int i;
+	for (i = 0; i < aheads; i++) {
+		const volatile PVRSRV_SYNC_DATA *d = ahead[i].s->i.image.psMemInfo->psClientSyncInfo->psSyncData;
+		while ((int) (ahead[i].until - d->ui32WriteOpsComplete) > 0) {
+			if (PVRSRVClockus() - t0 > 1000000) {
+				if (logs++ < 10) gx_log("gl: surface %u: the GPU did not finish the last frame within a second", ahead[i].s->id);
+				break;
+			}
+			if (PVRSRVEventObjectWait(sys->s3D.psConnection, sys->sHWInfo.sMiscInfo.hOSGlobalEvent) != PVRSRV_OK) PVRSRVWaitus(500);
+		}
+	}
+	if (!release) return;
+	while (aheads) KEGLUnbindImage(&ahead[--aheads].s->i);
+}
+
+/* Leave the renders under way to the display, where it takes them; wait for the others. The number of all. */
+static unsigned surfaces_ahead(unsigned *left)
+{
+	GX_SURFACE *busy[8], *s;
+	int n = 0, i;
+	pthread_mutex_lock(&lock);
+	for (s = surfaces; s && n < 8; s = s->next) if (surface_busy(s)) {
+		__sync_fetch_and_add(&s->i.refs, 1);
+		busy[n++] = s;
+	}
+	pthread_mutex_unlock(&lock);
+	for (i = 0; i < n; i++) {
+		const PVRSRV_CLIENT_SYNC_INFO *sync = busy[i]->i.image.psMemInfo->psClientSyncInfo;
+		if (aheads < 4 && !gx_fence(gx_gl_sys()->s3D.psConnection, sync, busy[i]->id)) {
+			ahead[aheads].s = busy[i];
+			ahead[aheads++].until = sync->psSyncData->ui32WriteOpsPending;
+			continue;
+		}
+		surface_wait(busy[i]);
+		KEGLUnbindImage(&busy[i]->i);
+	}
+	*left += aheads;
+	return n;
+}
+
 static void surface_release(GX_IMAGE *i)	/* the last reference is gone */
 {
 	GX_SURFACE *s = (GX_SURFACE *) i, **p;
@@ -668,6 +758,7 @@ static void surface_release(GX_IMAGE *i)	/* the last reference is gone */
 	pthread_mutex_unlock(&lock);
 	if (!gone) return;
 	surface_wait(s);
+	ahead_wait(0);				/* the last frame may have read it */
 	if (i->image.ui32Height == 960) gx_log("gl: surface %u given back", s->id);
 	PVRSRVUnwrapExtMemory(&gx_gl_sys()->s3D, i->image.psMemInfo);
 	ios.release(s->surface);

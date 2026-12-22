@@ -102,6 +102,16 @@ IMG_RESULT IMG_INTERNAL PVRSRVBridgeCall(IMG_HANDLE hServices, IMG_UINT32 ui32Fu
 	return 0;
 }
 
+/* 0 = the display waits until the GPU has finished what was begun in this surface */
+int gx_fence(const PVRSRV_CONNECTION *c, const PVRSRV_CLIENT_SYNC_INFO *sync, unsigned surface)
+{
+	struct gx_fence f;
+	f.services = (unsigned int) ((struct UserServicesHandle *) c->hServices)->hKernelServices;
+	f.sync = (unsigned int) sync->hKernelSyncInfo;
+	f.surface = surface;
+	return ioctl(gx_fd(), GXIOC_FENCE, &f) < 0 ? errno : 0;
+}
+
 PVRSRV_ERROR IMG_INTERNAL OpenServices(IMG_HANDLE *phServices, IMG_UINT32 ui32SrvFlags)
 {
 	PVRSRV_BRIDGE_IN_CONNECT_SERVICES sIn;
@@ -235,7 +245,7 @@ IMG_EXPORT IMG_VOID PVRSRVMemSet(IMG_VOID *pvDest, IMG_UINT8 ui8Value, IMG_SIZE_
  * driver gives back is kept for the next texture. Only build-gleng.sh's group "gles2" comes here. galaxys_gl bit 256: off.
  */
 int gx_pool = 1, gx_direct = 1;
-unsigned gx_frame;
+unsigned gx_frame, gx_lag = 1;
 struct gx_stats gx_stats;
 static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
 extern size_t malloc_size(const void *);
@@ -282,7 +292,7 @@ PVRSRV_ERROR IMG_CALLCONV gx_alloc_device_mem(const PVRSRV_DEV_DATA *dev, IMG_HA
 	pthread_mutex_lock(&pool_lock);
 	for (i = 0; gx_pool && i < DEV_SLOTS; i++) {
 		struct dev_slot *s = &dev_kept[i];
-		if (!s->mem || s->dev != dev || s->heap != heap || s->attribs != attribs || s->align != align || s->frame == gx_frame) continue;
+		if (!s->mem || s->dev != dev || s->heap != heap || s->attribs != attribs || s->align != align || gx_frame - s->frame < gx_lag) continue;
 		if (s->size < want || s->size > want + want / 4 || (best && best->size <= s->size) || !dev_idle(s->mem)) continue;
 		best = s;
 	}

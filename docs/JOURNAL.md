@@ -2073,3 +2073,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not covered by QEMU**: whether the pictures look right (the GPU stand-in draws nothing), whether pages really turned (screenshots show only the text console), and the effect on the hangs.
 - **Built for the phone, on the card, not run yet**: booter `a764b308ee333a72238f7c763823c28cefb8fff4619004c60097c6485677e458`.
 - Next: phone run; look at the icons first (stripes, wrong colours), then at `gl: frame` and `galaxys short`.
+
+## 2026-12-22 — Phone run 0110: jerks are left; the next frame is prepared while the GPU draws (0109)
+- **Ran on the phone** (booter `a764b308ee333a72238f7c763823c28cefb8fff4619004c60097c6485677e458`, `docs/hw/logs/phone-ios6-0110.log`, about 174 s, no panic, power off up to "PS_HOLD low", 3456 of 3456 picture samples
+  right). The owner: still jerks.
+- **What the log says.** Loading textures is nearly out of the way: the first page costs 4 to 60 ms a frame, later pages nothing (one exception, the Spotlight background, 199 ms with SD reads). Up to about 86 s the
+  system is still starting (Mail, fairplayd, voiced, launchd; stalls of 0.3 to 2.2 s). After that it is quiet, and a frame at the start of a gesture still takes 35 to 47 ms: SpringBoard 10 to 14 ms, backboardd 17 to
+  28 ms, waiting for the GPU 7 to 9 ms, one after the other.
+- **Changes.** (1) D-046: backboardd no longer waits for the GPU; the present thread in the kernel does (patch 0109 and the GL plugin). (2) `galaxys gesture N`: one line per gesture with the distances between frames
+  and the CPU time per frame. (3) `galaxys prof`: where backboardd and SpringBoard were at each clock tick in gestures, to find what the 17 to 28 ms are. The log so far could not tell.
+- **Ran in QEMU** (`docs/logs/qemu-swipes-0109.log`), with a GPU stand-in that takes 40 ms: 192 of the renders of 200 frames were left to the display, the wait per frame went from 18.5 to 0.4 ms (average of frames 11 to
+  200; old way in a run beside it), 59 swipes, no panic, no time-out. The complete shutdown passed with the same kernel patch and a plugin that differed only in log lines. A first round ended after 10 frames and had
+  not used the new path at all; it was not counted.
+- **Not covered by QEMU**: whether pictures are complete and undisturbed (the stand-in draws nothing), the order of a render and the panel copy in a real GPU, and the gain on the phone. By the numbers above it is at
+  most the 7 to 9 ms of the wait: frames of about 30 ms, better but not 60 Hz.
+- **Built for the phone, on the card, not run yet**: booter `9dd81ce0753af267d77557f2da87c0f26c127ae00fbfda8bdda8b5ed9689c550`.
+- Next: phone run; first look for flicker or half-drawn frames, then read `galaxys gesture` and `galaxys prof` and cut down backboardd's CPU time.

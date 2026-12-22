@@ -2033,3 +2033,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built for the phone, not run yet**: booter `e990c0584a08fb8f7a7b840480d8707cfacea516f4caf3bc43b997d58d30ea87`. The same without 0105, if -O2 makes trouble there:
   `930ab80fe43577f1395ed9b8675793e24779abc000d6c19b0a41c2382c08f368`.
 - Next: phone run; `galaxys jerk` lines for what is left of the stutters, `[galaxys-sgx] memory` lines to decide about write-back caches.
+
+## 2026-12-22 — Phone run 0107: no respring, much better; a pause of about 65 ms after the finger leaves the screen (0106)
+- **Ran on the phone** (booter `e990c0584a08fb8f7a7b840480d8707cfacea516f4caf3bc43b997d58d30ea87`, `docs/hw/logs/phone-ios6-0107.log`, 258 s, no panic, power off works). The owner: much better, no respring
+  (0104 and 0105 hold on the phone); short hangs are left, perhaps because the release of the finger is reported late.
+- **What the log says.** After 130 s, when the start is over, 14 of the 29 `galaxys jerk` lines come right after a release, and in 11 of them the CPU was idle for most of the time. Frames go on to within about
+  20 ms of the release, then typically 65 to 90 ms without one. So the moment is the one the owner named, but the touch driver passes the release on soon after the last movement; the wait comes after it.
+  What iOS waits for is not known yet. Guess: iOS switches vsync off when nothing moves, and the first tick after switching it on comes a full period later, followed by two or three more periods.
+- Write-back memory would bring little here: the benchmark at the start shows gains only for clearing 128 KiB (92 -> 28 us); copying and blending 1 MiB are no faster (1088 -> 1302 us, 3731 -> 4057 us). It ran once,
+  in the middle of a boot.
+- **Patch 0106**: vsync on absolute deadlines (before, 16.667 ms counted from after each message: 55 to 58 Hz by calculation, not measured); the touch chip is asked every 4 ms while a finger is down (moves came every
+  20 ms, now about 16); T8 and T9 settings in the log; `galaxys jerk N marks`, a timeline of chip messages, events, vsync, frames and thread switches around a pause after a release.
+- **Ran in QEMU**: GL plugin as before, no panic, complete shutdown, 51 swipes in a second run, the timeline prints. QEMU has not enough CPU to show the idle pause.
+- **Built for the phone, on the card, not run yet**: booter `6592fb319ef298a95e2c4a39eecb4c26603fd9b5cf33d8e349083cceaeecf4e6`.
+- Next: phone run; the marks should name the wait.

@@ -1,0 +1,310 @@
+From: galaxys
+Subject: [PATCH] galaxys: even vsync, touch moves at 60 Hz, a timeline for the pause after a release
+
+- The vsync timer was set to 16.667 ms after it had fired and sent its message, so it ran at 55 to 58 Hz with a
+  wandering phase. It follows absolute deadlines now, and passes on the deadline as the time.
+- The touch chip was asked every 10 ms and moves are at least 14 ms apart, so they came every 20 ms. While a finger is
+  down it is asked every 4 ms.
+- Phone run 0107: nearly every stop on an idle system comes after the finger has left the screen: about 65 ms without a
+  frame, CPU idle. "galaxys jerk N marks" shows what happened then, in ms after the last frame: T messages of the
+  chip (status), Q event given to iOS, V vsync, P present, F frame on the panel, and the process that got the CPU.
+- The settings of the chip for touches (T8, T9) go to the log.
+---
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -227,6 +227,61 @@
+     return ns;
+ }
+ 
++/* 0106: a timeline around touches, printed when the picture stops after the finger has left the screen */
++#define GALAXYS_MARKS 512
++static struct { uint32_t us, arg; char kind; char name[7]; } galaxys_marks[GALAXYS_MARKS];
++static unsigned galaxys_mark_n;
++
++void galaxys_mark(int kind, uint32_t arg, const char *name);
++void
++galaxys_mark(int kind, uint32_t arg, const char *name)
++{
++    unsigned i;
++    uint32_t now;
++    spl_t s;
++    if (kind != 'T' && (!galaxys_perf_touched || (!galaxys_perf_finger && galaxys_us() - galaxys_perf_touched > 400000)))
++        return;
++    s = splclock();
++    now = (uint32_t) galaxys_us();
++    i = (galaxys_mark_n - 1) % GALAXYS_MARKS;
++    if (kind != 'S' || galaxys_marks[i].kind != 'S' || strncmp(galaxys_marks[i].name, name, 6)) {
++        i = galaxys_mark_n++ % GALAXYS_MARKS;
++        galaxys_marks[i].us = now; galaxys_marks[i].arg = arg; galaxys_marks[i].kind = (char) kind;
++        strlcpy(galaxys_marks[i].name, name ? name : "", sizeof(galaxys_marks[i].name));
++    }
++    splx(s);
++}
++
++/* from machine_switch_context and machine_stack_handoff */
++void galaxys_mark_switch(thread_t th);
++void
++galaxys_mark_switch(thread_t th)
++{
++    if (!galaxys_perf_touched) return;
++    galaxys_mark('S', 0, th == current_processor()->idle_thread ? "-" : th->task == kernel_task ? "kernel" :
++                 th->task && th->task->bsd_info ? proc_name_address(th->task->bsd_info) : "?");
++}
++
++static void
++galaxys_marks_print(unsigned n, uint32_t from)          /* from: the last frame; 40 ms before it are shown too */
++{
++    unsigned end = galaxys_mark_n, i = end > GALAXYS_MARKS - 32 ? end - (GALAXYS_MARKS - 32) : 0, lines = 0;
++    char line[400];
++    int len = 0;
++    for (; i != end && lines < 6; ++i) {
++        __typeof__(galaxys_marks[0]) m = galaxys_marks[i % GALAXYS_MARKS];
++        int at = (int) (m.us - from);
++        if (at < -40000) continue;
++        if (!len) len = snprintf(line, sizeof(line), "galaxys jerk %u marks:", n);
++        len += snprintf(line + len, sizeof(line) - len, m.kind == 'S' ? " %s%d.%d %s" : m.kind == 'T' ? " %s%d.%d %s%02x" : " %s%d.%d %s",
++                        at < 0 ? "-" : "", (at < 0 ? -at : at) / 1000, (at < 0 ? -at : at) % 1000 / 100,
++                        m.kind == 'S' ? m.name : m.kind == 'T' ? "T" : m.kind == 'V' ? "V" : m.kind == 'P' ? "P" : m.kind == 'F' ? "F" :
++                        m.arg ? "Q+" : "Q-", m.arg);
++        if (len > 340 || i + 1 == end) { printf("%s\n", line); len = 0; ++lines; }
++    }
++    if (len) printf("%s\n", line);
++}
++
+ static void
+ galaxys_perf_tick(arm_saved_state_t *regs, thread_t th, int idle)
+ {
+@@ -346,6 +401,7 @@
+     galaxys_perf_idle = galaxys_perf_off = galaxys_perf_offmax = galaxys_perf_offlr = 0;
+     galaxys_perf_shown = now; galaxys_perf_sampled = 0;
+     splx(s);
++    galaxys_mark('F', 0, NULL);
+     /* 0103: a short stop in the middle of a movement, 60 to 300 ms ("jerk") */
+     gap = before && now - before < 0x7fffffff ? (uint32_t) (now - before) : 0x7fffffff; prevgap = lastgap; lastgap = gap;
+     jerk = gap >= 60000 && gap < 300000 && prevgap < 60000 && galaxys_perf_touched && now - galaxys_perf_touched < 1500000;
+@@ -372,6 +428,10 @@
+         who[best].us = 0;
+     }
+     printf("%s\n", line);
++    if (jerk && !galaxys_perf_finger && galaxys_perf_touched + 60000 > before) {
++        static unsigned shown;
++        if (shown++ < 40) galaxys_marks_print(jerks, (uint32_t) before);
++    }
+     if (jerk && jerks <= 80) {
+         len = snprintf(line, sizeof(line), "galaxys jerk %u code:", jerks);
+         for (j = 0; j < 10; ++j) {
+--- a/osfmk/arm/pcb.c
++++ b/osfmk/arm/pcb.c
+@@ -212,6 +212,12 @@
+ 
+     datap->old_thread = old;
+     datap->new_thread = new;
++#if BOARD_CONFIG_ARMPBA8
++    {
++        extern void galaxys_mark_switch(thread_t th);   /* 0106 */
++        galaxys_mark_switch(new);
++    }
++#endif
+ 
+     save_vfp_context(old);
+ 
+@@ -271,6 +277,12 @@
+     }
+ 
+     machine_set_current_thread(new);
++#if BOARD_CONFIG_ARMPBA8
++    {
++        extern void galaxys_mark_switch(thread_t th);   /* 0106 */
++        galaxys_mark_switch(new);
++    }
++#endif
+ 
+     return;
+ }
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+@@ -166,6 +166,7 @@
+                   offscreenSurfaces[i].references, offscreenSurfaces[i].id == activeScanoutSurfaceID ? ", on the panel" : "");
+ }
+ 
++extern "C" void galaxys_mark(int kind, uint32_t arg, const char *name);     /* 0106 */
+ extern "C" void galaxys_perf_frame(void);        /* osfmk/arm/rtclock.c (0102) */
+ 
+ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+@@ -196,6 +197,7 @@
+         }
+     }
+     if (physical) {
++        galaxys_mark('P', 0, 0);
+         result = ios7lab_realview_present_framebuffer(physical) ?
+             kIOReturnSuccess : kIOReturnIOError;
+         if (result == kIOReturnSuccess && id != activeScanoutSurfaceID) {
+@@ -857,6 +859,8 @@
+     io_user_reference_t vsyncRefcon;
+     bool vsyncEnabled;
+     uint64_t vsyncCount;
++    uint64_t vsyncNext;     /* 0106: when the running timeout is due */
++    void armVsync(bool first);
+     static void vsyncTimerFired(OSObject *owner, IOTimerEventSource *sender);
+     void emitVsync(IOTimerEventSource *sender);
+     void stopVsync(void);
+@@ -904,6 +908,7 @@
+     vsyncCallback = vsyncRefcon = 0;
+     vsyncEnabled = false;
+     vsyncCount = 0;
++    vsyncNext = 0;
+     if (!IOUserClient::initWithTask(task, security, type, properties))
+         return false;
+     transactionLock = IOLockAlloc();
+@@ -925,6 +930,19 @@
+     IOLockUnlock(transactionLock);
+ }
+ 
++/* galaxys (0106): absolute deadlines. "16667 us from now" after each message gave 55 to 58 Hz with a wandering phase. */
++void IOS7LabFramebufferClient::armVsync(bool first)
++{
++    AbsoluteTime step, due;
++    uint64_t now = mach_absolute_time();
++    clock_interval_to_absolutetime_interval(16667, NSEC_PER_USEC, &step);
++    if (first) vsyncNext = now;
++    vsyncNext += __OSAbsoluteTime(step);
++    if (vsyncNext <= now) vsyncNext += ((now - vsyncNext) / __OSAbsoluteTime(step) + 1) * __OSAbsoluteTime(step);
++    *(uint64_t *)&due = vsyncNext;
++    vsyncTimer->wakeAtTime(due);
++}
++
+ void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
+     IOTimerEventSource *sender)
+ {
+@@ -935,7 +953,7 @@
+ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+ {
+     OSAsyncReference64 reference;
+-    uint64_t now = mach_absolute_time();
++    uint64_t now = vsyncNext;           /* 0106: the time it was due; this runs up to a tick later */
+     AbsoluteTime intervalTime;
+     clock_interval_to_absolutetime_interval(16667, NSEC_PER_USEC, &intervalTime);
+     uint64_t interval = __OSAbsoluteTime(intervalTime);
+@@ -953,6 +971,7 @@
+     setAsyncReference64(reference, vsyncPort, vsyncCallback, vsyncRefcon);
+     uint64_t emittedCount = ++vsyncCount;
+     IOLockUnlock(transactionLock);
++    galaxys_mark('V', 0, 0);
+     IOReturn result = sendAsyncResult64(reference, kIOReturnSuccess, values, 6);
+     static unsigned int logs;
+     if (logs++ < 24)
+@@ -970,7 +989,7 @@
+                   (unsigned long long)now, (unsigned long long)interval);
+     }
+     IOLockLock(transactionLock);
+-    if (vsyncEnabled && result == kIOReturnSuccess) sender->setTimeoutUS(16667);
++    if (vsyncEnabled && result == kIOReturnSuccess) armVsync(false);
+     else vsyncEnabled = false;
+     IOLockUnlock(transactionLock);
+ }
+@@ -1306,7 +1325,7 @@
+         vsyncEnabled = vsyncPort && vsyncCallback;
+         bool enable = vsyncEnabled;
+         IOLockUnlock(transactionLock);
+-        if (enable) vsyncTimer->setTimeoutUS(16667);
++        if (enable) armVsync(true);
+         else stopVsync();
+         IOLog("IOS7LAB framebuffer vsync %s callback=%llx refcon=%llx\n",
+               enable ? "enabled" : "disabled", vsyncCallback, vsyncRefcon);
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -41,6 +41,7 @@
+ extern void galaxys_sample_now(unsigned n);   /* osfmk/kern/thread.c (patch 0038) */
+ extern void galaxys_perf_touch(int down);     /* osfmk/arm/rtclock.c (0102) */
+ extern int galaxys_perf_stalled(void);
++extern void galaxys_mark(int kind, uint32_t arg, const char *name);  /* 0106 */
+ static int galaxys_touch_diag;                /* 0077: boot-arg galaxys_touchdiag=1 */
+ extern uint64_t galaxys_touch_window_end;      /* osfmk/ipc/mach_msg.c (patch 0054) */
+ }
+@@ -160,7 +161,7 @@
+     GalaxySHIDTouchClient *consumer;
+     GalaxySHIDPacket lastPacket;
+     bool opened, lastValid, down, chipReady;
+-    uint16_t t5Addr, t6Addr, t7Addr, t9Addr;
++    uint16_t t5Addr, t6Addr, t7Addr, t8Addr, t9Addr;
+     uint8_t t5Size, t9RidMin, t9RidMax;
+     uint16_t xMax, yMax;
+     unsigned ticks, logs, emitted, queueErrors, i2cErrors, headLogs;
+@@ -234,7 +235,7 @@
+     i2cMem = gpioMem = clockMem = queueMemory = 0; i2cMap = gpioMap = clockMap = 0;
+     i2c = gpio = clock = 0; lock = 0; loop = 0; timer = 0; queue = 0; consumer = 0;
+     opened = lastValid = down = chipReady = false;
+-    t5Addr = t6Addr = t7Addr = t9Addr = 0; t5Size = t9RidMin = t9RidMax = 0; xMax = yMax = 1023;
++    t5Addr = t6Addr = t7Addr = t8Addr = t9Addr = 0; t5Size = t9RidMin = t9RidMax = 0; xMax = yMax = 1023;
+     ticks = logs = emitted = queueErrors = i2cErrors = headLogs = 0; lastX = lastY = 0;
+     observedHead = 0; dumped = sampled = false;
+     keysOn = false; keyDown = keyArmed = 0; bzero(keyCount, sizeof(keyCount)); keyLogs = 0;
+@@ -412,6 +413,7 @@
+         case MXT_T5_MESSAGE: t5Addr = start; t5Size = (uint8_t) (size > 10 ? 10 : size); break;
+         case MXT_T6_COMMAND: t6Addr = start; break;
+         case MXT_T7_POWER: t7Addr = start; break;
++        case 8: t8Addr = start; break;
+         case MXT_T9_TOUCH: t9Addr = start; t9RidMin = (uint8_t) rid; t9RidMax = (uint8_t) (rid + ids - 1); break;
+         }
+         rid += ids;
+@@ -430,6 +432,16 @@
+             IOLog("[galaxys-touch] T9 ctrl -> %02x: %s\n", ctrl, writeReg(t9Addr, &ctrl, 1) ? "ok" : "failed");
+         }
+     }
++    {
++        /* 0106: how the chip decides about touches and releases (T8 acquisition, T9 touch screen) */
++        uint8_t c[31];
++        if (readReg(t9Addr, c, sizeof(c)))
++            IOLog("[galaxys-touch] T9 blen %02x threshold %u detect %u merge %u hysteresis %u/%u filter %02x touches %u jump %u\n",
++                  c[6], c[7], c[8], c[10], c[11], c[12], c[13], c[14], c[30]);
++        if (t8Addr && readReg(t8Addr, c, 8))
++            IOLog("[galaxys-touch] T8 charge %u drift %u/%u autocal %u sync %u anti-touch %u/%u\n",
++                  c[0], c[2], c[3], c[4], c[5], c[6], c[7]);
++    }
+     if (t7Addr && readReg(t7Addr, t7, sizeof(t7))) {
+         IOLog("[galaxys-touch] T7 idle %u active %u timeout %u\n", t7[0], t7[1], t7[2]);
+         if (!t7[0] || !t7[1]) {
+@@ -455,6 +467,7 @@
+         if (galaxys_touch_diag && logs++ < 24) IOLog("[galaxys-touch] msg rid %u: %02x %02x %02x %02x\n", rid, msg[1], msg[2], msg[3], msg[4]);
+         return;
+     }
++    galaxys_mark('T', status | ((rid - t9RidMin) << 8), 0);
+     if (rid != t9RidMin) return;           /* single touch: first contact only */
+     bool isDown = (status & T9_DETECT) != 0;
+     if (galaxys_touch_diag && (logs++ < 64 || (isDown != down && logs < 400)))
+@@ -526,6 +539,7 @@
+         } else {
+             lastEnqueue = now;
+             galaxys_perf_touch(isDown);
++            galaxys_mark('Q', isDown, 0);
+             if (isDown != down && emitted++ < (galaxys_touch_diag ? 32U : 4U))
+                 IOLog("[galaxys-touch] HID %s at panel %u,%u -> ios %u,%u (moves skipped %u)\n", isDown ? "down" : "up",
+                       panelX, panelY, nx * 640U / 65536U, ny * 960U / 65536U, moveSkips);
+@@ -550,7 +564,7 @@
+ {
+     IOHIDEventService *service = OSDynamicCast(IOHIDEventService, owner);
+     if (service) service->poll();
+-    source->setTimeoutMS(10);
++    source->setTimeoutMS(service && service->down ? 4 : 10);   /* 0106 */
+ }
+ 
+ void IOHIDEventService::poll(void)
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+@@ -105,7 +105,7 @@
+ };
+ class IOS7LabHIDTouchClient;
+ extern "C" void galaxys_shutdown_test(void);     /* 0099: bsd/kern/kern_sig.c */
+-extern "C" { void galaxys_perf_touch(int down); int galaxys_perf_stalled(void); void galaxys_sample_now(unsigned n); }  /* 0102 */
++extern "C" { void galaxys_mark(int kind, uint32_t arg, const char *name); void galaxys_perf_touch(int down); int galaxys_perf_stalled(void); void galaxys_sample_now(unsigned n); }  /* 0102 */
+ class IOHIDEventService : public IOService {
+     OSDeclareDefaultStructors(IOHIDEventService)
+     IOMemoryDescriptor *device,*queueMemory;
+@@ -278,6 +278,7 @@
+     if(at.buttons && !swipeDown)IOLog("galaxys swipetest: %u\n",swipeCount);
+     swipeDown=at.buttons;swipeLast=now;lastPacket=packet;lastValid=true;
+     galaxys_perf_touch(swipeDown);
++    galaxys_mark('Q',swipeDown,0);
+ }
+ void IOHIDEventService::poll(void)
+ {

@@ -1943,3 +1943,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   samples right). The texture test again found no wrong row. The log holds no shutdown, so it says nothing about power off. mediaserverd killed itself twice (189 s and 267 s) and was
   started again, as before. Battery at 8 % on a wall charger, 3.68 V, unchanged over 4 minutes with an idle system.
 - Booter `8978c4c5…` is on the card (hash checked), not run yet.
+
+## 2026-12-22 — phone run 0100: the shutdown runs to its end (patch 0099)
+- **Ran on the phone** (booter `8978c4c5…`, `docs/hw/logs/phone-ios6-0100.log`, 195 s, no panic, GPU on, no GL error). The slider was used on battery power: the cable was pulled at 179 s.
+- For the first time a phone log holds a whole shutdown: begun at 185.8 s, `ubd` ended by itself with status 0, nobody had to be killed, `reboot(RB_HALT)`, disks synced, last line
+  "power off (PS_HOLD low)" at 194.9 s. 9 s in all; before, launchd alone needed over 20 s.
+- The last log flush works: without it these lines would not be on the card.
+- **What the log cannot show**: that the power is really gone. The line is written just before PS_HOLD is cleared. Only a look at the phone tells.
+- The lock screen comes about 15 s earlier, since the texture test no longer runs (first frame of iOS at 150 s, 165 s before).
+- Not tested yet: power off with the cable plugged in.
+- Next: the G3D clock from 66.7 to 200 MHz, as its own patch.

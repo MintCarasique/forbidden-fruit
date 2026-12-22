@@ -1,0 +1,71 @@
+From: galaxys
+Subject: [PATCH] galaxys: a vsync message begins with the number of the frame, not with its time
+
+The first 64-bit value of a vsync message is a frame counter. CADisplayLink skips a tick when
+(int) (counter - counter of its last tick) < frame interval, and a new link begins with 0. We sent the time in ns: while its
+low 32 bits were 0x80000000 and more, a new link skipped every tick, for up to 2.1 s, until the next multiple of 2^32 ns.
+UIScrollView starts such a link when the finger leaves the screen, so after every second swipe the page stood still where it
+was let go, although a new touch moved it (phone runs 0107 to 0111).
+Now: the number of the period since the clock's zero. A link with a frame interval of 2 gets every second frame, too.
+The line for a gesture says how long the finger was down and what followed the release.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+@@ -1055,8 +1055,9 @@
+     AbsoluteTime intervalTime;
+     clock_interval_to_absolutetime_interval(16667, NSEC_PER_USEC, &intervalTime);
+     uint64_t interval = __OSAbsoluteTime(intervalTime);
++    uint64_t frame = (now - vsyncPhase) / interval; /* 0110: a counter; CADisplayLink compares it as a 32-bit number */
+     io_user_reference_t values[6] = {
+-        (uint32_t)now, (uint32_t)(now >> 32),
++        (uint32_t)frame, (uint32_t)(frame >> 32),
+         (uint32_t)now, (uint32_t)(now >> 32),
+         (uint32_t)interval, (uint32_t)(interval >> 32)
+     };
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -230,6 +230,7 @@
+ /* 0109: one line per gesture, from the finger's touch to 600 ms after its release; printed later (galaxys_prof_report) */
+ static struct galaxys_gesture {
+     uint32_t start, first, last, frames, max, spread[5], idle, sb, bb, other, show, shows;      /* microseconds */
++    uint32_t up, after, afterfirst, aftermax;   /* 0110: the release; frames after it, the first of them, the longest wait */
+ } galaxys_gestures[32];
+ static uint32_t galaxys_gesture_n, galaxys_gesture_said, galaxys_presented;
+ 
+@@ -285,10 +286,12 @@
+         struct galaxys_gesture *g = &galaxys_gestures[galaxys_gesture_said % 32];
+         if (galaxys_gesture_n - galaxys_gesture_said > 32 || g->frames < 3) continue;
+         printf("galaxys gesture %u at %u ms: first frame after %u ms, then %u in %u ms: up to 20 ms %u, 37 ms %u, 54 ms %u, 100 ms %u, more %u; "
+-               "longest %u | a frame: SpringBoard %u us, backboardd %u, others %u, idle %u; shown in %u\n", galaxys_gesture_said + 1, g->start / 1000,
++               "longest %u | a frame: SpringBoard %u us, backboardd %u, others %u, idle %u; shown in %u | "
++               "finger down %u ms, then %u frames: first after %u ms, last after %u, longest %u\n", galaxys_gesture_said + 1, g->start / 1000,
+                (g->first - g->start) / 1000, g->frames - 1, (g->last - g->first) / 1000, g->spread[0], g->spread[1], g->spread[2],
+                g->spread[3], g->spread[4], g->max / 1000, g->sb / (g->frames - 1), g->bb / (g->frames - 1), g->other / (g->frames - 1),
+-               g->idle / (g->frames - 1), g->shows ? g->show / g->shows : 0);
++               g->idle / (g->frames - 1), g->shows ? g->show / g->shows : 0,
++               (g->up - g->start) / 1000, g->after, g->afterfirst / 1000, g->after ? (g->last - g->up) / 1000 : 0, g->aftermax / 1000);
+     }
+ #if BOARD_CONFIG_S5PV210_GALAXYS
+     if (total < said + 4000 || reports >= 6) return;
+@@ -460,7 +463,8 @@
+         bzero(g, sizeof(*g));
+         g->start = (uint32_t) galaxys_perf_touched;
+         galaxys_gesture_n++;
+-    }
++    } else if (!down && before && galaxys_gesture_n)
++        galaxys_gestures[(galaxys_gesture_n - 1) % 32].up = (uint32_t) galaxys_perf_touched;    /* 0110 */
+ }
+ 
+ /* From the touch driver's timer. 1 = the screen stands still under a finger: look at the threads, once for each stall. */
+@@ -514,6 +518,11 @@
+             for (i = 0; i < GALAXYS_PERF_WHO; ++i)
+                 *(!strncmp(who[i].name, "SpringBoard", 11) ? &g->sb : !strncmp(who[i].name, "backboardd", 10) ? &g->bb : &g->other) += who[i].us;
+         }
++        if (!galaxys_perf_finger && g->up) {    /* 0110 */
++            uint32_t d = us - (g->after ? g->last : g->up);
++            if (!g->after++) g->afterfirst = d;
++            if (d > g->aftermax) g->aftermax = d;
++        }
+         g->last = us;
+         if (us - galaxys_presented < 500000) { g->show += us - galaxys_presented; g->shows++; }
+     }

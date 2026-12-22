@@ -2089,3 +2089,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   most the 7 to 9 ms of the wait: frames of about 30 ms, better but not 60 Hz.
 - **Built for the phone, on the card, not run yet**: booter `9dd81ce0753af267d77557f2da87c0f26c127ae00fbfda8bdda8b5ed9689c550`.
 - Next: phone run; first look for flicker or half-drawn frames, then read `galaxys gesture` and `galaxys prof` and cut down backboardd's CPU time.
+
+## 2026-12-22 — Phone run 0111: the page stood still after a release because vsync messages carried a time instead of a frame number (0110)
+- **Ran on the phone** (booter `9dd81ce0753af267d77557f2da87c0f26c127ae00fbfda8bdda8b5ed9689c550`, `docs/hw/logs/phone-ios6-0111.log`, about 141 s, no panic, power off up to "PS_HOLD low"). D-046 works with the real GPU: 796 of
+  797 renders left to the display, 0.17 ms wait per frame, no flicker reported. Most distances between frames in a gesture are up to 20 ms, nearly all others up to 37.
+- **The owner's observation** decided it: quick swipes to and fro are smooth, after an ordinary swipe the page hangs, but a new swipe works at once. So the picture was not stuck, the movement after the release was.
+- **Cause, ours.** In runs 0107 to 0111 most long pauses that begin at a release end 0.03 to 0.07 s after a multiple of 2^32 ns (4.295 s), and those releases lie in the second half of that period. The first 64-bit value of
+  a vsync message is a frame counter; we sent the time in ns. `CADisplayLink` skips a tick if the 32-bit signed difference to its last counter is less than its frame interval, and a new link begins with 0: with the top
+  bit of the low word set it skipped every tick, for up to 2.1 s. UIScrollView makes a new link at every release. Found by reading the callback in QuartzCore. The jerks worked on in 0106 to 0109 were real, but this was the bigger part.
+- **Patch 0110**: the counter is the number of the 16.667 ms period. The gesture line also tells how long the finger was down and what followed the release.
+- **Ran in QEMU** (`docs/logs/qemu-swipes-0110.log`), before and after with the same image and settings: the last frame came less than 300 ms after the release in 16 of 40 swipes, now in none of 31 (one more value on the
+  new side left out: a stretch of several swipes without any frame, not looked into). No panic in four runs. The new gesture fields have not been seen in a log yet: the report every 10 s kept falling into a swipe.
+  One run (start at 149 s, GPU stand-in with 40 ms) is worth nothing, most of its swipes moved nothing; why was not looked into.
+- **Built for the phone, on the card, not run yet**: booter `07c97d1691e7ca05abcb38ad3bdf1303fac33104b09a6be1746c73e6d0a4f050`. Copied at the owner's word before the QEMU comparison had ended; it passed afterwards.
+- Next: phone run with single swipes 2 to 3 s apart; `then N frames ... last after` in the gesture lines should be some hundred ms every time. Then `galaxys prof` for backboardd's 7 to 10 ms a frame.

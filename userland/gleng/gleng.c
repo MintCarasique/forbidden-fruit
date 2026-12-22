@@ -40,6 +40,24 @@ void gx_log(const char *fmt, ...)
 
 static int talk, tries, level;
 
+/* Boot-arg galaxys_gl bit 128, for QEMU: backboardd plays system sounds, to test mediaserverd and the audio driver (0103). */
+static void *sound_test(void *unused)
+{
+    void *lib;
+    void (*play)(unsigned);
+    usleep(60 * 1000000);
+    lib = dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", RTLD_LAZY);
+    play = lib ? (void (*)(unsigned)) dlsym(lib, "AudioServicesPlaySystemSound") : 0;
+    gx_log("sound test: %s", play ? "ready" : "no AudioToolbox");
+    for (int i = 0; play && i < 12; ++i) {
+        gx_log("sound test %d", i);
+        play(i & 1 ? 1101 : 1100);      /* unlock, lock */
+        gx_log("sound test %d: back", i);
+        usleep((i < 6 ? 5000 : 500) * 1000);
+    }
+    return 0;
+}
+
 /* eagl_init: called first; services = the IOAcceleratorES io_service_t list, n = its length */
 EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unused, unsigned options)
 {
@@ -50,6 +68,11 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     talk = tries++ == 0;
     if (talk) dlopen("/private/var/GLENGINE", RTLD_LAZY);   /* once more: OpenGLES.framework unloads us after every failed try */
     if (talk) gx_log("GLENGINE loaded, %d accelerator service(s), options %#x, GPU %s", n, options, info.gpu ? "ready" : "not available");
+    if (talk && (level & 128) && !strcmp(getprogname(), "backboardd")) {
+        static void *thread;
+        int (*create)(void **, const void *, void *(*)(void *), void *) = dlsym(RTLD_DEFAULT, "pthread_create");
+        if (create) create(&thread, 0, sound_test, 0);
+    }
 #if defined(GX_DDK)
     gx_cpu_upload = !(level & 64);
     if (info.test) {

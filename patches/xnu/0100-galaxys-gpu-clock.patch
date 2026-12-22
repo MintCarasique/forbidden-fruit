@@ -1,0 +1,189 @@
+From: galaxys
+Subject: [PATCH] galaxys: run the GPU at 200 MHz
+
+0084 moved the G3D clock from the 200 MHz the bootloader leaves to MPLL / 10 = 66.7 MHz, the start value in Samsung's
+clock.c. But that kernel runs the GPU at 200 MHz: its cpufreq.c sets SCLK_A2M / 1, its SGX driver says 200000000.
+It also keeps VDD_INT (BUCK2 of the MAX8998) at 1.1 V for that, and at 1.0 V for 100 MHz.
+So: 200 MHz if the PMIC says 1.1 V or more, 100 MHz from 1.0 V, else 66.7 MHz as before. The voltage is only read,
+never set. If it cannot be read, 66.7 MHz. Boot-arg galaxys_gpu_mhz=<200|100|66> limits the clock.
+QEMU: with galaxys_battery_sim the model of the PMIC says 1.1 V, without it nothing is known.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+@@ -43,6 +43,25 @@
+ #define GBAT_ADC_CONTROL    0xE010E818U     /* bit 0 = ADC on */
+ 
+ static void gbb_log_rtc(const struct GalaxySBitBang *b, const char *when);
++
++/* 0100: VDD_INT in mV, the voltage of the GPU among others; 0 = not known. Read once, used by GalaxySSGXSys.c. */
++extern "C" unsigned int galaxys_vddint_mv;
++unsigned int galaxys_vddint_mv = 0;
++#define GPM_BUCK2_V1        0x19            /* 0x1A: V2. 750 mV + 25 mV * n; the SET3 pin (GPH0-5) picks V1 (low) or V2 */
++#define GBAT_GPH0           0xC00
++
++static void gbb_read_vddint(const GalaxySBitBang *b)
++{
++    uint8_t v[2], again[2];
++    unsigned set3 = (b->gpio[(GBAT_GPH0 + 4) / 4] >> 5) & 1, con = (b->gpio[GBAT_GPH0 / 4] >> 20) & 0xF;
++    if (!gbb_read_regs(b, GBAT_MAX8998, GPM_BUCK2_V1, v, 2) || !gbb_read_regs(b, GBAT_MAX8998, GPM_BUCK2_V1, again, 2)
++        || v[0] != again[0] || v[1] != again[1]) {
++        IOLog("[galaxys-battery] VDD_INT: BUCK2 cannot be read\n");
++        return;
++    }
++    if (v[set3] <= 31) galaxys_vddint_mv = 750 + 25 * v[set3];      /* 31 = 1525 mV, the highest */
++    IOLog("[galaxys-battery] VDD_INT %u mV (BUCK2 %02x %02x, SET3 %u, pin mode %u)\n", galaxys_vddint_mv, v[0], v[1], set3, con);
++}
+ 
+ /*
+  * D-029 hid the cable from iOS: SpringBoard then prepared the charging chime, waited for mediaserverd, which hung
+@@ -120,6 +139,7 @@
+     bool fg = gbb_read_regs(&fuel, GBAT_MAX17040, 0x08, ver, 2);
+     IOLog("[galaxys-battery] MAX17040 %s, version %02x%02x\n", fg ? "found" : "NOT FOUND", ver[0], ver[1]);
+     gbb_log_rtc(&pmic, "start");
++    gbb_read_vddint(&pmic);
+ 
+     setBatteryInstalled(true); setMaxCapacity(100); setCurrentCapacity(50);
+     setExternalConnected(false); setExternalChargeCapable(false); setIsCharging(false);
+@@ -385,6 +405,7 @@
+ #if GBAT_SIM
+     if (!PE_parse_boot_argn("galaxys_battery_sim", &gsim_mode, sizeof(gsim_mode)) || !gsim_mode) return;
+     gsim_gpio[GBAT_GPJ4 / 4] = 0x00001000; gsim_gpio[(GBAT_GPJ4 + 4) / 4] = 0x09;
++    gsim_bus[1].reg[GPM_BUCK2_V1] = 14; gsim_bus[1].reg[GPM_BUCK2_V1 + 1] = 10;  /* 1.1 V, 1.0 V */
+ #else
+     galaxys_register_sgx(platform);
+ #endif
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/system/sysconfig.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/system/sysconfig.h
+@@ -2,7 +2,7 @@
+ #ifndef __SOCCONFIG_H__
+ #define __SOCCONFIG_H__
+ #define VS_PRODUCT_NAME "S5PV210"
+-#define SYS_SGX_CLOCK_SPEED 66700000 /* MPLL 667 MHz / 10, set by EnableSGXClocks as Samsung's kernel does */
++/* the core clock is chosen at run time: gsgx_pick_clock() in GalaxySSGXSys.c (0100) */
+ #define SYS_SGX_HWRECOVERY_TIMEOUT_FREQ (100)
+ #define SYS_SGX_PDS_TIMER_FREQ (1000)
+ #if !defined(SYS_SGX_ACTIVE_POWER_LATENCY_MS)
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXSys.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXSys.c
+@@ -5,7 +5,8 @@
+  * LISR. Hardware facts (docs/hw/gpu-m8.md, checked on the phone by 0083):
+  *   - SGX540 rev 1.2.0 registers at 0xF3000000 (0x4000 bytes), IRQ VIC2 #10;
+  *   - clock gate CLK_GATE_IP0 (0xE0100460) bit 8, G3D power domain NORMAL_CFG (0xE010C010) bit 2, done when
+- *     BLK_PWR_STAT (0xE010C204) bit 2 is set; U-Boot leaves the core at 200 MHz (SCLK_A2M); EnableSGXClocks moves it to MPLL / 10 = 66.7 MHz.
++ *     BLK_PWR_STAT (0xE010C204) bit 2 is set; U-Boot leaves the core at 200 MHz (SCLK_A2M), and so do we if VDD_INT
++ *     is high enough (0100, gsgx_pick_clock).
+  * Active power management is off for now: the GPU stays powered once the services are up.
+  */
+ #if defined(GALAXYS_SGX_DDK)
+@@ -27,6 +28,10 @@
+ #define GSGX_GATE_G3D (1u << 8)
+ #define GSGX_CLK_SRC2 0x0208 /* [1:0] G3D: 0 SCLK_A2M, 1 MPLL, 2 EPLL, 3 VPLL */
+ #define GSGX_CLK_DIV2 0x0308 /* [3:0] G3D ratio - 1 */
++#define GSGX_APLL_CON0 0x0100
++#define GSGX_CLK_DIV0 0x0300 /* [6:4] A2M ratio - 1 */
++#define GSGX_CLKDIV_STAT0 0x1000 /* bits 17:16 busy: MFC, G3D */
++#define GSGX_CLKMUX_STAT1 0x1104 /* bits 7, 3 busy: MFC, G3D (Samsung's cpufreq.c waits for the pairs) */
+ 
+ SYS_DATA *gpsSysData = (SYS_DATA *)IMG_NULL;
+ SYS_DATA gsSysData;
+@@ -42,23 +47,67 @@
+ 
+ #define CLK(off) gpui32Clk[(off) / 4]
+ 
++extern unsigned int galaxys_vddint_mv; /* GalaxySBattery.cpp; 0 = not known */
++static IMG_UINT32 gui32CoreHz, gui32CoreSrc, gui32CoreDiv;
++
++/*
++ * 0100: Samsung's kernel runs the GPU at SCLK_A2M / 1 = 200 MHz with VDD_INT at 1.1 V, and at 100 MHz with 1.0 V
++ * (cpufreq.c, dvs_conf and clkdiv_val). MPLL / 10 = 66.7 MHz is what 0084-0099 used, for all cases that are not clear.
++ */
++static IMG_VOID gsgx_pick_clock(IMG_VOID)
++{
++	IMG_UINT32 ui32Con, ui32P, ui32S, ui32A2M = 0, ui32Want;
++	if (gui32CoreHz) return;
++	ui32Con = CLK(GSGX_APLL_CON0);
++	ui32P = (ui32Con >> 8) & 0x3F;
++	ui32S = ui32Con & 7;
++	if (ui32P && ui32S) /* kHz; APLL = 24 MHz * M / P / 2^(S - 1) */
++		ui32A2M = ((24000 * ((ui32Con >> 16) & 0x3FF) / ui32P) >> (ui32S - 1)) / (((CLK(GSGX_CLK_DIV0) >> 4) & 7) + 1);
++	ui32Want = (IMG_UINT32)gsgx_k_boot_arg("galaxys_gpu_mhz", 200);
++	gui32CoreSrc = 1; gui32CoreDiv = 9; gui32CoreHz = 66700000;
++	if (ui32A2M >= 190000 && ui32A2M <= 200000) {
++		if (ui32Want >= 200 && galaxys_vddint_mv >= 1100) {
++			gui32CoreSrc = 0; gui32CoreDiv = 0; gui32CoreHz = ui32A2M * 1000;
++		} else if (ui32Want >= 100 && galaxys_vddint_mv >= 1000) {
++			gui32CoreSrc = 0; gui32CoreDiv = 1; gui32CoreHz = ui32A2M * 500;
++		}
++	}
++	PVR_DPF((PVR_DBG_WARNING, "G3D clock: %u kHz (SCLK_A2M %u kHz, VDD_INT %u mV, asked for %u MHz)",
++	         gui32CoreHz / 1000, ui32A2M, galaxys_vddint_mv, ui32Want));
++}
++
++static IMG_VOID gsgx_clock_settle(IMG_UINT32 ui32Reg, IMG_UINT32 ui32Busy)
++{
++	IMG_UINT32 n = 0;
++	OSWaitus(10);
++	while ((CLK(ui32Reg) & ui32Busy) && n++ < 1000) OSWaitus(1);
++	if (n >= 1000) PVR_DPF((PVR_DBG_ERROR, "G3D clock: %04x still busy: %08x", ui32Reg, CLK(ui32Reg)));
++}
++
++/* Divided by 10 while the source changes, so the clock is never faster than before or after. */
++static IMG_VOID gsgx_set_clock(IMG_VOID)
++{
++	IMG_UINT32 ui32Src = CLK(GSGX_CLK_SRC2), ui32Div = CLK(GSGX_CLK_DIV2);
++	gsgx_pick_clock();
++	if ((ui32Src & 3) != gui32CoreSrc) {
++		CLK(GSGX_CLK_DIV2) = (ui32Div & ~15u) | 9;
++		gsgx_clock_settle(GSGX_CLKDIV_STAT0, 3u << 16);
++		CLK(GSGX_CLK_SRC2) = (ui32Src & ~3u) | gui32CoreSrc;
++		gsgx_clock_settle(GSGX_CLKMUX_STAT1, (1u << 7) | (1u << 3));
++	}
++	if ((CLK(GSGX_CLK_DIV2) & 15) != gui32CoreDiv) {
++		CLK(GSGX_CLK_DIV2) = (ui32Div & ~15u) | gui32CoreDiv;
++		gsgx_clock_settle(GSGX_CLKDIV_STAT0, 3u << 16);
++	}
++	PVR_DPF((PVR_DBG_WARNING, "G3D clock: SRC2 %08x DIV2 %08x -> %08x %08x", ui32Src, ui32Div, CLK(GSGX_CLK_SRC2), CLK(GSGX_CLK_DIV2)));
++}
++
+ PVRSRV_ERROR EnableSGXClocks(SYS_DATA *psSysData)
+ {
+ 	IMG_UINT32 waited = 0;
+ 	PVR_UNREFERENCED_PARAMETER(psSysData);
+ 	if (gsSysSpecificData.bSGXClocksEnabled) return PVRSRV_OK;
+-	/* The G3D clock the way Samsung's Galaxy S kernel sets it (mach-s5pv210/clock.c: parent MPLL, 66.7 MHz;
+-	 * mainline s5pv210.dtsi does the same): MPLL 667 MHz / 10. The bootloader leaves SCLK_A2M (200 MHz). The
+-	 * divider goes first, so the clock never runs faster than either setting on the way. */
+-	if ((CLK(GSGX_CLK_SRC2) & 3) != 1 || (CLK(GSGX_CLK_DIV2) & 15) != 9) {
+-		IMG_UINT32 ui32Src = CLK(GSGX_CLK_SRC2), ui32Div = CLK(GSGX_CLK_DIV2);
+-		CLK(GSGX_CLK_DIV2) = (ui32Div & ~15u) | 9;
+-		OSWaitus(10);
+-		CLK(GSGX_CLK_SRC2) = (ui32Src & ~3u) | 1;
+-		OSWaitus(10);
+-		PVR_DPF((PVR_DBG_WARNING, "EnableSGXClocks: G3D clock SRC2 %08x DIV2 %08x -> %08x %08x (MPLL / 10)",
+-		         ui32Src, ui32Div, CLK(GSGX_CLK_SRC2), CLK(GSGX_CLK_DIV2)));
+-	}
++	gsgx_set_clock();
+ 	/* Linux power-domain.c order: the g3d clock runs while the domain powers up */
+ 	CLK(GSGX_CLK_GATE_IP0) = CLK(GSGX_CLK_GATE_IP0) | GSGX_GATE_G3D;
+ 	CLK(GSGX_NORMAL_CFG) = CLK(GSGX_NORMAL_CFG) | GSGX_PD_G3D;
+@@ -85,7 +134,8 @@
+ 
+ IMG_VOID SysGetSGXTimingInformation(SGX_TIMING_INFORMATION *psTimingInfo)
+ {
+-	psTimingInfo->ui32CoreClockSpeed = SYS_SGX_CLOCK_SPEED;
++	gsgx_pick_clock();
++	psTimingInfo->ui32CoreClockSpeed = gui32CoreHz;
+ 	psTimingInfo->ui32HWRecoveryFreq = SYS_SGX_HWRECOVERY_TIMEOUT_FREQ;
+ 	psTimingInfo->ui32uKernelFreq = SYS_SGX_PDS_TIMER_FREQ;
+ 	psTimingInfo->bEnableActivePM = IMG_FALSE;
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
+@@ -40,6 +40,8 @@
+ 	}
+ 	if (phys == 0xE0100000u && size <= sizeof(gsgx_stub_clk)) {
+ 		gsgx_stub_clk[0xC204 / 4] = 1u << 2;                   /* G3D power domain is up */
++		gsgx_stub_clk[0x0100 / 4] = 0xA0640301;                /* APLL 800 MHz, A2M / 4: as read from the phone (0083) */
++		gsgx_stub_clk[0x0300 / 4] = 0x14131330;
+ 		return gsgx_stub_clk;
+ 	}
+ 	return IMG_NULL;

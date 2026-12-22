@@ -61,7 +61,7 @@ usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 r
    Phone only: QEMU has no SGX540. With `PVRSRV_FLIP_Y` a surface has y = 0 in its first row, like a framebuffer object.
 4. **EAGL.** (0096, ran in QEMU, pictures not checked there) Dispatch table, contexts and share groups, IOSurface textures and render targets.
 5. **The UI on the GPU.** backboardd gets a context; compare frame time and CPU share with log 0089. Then the G3D clock,
-   66.7 MHz now, 200 MHz by the vendor kernel.
+   200 MHz since 0100, as in the vendor kernel.
 6. **Apps**: GL in other processes, then OpenGL ES 1.1.
 
 ## Interfaces for step 4 (static analysis)

@@ -1953,3 +1953,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - The lock screen comes about 15 s earlier, since the texture test no longer runs (first frame of iOS at 150 s, 165 s before).
 - Not tested yet: power off with the cable plugged in.
 - Next: the G3D clock from 66.7 to 200 MHz, as its own patch.
+
+## 2026-12-22 — GPU at 200 MHz (0100): faster GPU, but the CPU is what limits
+- **Why 66.7 MHz was wrong**: that is only the start value in Samsung's `clock.c`. The same kernel sets the GPU to SCLK_A2M / 1 = 200 MHz (`cpufreq.c`), its SGX driver says
+  200000000, and it keeps VDD_INT at 1.1 V for that. U-Boot leaves the clock at 200 MHz; it was our own code that lowered it.
+- **Patch 0100**: 200 MHz if the PMIC reports 1.1 V or more for VDD_INT (BUCK2), 100 MHz from 1.0 V, else 66.7 MHz. The voltage is read, never set. `galaxys_gpu_mhz=<200|100|66>` limits it.
+- **Ran in QEMU** (`docs/logs/qemu-gpu-clock-0100.log` for 200 MHz, with the PMIC model): all three choices come out right (1.1 V: 200, asked for 100: 100, voltage unknown: 66.7); 10 frames of
+  iOS with 200 and 66.7, no panic.
+- **Ran on the phone** (booter `1f806296123583db1e05f63fa99e3d31b926e2bfbd757c5306c0fff3026216e1`, `docs/hw/logs/phone-ios6-0101.log`, 230 s, no panic, no GL error, all checked samples right,
+  shutdown complete to "power off (PS_HOLD low)"). VDD_INT is 1100 mV, the GPU ran at 200 MHz.
+  - Clear of the screen 5.1 → 2.1 ms, copy of a frame to the panel 7.3 → 4.9 ms on average, wait for the GPU over the first 10 frames 12.8 → 12.1 ms.
+  - **The owner notices no difference.**
+- **What limits now is the CPU, in the kernel.** From 145 to 185 s it was never idle. The thread that draws the UI spent 70 to 94 % of its time in the kernel. Among the hot spots:
+  zeroing memory (`OSMemSet`), checking the lists of free pages (`vm_page_verify_free_list`, a debug check), the SD driver's polling. The largest one is the instruction after interrupts come
+  back on, which stands for all the time spent with interrupts off. Services that iOS starts after the unlock add to the load.
+- The kernel is the DEBUG configuration: `-O0`, `mach_assert`, stack protector everywhere. `-O0` is also what this tree sets for RELEASE on ARM.
+- Next: the RELEASE configuration with `-O2`, first in QEMU.

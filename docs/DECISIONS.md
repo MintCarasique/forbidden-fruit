@@ -564,3 +564,17 @@ the next steps, once it is confirmed that iOS accepts the events.
   `ml_delay_should_spin` spin below 100 us instead of never.
 - **Cost / risk.** Kernel code is now really preempted, so races hidden so far can surface. The first ones were in the rw locks (patch 0086). Drivers that rely on short
   IODelays keep their timing; delays of 100 us and more give the CPU away.
+
+## D-041 · 2026-12-22 · The iOS frame is scaled by the SGX540, with the CPU copy as the fallback
+- **Context.** iOS draws 640x960, the panel shows 480x720. The platform expert copied every frame with the CPU, nearest
+  pixel, into uncached memory, while holding the display lock. The GPU can draw since 0087.
+- **Decision** (owner: "move it to the GPU"). One transfer-queue blit per frame, bilinear, ARGB8888 to ARGB8888 (the
+  panel ignores alpha). The surface pool and the panel buffer are mapped into the GPU's address space once
+  (`PVRSRVWrapExtMemory`), so no frame is copied by the CPU. The commit still waits until the frame is complete, so
+  iOS never draws into a surface that the GPU is reading.
+- **The CPU copy stays**: until the GPU has passed a 64x64 scaling self-test from memory with the attributes of the
+  iOS surfaces (cached, write-through), and for good after a queue error, a 500 ms timeout or a wrong picture. The
+  picture is sampled on the first 8 GPU frames and on every 100th. `galaxys_gpu_present=0` keeps the CPU copy.
+- **Not this.** Rendering is still done by iOS's software renderer; only the last step moves. Apple's GL stack on the
+  SGX540 remains D-038 step 3.
+- **Cost / risk.** 30 MB of surfaces and panel become writable for the GPU; a hung GPU costs one 500 ms stall.

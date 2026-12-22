@@ -1,0 +1,105 @@
+=== iOS boot in the QEMU lab, patch 0088, normal
+[galaxys-sgx] bring-up: 20 of 20 test commands answered, 20 interrupts for them
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 7388e000+4000 is at 00024000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:306: tq: blit 64x64 -> 48x48: queued in 33436 us, finished 95 us later; 2304 of 2304 pixels right, 0 never written, 0 touched outside; largest error 0 (position), 1 (filter), shift 0,0 thousandths of a pixel
+[galaxys-sgx] WRN GalaxySSGXTQ.c:71: tq: regs after the blits: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73bff000 3D_REQ 00000000 EVENT_STATUS 00000000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:74: tq: regs after the blits: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:77: tq: regs after the blits: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] WRN GalaxySSGXTQ.c:361: tq: blit test PASSED
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 3e000000+1808000 is at 00028000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 7446d000+177000 is at 01830000 for the GPU
+PE_RealView: GPU present: ready, frames go through the SGX540
+[galaxys-sgx] bring-up: iOS frames go through the GPU (0)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (1 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (2 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (3 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (4 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (5 so far, 0 us on average)
+[galaxys-sgx] WRN GalaxySSGXTQ.c:326: tq: first frame queued: 00028000 -> 01830000, at least 10172 bytes of kernel stack were free
+PE_RealView: GPU present: blit queued in 1843254 us
+PE_RealView: GPU present: frame 1 from 3e000000 on the panel after 1843490 us (1843490 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 3148210 us
+PE_RealView: GPU present: frame 2 from 3e000000 on the panel after 3148363 us (2495926 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 11366542 us
+PE_RealView: GPU present: frame 3 from 3e000000 on the panel after 11366690 us (5452847 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 4389034 us
+PE_RealView: GPU present: frame 4 from 3e000000 on the panel after 4389173 us (5186929 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 4587675 us
+PE_RealView: GPU present: frame 5 from 3e000000 on the panel after 4587837 us (5067110 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 12651564 us
+PE_RealView: GPU present: frame 6 from 3e000000 on the panel after 12651737 us (6331215 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 1849436 us
+PE_RealView: GPU present: frame 7 from 3e000000 on the panel after 1849598 us (5690984 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 2243674 us
+PE_RealView: GPU present: frame 8 from 3e000000 on the panel after 2243838 us (5260090 us on average), 3456 of 3456 samples right
+
+=== iOS boot in the QEMU lab, patch 0088, galaxys_gpu_fault=1 (wrong pixels from the 4th frame), stand-in still slow
+[galaxys-sgx] bring-up: 20 of 20 test commands answered, 20 interrupts for them
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 73877000+4000 is at 00024000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:306: tq: blit 64x64 -> 48x48: queued in 34322 us, finished 74 us later; 2304 of 2304 pixels right, 0 never written, 0 touched outside; largest error 0 (position), 1 (filter), shift 0,0 thousandths of a pixel
+[galaxys-sgx] WRN GalaxySSGXTQ.c:71: tq: regs after the blits: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73bd4000 3D_REQ 00000000 EVENT_STATUS 00000000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:74: tq: regs after the blits: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:77: tq: regs after the blits: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] WRN GalaxySSGXTQ.c:361: tq: blit test PASSED
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 3e000000+1808000 is at 00028000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 74485000+177000 is at 01830000 for the GPU
+PE_RealView: GPU present: ready, frames go through the SGX540
+[galaxys-sgx] bring-up: iOS frames go through the GPU (0)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (1 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (2 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (3 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (4 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (5 so far, 0 us on average)
+[galaxys-sgx] WRN GalaxySSGXTQ.c:326: tq: first frame queued: 00028000 -> 01830000, at least 10172 bytes of kernel stack were free
+PE_RealView: GPU present: blit queued in 3420355 us
+PE_RealView: GPU present: frame 1 from 3e000000 on the panel after 3420624 us (3420624 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 20164938 us
+PE_RealView: GPU present: frame 2 from 3e000000 on the panel after 20165117 us (11792870 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 7273570 us
+PE_RealView: GPU present: frame 3 from 3e000000 on the panel after 7273745 us (10286495 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 24072493 us
+PE_RealView: GPU present: pixel (5,5) is 00ff00ff, source (6,6) 00000000
+PE_RealView: GPU present: pixel (15,5) is 00ff00ff, source (20,6) 00000000
+PE_RealView: GPU present: pixel (25,5) is 00ff00ff, source (33,6) 00000000
+PE_RealView: GPU present: frame 4 from 3e000000 on the panel after 24078769 us (13734563 us on average), 0 of 3456 samples right
+PE_RealView: GPU present: OFF after 4 frames: wrong picture; back to the CPU copy
+[galaxys-sgx] ERR GalaxySSGXTQ.c:336: tq: present failed after 4 blits, write ops 4 of 4
+PE_RealView: GPU present: frame copied by the CPU in 0 us (6 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (7 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (8 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (9 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (10 so far, 0 us on average)
+
+=== iOS boot in the QEMU lab, patch 0088, galaxys_gpu_fault=2 (never finishes from the 4th frame), stand-in still slow
+[galaxys-sgx] bring-up: 20 of 20 test commands answered, 20 interrupts for them
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 73877000+4000 is at 00024000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:306: tq: blit 64x64 -> 48x48: queued in 39454 us, finished 126 us later; 2304 of 2304 pixels right, 0 never written, 0 touched outside; largest error 0 (position), 1 (filter), shift 0,0 thousandths of a pixel
+[galaxys-sgx] WRN GalaxySSGXTQ.c:71: tq: regs after the blits: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73bf4000 3D_REQ 00000000 EVENT_STATUS 00000000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:74: tq: regs after the blits: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:77: tq: regs after the blits: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] WRN GalaxySSGXTQ.c:361: tq: blit test PASSED
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 3e000000+1808000 is at 00028000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:187: tq: 7447d000+177000 is at 01830000 for the GPU
+PE_RealView: GPU present: ready, frames go through the SGX540
+[galaxys-sgx] bring-up: iOS frames go through the GPU (0)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (1 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (2 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (3 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (4 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (5 so far, 0 us on average)
+[galaxys-sgx] WRN GalaxySSGXTQ.c:326: tq: first frame queued: 00028000 -> 01830000, at least 10172 bytes of kernel stack were free
+PE_RealView: GPU present: blit queued in 3433113 us
+PE_RealView: GPU present: frame 1 from 3e000000 on the panel after 3433408 us (3433408 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 19491407 us
+PE_RealView: GPU present: frame 2 from 3e000000 on the panel after 19491561 us (11462484 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 8469648 us
+PE_RealView: GPU present: frame 3 from 3e000000 on the panel after 8469814 us (10464927 us on average), 3456 of 3456 samples right
+PE_RealView: GPU present: blit queued in 144027 us
+PE_RealView: GPU present: OFF after 3 frames: the frame was not finished in time; back to the CPU copy
+[galaxys-sgx] ERR GalaxySSGXTQ.c:336: tq: present failed after 4 blits, write ops 3 of 4
+PE_RealView: GPU present: frame copied by the CPU in 0 us (6 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (7 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (8 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (9 so far, 0 us on average)
+PE_RealView: GPU present: frame copied by the CPU in 0 us (10 so far, 0 us on average)
+

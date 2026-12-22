@@ -1677,3 +1677,24 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Reading the dump: the RAM log file keeps the tail of an older, longer run behind the valid part. Use
   `tools/galaxys-xnulog.py`, which cuts at the length in the header.
 - Next: a GPU fill and copy into the real framebuffer, then the scaling of the iOS frame to the panel on the GPU.
+
+## 2026-12-22 — The iOS frame goes to the panel through the SGX540 (0088, D-041); ran in QEMU, not yet on the phone
+- Patch 0088. One transfer-queue blit per frame scales 640x960 to 480x720 with the bilinear filter. The surface pool
+  (28 MB) and the panel buffer are mapped into the GPU's address space once. `pexpert/arm/galaxys_gpu_present.h` holds
+  the decision "GPU or CPU" and is shared by the phone and the lab; the blits are in `sgx/GalaxySSGXTQ.c`.
+- Before it takes over, the GPU scales a 64x64 test picture to 48x48 from cached memory; position, filter and the
+  pixels around the target are checked. If it is only right after a cache flush, frames are flushed too (and the log says so).
+- The CPU copy stays as the fallback: queue error, 500 ms timeout, wrong picture (3456 samples, on the first 8 frames
+  and on every 100th). `galaxys_gpu_present=0` switches the GPU path off.
+- The log compares both ways in one run: the first 5 frames after the GPU is ready are still copied and timed on the CPU.
+- Checked, **ran in QEMU** (`docs/logs/qemu-gpu-present-0088.log`), iOS boots of 330 s with SpringBoard started and no panic:
+  - normal: self-test passed, 8 GPU frames, 3456 of 3456 samples right in each;
+  - `galaxys_gpu_fault=1` (wrong pixels from the 4th frame): noticed on that frame, back to the CPU copy, iOS goes on;
+  - `galaxys_gpu_fault=2` (never finishes from the 4th frame): given up after 500 ms, back to the CPU copy, iOS goes on.
+  - At the first blit at least 10 KB of the 16 KB kernel stack were free.
+- **What this does not prove**: in QEMU a CPU loop draws in place of the GPU (seconds per frame, so the lab times mean
+  nothing). Whether the SGX540 reads the cached surfaces correctly, filters as expected and is faster is for the phone.
+- **Built**: booter `6d291efcd7487ab369128ef8767d927540d12b76de9129ff57df0d0bbe06161f` (0084-0088), kernel `4e6270b7…`.
+  Expected in the phone log: `tq: blit test PASSED`, `iOS frames go through the GPU (0)`, 5 `frame copied by the CPU in
+  … us`, then `frame N … on the panel after … us`. If it fails: `GPU present: OFF after … frames: <reason>`.
+- Next: the phone run and the two times; then the G3D clock (66.7 MHz now, the vendor kernel's rate not checked yet).

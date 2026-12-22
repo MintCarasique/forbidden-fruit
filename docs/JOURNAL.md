@@ -2128,3 +2128,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Pictures and the phone's personal identifiers are gone from the files and from the whole history, which was rewritten for it: every commit has a new hash, contents are otherwise the same.
 - Our own code is under the MIT licence (D-048).
 - README rewritten; plan, build guide and hardware notes brought up to date.
+
+## 2026-12-22 — Phone run 0113: codec and DMA work, but no sound: the codec had no master clock (0112)
+- **Ran on the phone** (booter `9d9c15201bbdfcf829d00f6ce664a5e90e53389ef3f9f36b7ccfaf5c2e55ee7b`, `docs/hw/logs/phone-ios6-0113.log`, about 95 s of log, no panic). The owner heard nothing.
+- **What works**: the WM8994 answers (revision 3) and takes its settings, PDMA0 reads the ring without a fault, I2S0 runs as the slave of the codec's clock.
+- **What does not**: the stream ran at 61953 Hz instead of 44100. The driver's own check took that for a fault, before the start sound, and left the silent device in place. So the output stage has not been tried at all.
+- **Cause, most likely**: no 24 MHz on XCLKOUT, so the codec's FLL ran free. `OTHERS` read 0 although U-Boot's source sets it: that code is skipped when U-Boot starts from SBL. And Samsung's kernel for this phone also
+  sets `CLK_OUT` (source 19, enable bit 0), which the driver did not; in the register dump of 2026-12-19 it is 0x900000, bit 0 off. The FLL settings are the same as Samsung's. Not proven yet, the next log tells: it has the measured clock.
+- **Patch 0112**: both registers are set; the master clock is measured through the codec; EPLL / 4 is the second source; the codec's registers go into the log; the start sound is played even at a wrong rate.
+- **Ran in QEMU**: (`docs/logs/qemu-sound-0112.log`) with a first clock source that is dead on purpose: the driver saw 0 kHz and 61899 Hz, went over to the second source, measured 44098 Hz and played; then 12 system
+  sounds in a row, no panic. A second run with a good first source and 60 swipes had no panic either.
+- **Built for the phone, on the card**: booter `853fe7e9d571280f793bdd2fd7b5c2becae45674bb2e6cfbbe57dfc83a8b433f`. Copied at the owner's word before the QEMU runs had ended; they passed afterwards.
+- Next: phone run. Two bell notes about 2 s after the kernel starts; in the log `master clock` should say about 24000 kHz and `stream` about 44100 Hz.

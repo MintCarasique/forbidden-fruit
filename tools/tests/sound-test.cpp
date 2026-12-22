@@ -120,6 +120,16 @@ int main(int argc, char **argv)
     unsigned fll = 0, master = 0;
     for (unsigned i = 0; i < writes; i++) { if (journal[i].reg == 0x220) fll = i; if (journal[i].reg == 0x302) master = i; }
     CHECK(fll && master > fll);
+    /* 0112: measuring the master clock and back: the clock source changes only while the codec's clock is off */
+    writes = 0;
+    CHECK(gsnd_clock_direct() && reg[0x200] == 3 && reg[0x220] == 0);
+    CHECK(gsnd_clock_fll() && reg[0x200] == 0x11 && reg[0x220] == 5 && reg[0x221] == 0x700 && reg[0x222] == 0x86C2 && reg[0x223] == 0xE5 && reg[0x224] == 0xC88);
+    uint16_t clocking = 0x11;
+    for (unsigned i = 0; i < writes; i++) {
+        if (journal[i].reg == 0x220) CHECK(clocking == 0);
+        if (journal[i].reg == 0x200) { CHECK(!clocking || !journal[i].val); clocking = journal[i].val; }
+    }
+    CHECK(gsnd_near(44100, 44100) && gsnd_near(43500, 44100) && !gsnd_near(48000, 44100) && !gsnd_near(61953, 44100) && !gsnd_near(0, 44100));
     CHECK(gsnd_path(GSND_SPEAKER) && reg[1] == 0x1003 && reg[3] == 0x100 && reg[0x420] == 0x80 && reg[0x26] == 0x179 && !(reg[0x27] & 0x40) && reg[0x25] == 0x160);
     CHECK(gsnd_path(GSND_HEADPHONES) && reg[1] == 0x303 && reg[3] == 0x30 && reg[0x420] == 0 && reg[0x60] == 0xEE && reg[0x4C] == 0x9F25 && reg[0x36] == 0);
     gsnd_servo_offset = 0; stuckServo = 1;                          /* the servo never ends: the shorts must stay */

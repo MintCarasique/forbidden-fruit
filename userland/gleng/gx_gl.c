@@ -6,6 +6,7 @@
  */
 #include <pthread.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include "egl_internal.h"
 #include "srv.h"
 #include "drvgl2.h"
@@ -74,6 +75,7 @@ GX_DRAWABLE *gx_drawable_create(SrvSysContext *sys, unsigned w, unsigned h)
 	d->surface.bFirstKick = IMG_TRUE;
 	d->surface.bDepthStencilBits = IMG_TRUE;
 	d->surface.hEGLSurface = d;
+	d->surface.eColourSpace = PVRSRV_COLOURSPACE_FORMAT_NONLINEAR; /* unknown would mean: no colour output */
 	if (!KEGLCreateRenderSurface(sys, p, IMG_FALSE, IMG_FALSE, IMG_FALSE, &d->surface)) {
 		PVRSRVFreeDeviceMem(&sys->s3D, d->mem);
 		free(d);
@@ -206,6 +208,8 @@ static IMG_UINT32 px(GX_DRAWABLE *d, int x, int y)
 	return p[(H - 1 - y) * (d->params.ui32Stride / 4) + x];
 }
 
+static int reported;
+
 static int near(IMG_UINT32 a, IMG_UINT32 b)
 {
 	int i, bad = 0;
@@ -221,6 +225,16 @@ static int check(GX_DRAWABLE *d, const char *what, int x, int y, IMG_UINT32 want
 	IMG_UINT32 got = px(d, x, y);
 	if (near(got, want)) return 0;
 	gx_log("gl test: %s: pixel (%d,%d) is %08x, not %08x", what, x, y, (unsigned) got, (unsigned) want);
+	if (!reported) {	/* the first wrong point: what did the GPU write at all, and in which state is it? */
+		int i, n = 0;
+		reported = 1;
+		for (i = 0; i < W * H; i++) n += px(d, i % W, i / W) != 0xDEADBEEF;
+		gx_log("gl test: %d of %d pixels were written; rows from the top:", n, W * H);
+		for (i = H - 8; i > 0; i -= 16)
+			gx_log("gl test: y %2d: %08x %08x %08x %08x %08x %08x", i, (unsigned) px(d, 8, i), (unsigned) px(d, 28, i),
+				   (unsigned) px(d, 52, i), (unsigned) px(d, 76, i), (unsigned) px(d, 100, i), (unsigned) px(d, 120, i));
+		ioctl(gx_fd(), GXIOC_REPORT, 0);
+	}
 	return 1;
 }
 
@@ -322,6 +336,17 @@ int gx_gl_test(void)
 		finish("render to texture");
 		bad += check(d, "fbo border", 4, 4, 0xFF009933) + check(d, "fbo red", W * 3 / 8, H * 3 / 8, 0xFFFF0000)
 			 + check(d, "fbo white", W * 5 / 8, H * 5 / 8, 0xFFFFFFFF);
+		/* 5: the texture itself, through the driver */
+		{
+			GLubyte c[4] = { 1, 2, 3, 4 };
+			glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+			glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, c);
+			if (!near(c[0] | c[1] << 8 | c[2] << 16 | (IMG_UINT32) c[3] << 24, 0xFF339900)) {
+				gx_log("gl test: glReadPixels gives %u %u %u %u, not 0 153 51 255", c[0], c[1], c[2], c[3]);
+				bad++;
+			}
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		}
 	}
 	gx_log("gl test: OpenGL ES 2.0 frames %s (%d wrong points)", bad ? "FAILED" : "PASSED", bad);
 off:

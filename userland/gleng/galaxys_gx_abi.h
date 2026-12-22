@@ -39,4 +39,5 @@ struct gx_pte {                 /* the page table entry of an address in this pr
 #define GXIOC_PTE    GX_IOWR(5, struct gx_pte)
 #define GXIOC_OPEN   GX_IO(6)   /* a services connection of this process begins ... */
 #define GXIOC_CLOSE  GX_IO(7)   /* ... and ends; the end of the process ends all of them */
+#define GXIOC_REPORT GX_IO(8)   /* the state of the GPU goes to the kernel log (0094) */
 #endif

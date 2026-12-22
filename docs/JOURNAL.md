@@ -1799,3 +1799,21 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   also holds 0091, which has not run on the phone either.
 - Interfaces for step 4 (dispatch table, contexts, share groups, IOSurface) are written down in `docs/hw/gpu-gles.md`.
 - Next: the phone run of this booter; meanwhile step 4 (EAGL).
+
+## 2026-12-22 — phone run 0093: a user process draws with the GPU; the GL frames stay empty; fix (0094)
+- **Ran on the phone** (booter `751d8004…`, `docs/hw/logs/phone-ios6-0093.log`, 324 s, ended by a normal shutdown, no panic).
+- **Step 2 done on the phone.** backboardd connects through `/dev/gx`, maps GPU memory (normal uncached) and fills a surface: 4096 of 4096 pixels right,
+  1.4 ms and 1.2 ms. The child that dies with everything open is cleaned up (244 KiB). The in-kernel GPU frames go on beside it, all samples right.
+- **Step 3 not yet.** IMG's GL driver starts in backboardd, both shader programs compile (184 ms and 29 ms), GL error 0, the framebuffer object is complete, but
+  all 14 points still hold the old value, even after a plain clear.
+- **Cause: two omissions in our EGL stand-in**, visible in the QEMU log of 0093 too (flags 71, render flags 10):
+  1. by default this driver's `glFinish` only processes the geometry of a normal surface and leaves the render for the swap, and we have no swap. The driver's
+     setting `FlushBehaviour` is 2 now: `glFlush` and `glFinish` start the render, as iOS expects;
+  2. the surface had no colour space. The driver takes "unknown" as "no colour output" and asks for a depth-only render.
+- The stand-in in QEMU completed such commands without a word; it now reports a scene that would draw nothing (0094).
+- For the next run: at the first wrong point the test prints how many pixels were written and a grid of them, and the kernel prints the GPU's registers
+  (`GXIOC_REPORT`, 0094). New fifth check: `glReadPixels` from the framebuffer object.
+- **Ran in QEMU** (`docs/logs/qemu-gx-gl-0094.log`): every frame of the test is a full render with colour now (flags 73/62, render flags 400), none that would draw nothing; the grid and the register report arrive in the log; backboardd stays alive, 20 frames, no panic. Pixels cannot be checked there.
+- 0091 (charger after a re-plug): the cable was in for the whole run and came out at the very end, so the fix is still untested on the phone.
+- **Built, not run on the phone**: booter `e06b03bcd338b4460fb83ef8d38971e683b5ce6dea38eec8d892bbedf5b71116` (0084-0094, `galaxys_gl=7`), kernel `968b9fd2…`.
+- Next: the phone run of this booter, then step 4 (EAGL).

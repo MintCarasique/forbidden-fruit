@@ -280,7 +280,11 @@ IMG_EXPORT IMG_BOOL PVRSRVGetAppHint(IMG_VOID *pvHintState, const IMG_CHAR *pszH
                                      const IMG_VOID *pvDefault, IMG_VOID *pvReturn)
 {
 	PVR_UNREFERENCED_PARAMETER(pvHintState);
-	PVR_UNREFERENCED_PARAMETER(pszHintName);
+	/* glFlush and glFinish start the render, as iOS expects; the driver would only process the geometry and wait for a swap */
+	if (eDataType == IMG_UINT_TYPE && !strcmp(pszHintName, "FlushBehaviour")) {
+		*(IMG_UINT32 *) pvReturn = 2; /* GLES2_HINT_KICK_3D, the same number in the ES 1.1 driver */
+		return IMG_TRUE;
+	}
 	if (eDataType == IMG_STRING_TYPE) strcpy(pvReturn, pvDefault);
 	else *(IMG_UINT32 *) pvReturn = *(const IMG_UINT32 *) pvDefault;
 	return IMG_FALSE;

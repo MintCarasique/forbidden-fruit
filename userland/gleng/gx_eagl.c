@@ -246,22 +246,27 @@ static void x_glLinkProgram(void *ctx, GLuint program)
  * After glFlush iOS hands the surface over to the display or to another process, and on its hardware the kernel orders the
  * work of all of them. Here nobody else knows that a render is under way, so a flush waits for it.
  */
+static unsigned surfaces_finish(void);
 static void frame_done(void *ctx)
 {
-	static unsigned frames, sum, longest;
+	static unsigned frames, sum, longest, late;
 	IMG_UINT32 t0 = PVRSRVClockus(), us;
-	d_glFinish(ctx);
+	unsigned n;
+	d_glFinish(ctx);			/* starts what has not been started */
+	n = surfaces_finish();
+	late += n;
 	us = PVRSRVClockus() - t0;
 	sum += us;
 	if (us > longest) longest = us;
 	if (++frames <= 10 || frames % 200 == 0) {
-		gx_log("gl: flush %u waited %u us for the GPU (%u on average, at most %u)", frames, (unsigned) us,
-			   frames <= 10 ? sum / frames : sum / 200, longest);
+		gx_log("gl: flush %u waited %u us for the GPU (%u on average, at most %u), %u surfaces were not finished (%u so far)", frames,
+			   (unsigned) us, frames <= 10 ? sum / frames : sum / (frames == 200 ? 190 : 200), longest, n, late);
 		if (frames >= 10) sum = longest = 0;
 	}
 }
 
-static void x_glFinishObjectAPPLE(void *ctx, GLenum object, GLint name) { d_glFinish(ctx); }
+static void x_glFinish(void *ctx) { d_glFinish(ctx); surfaces_finish(); }
+static void x_glFinishObjectAPPLE(void *ctx, GLenum object, GLint name) { x_glFinish(ctx); }
 
 static const struct { short slot; void *f; } dispatch[] = {
 	GX_DISPATCH
@@ -270,7 +275,7 @@ static const struct { short slot; void *f; } dispatch[] = {
 static const struct { void *of, *f; } instead[] = {
 	{ d_glGetError, x_glGetError }, { d_glGetString, x_glGetString }, { d_glTexImage2D, x_glTexImage2D },
 	{ d_glTexSubImage2D, x_glTexSubImage2D }, { d_glPixelStorei, x_glPixelStorei }, { d_glShaderSource, x_glShaderSource }, { d_glCompileShader, x_glCompileShader }, { d_glLinkProgram, x_glLinkProgram },
-	{ d_glFlush, frame_done },
+	{ d_glFlush, frame_done }, { d_glFinish, x_glFinish },
 };
 
 /* A slot without a function: eight bytes of code each that know their number. The answer is 0. */
@@ -336,6 +341,47 @@ static int ios_ready(void)
 	return state > 0;
 }
 
+static int surface_busy(const GX_SURFACE *s)	/* renders into it that the GPU has not finished */
+{
+	const PVRSRV_CLIENT_SYNC_INFO *sync = s->i.image.psMemInfo->psClientSyncInfo;
+	const volatile PVRSRV_SYNC_DATA *d = sync ? sync->psSyncData : 0;
+	return d && (int) (d->ui32WriteOpsPending - d->ui32WriteOpsComplete) > 0;
+}
+
+static void surface_wait(const GX_SURFACE *s)
+{
+	static int logs;
+	SrvSysContext *sys = gx_gl_sys();
+	IMG_UINT32 t0 = PVRSRVClockus();
+	while (surface_busy(s)) {
+		if (PVRSRVClockus() - t0 > 1000000) {
+			if (logs++ < 10) gx_log("gl: surface %u: the GPU did not finish within a second", s->id);
+			return;
+		}
+		if (PVRSRVEventObjectWait(sys->s3D.psConnection, sys->sHWInfo.sMiscInfo.hOSGlobalEvent) != PVRSRV_OK) PVRSRVWaitus(500);
+	}
+}
+
+/*
+ * Wait for all renders into surfaces of iOS. glFinish is not enough: iOS takes its surface off the framebuffer object
+ * before it shows it, the driver only starts the render then, and glFinish waits for the target that is bound now.
+ */
+static unsigned surfaces_finish(void)
+{
+	unsigned n = 0;
+	GX_SURFACE *s;
+	for (;;) {
+		pthread_mutex_lock(&lock);
+		for (s = surfaces; s && !surface_busy(s); s = s->next) ;
+		if (s) __sync_fetch_and_add(&s->i.refs, 1);
+		pthread_mutex_unlock(&lock);
+		if (!s) return n;
+		surface_wait(s);
+		KEGLUnbindImage(&s->i);
+		if (++n > 32) return n;		/* the GPU hangs, or another thread keeps on drawing */
+	}
+}
+
 static void surface_release(GX_IMAGE *i)	/* the last reference is gone */
 {
 	GX_SURFACE *s = (GX_SURFACE *) i, **p;
@@ -348,6 +394,7 @@ static void surface_release(GX_IMAGE *i)	/* the last reference is gone */
 		}
 	pthread_mutex_unlock(&lock);
 	if (!gone) return;
+	surface_wait(s);
 	PVRSRVUnwrapExtMemory(&gx_gl_sys()->s3D, i->image.psMemInfo);
 	ios.release(s->surface);
 	free(s);

@@ -1854,3 +1854,26 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   holds 0095 and 0091 (charging after a re-plug), which are untested on the phone. The way back is booter 0094 or `galaxys_gl=0`.
 - Risk: IMG's shader compiler calls `abort()` on an internal error, which would end backboardd.
 - Next: the phone run; if the picture is right, the G3D clock from 66.7 to 200 MHz as a separate patch.
+
+## 2026-12-22 — phone run 0096: iOS on the GPU; frames shown before they were finished (0097)
+- **Ran on the phone** (booter `7fd7ca38…`, `docs/hw/logs/phone-ios6-0096.log`, 219 s, normal shutdown, no panic). **iOS draws its interface with the SGX540**: both
+  self-tests pass, no GL error, backboardd and SpringBoard stay alive until the shutdown, the lock screen and the slider work.
+- **The owner saw** a fallback to the CPU at some point, and the picture shaking while scrolling.
+- **The fallback**: the 100th GPU frame (184.9 s) differed from iOS's surface in 703 of 3456 samples, so 0088's check switched the scaling to the CPU for good,
+  90 ms a frame instead of 12. Rendering itself stayed on the GPU.
+- **Cause: the frame was copied while the GPU was still drawing it.** Our wait before a swap took 27 us, far too short for a full screen. iOS takes its
+  surface off the framebuffer object before it swaps, IMG's driver starts the render then, and `glFinish` waits for the target that is bound now, a different one. The
+  copy to the panel can then show what the buffer held before, a few frames back: a likely reason for the shaking, to be confirmed on the phone.
+- **0097, plugin**: before a swap, and before a surface is given back, wait until the surface's own count of finished renders has caught up.
+- **0097, kernel**: a wrong picture is copied once more; the CPU takes over only after three wrong ones in a row.
+- **Why QEMU missed it**: the stand-in finished every render at once, so nobody ever had to wait. `galaxys_sgx_slow=<ms>` makes it late.
+- **Charging after plugging in while iOS runs (0091) works**: the cable came at 119 s, the first write to the charger failed, the retry 4 s later succeeded, 600 mA,
+  3640 -> 3842 mV. A second plug-in within one run is still untested.
+- **Ran in QEMU**:
+  - `docs/logs/qemu-slow-gpu-0097.log` (`galaxys_gl=29`, `galaxys_sgx_slow=30`, Home pressed by the test): after `glFinish`, 5 of the first 10 frames still had an
+    unfinished surface, which is the bug of the phone run; now they are waited for, up to 25 ms. No GL error, no panic, backboardd and SpringBoard stay alive.
+  - `docs/logs/qemu-repeat-frame-0097.log`: one broken frame (`galaxys_gpu_fault=3`) is repeated and the GPU goes on; with lasting faults (`=1`) the CPU takes
+    over after the third wrong picture.
+- **Built, not run on the phone**: booter `9f3e07be8f84a6a857ef59a621958e1d7749c7124ec9db63503b66c082f0aafb` (0084-0097, `galaxys_gl=21`), kernel `4cfc61e9…`.
+- Next: the phone run: is the shaking gone, does the GPU stay on. If it still shakes: there is only one panel buffer and the GPU copies into it while it is being
+  shown. Then the G3D clock from 66.7 to 200 MHz.

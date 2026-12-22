@@ -49,6 +49,7 @@ if [ "$TREE" = hd2 ] && [ -d "$SGXDIR" ] && [ ! -d "$SGXDIR/ddk" ] && [ -d "$REP
 fi
 if [ "$TREE" = hd2 ] && [ -f "$KDIR/bsd/kern/galaxys_gx.c" ]; then   # D-043: our GL plugin is part of the kernel image
   bash "$REPO/tools/build-gleng.sh" "$KDIR/bsd/kern/galaxys_gleng.bin"
+  A="$REPO/userland/gleng/galaxys_gx_abi.h"; cmp -s "$A" "$KDIR/bsd/kern/galaxys_gx_abi.h" || cp "$A" "$KDIR/bsd/kern/"
   H="$KDIR/bsd/kern/galaxys_gleng.h"
   { echo "/* sha256 $(sha256sum < "$KDIR/bsd/kern/galaxys_gleng.bin" | cut -d' ' -f1) */"
     echo "#define GALAXYS_GLENG_BIN \"/work/src/$KSUB/bsd/kern/galaxys_gleng.bin\""; } > "$H.new"

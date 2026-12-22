@@ -1,0 +1,32 @@
+XNU: blocks inside shared pages keep their own handle (a user mapping needs the offset), wrapping client memory is a
+real function, and so are the memory barriers (patch 0093).
+--- a/services4/srvkm/include/osfunc.h
++++ b/services4/srvkm/include/osfunc.h
+@@ -267,7 +267,7 @@
+ 
+ 
+ 
+-#if defined(__linux__)
++#if defined(__linux__) || defined(GALAXYS_XNU)
+ PVRSRV_ERROR OSGetSubMemHandle(IMG_HANDLE hOSMemHandle,
+ 							   IMG_UINTPTR_T ui32ByteOffset,
+ 							   IMG_SIZE_T ui32Bytes,
+@@ -554,7 +554,7 @@
+ PVRSRV_ERROR OSCopyToUser(IMG_PVOID pvProcess, IMG_VOID *pvDest, IMG_VOID *pvSrc, IMG_SIZE_T ui32Bytes);
+ PVRSRV_ERROR OSCopyFromUser(IMG_PVOID pvProcess, IMG_VOID *pvDest, IMG_VOID *pvSrc, IMG_SIZE_T ui32Bytes);
+ 
+-#if defined(__linux__)
++#if defined(__linux__) || defined(GALAXYS_XNU)
+ PVRSRV_ERROR OSAcquirePhysPageAddr(IMG_VOID* pvCPUVAddr, 
+ 									IMG_SIZE_T ui32Bytes, 
+ 									IMG_SYS_PHYADDR *psSysPAddr,
+@@ -605,6 +605,9 @@
+ 	mb();
+ }
+ 
++#elif defined(GALAXYS_XNU)
++IMG_VOID OSWriteMemoryBarrier(IMG_VOID);
++IMG_VOID OSMemoryBarrier(IMG_VOID);
+ #else 
+ 
+ #ifdef INLINE_IS_PRAGMA

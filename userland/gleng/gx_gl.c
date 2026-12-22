@@ -201,11 +201,14 @@ static GLuint test_program(const char *vs, const char *fs)
 	return ok ? p : 0;
 }
 
-/* the surface is read directly (it is uncached for the CPU); y counts from the bottom as in GL */
+/*
+ * The surface is read directly (it is uncached for the CPU). With PVRSRV_FLIP_Y the first row in memory is y = 0, the bottom
+ * of the picture in GL, exactly as in a framebuffer object (phone run 0094).
+ */
 static IMG_UINT32 px(GX_DRAWABLE *d, int x, int y)
 {
 	volatile IMG_UINT32 *p = d->mem->pvLinAddr;
-	return p[(H - 1 - y) * (d->params.ui32Stride / 4) + x];
+	return p[y * (d->params.ui32Stride / 4) + x];
 }
 
 static int reported;
@@ -245,7 +248,7 @@ static void finish(const char *what)
 	gx_log("gl test: %s: finished in %u us, GL error %#x", what, (unsigned) (PVRSRVClockus() - t0), (unsigned) glGetError());
 }
 
-int gx_gl_test(void)
+int gx_gl_test(int clean_up_always)
 {
 	static const char vs1[] = "attribute vec4 pos; void main() { gl_Position = pos; }";
 	static const char fs1[] = "precision mediump float; uniform vec4 col; void main() { gl_FragColor = col; }";
@@ -288,7 +291,9 @@ int gx_gl_test(void)
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 	finish("triangle");
 	bad += check(d, "triangle", 4, 4, 0xFFFF6600) + check(d, "triangle", W / 4, H / 4, 0xFFFF6600)
-		 + check(d, "triangle background", W - 4, H - 4, 0xFF336699);
+		 + check(d, "triangle background", W - 4, H - 4, 0xFF336699)
+		 /* these two tell the lower left half from the upper left one */
+		 + check(d, "triangle lower right", W - 28, 8, 0xFFFF6600) + check(d, "triangle upper right", W - 28, H - 8, 0xFF336699);
 
 	/* 3: a texture, half transparent colours blended over the picture, as the UI is drawn */
 	p = test_program(vs2, fs2);
@@ -351,9 +356,10 @@ int gx_gl_test(void)
 	gx_log("gl test: OpenGL ES 2.0 frames %s (%d wrong points)", bad ? "FAILED" : "PASSED", bad);
 off:
 	sGLES2FunctionTable.pfnGLESMakeUnCurrentGC();
-	if (bad) return bad;	/* the driver may still wait for the GPU: leave everything as it is */
+	if (bad && !clean_up_always) return bad;	/* the driver may still wait for the GPU: leave everything as it is */
 out:
 	if (gc) sGLES2FunctionTable.pfnGLESDestroyGC(gc);
 	if (d) gx_drawable_destroy(sys, d);
+	gx_log("gl test: context and surface destroyed");
 	return bad;
 }

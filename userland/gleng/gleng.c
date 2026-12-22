@@ -51,7 +51,7 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     if (info.test) {
         int bad = gx_self_test(info.level);
         gx_log("self-test %s", bad ? "FAILED" : "passed");
-        if (!bad || (info.level & 4)) gx_gl_test();
+        if (!bad || (info.level & 4)) gx_gl_test(info.level & 8);
     }
 #endif
 }

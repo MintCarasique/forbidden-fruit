@@ -1817,3 +1817,21 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - 0091 (charger after a re-plug): the cable was in for the whole run and came out at the very end, so the fix is still untested on the phone.
 - **Built, not run on the phone**: booter `e06b03bcd338b4460fb83ef8d38971e683b5ce6dea38eec8d892bbedf5b71116` (0084-0094, `galaxys_gl=7`), kernel `968b9fd2…`.
 - Next: the phone run of this booter, then step 4 (EAGL).
+
+## 2026-12-22 — phone run 0094: OpenGL draws on the phone; why the lock screen "hangs"; a dark panel (0095)
+- **Ran on the phone** (booter `e06b03bc…`, `docs/hw/logs/phone-ios6-0094.log`, 305 s, normal shutdown, no panic).
+- **Step 3 done.** IMG's GL driver draws in backboardd: all 12288 pixels written; clear, triangle, texture and framebuffer object show the right colours, GL error 0,
+  2.4 to 4.8 ms per test frame at 66.7 MHz. The test said FAILED with 6 wrong points, but the test was wrong: it read the surface from the top, while with
+  `PVRSRV_FLIP_Y` the first row in memory is y = 0, as in a framebuffer object. Every "wrong" colour is the one expected in the mirrored row. Fixed, with two
+  points that tell a mirrored triangle.
+- **The lock screen hang** (the owner: it freezes when it appears, then works again, perhaps after Home). SpringBoard sets an 8 s idle timer at 132.8 s; the first
+  frame comes at 146.1 s; at 146.6 s iOS switches the backlight off. We have no backlight, so the last picture stayed on the panel. Two slides at 147.7 s and
+  150.4 s went to a display that was off; Home at 162.5 s woke it and everything worked. The logs of 0090 and 0093 show the same.
+- **0095**: SpringBoard's backlight factor 0 now paints the panel black with the FIMD window colour map (AMOLED: black is off), anything else shows the picture again;
+  a panic always lights the panel. An 8 s idle timer set before the first frame becomes 45 s. `galaxys_dark=0` turns both off.
+- **Ran in QEMU** (`docs/logs/qemu-dark-panel-0095.log`, `galaxys_gl=15`, Home pressed by the test): the timer switches the panel to dark, Home lights it, no panic.
+  Not covered there: the FIMD registers, and the longer timer (iOS set no 8 s timer before the first frame in that run). The GL context and its surface are now also
+  destroyed after the test (`galaxys_gl` bit 8), without trouble.
+- 0091: the cable came out at 206 s and did not come back, so charging after a re-plug is still untested.
+- **Built, not run on the phone**: booter `c0c69ea627e3978e2afa2af448d89eb35d74490a29e994f7144abc7f69c69f1c` (0084-0095, `galaxys_gl=7`), kernel `4eb3c71b…`.
+- Next: step 4 (EAGL).

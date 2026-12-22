@@ -1,7 +1,7 @@
 # GPU rendering for iOS: how the UI is drawn and where our GL goes in (D-043)
 
-Status: 2026-12-22. Steps 1 and 2 ran on the phone (0093: GPU fills from backboardd, every pixel right). Step 3 ran there without drawing
-a pixel; the fix (0094) ran in QEMU only, which has no SGX and draws nothing. The interfaces for step 4 come from static analysis of the 10B329 dyld shared cache. Addresses are unslid cache addresses.
+Status: 2026-12-22. Steps 1 to 3 ran on the phone (0093: GPU fills from backboardd, every pixel right; 0094: GL frames with shaders, a
+texture and a framebuffer object). The interfaces for step 4 come from static analysis of the 10B329 dyld shared cache. Addresses are unslid cache addresses.
 
 ## How iOS draws the UI today
 - backboardd owns the screen. QuartzCore's `CA::WindowServer::EAGLServer` (0x32da6798) renders each update.
@@ -57,8 +57,8 @@ usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 r
    the software renderer. Check in QEMU: a log line per process, the UI unchanged. Boot-arg `galaxys_gl=0` leaves the path alone.
 2. **User processes reach the GPU.** (0093, ran on the phone) A device node carries the DDK bridge calls, maps GPU memory into the process, and frees
    everything when the process dies. Check: the bridge in QEMU, a memory test and a blit from a user process on the phone.
-3. **First GL frame.** (runs on the phone, first pixels still to come: 0094) The driver linked into the plugin draws a textured, blended quad off screen and compares the pixels.
-   Phone only: QEMU has no SGX540.
+3. **First GL frame.** (0094, ran on the phone) The driver linked into the plugin draws a textured, blended quad off screen and compares the pixels.
+   Phone only: QEMU has no SGX540. With `PVRSRV_FLIP_Y` a surface has y = 0 in its first row, like a framebuffer object.
 4. **EAGL.** Dispatch table, contexts and share groups, IOSurface textures and render targets.
 5. **The UI on the GPU.** backboardd gets a context; compare frame time and CPU share with log 0089. Then the G3D clock,
    66.7 MHz now, 200 MHz by the vendor kernel.

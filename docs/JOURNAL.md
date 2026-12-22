@@ -2005,8 +2005,31 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   5 s; the SD driver lets other threads run while the card is busy with a write.
 - New in the log: `galaxys stall` (300 ms or more without a frame although the screen is touched: time by process, idle, interrupts off, SD card) with samples of backboardd and SpringBoard, and
   `galaxys irqoff`. New for QEMU: `galaxys_swipetest=<s>`.
+- **Correction (0103)**: the swipes of this test had the packet layout of iOS 7 and never reached iOS 6, so the run below shows an idle system without a panic, not swipes.
 - **Ran in QEMU** (`docs/logs/qemu-swipes-0102.log`): 50 swipes with the GL plugin, no panic; a second run: complete shutdown up to "MACH Reboot". The 14 stalls there are CPU load (idle 0: SpringBoard decoding
   pictures, daemons starting), no waits. QEMU has neither the phone's SD driver nor its touch driver, so those two changes are only built, not tested.
 - Sometimes backboardd finds SpringBoard running when it starts and restarts it ("Found running system app"): also in two runs before 0102, not looked into.
 - **Built for the phone, not run yet**: booter `0e73b4723340fa8f42b8aff56d9d4c63e829a6e0f3c923a1feac70d7f84f26fe`.
 - Next: phone run; `galaxys stall` lines should name what the pauses wait for, `galaxys tick` should show far fewer lost ticks.
+
+## 2026-12-22 — Phone run 0105: "respring" explained and fixed; half of the kernel was still at -O0 (0103 to 0105)
+- **Ran on the phone** (booter `0e73b4723340fa8f42b8aff56d9d4c63e829a6e0f3c923a1feac70d7f84f26fe`, `docs/hw/logs/phone-ios6-0105.log`, 278 s, no panic, power off works). The owner saw a respring on the way to
+  Spotlight, and stutters mostly from the first home page to the second and to Spotlight.
+- **The respring.** `struct uthread` had room for 8 argument words of a system call; `psynch_cvwait`, `cvsignal` and `cvbroad` have 11. The last one, the nanoseconds of the timeout, landed in `uu_rval[1]`, which
+  `unix_syscall` clears before the call. So `pthread_cond_timedwait` with less than a second waited for ever, and 1.5 s became 1 s, in every process. The I/O thread of CoreAudio never came back from its
+  first wait, mediaserverd hung with the first sound and killed itself, and SpringBoard, which waited for it, was killed too (232 s in the log). **Patch 0104**: 12 words.
+  - **Ran in QEMU**, 12 system sounds from backboardd (`galaxys_gl` bit 128, new in the plugin): before (`docs/logs/qemu-sound-0104-before.log`) the first one hangs, the kernel sees "waits 0 s 0 ns"; after
+    (`docs/logs/qemu-sound-0104-fixed.log`) all 12 return and the device starts and stops.
+  - Still there: one mediaserverd kills itself early in every boot, before it opens the audio device. Not looked into.
+- **-O2 never reached osfmk.** `osfmk/conf/Makefile.arm` has its own `CFLAGS_RELEASEARM = -O0`, so 0101 changed bsd, iokit and libkern, but not the scheduler, page faults, pmap, IPC and locks. That is why run 0104
+  was no faster. **Patch 0105**: -O2 there too (`vm_fault.o`: 13683 -> 6686 instructions, checked in the lab and in the phone build). The page table and timer code was read for missing barriers and
+  `volatile`; nothing found, but not every file was read.
+- **Patch 0103**: (1) the clock overflowed 64 bits after 553 s and went back to 0 (checked with a test on the host, not in a run that long); (2) scrolling the text console cost 35 ms a line with interrupts off,
+  a large part of the first 121 s of a boot: the text goes on at the top of the screen now; (3) `galaxys jerk` lines: stops of 60 to 300 ms in a movement, with the code that ran; (4) a benchmark of write-back
+  against write-through memory at the start (all memory is mapped write-through today); (5) QEMU sends touches in the layout of iOS 6. Before, iOS took the options word for the event size (r8 = b0013) and
+  ignored the touch, or backboardd crashed.
+- **The stutters: cause not proven.** In the phone log SpringBoard uses 200 to 600 ms and backboardd 100 to 350 ms of CPU at a page change, and up to 191 ms go into SD reads. 0105 should shorten the kernel part.
+- **Ran in QEMU** (all patches, `docs/logs/qemu-swipes-0105.log`): 50 swipes that iOS receives, backboardd survives, GL plugin as before, no panic; a second run: complete shutdown up to "MACH Reboot".
+- **Built for the phone, not run yet**: booter `e990c0584a08fb8f7a7b840480d8707cfacea516f4caf3bc43b997d58d30ea87`. The same without 0105, if -O2 makes trouble there:
+  `930ab80fe43577f1395ed9b8675793e24779abc000d6c19b0a41c2382c08f368`.
+- Next: phone run; `galaxys jerk` lines for what is left of the stutters, `[galaxys-sgx] memory` lines to decide about write-back caches.

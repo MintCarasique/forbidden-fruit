@@ -122,7 +122,7 @@ index 0000000000000000000000000000000000000000..1e7d3fb781fded44051156723ab01950
 +}
 +#endif /* GALAXYS_LAB_DISPLAY_H */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b462301bfa 100644
+index 8c513195e99d349c16a5e784b221a1ccf9f1d874..0dd26b5efac123d1c1e62f0b77aab4b41ed7442f 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -33,6 +33,8 @@ struct IOS7LabOffscreenSurface {
@@ -298,7 +298,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
      uint32_t physical = 0;
      if (id == activeScanoutSurfaceID) {
          if (id == primarySurfaceID && primaryPixels)
-@@ -256,7 +372,7 @@ class IOS7LabSurfaceClient : public IOUserClient {
+@@ -256,9 +372,30 @@ class IOS7LabSurfaceClient : public IOUserClient {
      IOReturn describeOffscreen(uint32_t id, IOExternalMethodArguments *args, bool acquireReference);
      IOReturn createOffscreen(IOExternalMethodArguments *args);
      IOReturn createSimple(IOExternalMethodArguments *args);
@@ -306,8 +306,64 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
 +    IOReturn createSurface(const IOS7LabSimpleSurfaceRequest *geometry, IOExternalMethodArguments *args, bool tiled = false);
      void releaseOffscreen(unsigned index);
      void releaseMaps(void);
++    IOS7LabSurfaceClient *nextClient;   /* 0122: list of the started clients, under primaryLock */
++public:
++    static IOS7LabSurfaceClient *copyClientOfTask(task_t task);
++    IOReturn describeRight(uint32_t id, IOExternalMethodArguments *args);
++    virtual bool start(IOService *provider);
++    virtual void stop(IOService *provider);
++    virtual IOService *getService(void) { return getProvider(); }
++    virtual bool initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties);
++    virtual void free(void);
++    virtual IOReturn clientClose(void);
++    virtual IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++        IOExternalMethodDispatch *dispatch = 0, OSObject *target = 0, void *reference = 0);
++};
++
++/* 0122: IOSurfaceCreateMachPort() opens the service with the number of a surface as the type; the connection is the port that is
++ * sent to another process, whose IOSurfaceLookupFromMachPort() calls method 0 on it. CoreAnimation hands over the picture of an
++ * application this way when it is closed. The surface stays alive as long as the port does. */
++class IOS7LabSurfaceRight : public IOUserClient {
++    OSDeclareDefaultStructors(IOS7LabSurfaceRight);
++    uint32_t surfaceID;
++    bool holdsReference;
  public:
-@@ -322,6 +438,7 @@ void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
+     virtual IOService *getService(void) { return getProvider(); }
+     virtual bool initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties);
+@@ -281,6 +418,7 @@ class IOCoreSurfaceRoot : public IOSurfaceRoot {
+ };
+ 
+ OSDefineMetaClassAndStructors(IOS7LabSurfaceClient, IOUserClient);
++OSDefineMetaClassAndStructors(IOS7LabSurfaceRight, IOUserClient);
+ OSDefineMetaClassAndStructors(IOSurfaceRoot, IOService);
+ OSDefineMetaClassAndStructors(IOCoreSurfaceRoot, IOSurfaceRoot);
+ 
+@@ -289,6 +427,7 @@ bool IOS7LabSurfaceClient::initWithTask(task_t task, void *security, UInt32 type
+     ownerTask = 0;
+     mappingLock = 0;
+     pixelsMap = controlMap = 0;
++    nextClient = 0;
+     bzero(offscreenMaps, sizeof(offscreenMaps));
+     if (!task || !IOUserClient::initWithTask(task, security, type, properties)) return false;
+     mappingLock = IOLockAlloc();
+@@ -304,14 +443,9 @@ void IOS7LabSurfaceClient::releaseMaps(void)
+     if (controlMap) { controlMap->release(); controlMap = 0; }
+ }
+ 
+-void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
++/* Gives one reference to a surface back; the last one frees it. */
++static void galaxys_surface_drop(uint32_t id)
+ {
+-    if (index >= IOS7LAB_MAX_OFFSCREEN || !offscreenMaps[index].id) return;
+-    uint32_t id = offscreenMaps[index].id;
+-    if (offscreenMaps[index].pixels) offscreenMaps[index].pixels->release();
+-    if (offscreenMaps[index].control) offscreenMaps[index].control->release();
+-    bzero(&offscreenMaps[index], sizeof(offscreenMaps[index]));
+-
+     IOMemoryDescriptor *pixels = 0;
+     IOMemoryDescriptor *control = 0;
+     IOMemoryMap *kernelPixels = 0;
+@@ -322,6 +456,7 @@ void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
          IOS7LabOffscreenSurface *surface = &offscreenSurfaces[i];
          if (surface->id != id) continue;
          if (surface->references) --surface->references;
@@ -315,7 +371,116 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
          if (!surface->references && id != activeScanoutSurfaceID) {
              pixels = surface->pixels;
              control = surface->control;
-@@ -372,7 +489,10 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+@@ -343,6 +478,108 @@ void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
+     if (control) control->release();
+ }
+ 
++void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
++{
++    if (index >= IOS7LAB_MAX_OFFSCREEN || !offscreenMaps[index].id) return;
++    uint32_t id = offscreenMaps[index].id;
++    if (offscreenMaps[index].pixels) offscreenMaps[index].pixels->release();
++    if (offscreenMaps[index].control) offscreenMaps[index].control->release();
++    bzero(&offscreenMaps[index], sizeof(offscreenMaps[index]));
++    galaxys_surface_drop(id);
++}
++
++static IOS7LabSurfaceClient *surfaceClients;
++
++bool IOS7LabSurfaceClient::start(IOService *provider)
++{
++    if (!primaryLock || !IOUserClient::start(provider)) return false;
++    IOLockLock(primaryLock);
++    nextClient = surfaceClients;
++    surfaceClients = this;
++    IOLockUnlock(primaryLock);
++    return true;
++}
++
++/* Before the registry lets go of the client, so nobody can find one that is being freed. */
++void IOS7LabSurfaceClient::stop(IOService *provider)
++{
++    IOLockLock(primaryLock);
++    for (IOS7LabSurfaceClient **at = &surfaceClients; *at; at = &(*at)->nextClient)
++        if (*at == this) { *at = nextClient; break; }
++    IOLockUnlock(primaryLock);
++    IOUserClient::stop(provider);
++}
++
++IOS7LabSurfaceClient *IOS7LabSurfaceClient::copyClientOfTask(task_t task)
++{
++    IOLockLock(primaryLock);
++    IOS7LabSurfaceClient *client = surfaceClients;
++    while (client && client->ownerTask != task) client = client->nextClient;
++    if (client) client->retain();
++    IOLockUnlock(primaryLock);
++    return client;
++}
++
++/* The library keeps one object per surface: for one the process has already, it wants address 0 and the number, and counts itself. */
++IOReturn IOS7LabSurfaceClient::describeRight(uint32_t id, IOExternalMethodArguments *args)
++{
++    IOLockLock(mappingLock);
++    bool known = id == primarySurfaceID && pixelsMap;
++    for (unsigned i = 0; !known && i < IOS7LAB_MAX_OFFSCREEN; ++i)
++        known = offscreenMaps[i].id == id && offscreenMaps[i].pixels;
++    IOReturn result = id == primarySurfaceID ? describe(args) : describeOffscreen(id, args, true);
++    if (result == kIOReturnSuccess && known) bzero(args->structureOutput, 8);
++    IOLockUnlock(mappingLock);
++    return result;
++}
++
++bool IOS7LabSurfaceRight::initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties)
++{
++    surfaceID = (uint32_t)type;
++    holdsReference = false;
++    if (!task || !primaryLock || !IOUserClient::initWithTask(task, security, type, properties)) return false;
++    if (surfaceID == primarySurfaceID) return true;
++    IOLockLock(primaryLock);
++    for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
++        if (offscreenSurfaces[i].id != surfaceID) continue;
++        ++offscreenSurfaces[i].references;
++        galaxys_frame_note("sent", &offscreenSurfaces[i]);
++        holdsReference = true;
++        break;
++    }
++    IOLockUnlock(primaryLock);
++    return holdsReference;
++}
++
++void IOS7LabSurfaceRight::free(void)
++{
++    if (holdsReference) { holdsReference = false; galaxys_surface_drop(surfaceID); }
++    IOUserClient::free();
++}
++
++IOReturn IOS7LabSurfaceRight::clientClose(void)
++{
++    terminate();
++    return kIOReturnSuccess;
++}
++
++IOReturn IOS7LabSurfaceRight::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++    IOExternalMethodDispatch *, OSObject *, void *)
++{
++    if (!args) return kIOReturnBadArgument;
++    if (selector || args->scalarInputCount || args->structureInputSize || args->structureInputDescriptor ||
++        args->structureOutputDescriptor) return kIOReturnUnsupported;
++    /* The caller is the process that received the port, not the one that opened the service. */
++    IOS7LabSurfaceClient *client = IOS7LabSurfaceClient::copyClientOfTask(current_task());
++    if (!client) return kIOReturnNotOpen;
++    IOReturn result = client->describeRight(surfaceID, args);
++    client->release();
++    static unsigned int failures;
++    if (result != kIOReturnSuccess && failures++ < 8)
++        IOLog("galaxys surface %u: received by port, result=%x\n", surfaceID, result);
++    return result;
++}
++
+ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+     IOExternalMethodArguments *args, bool acquireReference)
+ {
+@@ -372,7 +609,10 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
          geometry.bytesPerRow = offscreenSurfaces[i].rowBytes;
          geometry.allocationSize = offscreenSurfaces[i].allocationSize;
          geometry.pixelFormat = offscreenSurfaces[i].pixelFormat;
@@ -327,7 +492,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
          break;
      }
      IOLockUnlock(primaryLock);
-@@ -424,7 +544,10 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
+@@ -424,7 +664,10 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
          (args->structureInputSize != sizeof(ios7lab_fullscreen_surface_request) ||
           memcmp(args->structureInput, ios7lab_fullscreen_surface_request, sizeof(ios7lab_fullscreen_surface_request)))) {
          IOS7LabSimpleSurfaceRequest request, geometry;
@@ -338,7 +503,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
      }
  #endif
      if (args->scalarInputCount || !args->structureInput ||
-@@ -456,7 +579,7 @@ IOReturn IOS7LabSurfaceClient::createSimple(IOExternalMethodArguments *args)
+@@ -456,7 +699,7 @@ IOReturn IOS7LabSurfaceClient::createSimple(IOExternalMethodArguments *args)
  }
  
  IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *geometry,
@@ -347,7 +512,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
  {
      uint32_t id = 0;
      bool userBuffer = geometry->memoryAddressLow != 0;
-@@ -473,7 +596,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+@@ -473,7 +716,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
                  if (offscreenSurfaces[j].id && offscreenSurfaces[j].scanoutPhysical == candidate) busy = true;
              if (!busy) { physical = candidate; break; }
          }
@@ -356,7 +521,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
      } else if (geometry->allocationSize > offscreenHeapLimit - offscreenHeapBytes) {
          IOLockUnlock(primaryLock); return kIOReturnNoMemory;
      }
-@@ -521,11 +644,13 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+@@ -521,11 +764,13 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
          offscreenSurfaces[i].pixelFormat = geometry->pixelFormat;
          offscreenSurfaces[i].scanoutPhysical = physical;
          offscreenSurfaces[i].preparedUserBuffer = preparedUserBuffer;
@@ -370,7 +535,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
          if (userBuffer)
              IOLog("IOS7LAB surface wraps client image id=%u width=%u height=%u row=%u bytes=%u\n",
                    id, geometry->width, geometry->height, geometry->bytesPerRow, geometry->allocationSize);
-@@ -629,13 +754,30 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
+@@ -629,13 +874,30 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
      } else if (selector == 25 && args->scalarInputCount == 1 && args->scalarInput &&
                 !args->structureInputSize && args->scalarOutputCount == 1 &&
                 args->scalarOutput && !args->structureOutputSize) {
@@ -403,7 +568,24 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
      } else if ((selector == 6 || selector == 1) && args->scalarInputCount == 1 &&
                 args->scalarInput && !args->structureInputSize) {
          uint32_t id = (uint32_t)args->scalarInput[0];
-@@ -742,6 +884,10 @@ class IOS7LabFramebufferClient : public IOUserClient {
+@@ -697,10 +959,13 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
+ IOReturn IOSurfaceRoot::newUserClient(task_t task, void *security, UInt32 type,
+     OSDictionary *properties, IOUserClient **handler)
+ {
+-    IOLog("IOS7LAB surface open type=%u\n", (unsigned int)type);
+-    if (type != 0 || !handler) return kIOReturnBadArgument;
++    static unsigned int opens;
++    if (type == 0 || opens++ < 16) IOLog("IOS7LAB surface open type=%u\n", (unsigned int)type);
++    if (!handler) return kIOReturnBadArgument;
+     *handler = 0;
+-    IOS7LabSurfaceClient *client = new IOS7LabSurfaceClient;
++    IOUserClient *client;
++    if (type) client = new IOS7LabSurfaceRight;   /* 0122: the port of one surface */
++    else client = new IOS7LabSurfaceClient;
+     if (!client) return kIOReturnNoMemory;
+     if (!client->initWithTask(task, security, type, properties)) { client->release(); return kIOReturnNoMemory; }
+     if (!client->attach(this)) { client->release(); return kIOReturnError; }
+@@ -742,6 +1007,10 @@ class IOS7LabFramebufferClient : public IOUserClient {
      io_user_reference_t vsyncRefcon;
      bool vsyncEnabled;
      uint64_t vsyncCount;
@@ -414,7 +596,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
      static void vsyncTimerFired(OSObject *owner, IOTimerEventSource *sender);
      void emitVsync(IOTimerEventSource *sender);
      void stopVsync(void);
-@@ -789,6 +935,14 @@ bool IOS7LabFramebufferClient::initWithTask(task_t task, void *security,
+@@ -789,6 +1058,14 @@ bool IOS7LabFramebufferClient::initWithTask(task_t task, void *security,
      vsyncCallback = vsyncRefcon = 0;
      vsyncEnabled = false;
      vsyncCount = 0;
@@ -429,7 +611,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
      if (!IOUserClient::initWithTask(task, security, type, properties))
          return false;
      transactionLock = IOLockAlloc();
-@@ -810,6 +964,22 @@ void IOS7LabFramebufferClient::stopVsync(void)
+@@ -810,6 +1087,22 @@ void IOS7LabFramebufferClient::stopVsync(void)
      IOLockUnlock(transactionLock);
  }
  
@@ -452,7 +634,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
  void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
      IOTimerEventSource *sender)
  {
-@@ -820,12 +990,13 @@ void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
+@@ -820,12 +1113,13 @@ void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
  void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
  {
      OSAsyncReference64 reference;
@@ -468,7 +650,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
          (uint32_t)now, (uint32_t)(now >> 32),
          (uint32_t)interval, (uint32_t)(interval >> 32)
      };
-@@ -837,7 +1008,9 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+@@ -837,7 +1131,9 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
      bzero(reference, sizeof(reference));
      setAsyncReference64(reference, vsyncPort, vsyncCallback, vsyncRefcon);
      uint64_t emittedCount = ++vsyncCount;
@@ -478,7 +660,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
      IOReturn result = sendAsyncResult64(reference, kIOReturnSuccess, values, 6);
      static unsigned int logs;
      if (logs++ < 24)
-@@ -855,7 +1028,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+@@ -855,7 +1151,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
                    (unsigned long long)now, (unsigned long long)interval);
      }
      IOLockLock(transactionLock);
@@ -487,7 +669,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
      else vsyncEnabled = false;
      IOLockUnlock(transactionLock);
  }
-@@ -981,6 +1154,50 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -981,6 +1277,50 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
                args->scalarOutputCount, args->structureOutputSize);
      if (args->structureInputDescriptor || args->structureOutputDescriptor)
          return kIOReturnUnsupported;
@@ -538,7 +720,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
      if (selector == 5) {
          /* Original SwapEnd submits 0x138 bytes beginning at handle+0x10;
           * SwapBegin's ID at handle+0x28 therefore occupies offset0x18.
-@@ -1132,7 +1349,7 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1132,7 +1472,7 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          vsyncEnabled = vsyncPort && vsyncCallback;
          bool enable = vsyncEnabled;
          IOLockUnlock(transactionLock);
@@ -547,7 +729,7 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..c3e9e5b3f9837660824aeb02615857b4
          else stopVsync();
          IOLog("IOS7LAB framebuffer vsync %s callback=%llx refcon=%llx\n",
                enable ? "enabled" : "disabled", vsyncCallback, vsyncRefcon);
-@@ -1163,6 +1380,12 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1163,6 +1503,12 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          args->scalarOutput[1] = PE_state.video.v_height;
          return kIOReturnSuccess;
      }

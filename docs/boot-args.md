@@ -91,5 +91,6 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | `galaxys_bothtest=N` | sound on the headphones and the speaker, switching every N seconds |
 | `galaxys_keytest=N`, `galaxys_keyusage=N` | press a button every N seconds; which one (0x40 home, 0x30 power) |
 | `galaxys_swipetest=N` | after N seconds: unlock, then swipe over the home screen |
+| `galaxys_apptest=N`, `galaxys_apptap=X*1000+Y` | after N seconds: unlock, then twelve times: open the application whose icon is at X, Y (Notes: 91482) and leave it with Home |
 | `galaxys_offtest=N` | after N seconds: shut down |
 | `galaxys_faulttest=N` | a process that faults for ever; bits: 1 make backupd do it, 2 without the first remedy, 4 without the second |

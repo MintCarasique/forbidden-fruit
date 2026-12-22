@@ -1,8 +1,7 @@
 Subject: galaxys: diagnostics
 
 Traces, samples and statistics in the kernel log; nothing here is meant to change what the system does. Display, input, SD
-and GPU code call into it. The code is in osfmk/arm/galaxys_diag.c. Everything that costs time is off
-unless the kernel gets galaxys_diag=1; crashes, signals and exits of processes are always logged.
+and GPU code call into it.
 ---
 diff --git a/bsd/dev/arm/unix_syscalls.c b/bsd/dev/arm/unix_syscalls.c
 index f16b1c132c6426851177f604558747560609fdda..4c38bbc13dae878378826aa112aa945ae9221fa6 100644
@@ -89,10 +88,10 @@ index 52814640dd0f899b03340f76d5bc5b41c6a6d889..4da1bb217a226992272da4c8a788983a
  		if (uap->signum == SIGTERM && cp->p_pid == 1 && p != cp)
  			galaxys_note_term(p);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index ea42786ae24197814b9f0d850c29122c74c7ae3c..ab7fa14eae08a606b0518e25d89cd776846c2ded 100644
+index b6b28a74d6688a734f334e67a5c4d5bd1f50b8e0..3109bc3ea70140d755ecb29fa444e640bbd10517 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-@@ -1183,7 +1183,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1306,7 +1306,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          if (!valid)
              return kIOReturnBadArgument;
          IOReturn displayed = kIOReturnNotFound;

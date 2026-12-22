@@ -2273,3 +2273,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Fault, reported by the owner**: no animation when an app is left with Home. After every such press backboardd logs `CoreAnimation: missing mask layer 0x0` and `serialization error from context`. Not new: the same lines follow Home since
   run 0094.
 - Next: find out which layer is missing.
+
+## 2026-12-22 — The missing animation after Home: a surface can be sent to another process
+- **Cause**: when an app is left, its picture (640x920) is a surface that SpringBoard hands to backboardd as a Mach port. `IOSurfaceCreateMachPort` makes that port by opening the IOSurface service with the surface's number as the connection type;
+  our driver refused every type but 0. The message left without the port, backboardd could not read the layer, and CoreAnimation threw the whole update away, animation included. Speed and drawing by the processor have nothing to do with it.
+- **Shown** with breakpoints in QuartzCore's decoder in QEMU: the error is raised by object 0x27 (a surface received by port), the list of ports in the message is empty. Without the fix, three systems, twelve apps opened and left in each:
+  10, 9 and 10 refused connections and exactly as many `serialization error` lines.
+- **Changed** (`IOS7LabDisplay.cpp`): such a connection is a new small client that keeps one reference to the surface; its method 0 maps the surface into the process that received the port (address 0 if that process has it already, as the library expects).
+- **Ran in QEMU** (`docs/logs/qemu-home-before.log`, `qemu-home-after.log`): no refused connection, no error, no panic in the systems with the fix; the number of live surfaces and their memory stay the same over the twelve rounds (the `leaktest` lines, only in
+  that test kernel). Swipes (61) and a shutdown without panic. Host tests: 41500, 3989 and 721 checks, 0 failed.
+- **Seen** in QEMU (software renderer, `-icount`, because QEMU otherwise needs longer for one frame than the animation lasts): the app shrinks towards its icon while the icons fly in. The GPU path of the phone draws nothing visible in QEMU.
+- **New test**: `galaxys_apptest=N`, see [boot-args.md](boot-args.md).
+- **Built for the phone**: booter 0122, `6f2b73fff9f7269cf53939f719fdbe607f71db42ace03d0f34c1da93e95ccaaf`. **Not run on the phone.**
+- Not done: the library also counts the users of a surface (methods 17 and 18), which the driver still refuses; so far this only costs a line in the log.
+- Next: phone run 0122.

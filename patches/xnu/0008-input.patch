@@ -778,7 +778,7 @@ index 0000000000000000000000000000000000000000..8e27a93bb9af0cbf47a9d60ae69cb661
 +}
 +#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-index 106b6872d95df308af7455d7daf2e5abca9b2f56..0b0d7b43d5d853060ba5ca6aba96ea99fc9582ab 100644
+index 106b6872d95df308af7455d7daf2e5abca9b2f56..f2173c275d681f3a79d38d6aa0b4836a1114e697 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 @@ -17,7 +17,7 @@
@@ -881,7 +881,7 @@ index 106b6872d95df308af7455d7daf2e5abca9b2f56..0b0d7b43d5d853060ba5ca6aba96ea99
      unsigned emitted,queueErrors,observedHead,readerProgress;
 +    uint64_t keyTestNext;unsigned keyTestPeriod,keyTestCount;bool keyTestDown;  /* 0082 */
 +    uint64_t swipeAt,swipeLast;unsigned swipeTest,swipeCount;bool swipeDown;  /* 0102 */
-+    void swipe(void);
++    void application(void);void swipe(void);
      bool sendCommand(uint8_t value);
      static void tick(OSObject *owner,IOTimerEventSource *source);
      void poll(void);
@@ -901,17 +901,19 @@ index 106b6872d95df308af7455d7daf2e5abca9b2f56..0b0d7b43d5d853060ba5ca6aba96ea99
      bzero(&state,sizeof(state));bzero(&pollState,sizeof(pollState));packetLogs=0;
      bzero(&pendingPacket,sizeof(pendingPacket));bzero(&lastPacket,sizeof(lastPacket));
      return true;
-@@ -152,6 +224,9 @@ bool IOHIDEventService::start(IOService *provider)
+@@ -152,6 +224,11 @@ bool IOHIDEventService::start(IOService *provider)
      plugins->setObject("0516B563-B15B-11DA-96EB-0014519758EF",path);
      plugins->setObject("40A57A4E-26A0-11D8-9295-000A958A2C78",path);
      setProperty("IOCFPlugInTypes",plugins);path->release();plugins->release();
 +    PE_parse_boot_argn("galaxys_keytest",&keyTestPeriod,sizeof(keyTestPeriod));  /* 0082 */
 +    PE_parse_boot_argn("galaxys_keyusage",&keyTestUsage,sizeof(keyTestUsage));  /* 0103: 0x40 home, 0x30 power */
 +    PE_parse_boot_argn("galaxys_swipetest",&swipeTest,sizeof(swipeTest));  /* 0102 */
++    PE_parse_boot_argn("galaxys_apptest",&appTest,sizeof(appTest));  /* 0122 */
++    PE_parse_boot_argn("galaxys_apptap",&appTap,sizeof(appTap));
      timer->setTimeoutMS(8);
      IOLog("IOS7LAB native HID event service ready: physical PL050, usage13/4, queue4096\n");
      return true;
-@@ -172,9 +247,40 @@ void IOHIDEventService::tick(OSObject *owner,IOTimerEventSource *source)
+@@ -172,9 +249,77 @@ void IOHIDEventService::tick(OSObject *owner,IOTimerEventSource *source)
      if(service)service->poll();
      source->setTimeoutMS(8);
  }
@@ -944,15 +946,52 @@ index 106b6872d95df308af7455d7daf2e5abca9b2f56..0b0d7b43d5d853060ba5ca6aba96ea99
 +    galaxys_perf_touch(swipeDown);
 +    galaxys_mark('Q',swipeDown,0);
 +}
++/* 0122: QEMU test, from appTest s after iOS opened the service: unlock, then twelve times: open the application whose icon is at
++ * galaxys_apptap (x * 1000 + y), leave it with Home after 12 s. Called with the lock held. */
++void IOHIDEventService::application(void)
++{
++    static const struct { unsigned at,length;char what; } step[]={
++        {0,150,'H'},{1000,600,'S'},{3000,600,'S'},{8000,120,'T'},{20000,150,'H'},{26000,120,'T'},{38000,150,'H'},{44000,120,'T'},{56000,150,'H'},{62000,0,0}};
++    uint64_t now=mach_absolute_time(),ns,span;
++    if(!appAt){nanoseconds_to_absolutetime((uint64_t)appTest*1000000000ULL,(AbsoluteTime *)&ns);appAt=now+ns;}
++    if(now<appAt)return;
++    span=now-appAt;absolutetime_to_nanoseconds(*(AbsoluteTime *)&span,&ns);
++    unsigned ms=(unsigned)(ns/1000000ULL);
++    if(ms<step[appStep].at)return;
++    if(!step[appStep].what){
++        if(++appRound<4){appStep=3;nanoseconds_to_absolutetime(54000000000ULL,(AbsoluteTime *)&ns);appAt+=ns;}
++        else{IOLog("galaxys apptest: done\n");appTest=0;}
++        return;
++    }
++    unsigned part=ms-step[appStep].at,length=step[appStep].length;char what=step[appStep].what;
++    bool down=part<length;
++    if(!queue->sane())return;
++    if(what=='H'){
++        if(down==appDown)return;
++        GalaxySKeyPacket key;galaxys_make_key_packet(&key,now,0x40,down);
++        if(!queue->enqueue(&key,sizeof(key)))return;
++    }else{
++        span=now-swipeLast;absolutetime_to_nanoseconds(*(AbsoluteTime *)&span,&ns);
++        if(appDown&&down&&ns<14000000ULL)return;
++        IOS7LabPS2State at;GalaxySHIDPacket packet;bzero(&at,sizeof(at));
++        at.x=what=='S'?100+(down?part:length)*500/length:appTap/1000;at.y=what=='S'?870:appTap%1000;at.buttons=down;
++        if(!galaxys_make_touch_packet(&at,appDown,now,&packet)||!queue->enqueue(&packet,sizeof(packet)))return;
++        swipeLast=now;lastPacket=packet;lastValid=true;
++    }
++    if(down&&!appDown)IOLog("galaxys apptest: %u %s\n",appStep,what=='H'?"Home":what=='S'?"unlock":"tap");
++    if(!down)++appStep;
++    appDown=down;
++}
  void IOHIDEventService::poll(void)
  {
 +    if(unsigned n=galaxys_perf_stalled())galaxys_sample_now(5000+n);     /* 0102 */
      IOLockLock(lock);
 +    if(swipeTest && opened)swipe();
++    if(appTest && opened)application();
      if(ios7lab_ps2_poll_tick(&pollState))
          IOLog("IOS7LAB PS2 AUX_POLL timeout; no further commands, retain framing\n");
      UInt32 currentHead=queue->readerHead();
-@@ -183,6 +289,20 @@ void IOHIDEventService::poll(void)
+@@ -183,6 +328,20 @@ void IOHIDEventService::poll(void)
              IOLog("IOS7LAB native HID reader advanced head=%u tail=%u\n",(unsigned)currentHead,(unsigned)queue->writerTail());
          observedHead=currentHead;
      }
@@ -973,7 +1012,7 @@ index 106b6872d95df308af7455d7daf2e5abca9b2f56..0b0d7b43d5d853060ba5ca6aba96ea99
      if(pending && opened){
          if(!queue->sane() || !queue->enqueue(&pendingPacket,sizeof(pendingPacket))){IOLockUnlock(lock);return;}
          previousDown=(pendingPacket.finger.options&0x20000)!=0;lastPacket=pendingPacket;lastValid=true;pending=false;
-@@ -206,7 +326,7 @@ void IOHIDEventService::poll(void)
+@@ -206,7 +365,7 @@ void IOHIDEventService::poll(void)
          bool down=(state.buttons&1)!=0;
          if(!opened){previousDown=false;continue;}
          if(!down && !previousDown)continue;
@@ -982,7 +1021,7 @@ index 106b6872d95df308af7455d7daf2e5abca9b2f56..0b0d7b43d5d853060ba5ca6aba96ea99
          if(!queue->sane() || !queue->enqueue(&pendingPacket,sizeof(pendingPacket))){
              pending=true;
              if(queueErrors++<4)IOLog("IOS7LAB native HID queue stalled; retaining pending input\n");
-@@ -342,3 +462,6 @@ void ios7lab_register_hid_touch(IOService *platform)
+@@ -342,3 +501,6 @@ void ios7lab_register_hid_touch(IOService *platform)
  #endif
  
  #endif /* RealView transport is not active in Leo entry-only image. */

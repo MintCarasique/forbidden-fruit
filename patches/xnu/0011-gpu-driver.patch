@@ -516,10 +516,10 @@ index 0000000000000000000000000000000000000000..12735be7c16c5968aace4c06d44288a7
 +}
 +#endif /* BOARD_CONFIG_S5PV210_GALAXYS || GALAXYS_SGX_DDK */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-index 6978cb2ad2d39f6c107abc6dc4755f58ab92a71a..d80cf7af4c8437980737e3b22c883b462b26a472 100644
+index 9e3e4fbb9f226b79ecdfb269d2504cdc64eb1fc0..11cd20c5a9cfb4c3fc7225c52c8aa46d9f29c338 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-@@ -448,10 +448,16 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
+@@ -487,10 +487,16 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
      if(!client->start(this)){client->detach(this);client->release();return kIOReturnExclusiveAccess;}
      *handler=client;return kIOReturnSuccess;
  }
@@ -536,7 +536,7 @@ index 6978cb2ad2d39f6c107abc6dc4755f58ab92a71a..d80cf7af4c8437980737e3b22c883b46
      int enabled=0;
      if(!PE_parse_boot_argn("ios7lab_vmabi",&enabled,sizeof(enabled)) || enabled!=1)return;
      IOHIDEventService *service=new IOHIDEventService;
-@@ -463,9 +469,13 @@ void ios7lab_register_hid_touch(IOService *platform)
+@@ -502,9 +508,13 @@ void ios7lab_register_hid_touch(IOService *platform)
  }
  #endif
  

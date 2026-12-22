@@ -429,10 +429,10 @@ index 0000000000000000000000000000000000000000..f725ce032cd56a01df011f7614bdd3d0
 +}
 +#endif /* BOARD_CONFIG_ARMPBA8 */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-index 0b0d7b43d5d853060ba5ca6aba96ea99fc9582ab..6978cb2ad2d39f6c107abc6dc4755f58ab92a71a 100644
+index f2173c275d681f3a79d38d6aa0b4836a1114e697..9e3e4fbb9f226b79ecdfb269d2504cdc64eb1fc0 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-@@ -448,8 +448,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
+@@ -487,8 +487,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
      if(!client->start(this)){client->detach(this);client->release();return kIOReturnExclusiveAccess;}
      *handler=client;return kIOReturnSuccess;
  }
@@ -443,7 +443,7 @@ index 0b0d7b43d5d853060ba5ca6aba96ea99fc9582ab..6978cb2ad2d39f6c107abc6dc4755f58
      int enabled=0;
      if(!PE_parse_boot_argn("ios7lab_vmabi",&enabled,sizeof(enabled)) || enabled!=1)return;
      IOHIDEventService *service=new IOHIDEventService;
-@@ -461,7 +463,9 @@ void ios7lab_register_hid_touch(IOService *platform)
+@@ -500,7 +502,9 @@ void ios7lab_register_hid_touch(IOService *platform)
  }
  #endif
  

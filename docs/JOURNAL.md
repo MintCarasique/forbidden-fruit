@@ -1745,3 +1745,22 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not shown by QEMU**: the ADC sequence, the FSA9480 answers, the real charge rate, and whether the charging chime (audio
   StartIO works on the phone only) upsets mediaserverd. The status bar icon was not looked at.
 - **Built, not run on the phone**: booter `7cffbc41a59e69e381707cc43b6a6f119e27ea7e65fdd9ece15339836e51e960` (0084-0090), kernel `cfe1400e…`.
+
+## 2026-12-22 — **Ran on the phone: the battery charges, iOS shows it** (0090); re-plug fixed (0091)
+- Booter `7cffbc41…` (0084-0090, SHA on the card checked), log `docs/hw/logs/phone-ios6-0090-charging.log` (442 s, no panic, normal shutdown).
+  Owner: "everything seems to work, the icon appears and disappears when the charger is connected or removed".
+- Charger as found at boot: CHGR1 0a CHGR2 80, that is 475 mA. On a wall charger (FSA9480 type 40) the driver set 600 mA (5d a0).
+- Charge on the cable, phone running: 54.4 % -> 55.7 % in 407 s, about +11 % per hour. In 0089 it was about -6 % per hour (cable
+  type not known there). Gauge estimates over a few minutes, so only the direction is certain.
+- Battery temperature: 30.8 C at boot, 38-40 C later. Plausible, not compared with a thermometer. The stop at 50 C, the full
+  stop and a PC port did not occur.
+- SpringBoard did not restart with the cable shown. mediaserverd killed itself once (348 s), as before.
+- ONOFF1 reads 2b: BUCK1/2 are on although their bits are 0 (external enable pins), so the driver's own guard would refuse to switch
+  LDO4 on. It was on already.
+- **Two faults found in the log, fixed in 0091:**
+  1. without a cable the PMIC resets CHGR1/CHGR2 and takes no writes. The driver counted failures and gave up after five, so after a
+     long unplug a wall charger would have stayed at 475 mA without our temperature and full stops. The log has three such failures;
+  2. `IOMemoryMap::getVirtualAddress()` logs a backtrace on every call: 144 of them from the ADC reads.
+- **Ran in QEMU** (`docs/logs/qemu-charging-0091.log`): cable out for 140 s, then in: 600 mA set again, no failed write. Host test: 3989 checks, 0 failed.
+- **Built, not run on the phone**: booter `0e71dfaeccd029db854fb34ff4c62e61472d4d8f1c072e367f53424889a3839d` (0084-0091), kernel `e64617ef…`.
+- Owner's next task: the GPU (D-038 step 3).

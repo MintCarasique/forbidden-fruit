@@ -54,8 +54,8 @@ int main()
     uint8_t before[64]; for (int r = 0; r < 64; ++r) before[r] = P->reg[r];
     GalaxySCharge c = { 0, false, 0 };
     gchg_decide(&c, true, false, 3800, 250, 0x04);
-    CHECK(gchg_apply(&pmic, &c) == 2 && P->reg[GPM_CHGR1] == 0xDA && P->reg[GPM_CHGR2] == 0x60);
-    CHECK(gchg_apply(&pmic, &c) == 0 && P->writes == 2);
+    CHECK(gchg_apply(&pmic, &c, true) == 2 && P->reg[GPM_CHGR1] == 0xDA && P->reg[GPM_CHGR2] == 0x60);
+    CHECK(gchg_apply(&pmic, &c, true) == 0 && P->writes == 2);
     CHECK(gpm_set(&pmic, GPM_LDO4, 0, 0x11) == 1 && gpm_set(&pmic, GPM_ONOFF1, 0xFF, 0x02) == 1 && P->reg[GPM_ONOFF1] == 0xFB);
     CHECK(gpm_set(&pmic, GPM_ONOFF1, 0x7F, 0x02) == -1 && gpm_set(&pmic, 0x15, 0, 5) == -1 && P->reg[GPM_ONOFF1] == 0xFB);
     P->reg[GPM_ONOFF1] = 0x01; CHECK(gpm_set(&pmic, GPM_ONOFF1, 0xFF, 0x02) == -1 && P->reg[GPM_ONOFF1] == 0x01);
@@ -96,11 +96,19 @@ int main()
     gchg_decide(&c, true, false, 3800, 20, 0x04); CHECK(!c.stop);
     gchg_decide(&c, true, true, 3900, 250, 0x04); CHECK(!c.stop);                       /* top-off far from 4.2 V */
     gchg_decide(&c, true, true, 4190, 250, 0x04); CHECK(c.stop == GCHG_FULL);
-    CHECK(gchg_apply(&pmic, &c) >= 1 && (P->reg[GPM_CHGR2] & 1));
+    CHECK(gchg_apply(&pmic, &c, true) >= 1 && (P->reg[GPM_CHGR2] & 1));
     gchg_decide(&c, true, false, 4100, 250, 0x04); CHECK(c.stop == GCHG_FULL);
     gchg_decide(&c, true, false, 4070, 250, 0x04); CHECK(!c.stop);
-    CHECK(gchg_apply(&pmic, &c) == 1 && !(P->reg[GPM_CHGR2] & 1));
+    CHECK(gchg_apply(&pmic, &c, true) == 1 && !(P->reg[GPM_CHGR2] & 1));
     c.stop = GCHG_HOT | GCHG_FULL; gchg_decide(&c, false, false, 3800, 600, 0); CHECK(!c.stop && c.chgr1 == GCHG_CHGR1_USB);
+    /* no cable: the chip keeps both registers in reset; the driver must not write, and must set them after a re-plug */
+    unsigned w = P->writes;
+    gsim_vdcin = false;
+    for (int i = 0; i < 20; ++i) { gchg_decide(&c, false, false, 3700, 250, 0); CHECK(gchg_apply(&pmic, &c, false) == 0); }
+    CHECK(P->writes == w && gpm_set(&pmic, GPM_CHGR1, 0, GCHG_CHGR1_AC) == -1 && P->reg[GPM_CHGR1] == 0x0A);
+    gsim_vdcin = true;
+    gchg_decide(&c, true, false, 3800, 250, 0x40);
+    CHECK(gchg_apply(&pmic, &c, true) == 2 && P->reg[GPM_CHGR1] == 0x5D && P->reg[GPM_CHGR2] == 0xA0);
     printf("%d checks, %d failed\n", checks, bad);
     return bad != 0;
 }

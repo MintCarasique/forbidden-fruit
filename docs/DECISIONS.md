@@ -665,3 +665,15 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Decision.** 16 patches, one per subject. `tools/xnu-patches.sh` turns them into a git repository with one commit per patch and back; a change goes into the patch of its subject, not on top as a new file.
 - **Numbers.** Old numbers ("0098") stay in code comments, journal and decisions; `docs/patch-notes.md` says what they were. Booters keep their own running number (0120, 0121 ...).
 - **Limits.** The series was cut from the final sources, not from history: only all 16 together are known to build.
+
+## D-050 · 2026-12-22 · Card reads by DMA through a buffer of our own; the card is announced as solid state
+- **Context.** The driver copied every word from the controller's FIFO and waited in a busy loop. In the phone logs that is about half of the processor's time in the first 90 s after the start. launchd read 40 MB before it
+  started anything: dyld looks at the header of every library in the shared cache, and XNU read up to 1 MB around every page it touched, as it does for a disk with heads.
+- **Decision 1.** Both card drivers say "Medium Type: Solid State". XNU then reads at most 128 KB around a page fault, and at least 16 KB instead of 32 KB.
+- **Decision 2.** Reads of 4 KB and more go by SDMA into one 128 KB contiguous buffer and are copied from there; the thread sleeps until the controller's interrupt (60, VIC1 line 28). The buffer spares us scatter lists and cache
+  trouble with memory of others; the copy costs little against the FIFO.
+- **Writes stay with the processor**, and so does everything after a panic: they are few, and a mistake there damages the card's contents.
+- **Test at every start.** The same 128 KB are read by the processor, by DMA and by DMA with the interrupt, and compared. Any difference or time-out: the processor reads as before. Three errors later on do the same. A lost interrupt costs a
+  time-out and then the driver polls. The log gives the three times and the clock registers of the controller.
+- **Way back.** `galaxys_sd_dma=0`.
+- **Checked** with the driver's own code on QEMU's Samsung controller (`tools/tests/sd-test.sh`), because the QEMU lab has another controller. Whether it works in the S5PV210 only the phone can tell.

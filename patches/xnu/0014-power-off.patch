@@ -133,10 +133,10 @@ index 4c042f268b7fb1ad36b81641305522602f880daa..38f45d1a2dba75d7a822efe2e921e3d4
  
      /*
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-index 2e3e012764c4b097d670f808bc64513842ee7478..04c5c3b8c04a27c625b59df354af5145177d4007 100644
+index e2e9b66f8b38985fd81d77960cb79b32b75e6cb5..b9778aaf844a0c7cea1b44f11688c3fe7e47ec92 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-@@ -122,6 +122,7 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
+@@ -123,6 +123,7 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
      void flushLog(void);
      void flushLogLocked(void);
      static void panicFlush(void);
@@ -144,7 +144,7 @@ index 2e3e012764c4b097d670f808bc64513842ee7478..04c5c3b8c04a27c625b59df354af5145
      static void logTick(OSObject *owner, IOTimerEventSource *source);
      bool writeAllowed(uint64_t block, uint32_t count) {
          if (logLba && block >= logLba && block + count <= logLba + kLogSectors) return true;
-@@ -374,6 +375,7 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
+@@ -375,6 +376,7 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
  
  /* 0060: the live log driver, for the panic path */
  static GalaxySSDHCI *gGalaxySLiveSD;
@@ -152,7 +152,7 @@ index 2e3e012764c4b097d670f808bc64513842ee7478..04c5c3b8c04a27c625b59df354af5145
  extern "C" void (*galaxys_panic_flush)(void);
  
  bool GalaxySSDHCI::start(IOService *provider)
-@@ -443,6 +445,7 @@ bool GalaxySSDHCI::start(IOService *provider)
+@@ -445,6 +447,7 @@ bool GalaxySSDHCI::start(IOService *provider)
              logTimer->setTimeoutMS(5000);
              gGalaxySLiveSD = this;
              galaxys_panic_flush = panicFlush;   /* 0060 */
@@ -160,7 +160,7 @@ index 2e3e012764c4b097d670f808bc64513842ee7478..04c5c3b8c04a27c625b59df354af5145
          }
      } else if (live) IOLog("[galaxys-sd] live log: off (%s)\n", writable && !csdProtected ? "file not usable" : "read-only");
      return true;
-@@ -550,8 +553,20 @@ void GalaxySSDHCI::panicFlush(void)
+@@ -552,8 +555,20 @@ void GalaxySSDHCI::panicFlush(void)
      sd->flushLogLocked();
  }
  

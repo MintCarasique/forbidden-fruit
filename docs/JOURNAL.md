@@ -2246,3 +2246,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   Host tests: 41500 and 3989 checks, 0 failed.
 - **Not run on the phone.** A phone log is shorter from now on; for questions of speed build the booter with `galaxys_diag=1`.
 - **New**: [boot-args.md](boot-args.md), all boot arguments.
+
+## 2026-12-22 — The card is announced as solid state: a boot reads 25 MB less
+- **Found** with the new card statistics: launchd alone read 43 MB before the other processes started (on the phone that takes from 3.1 to 9.4 s after the start). dyld looks at the header of every library in the shared cache, and XNU, taking the card for
+  a disk with heads, read up to 1 MB around every page.
+- **Changed**: both card drivers say "Medium Type: Solid State" (D-050, first half).
+- **Ran in QEMU** (`docs/logs/qemu-solid-state-before.log`, `qemu-solid-state-diag.log`, both with `galaxys_diag=1`, compared at tick 24): 83.8 MB read instead of 108.3, launchd 21.6 MB instead of 43.3, in 3521 requests instead of 2916.
+  Sound and swipe runs without panic.
+- **Shutdown** checked with this and the DMA change in the kernel: 12 of 12 (`qemu-shutdown-0121.log` is one of them); 8 of 8 with the code before the clean-up. One earlier run of the clean-up with this change stood still half way: 28 processes had ended,
+  something kept the processor busy in system calls for memory and `wait4`. Not seen again, cause not known.
+- Next: reads by DMA.

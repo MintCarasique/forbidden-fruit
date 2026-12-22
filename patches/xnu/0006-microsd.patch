@@ -2,10 +2,10 @@ Subject: galaxys: microSD block device, and the kernel log as a file on the card
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..2e3e012764c4b097d670f808bc64513842ee7478
+index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32b75e6cb5
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-@@ -0,0 +1,693 @@
+@@ -0,0 +1,695 @@
 +/*
 + * Samsung Galaxy S (S5PV210) microSD block device for XNU: SDHCI2 at 0xEB200000 (M6).
 + *
@@ -28,6 +28,7 @@ index 0000000000000000000000000000000000000000..2e3e012764c4b097d670f808bc645138
 +#include <libkern/c++/OSArray.h>
 +#include <libkern/c++/OSUnserialize.h>
 +#include "IOS7LabSDProtocol.h"
++#include "galaxys_solid_state.h"
 +#include "IOS7LabStoragePersonalities.h"
 +extern "C" {
 +#include <pexpert/pexpert.h>
@@ -387,6 +388,7 @@ index 0000000000000000000000000000000000000000..2e3e012764c4b097d670f808bc645138
 +bool GalaxySSDHCI::start(IOService *provider)
 +{
 +    if (!IOBlockStorageDevice::start(provider)) return false;
++    ios7lab_sd_is_solid_state(this);
 +    int rw = 0;
 +    writable = PE_parse_boot_argn("galaxys_sd_rw", &rw, sizeof(rw)) && rw == 1;
 +    mutex = IOLockAlloc();
@@ -699,6 +701,46 @@ index 0000000000000000000000000000000000000000..2e3e012764c4b097d670f808bc645138
 +    IOLog("[galaxys-sd] driver left idle\n");
 +}
 +#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
+index c043a18109c47a67a25ae595845ca485c3ba7aa7..1f81982468bd19e8d78e9049d0fe9efaa2075e4b 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
+@@ -7,6 +7,7 @@
+ #include <libkern/c++/OSArray.h>
+ #include <libkern/c++/OSUnserialize.h>
+ #include "IOS7LabSDProtocol.h"
++#include "galaxys_solid_state.h"
+ extern "C" {
+ #include <pexpert/pexpert.h>
+ }
+@@ -71,6 +72,7 @@ bool IOS7LabPL181::init(OSDictionary *properties)
+ bool IOS7LabPL181::start(IOService *provider)
+ {
+     if (!IOBlockStorageDevice::start(provider)) return false;
++    ios7lab_sd_is_solid_state(this);
+     mutex=IOLockAlloc();
+     mmio=IOMemoryDescriptor::withPhysicalAddress(0x10005000,4096,kIODirectionInOut);
+     sysctl=IOMemoryDescriptor::withPhysicalAddress(0x10000000,4096,kIODirectionInOut);
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_solid_state.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_solid_state.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2395dbe716fb1aa5a62c73fa3b3277246cf1f80
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_solid_state.h
+@@ -0,0 +1,14 @@
++/* Included by both card drivers (GalaxySSDHCI.cpp on the phone, IOS7LabPL181.cpp in QEMU). */
++#include <IOKit/storage/IOStorageDeviceCharacteristics.h>
++/*
++ * A card has no heads to move. Without this XNU takes it for a disk and reads up to 1 MB around every page fault instead of
++ * 128 KB at most: dyld in launchd, which looks at the header of every library in the shared cache, made that 40 MB.
++ */
++static void ios7lab_sd_is_solid_state(IOService *device)
++{
++    OSDictionary *d = OSDictionary::withCapacity(1);
++    const OSString *solid = OSString::withCStringNoCopy(kIOPropertyMediumTypeSolidStateKey);
++    if (d && solid && d->setObject(kIOPropertyMediumTypeKey, solid)) device->setProperty(kIOPropertyDeviceCharacteristicsKey, d);
++    if (solid) solid->release();
++    if (d) d->release();
++}
 diff --git a/osfmk/arm/model_dep.c b/osfmk/arm/model_dep.c
 index c7e98bf3007e1f81478d153f7944d18b6ab78a39..11409306d310007a211fc4fb29f530cb048de07e 100644
 --- a/osfmk/arm/model_dep.c

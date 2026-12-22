@@ -1698,3 +1698,21 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   Expected in the phone log: `tq: blit test PASSED`, `iOS frames go through the GPU (0)`, 5 `frame copied by the CPU in
   … us`, then `frame N … on the panel after … us`. If it fails: `GPU present: OFF after … frames: <reason>`.
 - Next: the phone run and the two times; then the G3D clock (66.7 MHz now, the vendor kernel's rate not checked yet).
+
+## 2026-12-22 — **Ran on the phone: the SGX540 scales the iOS frames**, 13 times faster than the CPU (0088)
+- Booter `6d291efc…`, log `docs/hw/logs/phone-ios6-0088-gpupresent.log` (306 s, no panic, ended by a normal shutdown).
+  Owner: "it lags, but it got noticeably faster; now it is frames per second, not seconds per frame".
+- One frame: CPU copy 83.7 ms (5 frames, all within 0.2 ms), GPU 6.5 ms on average over 400 frames, queued in 0.3 ms.
+- Self-test: 2304 of 2304 pixels right, no cache flush needed, largest filter error 1 of 255. Every checked frame
+  (3456 samples each) was right; the CPU fallback never came into play. At least 10 KB of kernel stack stayed free.
+- So the output no longer limits the frame rate: in animations frames follow each other after 10-20 ms, with gaps of
+  50-200 ms and more in between.
+- **What limits now** (tick samples while the owner used it, 140-200 s): `GalaxyS_putc` alone takes 11-40 % of the ticks. The
+  kernel sends every log character to a UART nobody has connected, 87 us each, also the lines that the RAM log
+  filters out. On top, 7-42 % of the ticks are missing (interrupts off for longer than a tick), and 8-24 % land on the
+  instruction after interrupts come back on; most of that is probably the same printing, not proven.
+- Patch 0089: kernel log on the UART only with `galaxys_uart=1`. RAM log, SD card log and screen console unchanged.
+- **Built, not run**: booter `22417c2c87b175f212946deee8c490a423a35a909008914a055863724789db99` (0084-0089), kernel `5ebd269c…`. The QEMU
+  lab does not use this file, so only the phone can show the effect.
+- Next candidates, in this order: compile the kernel with optimisation (it is `-O0` now, also for RELEASE), CPU at 1 GHz (U-Boot
+  leaves it at 800 MHz), write-back instead of write-through caches (needs cache maintenance for the GPU's surfaces).

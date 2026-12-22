@@ -161,7 +161,7 @@ M8 (GPU investigation): in parallel with M5–M7, decision before M9
 | M7 microSD | done with PIO (D-013, D-014, D-037); DMA not done |
 | M8 GPU | done for the system UI: our own SGX540 driver and GL plugin (D-038, D-039, D-041, D-043, D-046) |
 | M9 touch, buttons, battery | done with one finger (D-025, D-026, D-042) |
-| M9 sound | works on the phone: speaker, headphones, volume, jack told to iOS (D-047, run 0118) |
+| M9 sound | works on the phone: speaker, headphones, volume, jack told to iOS, ringtones to both outputs (D-047, run 0119) |
 | M9 accelerometer, USB | not started |
 
 ### M0. Preparation: done (2026-12-19)
@@ -431,7 +431,8 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 
 ## 5. Next tasks
 
-1. **Sound, the rest** (D-047): the volume buttons bring up iOS's display (run 0118), check that they change the sound; ringtones to the speaker and the headphones together (0116, ran in QEMU, booter 0119 to be tried on the phone).
+1. **Sound, the rest** (D-047): the volume buttons bring up iOS's display (run 0118), check that they change the sound. The log of run 0119 ends too early for that: CommCenterClassic aborts, is not ended by the kernel
+   and faults in a loop until the log is full. Fix that loop first.
 2. **Small drivers**, together in one booter: several fingers on the touchscreen, brightness (panel commands), vibration (PWM1).
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 1.1 (D-043 step 6).

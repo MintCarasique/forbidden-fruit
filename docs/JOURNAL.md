@@ -2209,3 +2209,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   iOS asking for it has been seen on the phone only. Second run (`docs/logs/qemu-sound-0116-jack.log`): headphones in and out every 20 s, 61 swipes, no panic.
 - **Built for the phone, on the card, not run yet**: booter 0119, `44ef1dee1640b76f23eebb8cc39fc2c145fc5e7ff0d61bc1325826060b88a814`. Copied at the owner's word before the QEMU runs had ended; they passed afterwards.
 - Next: phone run with a ringtone: both outputs, volume buttons while it plays, plugging and unplugging.
+
+## 2026-12-22 — Phone run 0119: ringtones on both outputs; CommCenterClassic faults in a loop
+- **Ran on the phone** (booter 0119, `44ef1dee1640b76f23eebb8cc39fc2c145fc5e7ff0d61bc1325826060b88a814`, `docs/hw/logs/phone-ios6-0119.log`, no panic). The owner: seems to work.
+- **Both outputs**: the ringtone at 86 s switched on the speaker and the headphones, common level -12 dB, headphones 15 dB lower. The codec holds the registers that were written (`codec for speaker and headphones`).
+- **The log ends at 88.9 s**, the buffer was full. Volume buttons, plugging during the ringtone and the power off are not in it.
+- **What filled it**: from 86.9 s on CommCenterClassic[45] faulted 1237 times in 2 s, always with the same registers, pc 0. The caller is `abort()` in libsystem_c: it had sent itself SIGABRT, waited 10 ms, was still alive, blocked
+  all signals but SIGILL and SIGTRAP and ran into its end. SIGSEGV is then blocked, so the kernel only marks it, goes back and faults again. The process burns processor time until the phone is switched off.
+- **Not known**: why it aborted, and why SIGABRT did not end it (backupd ends that way every time). Not seen in the earlier phone logs. No sign that the sound patch causes it, but it began 0.2 s after the ringtone.
+- Next: end a process whose fault signal is blocked, print repeated faults only a few times, and log the signal state once to find out about SIGABRT.

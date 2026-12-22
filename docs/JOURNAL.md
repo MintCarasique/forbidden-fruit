@@ -2103,3 +2103,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   One run (start at 149 s, GPU stand-in with 40 ms) is worth nothing, most of its swipes moved nothing; why was not looked into.
 - **Built for the phone, on the card, not run yet**: booter `07c97d1691e7ca05abcb38ad3bdf1303fac33104b09a6be1746c73e6d0a4f050`. Copied at the owner's word before the QEMU comparison had ended; it passed afterwards.
 - Next: phone run with single swipes 2 to 3 s apart; `then N frames ... last after` in the gesture lines should be some hundred ms every time. Then `galaxys prof` for backboardd's 7 to 10 ms a frame.
+
+## 2026-12-22 — Phone run 0112: the hangs are gone (0110 confirmed on the phone)
+- **Ran on the phone** (booter `07c97d1691e7ca05abcb38ad3bdf1303fac33104b09a6be1746c73e6d0a4f050`, `docs/hw/logs/phone-ios6-0112.log`, about 244 s, no panic, power off up to "PS_HOLD low"). The owner: the hangs are gone.
+- **The log agrees**: 53 gestures, 23 of them released in the second half of the 4.295 s period, where the movement used to stop. The last frame of those came 336 ms or more after the release. Of all gestures the
+  smallest values are 9 and 264 ms; the first is gesture 20, the second pause below.
+- No long pause ends at a multiple of 2^32 ns any more. Two pauses of more than 0.3 s that begin at a release are left, both with a busy CPU while the system still starts: 0.33 s at 70 s, and 0.70 s at 87 s
+  (SpringBoard 457 ms, backboardd 225 ms, 53 SD reads).
+- **Smoothness**: of the distances between frames in 53 gestures 64 % are up to 20 ms, 33 % up to 37 ms, 4 % longer. So it is not a steady 60 Hz yet: every third frame misses one refresh.
+- **Profile** (`galaxys prof 2`): backboardd spends 40 % of its time in gestures in the kernel (8711 of 21758 ticks). In user space QuartzCore leads, then libsystem_c (malloc, mutexes) and our GL driver. The names of
+  kernel functions from the RELEASE kernel are not reliable (few symbols), so which calls these are is not known yet.
+- Next, to choose: backboardd's kernel time for a steady 60 Hz, or D-043 step 6 (GPU for applications, GLES 1.1).

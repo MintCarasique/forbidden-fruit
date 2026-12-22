@@ -1,0 +1,498 @@
+Subject: galaxys: IOKit services that iOS 6 waits for
+
+Entitlement lookup of AppleMobileFileIntegrity, Sandbox calls without Sandbox.kext, the lock state of AppleKeyStore, empty
+syscfg and SDIO services; no system sleep, because this port cannot wake up.
+---
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index fc71733050c59837917eaff720caffec27ce509a..1c3b5da9ea56adaa305eafa5d461a79d7398e4c0 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1737,6 +1737,91 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
+  *		Handle posix_spawnattr_t
+  *		Handle posix_spawn_file_actions_t
+  */
++#if BOARD_CONFIG_ARMPBA8
++/* galaxys (0059): switch on backboardd's own NSLog categories before it reads its preferences. */
++static void
++galaxys_bklog_write(const char *path)
++{
++	static const char plist[] =
++	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++	    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
++	    "<plist version=\"1.0\">\n<dict>\n"
++	    "\t<key>BKNoWatchdogs</key>\n\t<true/>\n"
++	    "\t<key>BKDataMigratorLastSystemVersion</key>\n\t<string>10B329</string>\n"
++	    "\t<key>BackBoardLogging</key>\n\t<array>\n"
++	    /* 0074: no "touch"/"multitouch-plugin": six syslog lines per event made backboardd seconds late */
++	    "\t\t<string>backlight</string>\n\t\t<string>display</string>\n"
++	    "\t\t<string>workspace</string>\n\t\t<string>keyboard</string>\n"
++	    "\t</array>\n</dict>\n</plist>\n";
++	static const char target[] = "/private/var/mobile/Library/Preferences/com.apple.backboardd.plist";
++	static int on = -1;
++	vfs_context_t ctx = vfs_context_current();
++	vnode_t vp = NULLVP;
++	int resid = 0, err;
++	size_t n = strlen(path);
++
++	if (n < 11 || strcmp(path + n - 11, "/backboardd"))
++		return;
++	if (on < 0) {
++		on = 1;
++		PE_parse_boot_argn("galaxys_bklog", &on, sizeof(on));
++	}
++	if (!on)
++		return;
++	err = vnode_open(target, FWRITE | O_TRUNC, 0644, 0, &vp, ctx);
++	if (err == 0) {
++		err = vn_rdwr(UIO_WRITE, vp, (caddr_t)(uintptr_t)plist, sizeof(plist) - 1, 0, UIO_SYSSPACE,
++		    IO_UNIT | IO_SYNC, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++		vnode_close(vp, FWRITE, ctx);
++	}
++	printf("galaxys bklog: %s %lu bytes -> err %d resid %d\n", target, (unsigned long)(sizeof(plist) - 1), err, resid);
++}
++#endif
++
++#if BOARD_CONFIG_ARMPBA8
++/* galaxys (0081): VirtualAudio log level for mediaserverd, before it loads its HAL plug-ins. */
++static void
++galaxys_valog_write(const char *path)
++{
++	static const char plist[] =
++	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++	    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
++	    "<plist version=\"1.0\">\n<dict>\n"
++	    "\t<key>logpriority</key>\n\t<string>minutiae</string>\n"
++	    "</dict>\n</plist>\n";
++	static const char *const targets[] = {
++		"/private/var/mobile/Library/Preferences/com.apple.audio.virtualaudio.plist",
++		"/private/var/root/Library/Preferences/com.apple.audio.virtualaudio.plist",
++	};
++	static int on = -1;
++	vfs_context_t ctx = vfs_context_current();
++	size_t n = strlen(path);
++	unsigned i;
++
++	if (n < 13 || strcmp(path + n - 13, "/mediaserverd"))
++		return;
++	if (on < 0) {
++		on = 1;
++		PE_parse_boot_argn("galaxys_valog", &on, sizeof(on));
++	}
++	if (!on)
++		return;
++	for (i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
++		vnode_t vp = NULLVP;
++		int resid = 0, err;
++
++		err = vnode_open(targets[i], O_CREAT | FWRITE | O_TRUNC, 0644, 0, &vp, ctx);
++		if (err == 0) {
++			err = vn_rdwr(UIO_WRITE, vp, (caddr_t)(uintptr_t)plist, sizeof(plist) - 1, 0, UIO_SYSSPACE,
++			    IO_UNIT | IO_SYNC, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++			vnode_close(vp, FWRITE, ctx);
++		}
++		if (i == 0 || err)
++			printf("galaxys valog: %s -> err %d resid %d\n", targets[i], err, resid);
++	}
++}
++#endif
++
+ int
+ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+ {
+@@ -2054,6 +2139,10 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+ 		       (unsigned)imgp->ip_flags, ios7lab_spawn_path);
+ 		ios7lab_spawn_reported = TRUE;
+ 	}
++	if (error == 0 && ios7lab_spawn_path)
++		galaxys_bklog_write(ios7lab_spawn_path);	/* 0059 */
++	if (error == 0 && ios7lab_spawn_path)
++		galaxys_valog_write(ios7lab_spawn_path);	/* 0081 */
+ #endif
+ 
+ 	if (error == 0) {
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
+index 0c14785acae1fcf0d4105f9abc2bfc7832dc2aa8..2dad0183983383e655b466da91f922fb2e4941bf 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
+@@ -36,6 +36,8 @@ extern void ios7lab_register_display(IOService *platform);
+ extern void ios7lab_register_hid_touch(IOService *platform);
+ extern void ios7lab_register_sd(IOService *platform);
+ #endif
++extern void galaxys_register_amfi(IOService *platform); /* GalaxySAMFI.cpp (D-033) */
++
+ 
+ void AppleARMPE::registerNVRAMController(IONVRAMController * caller)
+ {
+@@ -83,6 +85,7 @@ bool AppleARMPE::start(IOService * provider)
+     ios7lab_register_hid_touch(this);
+     ios7lab_register_sd(this);
+ #endif
++    galaxys_register_amfi(this);
+ #if defined(BOARD_CONFIG_QSD8250_LEO)
+     ios7leo_register_display(this);
+     ios7leo_prepare_root_file();
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAMFI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAMFI.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..bd946536257b180b04cc770d20fd87927fa9ecbf
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAMFI.cpp
+@@ -0,0 +1,123 @@
++/*
++ * galaxys (D-033): minimal AppleMobileFileIntegrity entitlement service for iOS 6 userland.
++ *
++ * iOS 6 Security.framework (SecTaskCopyValueForEntitlement -> SecTaskLoadEntitlements) does not use
++ * csops(); it opens IOServiceMatching("AppleMobileFileIntegrity"), user client type 0, and calls
++ *   selector 0: one scalar in (pid)                     -> struct out: entitlements XML
++ *   selector 1: struct in (audit_token_t, 32 bytes)     -> struct out: entitlements XML
++ * with a 4096-byte output buffer. An empty output means "no entitlements"; kIOReturnNotFound is
++ * ignored by the caller. Without the service every lookup fails with kIOReturnNoDevice, backboardd
++ * refuses SpringBoard's check-in (com.apple.backboard.client) and launchd stops SpringBoard.
++ *
++ * The entitlements come from the code signature the kernel already loaded for the process image
++ * (cs_entitlements_blob_get, as csops CS_OPS_ENTITLEMENTS_BLOB does). Nothing is validated or
++ * enforced here: this is a lookup service only, not code-signing policy.
++ *
++ * Included at the end of IOS7LabDisplay.cpp; registered from AppleARMPE::start (patch 0025).
++ */
++#include <sys/proc.h>
++
++extern "C" {
++int cs_entitlements_blob_get(proc_t p, void **out_start, size_t *out_length);
++int proc_pidversion(proc_t p);
++}
++
++class AppleMobileFileIntegrity : public IOService {
++    OSDeclareDefaultStructors(AppleMobileFileIntegrity);
++public:
++    virtual IOReturn newUserClient(task_t task, void *security, UInt32 type,
++                                   OSDictionary *properties, IOUserClient **handler);
++};
++
++class GalaxySAMFIClient : public IOUserClient {
++    OSDeclareDefaultStructors(GalaxySAMFIClient);
++public:
++    virtual IOReturn clientClose(void);
++    virtual IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++                                    IOExternalMethodDispatch *dispatch, OSObject *target, void *reference);
++};
++
++OSDefineMetaClassAndStructors(AppleMobileFileIntegrity, IOService);
++OSDefineMetaClassAndStructors(GalaxySAMFIClient, IOUserClient);
++
++IOReturn AppleMobileFileIntegrity::newUserClient(task_t task, void *security, UInt32 type,
++                                                 OSDictionary *properties, IOUserClient **handler)
++{
++    if (!handler) return kIOReturnBadArgument;
++    *handler = 0;
++    GalaxySAMFIClient *client = new GalaxySAMFIClient;
++    if (!client) return kIOReturnNoMemory;
++    if (!client->initWithTask(task, security, type, properties)) { client->release(); return kIOReturnNoMemory; }
++    if (!client->attach(this)) { client->release(); return kIOReturnError; }
++    if (!client->start(this)) { client->detach(this); client->release(); return kIOReturnError; }
++    *handler = client;
++    return kIOReturnSuccess;
++}
++
++IOReturn GalaxySAMFIClient::clientClose(void)
++{
++    terminate();
++    return kIOReturnSuccess;
++}
++
++IOReturn GalaxySAMFIClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++                                           IOExternalMethodDispatch *, OSObject *, void *)
++{
++    static unsigned logs;
++    int pid = -1, version = -1;
++    if (selector == 0 && args->scalarInputCount == 1) {
++        pid = (int) args->scalarInput[0];
++    } else if (selector == 1 && args->structureInput && args->structureInputSize == 32) {
++        const uint32_t *token = (const uint32_t *) args->structureInput;
++        pid = (int) token[5];
++        version = (int) token[7];
++    } else {
++        return kIOReturnBadArgument;
++    }
++    if (!args->structureOutput) return kIOReturnBadArgument;
++
++    proc_t p = proc_find(pid);
++    if (!p) return kIOReturnNotFound;
++    IOReturn result = kIOReturnSuccess;
++    uint32_t copied = 0;
++    void *start = 0;
++    size_t length = 0;
++    int error = 0;
++    char name[20] = "?";
++    proc_name(pid, name, sizeof(name));
++    if (version != -1 && proc_pidversion(p) != version) {
++        result = kIOReturnNotFound;            /* stale audit token: process was replaced */
++    } else if ((error = cs_entitlements_blob_get(p, &start, &length)) != 0) {
++        result = kIOReturnNotPermitted;
++    } else if (start && length > 8) {
++        /* CS_GenericBlob: be32 magic 0xfade7171, be32 length, XML plist. */
++        uint32_t xmlBytes = (uint32_t) length - 8;
++        if (xmlBytes > args->structureOutputSize) result = kIOReturnNoSpace;
++        else { memcpy(args->structureOutput, (const char *) start + 8, xmlBytes); copied = xmlBytes; }
++    }
++    proc_rele(p);
++    args->structureOutputSize = copied;
++    if (logs < 40 || result) {
++        ++logs;
++        printf("galaxys amfi: sel %u pid %d (%s) -> %u bytes, error %d, result %x\n",
++               selector, pid, name, copied, error, result);
++    }
++    return result;
++}
++
++void galaxys_register_stubs(IOService *platform); /* GalaxySStubs.cpp (0062) */
++
++void galaxys_register_amfi(IOService *platform)
++{
++    AppleMobileFileIntegrity *amfi = new AppleMobileFileIntegrity;
++    if (!amfi || !amfi->init()) { if (amfi) amfi->release(); return; }
++    amfi->setName("AppleMobileFileIntegrity");
++    if (amfi->attach(platform)) {
++        if (amfi->start(platform)) {
++            amfi->registerService();
++            IOLog("galaxys amfi: AppleMobileFileIntegrity entitlement service published\n");
++        } else amfi->detach(platform);
++    }
++    amfi->release();
++    galaxys_register_stubs(platform); /* 0062: AppleARMPE.cpp has CRLF lines, call from here */
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..928b3509666ba22c7a47eae9bd9a111a40d1b1c0
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+@@ -0,0 +1,138 @@
++/*
++ * galaxys (0062): services that iOS 6 daemons look up and wait for, published empty.
++ *
++ * AppleDiagnosticDataAccess: libMobileGestalt copySyscfgData waits up to 5 s for this service in
++ * every process that asks for a syscfg-backed answer, then reads AppleDiagnosticDataSysCfg (CFData,
++ * >= 24 bytes, magic "gfCS"). The iPhone driver exports the NAND syscfg block. Here: header only,
++ * zero keys, so nothing is invented and nobody waits.
++ *
++ * no-sdio-devices (on the platform expert device): MobileWiFi and MobileGestalt look for it below
++ * IOPlatformExpertDevice; nonzero means the board has no SDIO Wi-Fi. Without it they assume Wi-Fi exists
++ * and wait for an IONetworkController. There is no Wi-Fi driver (BCM4329 unsupported).
++ *
++ * Included at the end of IOS7LabDisplay.cpp; registered from galaxys_register_amfi (phone and QEMU lab).
++ */
++#include <IOKit/IODeviceTreeSupport.h>
++
++class AppleDiagnosticDataAccess : public IOService {
++    OSDeclareDefaultStructors(AppleDiagnosticDataAccess);
++};
++OSDefineMetaClassAndStructors(AppleDiagnosticDataAccess, IOService);
++
++static void galaxys_publish_stub(IOService *platform, IOService *svc, const char *name)
++{
++    if (!svc) return;   /* already init()ed by the caller */
++    svc->setName(name);
++    if (svc->attach(platform)) {
++        if (svc->start(platform)) {
++            svc->registerService();
++            IOLog("galaxys stubs: %s published\n", name);
++        } else svc->detach(platform);
++    }
++    svc->release();
++}
++
++/*
++ * 0076 (D-034): AppleKeyStore answers the device lock state only. MobileKeyBag MKBGetDeviceLockState
++ * (10B329) = IOConnectCallScalarMethod(conn, 17, 0 in, 1 out); without the service it returns -1 and
++ * SpringBoard shows "Enter Passcode". 3 = kMobileKeyBagDisabled (no passcode set). Every other selector
++ * gets kIOReturnError, the code clients already get now: no key bags, no protection classes.
++ */
++class AppleKeyStoreUserClient : public IOUserClient {
++    OSDeclareDefaultStructors(AppleKeyStoreUserClient);
++public:
++    virtual IOReturn clientClose(void) { terminate(); return kIOReturnSuccess; }
++    virtual IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++        IOExternalMethodDispatch *dispatch = 0, OSObject *target = 0, void *reference = 0);
++};
++OSDefineMetaClassAndStructors(AppleKeyStoreUserClient, IOUserClient);
++
++IOReturn AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++    IOExternalMethodDispatch *, OSObject *, void *)
++{
++    static unsigned logs[40];
++    char who[20];
++    proc_selfname(who, sizeof(who));
++    bool lockState = selector == 17 && args && !args->scalarInputCount && args->scalarOutputCount == 1 &&
++                     args->scalarOutput;
++    if (selector < 40 && logs[selector]++ < 3)
++        IOLog("galaxys keystore: selector %u from %s%s\n", selector, who,
++              lockState ? " (lock state -> 3, no passcode)" : selector == 0 ? " (open)" : " -> unsupported");
++    /* 0078: selector 0 without arguments is MobileKeyBag initUserClient's open call */
++    if (selector == 0 && args && !args->scalarInputCount && !args->scalarOutputCount &&
++        !args->structureInputSize && !args->structureOutputSize)
++        return kIOReturnSuccess;
++    if (!lockState) return kIOReturnError;
++    args->scalarOutput[0] = 3;
++    return kIOReturnSuccess;
++}
++
++class AppleKeyStore : public IOService {
++    OSDeclareDefaultStructors(AppleKeyStore);
++public:
++    virtual IOReturn newUserClient(task_t task, void *security, UInt32 type,
++        OSDictionary *properties, IOUserClient **handler);
++};
++OSDefineMetaClassAndStructors(AppleKeyStore, IOService);
++
++IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
++    OSDictionary *properties, IOUserClient **handler)
++{
++    if (!handler) return kIOReturnBadArgument;
++    *handler = 0;
++    AppleKeyStoreUserClient *client = new AppleKeyStoreUserClient;
++    if (!client) return kIOReturnNoMemory;
++    if (!client->initWithTask(task, security, type, properties) || !client->attach(this)) {
++        client->release();
++        return kIOReturnNoMemory;
++    }
++    if (!client->start(this)) {
++        client->detach(this);
++        client->release();
++        return kIOReturnError;
++    }
++    *handler = client;
++    return kIOReturnSuccess;
++}
++
++void galaxys_register_stubs(IOService *platform)
++{
++    int enabled = 1;
++    if (PE_parse_boot_argn("galaxys_stubs", &enabled, sizeof(enabled)) && enabled == 0) return;
++
++    /* syscfg header: magic "gfCS", used size, max size, version, big-endian flag, key count */
++    static const uint32_t syscfg[6] = { 0x53436667, 24, 0x2000, 0x00010001, 0, 0 };
++    AppleDiagnosticDataAccess *dda = new AppleDiagnosticDataAccess;
++    if (dda && !dda->init()) { dda->release(); dda = 0; }
++    if (dda) {
++        OSData *blob = OSData::withBytes(syscfg, sizeof(syscfg));
++        if (blob) { dda->setProperty("AppleDiagnosticDataSysCfg", blob); blob->release(); }
++    }
++    galaxys_publish_stub(platform, dda, "AppleDiagnosticDataAccess");
++
++    static const uint32_t one = 1;
++    OSData *nosdio = OSData::withBytes(&one, sizeof(one));
++    if (nosdio) {
++        IORegistryEntry *root = IORegistryEntry::fromPath("/", gIODTPlane);
++        if (root) { root->setProperty("no-sdio-devices", nosdio); root->release(); }
++        platform->setProperty("no-sdio-devices", nosdio);
++        nosdio->release();
++        IOLog("galaxys stubs: no-sdio-devices = 1 (no Wi-Fi driver)\n");
++    }
++
++    /* 0076: libMobileGestalt reads main-screen-scale from IODeviceTree:/chosen "display-scale". iOS is
++     * shown a 640x960 screen (scaled 3/4 onto the panel), which is a scale 2 screen. */
++    static const uint32_t two = 2;
++    OSData *scale = OSData::withBytes(&two, sizeof(two));
++    IORegistryEntry *chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
++    if (scale && chosen) {
++        chosen->setProperty("display-scale", scale);
++        IOLog("galaxys stubs: /chosen display-scale = 2\n");
++    }
++    if (chosen) chosen->release();
++    if (scale) scale->release();
++
++    AppleKeyStore *aks = new AppleKeyStore;
++    if (aks && !aks->init()) { aks->release(); aks = 0; }
++    galaxys_publish_stub(platform, aks, "AppleKeyStore");
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+index 8c540559d823f0b6e619c8a5ea7ee18cdb574327..8d56e0d1a76ba1ab93253971fcdac3f328c32357 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+@@ -1233,4 +1233,9 @@ void ios7lab_register_display(IOService *platform)
+ }
+ #endif
+ 
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab: iOS 6 entitlement lookup (D-033) */
++#include "GalaxySAMFI.cpp"
++#include "GalaxySStubs.cpp"  /* 0062: empty services iOS 6 daemons wait for */
++#endif
++
+ #endif /* RealView transport is not active in Leo entry-only image. */
+diff --git a/iokit/Kernel/IOPMrootDomain.cpp b/iokit/Kernel/IOPMrootDomain.cpp
+index b2c7cf1343e3568a3c0b5b42e0f8e88637e357e1..db8d3bc93d7a781b72bd0a0df94af5a211097f47 100644
+--- a/iokit/Kernel/IOPMrootDomain.cpp
++++ b/iokit/Kernel/IOPMrootDomain.cpp
+@@ -5423,6 +5423,24 @@ bool IOPMrootDomain::checkSystemCanSleep( IOOptionBits options )
+             break;
+         }
+ 
++#if BOARD_CONFIG_ARMPBA8
++        {
++            /* galaxys (0066, D-032): no sleep/wake path; IOHibernateSystemSleep data-aborts. */
++            static int allow = -1;
++            static unsigned int refused;
++            if (allow < 0) {
++                int v = 0;
++                allow = (PE_parse_boot_argn("galaxys_sleep", &v, sizeof(v)) && v == 1) ? 1 : 0;
++            }
++            if (!allow) {
++                if (refused++ < 4)
++                    IOLog("galaxys: system sleep refused (no sleep/wake path; galaxys_sleep=1 allows)\n");
++                err = 7;    // 7. galaxys port: no sleep/wake path
++                break;
++            }
++        }
++#endif
++
+         if (systemBooting || systemShutdown)
+         {
+             err = 2;        // 2. restart or shutdown in progress
+diff --git a/security/mac_base.c b/security/mac_base.c
+index 31f625a697d74fa85edb2102cbb5d796ff261634..e58e24590745bf70292eac78fd50f9fffdb2aeaf 100644
+--- a/security/mac_base.c
++++ b/security/mac_base.c
+@@ -2156,6 +2156,44 @@ __mac_syscall(proc_t p, struct __mac_syscall_args *uap, int *retv __unused)
+ 	}
+ 
+ done:
++#if BOARD_CONFIG_ARMPBA8
++	/*
++	 * galaxys (D-024): no Sandbox.kext. Answer the libsystem_sandbox calls that only need success
++	 * (1 init, 3 note, 7 release, 8 update, 10 suspend, 13 set container) and fill the outputs of
++	 * 2 check (*result = 0, allowed), 5 extension issue (token into the caller's buffer) and
++	 * 6 consume (*handle = 1). Arguments are 64-bit slots. Other calls keep ENOPOLICY.
++	 */
++	if (error == ENOPOLICY && strcmp(target, "Sandbox") == 0) {
++		static unsigned galaxys_sb_logs;
++		static const char token[] = "galaxys-sandbox-token";
++		uint32_t ptr = 0;
++		uint64_t val;
++		switch (uap->call) {
++		case 1: case 3: case 7: case 8: case 10: case 13:
++			error = 0;
++			break;
++		case 2:
++			val = 0;
++			if (uap->arg && copyin(uap->arg, &ptr, sizeof(ptr)) == 0 && ptr &&
++			    copyout(&val, (user_addr_t) ptr, sizeof(val)) == 0)
++				error = 0;
++			break;
++		case 5:
++			if (uap->arg && copyin(uap->arg + 32, &ptr, sizeof(ptr)) == 0 && ptr &&
++			    copyout(token, (user_addr_t) ptr, sizeof(token)) == 0)
++				error = 0;
++			break;
++		case 6:
++			val = 1;
++			if (uap->arg && copyin(uap->arg + 16, &ptr, sizeof(ptr)) == 0 && ptr &&
++			    copyout(&val, (user_addr_t) ptr, sizeof(val)) == 0)
++				error = 0;
++			break;
++		}
++		if (galaxys_sb_logs++ < 40)
++			printf("galaxys sandbox: %s[%d] call %d -> %d\n", p->p_comm, p->p_pid, uap->call, error);
++	}
++#endif
+ 	return (error);
+ }
+ 

@@ -5,10 +5,5 @@
 Dockerfile text eol=lf
 *.md text eol=lf
 docs/logs/** -text
-# These patches edit a CRLF xnu file (AppleARMPE.cpp): hunk bodies have CRLF, keep them byte for byte
-patches/xnu/0012-galaxys-register-s5pv210-target.patch -text
-patches/xnu/0025-galaxys-amfi-entitlements.patch -text
-patches/xnu/0028-galaxys-calendar-floor.patch -text
-patches/xnu/0048-galaxys-mxt224-touch.patch -text
-patches/xnu/0049-galaxys-battery.patch -text
-patches/xnu/0099-galaxys-power-off.patch -text
+# Some hunks edit xnu files with CRLF line ends (AppleARMPE.cpp): keep the kernel patches byte for byte
+patches/xnu/*.patch -text

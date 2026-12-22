@@ -1,0 +1,694 @@
+Subject: galaxys: display: SwapEnd of iOS 6, surfaces, vsync
+
+Presents return before the copy to the panel has ended; vsync ticks come on one even grid.
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1e7d3fb781fded44051156723ab01950e04ad097
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
+@@ -0,0 +1,113 @@
++/*
++ * Galaxy S (M6 stage B): adapter that lets IOS7LabDisplay.cpp (the QEMU lab IOMobileFramebuffer /
++ * IOSurface service) run on the phone. Included by IOS7LabDisplay.cpp (patch 0012) right after its
++ * extern "C" block.
++ *
++ * iOS 6 for iPhone3,1 keeps its native 640x960 BGRA framebuffer. Instead of the QEMU PL111 at fixed
++ * physical slots (0x3e000000...), the slots and the primary surface live in one physically
++ * contiguous, normally cached pool allocated at registration. "Present" (pe_s5pv210_galaxys.c)
++ * scales the chosen surface by 3/4 into the FIMD panel buffer: 480x720 with 40-pixel bars.
++ * Inside this file PE_state means the virtual 640x960 display; the real panel stays in PE_state of
++ * the platform expert (kernel console, panics).
++ */
++#ifndef GALAXYS_LAB_DISPLAY_H
++#define GALAXYS_LAB_DISPLAY_H
++#include <libkern/c++/OSUnserialize.h>
++#include <libkern/c++/OSDictionary.h>
++#include <libkern/c++/OSNumber.h>
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#include <IOKit/IOBufferMemoryDescriptor.h>
++
++extern "C" {
++extern PE_state_t gGalaxySLabPE;
++extern uint32_t gGalaxySLabPoolBase, gGalaxySLabPoolEnd;
++void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t size, uint32_t primary);
++}
++
++#define PE_state gGalaxySLabPE
++#define IOS7LAB_FB_OUTSIDE(p, b) ((p) < gGalaxySLabPoolBase || (p) + (b) > gGalaxySLabPoolEnd)
++#define offscreenPoolBase gGalaxySLabPoolBase
++
++enum { GALAXYS_LAB_SLOTS = 8, GALAXYS_LAB_SLOT_BYTES = 0x301000 };
++
++/* 8 full-frame slots (same stride as the lab: pixels 0x258000 + control page at +0x300000)
++ * followed by the primary surface. Allocated once and never released. */
++static bool galaxys_lab_display_setup(void)
++{
++    if (gGalaxySLabPoolBase) return true;
++    const uint32_t size = (GALAXYS_LAB_SLOTS + 1) * GALAXYS_LAB_SLOT_BYTES;
++    IOBufferMemoryDescriptor *pool = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task,
++        kIODirectionInOut | kIOMemoryPhysicallyContiguous, size, 0x00000000FFFFF000ULL);
++    if (!pool) { IOLog("galaxys display: no contiguous %u-byte pool\n", size); return false; }
++    IOByteCount length = 0;
++    addr64_t physical = pool->getPhysicalSegment(0, &length, kIOMemoryMapperNone);
++    if (!physical || length < size || !pool->getBytesNoCopy()) {
++        IOLog("galaxys display: pool not contiguous (phys %llx len %lu)\n",
++              (unsigned long long) physical, (unsigned long) length);
++        pool->release();
++        return false;
++    }
++    bzero(pool->getBytesNoCopy(), size);
++    galaxys_lab_display_attach((uint32_t) physical, pool->getBytesNoCopy(), size,
++                               (uint32_t) physical + GALAXYS_LAB_SLOTS * GALAXYS_LAB_SLOT_BYTES);
++    IOLog("galaxys display: 640x960 BGRA pool phys %08x size %u -> panel scaled 3/4\n",
++          (unsigned) physical, size);
++    return true;
++}
++#else
++#define IOS7LAB_FB_OUTSIDE(p, b) ((p) < 0x70000000ULL || (p) + (b) > 0x90000000ULL)
++#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
++
++/* Shared with the QEMU lab kernel (BOARD_CONFIG_ARMPBA8 is set for both, D-010), so iOS 6
++ * surface requests are handled the same way there. */
++/* IOSurface create (selector 0) with an arbitrary property dictionary. The lab accepts only the
++ * byte-exact iOS 7 request; iOS 6 sends its own XML. Decode the geometry keys; the caller still
++ * validates them with ios7lab_surface_geometry(). The first requests are logged verbatim. */
++static uint32_t galaxys_dict_u32(OSDictionary *d, const char *key)
++{
++    OSNumber *n = OSDynamicCast(OSNumber, d->getObject(key));
++    return n ? n->unsigned32BitValue() : 0;
++}
++
++static bool galaxys_surface_request_geometry(const void *xml, uint32_t size, IOS7LabSimpleSurfaceRequest *out,
++                                            bool *tiled)
++{
++    static unsigned logs;
++    if (!xml || !size || size > 16384) return false;
++    char *text = (char *) IOMalloc(size + 1);
++    if (!text) return false;
++    memcpy(text, xml, size); text[size] = 0;
++    if (logs < 6) {
++        ++logs;
++        IOLog("galaxys surface request (%u bytes): ", size);
++        for (uint32_t i = 0; i < size; i += 120) {
++            char part[121]; uint32_t n = size - i < 120 ? size - i : 120;
++            memcpy(part, text + i, n); part[n] = 0;
++            IOLog("%s", part);
++        }
++        IOLog("\n");
++    }
++    OSObject *object = OSUnserializeXML(text);
++    IOFree(text, size + 1);
++    OSDictionary *d = OSDynamicCast(OSDictionary, object);
++    bool ok = false;
++    if (d) {
++        bzero(out, sizeof(*out));
++        out->width = galaxys_dict_u32(d, "IOSurfaceWidth");
++        out->height = galaxys_dict_u32(d, "IOSurfaceHeight");
++        out->pixelFormat = galaxys_dict_u32(d, "IOSurfacePixelFormat");
++        out->bytesPerElement = galaxys_dict_u32(d, "IOSurfaceBytesPerElement");
++        out->bytesPerRow = galaxys_dict_u32(d, "IOSurfaceBytesPerRow");
++        out->allocationSize = galaxys_dict_u32(d, "IOSurfaceAllocSize");
++        if (!out->bytesPerElement && (out->pixelFormat == 0x42475241U || out->pixelFormat == 0x52474241U))
++            out->bytesPerElement = 4;
++        ok = out->width && out->height;
++        *tiled = d->getObject("IOSurfaceBufferTileMode") == kOSBooleanTrue; /* 0098 */
++        IOLog("galaxys surface request: %ux%u format %08x element %u row %u alloc %u -> %s\n",
++              out->width, out->height, out->pixelFormat, out->bytesPerElement, out->bytesPerRow,
++              out->allocationSize, ok ? "decoded" : "missing size");
++    } else IOLog("galaxys surface request: not a dictionary\n");
++    if (object) object->release();
++    return ok;
++}
++#endif /* GALAXYS_LAB_DISPLAY_H */
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+index 8c513195e99d349c16a5e784b221a1ccf9f1d874..0d883a983e57d6f9f6ed271923e7b9e244486e97 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+@@ -33,6 +33,8 @@ struct IOS7LabOffscreenSurface {
+     uint32_t references;
+     uint32_t width, height, rowBytes, allocationSize, pixelFormat, scanoutPhysical;
+     bool preparedUserBuffer;
++    bool tiled;                 /* 0098: only what iOS wants to hear; the pixels are linear */
++    bool shown;                 /* 0109: has been on the panel: a frame buffer */
+     IOMemoryDescriptor *pixels;
+     IOMemoryDescriptor *control;
+     IOMemoryMap *kernelPixels;
+@@ -142,6 +144,100 @@ static bool ios7lab_primary_ready(void)
+     return true;
+ }
+ 
++/* 0098: who takes and gives back the frame-sized surfaces. Called with primaryLock held. */
++extern "C" { int proc_selfpid(void); void proc_selfname(char *buf, int size); }
++static void galaxys_frame_note(const char *what, const IOS7LabOffscreenSurface *s)
++{
++    static unsigned notes;
++    char name[20] = "";
++    if (s->width != 640 || s->height != 960 || notes++ >= 60) return;
++    proc_selfname(name, sizeof(name));
++    IOLog("galaxys frame surface %u at %08x: %s by %s[%d], %u references\n", s->id, s->scanoutPhysical, what,
++          name, proc_selfpid(), s->references);
++}
++
++static void galaxys_frame_table(void)
++{
++    static unsigned tables;
++    if (tables++ >= 8) return;
++    for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i)
++        if (offscreenSurfaces[i].id)
++            IOLog("galaxys frame surfaces: none left: %u at %08x, %ux%u, %u references%s\n", offscreenSurfaces[i].id,
++                  offscreenSurfaces[i].scanoutPhysical, offscreenSurfaces[i].width, offscreenSurfaces[i].height,
++                  offscreenSurfaces[i].references, offscreenSurfaces[i].id == activeScanoutSurfaceID ? ", on the panel" : "");
++}
++
++extern "C" void galaxys_mark(int kind, uint32_t arg, const char *name);     /* 0106 */
++extern "C" void galaxys_perf_frame(void);        /* osfmk/arm/rtclock.c (0102) */
++
++/*
++ * 0107: the frame whose copy to the panel is still under way. Everything here runs with primaryLock held. The surface stays
++ * the active one until the next present, and that waits first, so nobody draws into it or frees it before.
++ */
++static uint32_t asyncPhysical;
++static int asyncPresent = -1;
++
++/*
++ * 0109: a present whose picture the GPU is still drawing returns at once. The present thread, or the next present, waits
++ * for the render and then starts the copy.
++ */
++#include <pexpert/arm/galaxys_gx.h>
++static uint32_t asyncRender;            /* the surface, while its render goes on */
++static unsigned asyncPolls;
++
++static bool galaxys_render_busy(uint32_t id)
++{
++    return galaxys_gx_gpu && galaxys_gx_gpu->busy(id);
++}
++
++extern "C" int galaxys_surface_shown(unsigned int id);
++extern "C" int galaxys_surface_shown(unsigned int id)
++{
++    for (unsigned i = 0; asyncPresent > 0 && i < IOS7LAB_MAX_OFFSCREEN; ++i)
++        if (offscreenSurfaces[i].id == id) return offscreenSurfaces[i].shown;
++    return 0;
++}
++
++/* One look at the frame under way, with primaryLock held. true: nothing to wait for. */
++static bool galaxys_present_step(void)
++{
++    if (!asyncPhysical) return true;
++    if (asyncRender) {
++        if (asyncPolls < 1000 && galaxys_render_busy(asyncRender)) { ++asyncPolls; return false; }
++        if (asyncPolls >= 1000) {
++            static unsigned logs;
++            if (logs++ < 20) IOLog("galaxys: surface %u is shown although the GPU has not finished it\n", asyncRender);
++        }
++        asyncRender = 0;
++        asyncPolls = 0;
++        galaxys_mark('R', 0, 0);
++        (void) ios7lab_realview_present_framebuffer(asyncPhysical);
++    }
++    if (asyncPolls < 1000 && !ios7lab_realview_framebuffer_vblank(asyncPhysical)) { ++asyncPolls; return false; }
++    galaxys_perf_frame();
++    asyncPhysical = 0;
++    asyncPolls = 0;
++    return true;
++}
++
++static void galaxys_present_finish(void)
++{
++    while (!galaxys_present_step()) IOSleep(1);
++}
++
++static void galaxys_present_thread(void *)
++{
++    IOLockLock(primaryLock);
++    for (;;) {
++        while (!asyncPhysical) IOLockSleep(primaryLock, &asyncPhysical, THREAD_UNINT);
++        while (!galaxys_present_step()) {       /* others may use the surfaces meanwhile */
++            IOLockUnlock(primaryLock);
++            IOSleep(1);
++            IOLockLock(primaryLock);
++        }
++    }
++}
++
+ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+ {
+     /* Resolve only an owned full-size surface. The active scanout keeps its
+@@ -166,11 +262,17 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+                 surface->width == 640 && surface->height == 960 &&
+                 surface->rowBytes == 2560 && surface->pixelFormat == 0x42475241U)
+                 physical = surface->scanoutPhysical;
++            if (physical) surface->shown = true;
+             break;
+         }
+     }
++    bool rendering = false;
+     if (physical) {
+-        result = ios7lab_realview_present_framebuffer(physical) ?
++        galaxys_present_finish();       /* 0107 */
++        galaxys_mark('P', 0, 0);
++        rendering = galaxys_render_busy(id);            /* 0109 */
++        while (rendering && asyncPresent <= 0) { IOSleep(1); rendering = galaxys_render_busy(id); }
++        result = rendering || ios7lab_realview_present_framebuffer(physical) ?
+             kIOReturnSuccess : kIOReturnIOError;
+         if (result == kIOReturnSuccess && id != activeScanoutSurfaceID) {
+             uint32_t previous = activeScanoutSurfaceID;
+@@ -178,6 +280,7 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+             for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
+                 IOS7LabOffscreenSurface *surface = &offscreenSurfaces[i];
+                 if (surface->id == previous && !surface->references) {
++                    galaxys_frame_note("off the panel, free", surface);
+                     retired = *surface;
+                     if (!surface->scanoutPhysical) offscreenHeapBytes -= surface->allocationSize;
+                     bzero(surface, sizeof(*surface));
+@@ -189,7 +292,18 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+     /* A fence records completion of its own submitted frame, even after the
+      * client selects a later surface. Hold both backing lifetimes until the
+      * new frame observes a fresh matching hardware edge. */
+-    if (result == kIOReturnSuccess) {
++    if (asyncPresent < 0) {             /* 0107 */
++        int on = 1;
++        PE_parse_boot_argn("galaxys_async_present", &on, sizeof(on));
++        asyncPresent = on && IOCreateThread(galaxys_present_thread, 0) != 0;
++        IOLog("galaxys: presents %s\n", asyncPresent ? "return before the copy has ended" : "wait for the copy");
++    }
++    if (result == kIOReturnSuccess && asyncPresent && (rendering || !ios7lab_realview_framebuffer_vblank(physical))) {
++        asyncPhysical = physical;
++        asyncRender = rendering ? id : 0;
++        asyncPolls = 0;
++        IOLockWakeup(primaryLock, &asyncPhysical, true);
++    } else if (result == kIOReturnSuccess) {
+         result = kIOReturnTimeout;
+         for (unsigned poll = 0; poll < 1000; ++poll) {
+             if (ios7lab_realview_framebuffer_vblank(physical)) {
+@@ -198,6 +312,7 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+             }
+             IOSleep(1);
+         }
++        galaxys_perf_frame();
+     }
+     IOLockUnlock(primaryLock);
+     if (retired.kernelPixels) retired.kernelPixels->release();
+@@ -214,6 +329,7 @@ static IOReturn ios7lab_wait_owned_scanout(uint32_t id, unsigned maximumPolls =
+ {
+     IOReturn result = kIOReturnNotFound;
+     IOLockLock(primaryLock);
++    galaxys_present_finish();           /* 0109 */
+     uint32_t physical = 0;
+     if (id == activeScanoutSurfaceID) {
+         if (id == primarySurfaceID && primaryPixels)
+@@ -256,7 +372,7 @@ class IOS7LabSurfaceClient : public IOUserClient {
+     IOReturn describeOffscreen(uint32_t id, IOExternalMethodArguments *args, bool acquireReference);
+     IOReturn createOffscreen(IOExternalMethodArguments *args);
+     IOReturn createSimple(IOExternalMethodArguments *args);
+-    IOReturn createSurface(const IOS7LabSimpleSurfaceRequest *geometry, IOExternalMethodArguments *args);
++    IOReturn createSurface(const IOS7LabSimpleSurfaceRequest *geometry, IOExternalMethodArguments *args, bool tiled = false);
+     void releaseOffscreen(unsigned index);
+     void releaseMaps(void);
+ public:
+@@ -322,6 +438,7 @@ void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
+         IOS7LabOffscreenSurface *surface = &offscreenSurfaces[i];
+         if (surface->id != id) continue;
+         if (surface->references) --surface->references;
++        galaxys_frame_note("given back", surface);
+         if (!surface->references && id != activeScanoutSurfaceID) {
+             pixels = surface->pixels;
+             control = surface->control;
+@@ -372,7 +489,10 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+         geometry.bytesPerRow = offscreenSurfaces[i].rowBytes;
+         geometry.allocationSize = offscreenSurfaces[i].allocationSize;
+         geometry.pixelFormat = offscreenSurfaces[i].pixelFormat;
+-        if (acquireReference) ++offscreenSurfaces[i].references;
++        if (acquireReference) {
++            ++offscreenSurfaces[i].references;
++            galaxys_frame_note("looked up", &offscreenSurfaces[i]);
++        }
+         break;
+     }
+     IOLockUnlock(primaryLock);
+@@ -424,7 +544,10 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
+         (args->structureInputSize != sizeof(ios7lab_fullscreen_surface_request) ||
+          memcmp(args->structureInput, ios7lab_fullscreen_surface_request, sizeof(ios7lab_fullscreen_surface_request)))) {
+         IOS7LabSimpleSurfaceRequest request, geometry;
++        bool tiled = false;
++        if (!galaxys_surface_request_geometry(args->structureInput, args->structureInputSize, &request, &tiled) ||
+             !ios7lab_surface_geometry(&request, &geometry)) return kIOReturnUnsupported;
++        return createSurface(&geometry, args, tiled);
+     }
+ #endif
+     if (args->scalarInputCount || !args->structureInput ||
+@@ -456,7 +579,7 @@ IOReturn IOS7LabSurfaceClient::createSimple(IOExternalMethodArguments *args)
+ }
+ 
+ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *geometry,
+-                                           IOExternalMethodArguments *args)
++                                           IOExternalMethodArguments *args, bool tiled)
+ {
+     uint32_t id = 0;
+     bool userBuffer = geometry->memoryAddressLow != 0;
+@@ -473,7 +596,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+                 if (offscreenSurfaces[j].id && offscreenSurfaces[j].scanoutPhysical == candidate) busy = true;
+             if (!busy) { physical = candidate; break; }
+         }
+-        if (!physical) { IOLockUnlock(primaryLock); return kIOReturnNoResources; }
++        if (!physical) { galaxys_frame_table(); IOLockUnlock(primaryLock); return kIOReturnNoResources; }
+     } else if (geometry->allocationSize > offscreenHeapLimit - offscreenHeapBytes) {
+         IOLockUnlock(primaryLock); return kIOReturnNoMemory;
+     }
+@@ -521,11 +644,13 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+         offscreenSurfaces[i].pixelFormat = geometry->pixelFormat;
+         offscreenSurfaces[i].scanoutPhysical = physical;
+         offscreenSurfaces[i].preparedUserBuffer = preparedUserBuffer;
++        offscreenSurfaces[i].tiled = tiled;
+         offscreenSurfaces[i].pixels = pixels;
+         offscreenSurfaces[i].control = control;
+         offscreenSurfaces[i].kernelPixels = kernelPixels;
+         offscreenSurfaces[i].kernelControl = kernelControl;
+         if (!fullFrame) offscreenHeapBytes += geometry->allocationSize;
++        galaxys_frame_note("created", &offscreenSurfaces[i]);
+         if (userBuffer)
+             IOLog("IOS7LAB surface wraps client image id=%u width=%u height=%u row=%u bytes=%u\n",
+                   id, geometry->width, geometry->height, geometry->bytesPerRow, geometry->allocationSize);
+@@ -629,13 +754,30 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
+     } else if (selector == 25 && args->scalarInputCount == 1 && args->scalarInput &&
+                !args->structureInputSize && args->scalarOutputCount == 1 &&
+                args->scalarOutput && !args->structureOutputSize) {
+-        /* Native IOSurfaceClientIsTiled; every mapped CPU surface is linear. */
++        /* Native IOSurfaceClientIsTiled: what the client asked for (0098). */
+         uint64_t id = args->scalarInput[0];
+         bool owned = id == primarySurfaceID && pixelsMap;
+         for (unsigned i = 0; !owned && i < IOS7LAB_MAX_OFFSCREEN; ++i)
+             owned = offscreenMaps[i].id == id && offscreenMaps[i].pixels;
+         result = owned ? kIOReturnSuccess : kIOReturnNotFound;
+-        if (owned) args->scalarOutput[0] = 0;
++        if (owned) {
++            args->scalarOutput[0] = 0;
++            IOLockLock(primaryLock);
++            for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i)
++                if (offscreenSurfaces[i].id == id) args->scalarOutput[0] = offscreenSurfaces[i].tiled;
++            IOLockUnlock(primaryLock);
++        }
++    } else if (selector == 24 && args->scalarInputCount == 2 && args->scalarInput &&
++               !args->structureInputSize && !args->scalarOutputCount && !args->structureOutputSize) {
++        /* 0098: IOSurfaceClientSetTiled(id, tiled) */
++        result = kIOReturnNotFound;
++        IOLockLock(primaryLock);
++        for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
++            if (!offscreenSurfaces[i].id || offscreenSurfaces[i].id != args->scalarInput[0]) continue;
++            offscreenSurfaces[i].tiled = args->scalarInput[1] != 0;
++            result = kIOReturnSuccess;
++        }
++        IOLockUnlock(primaryLock);
+     } else if ((selector == 6 || selector == 1) && args->scalarInputCount == 1 &&
+                args->scalarInput && !args->structureInputSize) {
+         uint32_t id = (uint32_t)args->scalarInput[0];
+@@ -742,6 +884,10 @@ class IOS7LabFramebufferClient : public IOUserClient {
+     io_user_reference_t vsyncRefcon;
+     bool vsyncEnabled;
+     uint64_t vsyncCount;
++    uint64_t vsyncNext;     /* 0106: when the running timeout is due */
++    uint64_t vsyncLast;     /* 0107: the last tick sent */
++    uint64_t vsyncPhase;    /* 0107: backboardd's ticks come later than those of the applications */
++    void armVsync(bool first);
+     static void vsyncTimerFired(OSObject *owner, IOTimerEventSource *sender);
+     void emitVsync(IOTimerEventSource *sender);
+     void stopVsync(void);
+@@ -789,6 +935,14 @@ bool IOS7LabFramebufferClient::initWithTask(task_t task, void *security,
+     vsyncCallback = vsyncRefcon = 0;
+     vsyncEnabled = false;
+     vsyncCount = 0;
++    vsyncNext = vsyncLast = vsyncPhase = 0;
++    {
++        char name[17] = "";
++        AbsoluteTime phase;
++        proc_selfname(name, sizeof(name));
++        clock_interval_to_absolutetime_interval(5000, NSEC_PER_USEC, &phase);
++        if (!strncmp(name, "backboardd", 10)) vsyncPhase = __OSAbsoluteTime(phase);
++    }
+     if (!IOUserClient::initWithTask(task, security, type, properties))
+         return false;
+     transactionLock = IOLockAlloc();
+@@ -810,6 +964,22 @@ void IOS7LabFramebufferClient::stopVsync(void)
+     IOLockUnlock(transactionLock);
+ }
+ 
++/*
++ * galaxys (0106): absolute deadlines. "16667 us from now" after each message gave 55 to 58 Hz with a wandering phase.
++ * 0107: multiples of the period, the same for all clients. iOS switches vsync off when nothing moves; the first tick after
++ * switching it on is the last one of the grid, at once, if this client has not had it.
++ */
++void IOS7LabFramebufferClient::armVsync(bool first)
++{
++    AbsoluteTime interval, due;
++    clock_interval_to_absolutetime_interval(16667, NSEC_PER_USEC, &interval);
++    uint64_t step = __OSAbsoluteTime(interval), now = mach_absolute_time();
++    uint64_t last = now < vsyncPhase ? 0 : (now - vsyncPhase) / step * step + vsyncPhase;
++    vsyncNext = first && last > vsyncLast ? last : last + step;
++    *(uint64_t *)&due = vsyncNext;
++    vsyncTimer->wakeAtTime(due);
++}
++
+ void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
+     IOTimerEventSource *sender)
+ {
+@@ -820,12 +990,13 @@ void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
+ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+ {
+     OSAsyncReference64 reference;
+-    uint64_t now = mach_absolute_time();
++    uint64_t now = vsyncNext;           /* 0106: the time it was due; this runs up to a tick later */
+     AbsoluteTime intervalTime;
+     clock_interval_to_absolutetime_interval(16667, NSEC_PER_USEC, &intervalTime);
+     uint64_t interval = __OSAbsoluteTime(intervalTime);
++    uint64_t frame = (now - vsyncPhase) / interval; /* 0110: a counter; CADisplayLink compares it as a 32-bit number */
+     io_user_reference_t values[6] = {
+-        (uint32_t)now, (uint32_t)(now >> 32),
++        (uint32_t)frame, (uint32_t)(frame >> 32),
+         (uint32_t)now, (uint32_t)(now >> 32),
+         (uint32_t)interval, (uint32_t)(interval >> 32)
+     };
+@@ -837,7 +1008,9 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+     bzero(reference, sizeof(reference));
+     setAsyncReference64(reference, vsyncPort, vsyncCallback, vsyncRefcon);
+     uint64_t emittedCount = ++vsyncCount;
++    vsyncLast = now;                    /* 0107 */
+     IOLockUnlock(transactionLock);
++    galaxys_mark('V', 0, 0);
+     IOReturn result = sendAsyncResult64(reference, kIOReturnSuccess, values, 6);
+     static unsigned int logs;
+     if (logs++ < 24)
+@@ -855,7 +1028,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+                   (unsigned long long)now, (unsigned long long)interval);
+     }
+     IOLockLock(transactionLock);
+-    if (vsyncEnabled && result == kIOReturnSuccess) sender->setTimeoutUS(16667);
++    if (vsyncEnabled && result == kIOReturnSuccess) armVsync(false);
+     else vsyncEnabled = false;
+     IOLockUnlock(transactionLock);
+ }
+@@ -981,6 +1154,50 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+               args->scalarOutputCount, args->structureOutputSize);
+     if (args->structureInputDescriptor || args->structureOutputDescriptor)
+         return kIOReturnUnsupported;
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++    /*
++     * iOS 6.1.3 (10B329) IOMobileFramebufferSwapEnd: IOConnectCallStructMethod(conn, 5,
++     * handle + 0x10, 0xd8). From the 10B329 IOMobileFramebuffer code: word 0 = transaction
++     * from SwapBegin (selector 4), words 1..3 = IOSurface IDs of layers 0..2 (SwapSetLayer,
++     * 0 = layer off), words 4..15 / 34..45 = per-layer rects, word 46 = mask of layers set,
++     * word 47 = layers changed. The iOS 7 path below wants 0x138 bytes and returned before
++     * ending the transaction, so every later SwapBegin got kIOReturnBusy.
++     * Show layer 0 if it is an owned full-size surface; end the transaction either way.
++     */
++    if (selector == 5 && args->structureInputSize == 0xd8) {
++        uint32_t w[0xd8 / 4];
++        static unsigned int logs6, results6, logs6z;
++        if (args->scalarInputCount || !args->structureInput ||
++            args->scalarOutputCount || args->structureOutputSize)
++            return kIOReturnBadArgument;
++        memcpy(w, args->structureInput, sizeof(w));
++        IOLockLock(transactionLock);
++        bool valid = activeTransaction && w[0] == activeTransaction;
++        activeTransaction = 0;
++        IOLockUnlock(transactionLock);
++        if (logs6++ < 6 || (!w[1] && logs6z++ < 4)) {
++            IOLog("galaxys swap6: valid=%u words=", (unsigned) valid);
++            for (unsigned i = 0; i < sizeof(w) / sizeof(w[0]); ++i)
++                IOLog("%08x%s", w[i], i + 1 == sizeof(w) / sizeof(w[0]) ? "\n" : ",");
++        }
++        if (!valid)
++            return kIOReturnBadArgument;
++        IOReturn displayed = kIOReturnNotFound;
++            displayed = ios7lab_present_owned_scanout(w[1]);
++        if (results6 < 24 || (displayed != kIOReturnSuccess && results6 < 64)) {
++            ++results6;
++            IOLog("galaxys swap6: transaction=%u layer0 surface=%u masks=%x,%x -> %x\n",
++                  w[0], w[1], w[46], w[47], displayed);
++        }
++        IOLockLock(transactionLock);
++        ScanoutCompletion *completion = &completions[w[0] % 32];
++        completion->transaction = w[0];
++        completion->surface = w[1];
++        completion->completed = true;
++        IOLockUnlock(transactionLock);
++        return kIOReturnSuccess;
++    }
++#endif
+     if (selector == 5) {
+         /* Original SwapEnd submits 0x138 bytes beginning at handle+0x10;
+          * SwapBegin's ID at handle+0x28 therefore occupies offset0x18.
+@@ -1132,7 +1349,7 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+         vsyncEnabled = vsyncPort && vsyncCallback;
+         bool enable = vsyncEnabled;
+         IOLockUnlock(transactionLock);
+-        if (enable) vsyncTimer->setTimeoutUS(16667);
++        if (enable) armVsync(true);
+         else stopVsync();
+         IOLog("IOS7LAB framebuffer vsync %s callback=%llx refcon=%llx\n",
+               enable ? "enabled" : "disabled", vsyncCallback, vsyncRefcon);
+@@ -1163,6 +1380,12 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+         args->scalarOutput[1] = PE_state.video.v_height;
+         return kIOReturnSuccess;
+     }
++    /* 0076: 10B329 IOMobileFramebufferGetDotPitch = selector 7, one scalar out. libMobileGestalt checks
++     * size/scale/pitch against its screen classes; 326 is the iPhone 4 640x960 class iOS is shown. */
++    if (selector == 7 && args->scalarOutput && args->scalarOutputCount == 1) {
++        args->scalarOutput[0] = 326;
++        return kIOReturnSuccess;
++    }
+     /* Original GetMainDisplay filters selector18 for the primary display. */
+     if (selector == 18 && args->scalarOutput && args->scalarOutputCount == 1) {
+         args->scalarOutput[0] = 1;
+diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c
+index f2f34aabb79eb729e800f024efc3aa0ad59de48f..0172decac8720836abc56ae9a3404a38ee6ae973 100644
+--- a/osfmk/ipc/mach_msg.c
++++ b/osfmk/ipc/mach_msg.c
+@@ -681,6 +681,17 @@ mach_msg_overwrite_trap(
+             printf("IOS7LAB checkin ROUTE id=%d receiver-task=%p receiver-name=%x\n",
+                    lab_send_id, receiver_task, receiver_name);
+         }
++            /* 0095: 6000001 = backlight factor with fade, 6000020 = idle timer; NDR, then the float (40 bytes in all) */
++            if (kmsg->ikm_header->msgh_size == 40 && current_task()->bsd_info &&
++                !strncmp(proc_name_address(current_task()->bsd_info), "SpringBoard", 12)) {
++                extern void galaxys_backlight_factor(uint32_t factor);
++                extern uint32_t galaxys_idle_timer(uint32_t seconds);
++                uint32_t *value = (uint32_t *)(kmsg->ikm_header + 1) + 2;
++                if (kmsg->ikm_header->msgh_id == 6000001)
++                    galaxys_backlight_factor(*value);
++                else if (kmsg->ikm_header->msgh_id == 6000020)
++                    *value = galaxys_idle_timer(*value);
++            }
+ #endif
+ 		mr = ipc_kmsg_send(kmsg, option & MACH_SEND_TIMEOUT, msg_timeout);
+ #if BOARD_CONFIG_QSD8250_LEO
+diff --git a/pexpert/arm/galaxys_gpu_present.h b/pexpert/arm/galaxys_gpu_present.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..f32b633e9fc6529b620e1a7efe23fc9d6e826b83
+--- /dev/null
++++ b/pexpert/arm/galaxys_gpu_present.h
+@@ -0,0 +1,39 @@
++
++/*
++ * 0095: osfmk/ipc/mach_msg.c shows us SpringBoard's requests to backboardd. All arguments are bits of a float.
++ * The includer defines GP_PANEL_DARK(on).
++ */
++static int gpDarkOn = -1, gpDark;
++
++static int gp_dark_on(void)
++{
++    if (gpDarkOn < 0) {
++        int on = 1;
++        (void) PE_parse_boot_argn("galaxys_dark", &on, sizeof(on));
++        gpDarkOn = on != 0;
++    }
++    return gpDarkOn;
++}
++
++void galaxys_backlight_factor(uint32_t factor);
++void galaxys_backlight_factor(uint32_t factor)
++{
++    static uint32_t changes;
++    int dark = !(factor & 0x7FFFFFFFU);
++
++    if (dark == gpDark || !gp_dark_on())
++        return;
++    gpDark = dark;
++    GP_PANEL_DARK(dark);
++    if (changes++ < 40)
++        kprintf(KPRINTF_PREFIX "backlight factor %08x: panel %s\n", factor, dark ? "dark" : "lit");
++}
++
++uint32_t galaxys_idle_timer(uint32_t seconds);
++uint32_t galaxys_idle_timer(uint32_t seconds)
++{
++    if (seconds != 0x41000000U /* 8.0 */ || gpFrames || gpCpuFrames || !gp_dark_on())
++        return seconds;
++    kprintf(KPRINTF_PREFIX "idle timer before the first frame: 45 s instead of 8\n");
++    return 0x42340000U; /* 45.0 */
++}
+diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
+index ab21729d4a56e55dfd14ec0089696da051308ff9..c755478ff48bf7564cd33b9b9bf9dd436081bfb2 100644
+--- a/pexpert/arm/pe_realview.c
++++ b/pexpert/arm/pe_realview.c
+@@ -323,6 +323,7 @@ static void _fb_putc(int c)
+     RealView_putc(c);
+ }
+ 
++#define GP_PANEL_DARK(on) ((void) (on))
+ /* Only the primary allocation and eight reserved full-frame IOSurface slots
+  * are legal. The guest display driver holds the selected slot's lifetime. */
+ int ios7lab_realview_present_framebuffer(uint32_t physical)
+diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
+index 6de6b56679c7ef495c99a4326eeb6040bc016554..e0a1d540047a912126316c7776e921dd63da3f0e 100644
+--- a/pexpert/arm/pe_s5pv210_galaxys.c
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -132,10 +132,32 @@ static void GalaxyS_ramlog_putc(char c)
+         gGalaxySRamLog->text[gGalaxySRamLog->length++] = c;
+ }
+ 
++/*
++ * 0095: the FIMD draws the colour in WINxMAP instead of the window's memory while bit 24 is set (offsets from Samsung's
++ * regs-fb.h; 0x180 + 4 * window). An AMOLED panel gives no light for black.
++ */
++extern unsigned int debug_mode;
++static vm_offset_t gGalaxySFimdBase;
++static int gGalaxySPanelDark;
++
++static void GalaxyS_panel_dark(int on)
++{
++    uint32_t w;
++
++    gGalaxySPanelDark = on;
++    if (!gGalaxySFimdBase)
++        return;
++    for (w = 0; w < 5; w++)
++        if (HwReg(gGalaxySFimdBase + 0x20 + 4 * w) & 1U)    /* WINCONw: the window is on */
++            HwReg(gGalaxySFimdBase + 0x180 + 4 * w) = on ? 1U << 24 : 0;
++}
++
+ static void GalaxyS_line_flush(void)
+ {
+     uint32_t i, n = gGalaxySLineLen;
+     gGalaxySLineLen = 0;
++    if (gGalaxySPanelDark && debug_mode)
++        GalaxyS_panel_dark(0);          /* a panic must be seen */
+     if (!n)
+         return;
+     if (!gGalaxySLogAll) {
+@@ -310,6 +332,7 @@ void GalaxyS_framebuffer_init(void)
+         if (va)
+             gGalaxySFbVa = va + (pa & PAGE_MASK);
+     }
++    gGalaxySFimdBase = ml_io_map(0xF8000000U, PAGE_SIZE);   /* 0095 */
+ 
+     if (PE_parse_boot_argn("-graphics-mode", tempbuf, sizeof(tempbuf)))
+         initialize_screen((void *) &PE_state.video, kPEGraphicsMode);
+@@ -376,6 +399,7 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
+     gGalaxySLabPE.video.v_display = 1;
+ }
+ 
++#define GP_PANEL_DARK(on) GalaxyS_panel_dark(on)
+ int ios7lab_realview_present_framebuffer(uint32_t physical)
+ {
+     const uint32_t *src;

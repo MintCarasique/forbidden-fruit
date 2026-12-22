@@ -659,3 +659,9 @@ the next steps, once it is confirmed that iOS accepts the events.
 ## D-048 · 2026-12-22 · Licence: MIT for our own code
 - **Decision.** MIT for everything we wrote; patches keep the licence of the code they change. Details in the README.
 - **Why.** Our code is linked with XNU (APSL 2.0) and applied next to GPL code. MIT fits both; GPL for our drivers would not go together with the APSL.
+
+## D-049 · 2026-12-22 · The kernel patches are grouped by subject and edited with git
+- **Context.** 117 patches in the order in which they were made. Many changed the same lines again, and finding all of the sound driver meant reading a dozen files.
+- **Decision.** 16 patches, one per subject. `tools/xnu-patches.sh` turns them into a git repository with one commit per patch and back; a change goes into the patch of its subject, not on top as a new file.
+- **Numbers.** Old numbers ("0098") stay in code comments, journal and decisions; `docs/patch-notes.md` says what they were. Booters keep their own running number (0120, 0121 ...).
+- **Limits.** The series was cut from the final sources, not from history: only all 16 together are known to build.

@@ -1,0 +1,609 @@
+Subject: galaxys: bugs of the ARM kernel that the port ran into
+
+Interrupt state after enable_preemption, upgrades of rw locks, lazy VFP switching, thread timers, the clock (it went back
+to 0 after 553 s), page faults with interrupts off, missing barriers on a real Cortex-A8, system calls with more than 8
+argument words, restarted system calls, alignment faults, recovery of copyin in the frame walker.
+---
+diff --git a/bsd/dev/arm/unix_syscalls.c b/bsd/dev/arm/unix_syscalls.c
+index 72d840a9ac0764760b44ff9c3c95cb09eee4ca66..49fd972f822130d9ff2772527eb416ddd9732297 100644
+--- a/bsd/dev/arm/unix_syscalls.c
++++ b/bsd/dev/arm/unix_syscalls.c
+@@ -466,7 +466,14 @@ void unix_syscall(arm_saved_state_t * state)
+         state->cpsr |= (1 << 29);  /* C-bit IIRC, turn this into a Define */
+ 
+     if (error == ERESTART) {
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++        /* galaxys: restart the call (e.g. interrupted by a signal with SA_RESTART): step pc
++         * back over "svc" (2 bytes in Thumb, 4 in ARM); r0-r3/r12 still hold the arguments. */
++        state->cpsr &= ~(1 << 29);
++        state->pc -= (state->cpsr & (1 << 5)) ? 2 : 4;
++#else
+         panic("unix_syscall: restarting syscall\n");
++#endif
+     } else if(error != EJUSTRETURN) {
+         if(error) {
+             state->r[0] = error;
+@@ -550,7 +557,14 @@ void unix_syscall_return(int error)
+     AUDIT_SYSCALL_EXIT(code, proc, uthread, error);
+ 
+     if (error == ERESTART) {
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++        /* galaxys: restart the call (e.g. interrupted by a signal with SA_RESTART): step pc
++         * back over "svc" (2 bytes in Thumb, 4 in ARM); r0-r3/r12 still hold the arguments. */
++        state->cpsr &= ~(1 << 29);
++        state->pc -= (state->cpsr & (1 << 5)) ? 2 : 4;
++#else
+         panic("unix_syscall: restarting syscall\n");
++#endif
+     } else if(error != EJUSTRETURN) {
+         if(error) {
+             state->r[0] = error;
+diff --git a/bsd/sys/user.h b/bsd/sys/user.h
+index 08f1ea3757efdc95f008c73b4dbc6466a789272e..0636824de6f1ed76198c4d15d5f3d857932fe0ce 100644
+--- a/bsd/sys/user.h
++++ b/bsd/sys/user.h
+@@ -115,7 +115,11 @@ struct uthread {
+ #ifndef __arm__
+ 	u_int64_t uu_arg[8]; /* arguments to current system call */
+ #else
+-    u_int32_t uu_arg[8]; /* ARM uses a 32-bit syscall ABI */
++    /*
++     * ARM uses a 32-bit syscall ABI. galaxys (0104): 12 words, not 8. psynch_cvwait has 11, and unix_syscall copies up to
++     * 12. The last one, the nanoseconds of the timeout, landed in uu_rval[1], which is cleared before the call.
++     */
++    u_int32_t uu_arg[12];
+ #endif
+ 	int	*uu_ap;			/* pointer to arglist */
+     int uu_rval[2];
+diff --git a/osfmk/arm/armv/cpufunc-v7.s b/osfmk/arm/armv/cpufunc-v7.s
+index c7f423bdd1e248272265ac3861c2b7ffec212307..fe3ae1e8f415fddcd02e2cea4117702b61921303 100644
+--- a/osfmk/arm/armv/cpufunc-v7.s
++++ b/osfmk/arm/armv/cpufunc-v7.s
+@@ -64,6 +64,7 @@ ENTRY(arm_context_switch)
+ END(arm_context_switch)
+ 
+ ENTRY(arm_tlb_flushID_ASID)
++	dsb				@ 0101: the new entry is in memory first
+ #ifdef MULTIPROCESSOR
+ 	mcr	p15, 0, r0, c8, c3, 2	@ flush I+D tlb per ASID inner
+ #else
+@@ -75,6 +76,7 @@ ENTRY(arm_tlb_flushID_ASID)
+ END(arm_tlb_flushID_ASID)
+ 
+ ENTRY(arm_tlb_flushID)
++	dsb				@ 0101: the new entry is in memory first
+ 	mov r0, #0
+ #ifdef MULTIPROCESSOR
+ 	mcr	p15, 0, r0, c8, c3, 0	@ flush I+D tlb all
+@@ -104,6 +106,7 @@ ENTRY(arm_tlb_flushID_RANGE)
+ END(arm_tlb_flushID_RANGE)
+ 
+ ENTRY(arm_tlb_flushID_SE)
++	dsb				@ 0101: the new entry is in memory first
+ #ifdef MULTIPROCESSOR
+ 	mcr	p15, 0, r0, c8, c3, 1	@ flush I+D tlb single entry
+ #else
+diff --git a/osfmk/arm/armv/vfp.s b/osfmk/arm/armv/vfp.s
+index f728300291f7d43967f2eeff72c90754a4bd95a2..ba01abdb28043db9e0ffb6baac25e095db1b9112 100644
+--- a/osfmk/arm/armv/vfp.s
++++ b/osfmk/arm/armv/vfp.s
+@@ -50,9 +50,18 @@ EnterARM(init_vfp)
+     bic     r0, r0, #(1 << 30)
+ #endif
+     mcr     p15, 0, r0, c1, c0, 2
+-#ifdef BOARD_CONFIG_QSD8250_LEO
++#if defined(BOARD_CONFIG_QSD8250_LEO) || defined(BOARD_CONFIG_S5PV210_GALAXYS)
+     /* CPACR changes must be visible before subsequent VFP instructions. */
+     isb     sy
++#endif
++#if BOARD_CONFIG_ARMPBA8
++    /*
++     * galaxys (D-021): lazy VFP switching needs FPEXC.EN clear so the first VFP
++     * instruction of every thread traps; the boot chain may leave it set.
++     */
++    isb     sy
++    mov     r1, #0
++    vmsr    fpexc, r1
+ #endif
+     bx      lr
+ 
+diff --git a/osfmk/arm/bcopyinout.s b/osfmk/arm/bcopyinout.s
+index ef112d52bcbb18d62ae8ed3d7ff7cbaa9151b693..a2f63d13281d1fdb8c76480f653a5bddc4b7cbe3 100644
+--- a/osfmk/arm/bcopyinout.s
++++ b/osfmk/arm/bcopyinout.s
+@@ -1065,10 +1065,14 @@ EnterARM(copyinframe)
+ _copyinframe_success:
+ 	mov 	r0, #0
+ 	LoadThreadRegister(r12)
++	str 	r4, [r12, TH_RECOVER]	/* 0079: restore the previous recovery address */
+ 	ldmfd 	sp!, {r4}
+ 	bx 		lr
+ _copyinframe_error:
+ 	mov 	r0, #0xE
++	LoadThreadRegister(r12)
++	str 	r4, [r12, TH_RECOVER]	/* 0079: restore it on the fault path too */
++	ldmfd 	sp!, {r4}		/* 0079: the fault path left r4 on the stack */
+ 	bx 		lr
+ 
+ LOAD_ADDR_GEN_DEF(kernel_pmap)
+diff --git a/osfmk/arm/cpu.c b/osfmk/arm/cpu.c
+index 1218b40f00e523bc4efd820040303e9f9ea2ec56..6bc8122b26409b877df97ca6b90ae93032cbd682 100644
+--- a/osfmk/arm/cpu.c
++++ b/osfmk/arm/cpu.c
+@@ -504,7 +504,7 @@ void get_cachetype_cp15()
+                 type == CACHE_SEP_CACHE) {
+                 sel = i << 1;
+                 __asm __volatile("mcr p15, 2, %0, c0, c0, 0"::"r"(sel));
+-#ifdef BOARD_CONFIG_QSD8250_LEO
++#if defined(BOARD_CONFIG_QSD8250_LEO) || defined(BOARD_CONFIG_S5PV210_GALAXYS)
+                 __asm __volatile("isb sy" ::: "memory");
+ #endif
+                 __asm __volatile("mrc p15, 1, %0, c0, c0, 0":"=r"(csize));
+@@ -515,7 +515,7 @@ void get_cachetype_cp15()
+             if (type == CACHE_ICACHE || type == CACHE_SEP_CACHE) {
+                 sel = (i << 1) | 1;
+                 __asm __volatile("mcr p15, 2, %0, c0, c0, 0"::"r"(sel));
+-#ifdef BOARD_CONFIG_QSD8250_LEO
++#if defined(BOARD_CONFIG_QSD8250_LEO) || defined(BOARD_CONFIG_S5PV210_GALAXYS)
+                 __asm __volatile("isb sy" ::: "memory");
+ #endif
+                 __asm __volatile("mrc p15, 1, %0, c0, c0, 0":"=r"(csize));
+@@ -524,7 +524,7 @@ void get_cachetype_cp15()
+             i++;
+             clevel >>= 3;
+         }
+-#ifdef BOARD_CONFIG_QSD8250_LEO
++#if defined(BOARD_CONFIG_QSD8250_LEO) || defined(BOARD_CONFIG_S5PV210_GALAXYS)
+         sel = 0;
+         __asm __volatile("mcr p15, 2, %0, c0, c0, 0"::"r"(sel));
+         __asm __volatile("isb sy" ::: "memory");
+diff --git a/osfmk/arm/etimer.c b/osfmk/arm/etimer.c
+index 8c5f665fa398cbe785a5a1813bf13c3e27c87d90..b2161ed1d23ad4bc7e4526dab97f9f7278916c2b 100644
+--- a/osfmk/arm/etimer.c
++++ b/osfmk/arm/etimer.c
+@@ -55,7 +55,7 @@
+  */
+ uint64_t timer_grab(timer_t timer)
+ {
+-#if defined(BOARD_CONFIG_QSD8250_LEO)
++#if defined(BOARD_CONFIG_QSD8250_LEO) || BOARD_CONFIG_ARMPBA8 /* galaxys 0068: not tstamp */
+     /* The shared accumulator follows tstamp. A stable high/check pair
+      * protects a carry publication; low-only updates are atomic32 stores. */
+     volatile struct timer *value = timer;
+@@ -81,7 +81,7 @@ uint64_t timer_grab(timer_t timer)
+  */
+ void timer_update(timer_t timer, uint32_t new_high, uint32_t new_low)
+ {
+-#if defined(BOARD_CONFIG_QSD8250_LEO)
++#if defined(BOARD_CONFIG_QSD8250_LEO) || BOARD_CONFIG_ARMPBA8 /* galaxys 0068: not tstamp */
+     /* Shared callers serialize writes with scheduler IRQ exclusion; private
+      * idle snapshots need no new lock. Publish check, low, then high, matching
+      * kern/timer.h and its original 32-bit hardware-interface protocol. */
+diff --git a/osfmk/arm/hw_lock.s b/osfmk/arm/hw_lock.s
+index 1ad87dbf4ffba2d8a6f6135e5899ba0978c01417..451d7b8fd8ade57db91f2b8043a356750f71eb2f 100644
+--- a/osfmk/arm/hw_lock.s
++++ b/osfmk/arm/hw_lock.s
+@@ -283,7 +283,7 @@ EnterARM(lck_rw_lock_shared_to_exclusive)
+     ands        r2, r1, r3
+     beq         rwlsepanic
+     bic         r1, r1, r3
+-    LOAD_ADDR(r12, lck_rw_lock_shared_gen)
++    LOAD_ADDR(r12, lck_rw_lock_shared_to_exclusive_gen)
+     subs        r2, r2, #0x10000
+     bxne        r12
+     ands        r3, r1, #5
+@@ -627,7 +627,7 @@ EnterARM(lck_rw_try_lock_exclusive)
+     ldrex   r1, [r0]
+     ands    r2, r1, #1
+     bne     rwtlepanic
+-    LoadConstantToReg(0xFFFF0009, r3)
++    LoadConstantToReg(0xFFFF000D, r3)    /* galaxys 0086: want_upgrade is a writer too */
+     ands    r2, r1, r3
+     bne     rwtlefail
+     orr     r1, r1, #8
+@@ -682,4 +682,5 @@ EnterARM(hw_unlock_bit)
+ 
+ LOAD_ADDR_GEN_DEF(thread_wakeup)
+ LOAD_ADDR_GEN_DEF(lck_rw_lock_shared_gen)
++LOAD_ADDR_GEN_DEF(lck_rw_lock_shared_to_exclusive_gen)
+ LOAD_ADDR_GEN_DEF(lck_rw_lock_exclusive_gen)
+diff --git a/osfmk/arm/loose_ends.c b/osfmk/arm/loose_ends.c
+index ab13d1c28719892724449a4907c03e6ef379575c..8030fbc438ba61d588ae1abaddd219217ea3cb64 100644
+--- a/osfmk/arm/loose_ends.c
++++ b/osfmk/arm/loose_ends.c
+@@ -434,15 +434,21 @@ kern_return_t copypv(addr64_t src64, addr64_t snk64, unsigned int size, int whic
+         snk64 = phys_to_virt(snk64);
+ 
+     /*
+-     * If it's a kernel copy, use ovbcopy. 
++     * 0079: both sides kernel (physical or cppvKmap): plain bcopy. One side user virtual: copyout
++     * (physical source) or copyin (physical sink), which use user-privilege accesses and fault
++     * recovery. The old code tested the same condition twice and used bcopy for user addresses.
+      */
+-    if (!(which & (cppvKmap | cppvPsrc)))
+-        copyout(src64, snk64, size);
+-    else if (!(which & (cppvKmap | cppvPsrc)))
+-        copyin(src64, snk64, size);
+-    else
+-        bcopy(src64, snk64, size);
+-
++    if (bothphys || (which & cppvKmap)) {
++        bcopy((void *)(uintptr_t) src64, (void *)(uintptr_t) snk64, size);
++        return KERN_SUCCESS;
++    }
++    if (which & cppvPsrc) {
++        if (copyout((const void *)(uintptr_t) src64, (user_addr_t) snk64, size))
++            return KERN_FAILURE;
++    } else {
++        if (copyin((user_addr_t) src64, (void *)(uintptr_t) snk64, size))
++            return KERN_FAILURE;
++    }
+     return KERN_SUCCESS;
+ }
+ 
+diff --git a/osfmk/arm/machine_routines.c b/osfmk/arm/machine_routines.c
+index ee922631ba2b4046591d4b13d42db95b673c09c7..5246343dd2b83b900b8f36b199587d81af1b809c 100644
+--- a/osfmk/arm/machine_routines.c
++++ b/osfmk/arm/machine_routines.c
+@@ -481,7 +481,8 @@ void ml_cpu_get_info(ml_cpu_info_t * ml_cpu_info)
+ 
+ boolean_t ml_delay_should_spin(uint64_t interval)
+ {
+-    return FALSE;
++    /* galaxys 0085: absolute time is in ns here; below this a context switch costs more than it gives */
++    return interval < 100 * NSEC_PER_USEC;
+ }
+ 
+ /*
+diff --git a/osfmk/arm/machine_routines_asm.s b/osfmk/arm/machine_routines_asm.s
+index a732180749de9b610fd78ffd7fb8d2bb03b8490a..14431970cab9b77e13850a1633335655f732a0dd 100644
+--- a/osfmk/arm/machine_routines_asm.s
++++ b/osfmk/arm/machine_routines_asm.s
+@@ -199,7 +199,6 @@ EnterARM(enable_preemption)
+     strne   r2, [r12, MACHINE_THREAD_PREEMPT_COUNT]
+     bxne    lr
+ 
+-#if defined(BOARD_CONFIG_QSD8250_LEO)
+     /* Capture the caller's I/F state before masking either interrupt class. */
+     mrs     r3, cpsr
+     cpsid   if
+@@ -207,16 +206,6 @@ EnterARM(enable_preemption)
+     tst     r3, #0x80
+     msrne   cpsr_c, r3
+     bxne    lr
+-#else
+-    /* Preempt. */
+-    cpsid   if
+-
+-    /* Check for interrupts */
+-    mrs     r3, cpsr
+-    tst     r3, #0x80
+-    strne   r2, [r12, MACHINE_THREAD_PREEMPT_COUNT]
+-    bxne    lr
+-#endif
+ 
+     /* Get CPU data and add an AST. */
+     ldr     r1, [r12, MACHINE_THREAD_CPU_DATA]
+@@ -229,7 +218,6 @@ EnterARM(enable_preemption)
+     bx      lr
+ 
+ __preempt:
+-#if defined(BOARD_CONFIG_QSD8250_LEO)
+     /* Keep the entry control state across the normal C AST return. Four
+      * words preserve stack alignment and callee-saved r4/r7 as well as LR. */
+     stmfd   sp!,{r3,r4,r7,lr}
+@@ -240,17 +228,6 @@ __preempt:
+     ldmfd   sp!,{r3,r4,r7,lr}
+     msr     cpsr_c, r3
+     bx      lr
+-#else
+-    /* Reenable interrupts */
+-    cpsie   f
+-    stmfd   sp!,{r7,lr}
+-    add     r7, sp, #8
+-    mov     r0, #7
+-    mov     r1, #1
+-    blx     _ast_taken
+-    ldmfd   sp!,{r7,lr}
+-    bx      lr
+-#endif
+ 
+ /**
+  * current_thread
+diff --git a/osfmk/arm/pcb.c b/osfmk/arm/pcb.c
+index d0596feb924d8d2a27741a06d75ab67da130d5b3..85f8d06a19383d693e365f74b3eb4f3f7b74b17b 100644
+--- a/osfmk/arm/pcb.c
++++ b/osfmk/arm/pcb.c
+@@ -285,6 +285,12 @@ static void save_vfp_context(thread_t thread)
+         vfp_enable_exception(FALSE);
+         thread->machine.vfp_enable = FALSE;
+     }
++#if BOARD_CONFIG_ARMPBA8
++    else if (!thread->machine.vfp_enable) {
++        /* galaxys (D-021): no live VFP state here; make sure the next thread traps. */
++        vfp_enable_exception(FALSE);
++    }
++#endif
+ 
+     return;
+ }
+diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
+index 34f49e5814abe373746ae69de01dec109d8691b9..9d55ec40804e9b700fd7f5c91c0f59438b6b3272 100644
+--- a/osfmk/arm/pmap.c
++++ b/osfmk/arm/pmap.c
+@@ -575,6 +575,30 @@ arm_l2_t arm_pte_prot_templates[] = {
+     {.l2.nx = FALSE,.l2.ap = 0x03,.l2.apx = 1}, /* Privileged   R-X     User    R-X */
+ };
+ 
++/*
++ * galaxys: the WIRED bit lives in the per-physical-page attribute array while
++ * wired_count is per pmap, so a page shared by several pmaps (or set at line
++ * "if (wired) phys_attribute_set" without a matching increment) can make a pmap
++ * debit wiring it never credited. wired_count is statistics only: saturate at 0.
++ */
++static inline void
++galaxys_wired_debit(pmap_t pmap, int n)
++{
++    int32_t old;
++    do {
++        old = pmap->pm_stats.wired_count;
++        if (old < n) {
++            static int warned;
++            if (!warned++)
++                printf("galaxys: pmap %p wired_count %d < %d, clamped (per-page wired bit)\n", pmap, old, n);
++            n = old;
++        }
++        if (n <= 0)
++            return;
++    } while (!OSCompareAndSwap((UInt32) old, (UInt32) (old - n), (volatile UInt32 *) &pmap->pm_stats.wired_count));
++}
++
++
+ uint64_t pmap_pv_hashlist_walks = 0;
+ uint64_t pmap_pv_hashlist_cnts = 0;
+ uint32_t pmap_pv_hashlist_max = 0;
+@@ -1595,7 +1619,7 @@ static void leo_mapping_wire(pv_rooted_entry_t p,boolean_t wired)
+     pmap_t map=p->pmap;wired=!!wired;
+     if(p->mapping_wired==wired)return;
+     if(wired){OSAddAtomic(1,&map->pm_stats.wired_count);pmap_ledger_credit(map,task_ledgers.wired_mem,PAGE_SIZE);}
+-    else {if(map->pm_stats.wired_count<1)panic("pmap mapping wired_count");assert(map->pm_stats.wired_count>=1);OSAddAtomic(-1,&map->pm_stats.wired_count);pmap_ledger_debit(map,task_ledgers.wired_mem,PAGE_SIZE);}
++    else {galaxys_wired_debit(map, 1);pmap_ledger_debit(map,task_ledgers.wired_mem,PAGE_SIZE);}
+     p->mapping_wired=wired;
+ }
+ static pv_hashed_entry_t leo_node_get(pmap_t map,pv_hashed_entry_t *spare)
+@@ -1753,8 +1777,7 @@ void pmap_change_wiring(pmap_t map, vm_map_offset_t va, boolean_t wired)
+         /*
+          * Unwiring the mapping.
+          */
+-        assert(map->pm_stats.wired_count >= 1);
+-        OSAddAtomic(-1, &map->pm_stats.wired_count);
++        galaxys_wired_debit(map, 1);
+         phys_attribute_clear(pa >> PAGE_SHIFT, PMAP_OSPTE_TYPE_WIRED);
+         pmap_ledger_debit(map, task_ledgers.wired_mem, PAGE_SIZE);
+     }
+@@ -3255,8 +3278,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+                 phys_attribute_set(pa, PMAP_OSPTE_TYPE_WIRED);
+                 pmap_ledger_credit(pmap, task_ledgers.wired_mem, PAGE_SIZE);
+             } else {
+-                assert(pmap->pm_stats.wired_count >= 1);
+-                OSAddAtomic(-1, &pmap->pm_stats.wired_count);
++                galaxys_wired_debit(pmap, 1);
+                 pmap_ledger_debit(pmap, task_ledgers.wired_mem, PAGE_SIZE);
+             }
+         }
+@@ -3304,8 +3326,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+             }
+ 
+             if (phys_attribute_test(pa, PMAP_OSPTE_TYPE_WIRED)) {
+-                assert(pmap->pm_stats.wired_count >= 1);
+-                OSAddAtomic(-1, &pmap->pm_stats.wired_count);
++                galaxys_wired_debit(pmap, 1);
+                 phys_attribute_clear(pa, PMAP_OSPTE_TYPE_WIRED);
+             }
+ 
+@@ -3777,10 +3798,7 @@ void pmap_remove_range(pmap_t pmap, vm_map_offset_t start_vaddr, pt_entry_t * sp
+     assert(pmap->pm_stats.resident_count >= num_removed);
+     OSAddAtomic(-num_removed, &pmap->pm_stats.resident_count);
+ 
+-    if (pmap->pm_stats.wired_count < num_unwired)
+-        panic("pmap_remove_range: wired_count");
+-    assert(pmap->pm_stats.wired_count >= num_unwired);
+-    OSAddAtomic(-num_unwired, &pmap->pm_stats.wired_count);
++    galaxys_wired_debit(pmap, num_unwired);
+     pmap_ledger_debit(pmap, task_ledgers.wired_mem, num_unwired * PAGE_SIZE);
+ 
+     return;
+diff --git a/osfmk/arm/rtclock.c b/osfmk/arm/rtclock.c
+index ce5bd91c00f87704348b440d96edf8d7ca065418..28d4cc99afabd75bcbdb0e8966c71fc426f97ff5 100644
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -88,7 +88,15 @@ uint64_t rtclock_timer_scale_convert(void)
+     if(!tscFreq)
+         return 0;
+ 
+-    ticks = (nsecs * NSEC_PER_SEC / tscFreq);
++    /*
++     * galaxys (0103): nsecs (timer ticks, in fact) * 10^9 overflowed after 2^64 / 10^9 ticks: 553 s at 33.35 MHz. The
++     * clock went back to 0 and everything that waited for a time stood still. tscFCvtt2n = 10^9 * 2^32 / tscFreq.
++     */
++    {
++        uint32_t th = (uint32_t) (nsecs >> 32), tl = (uint32_t) nsecs;
++        uint32_t ch = (uint32_t) (tscFCvtt2n >> 32), cl = (uint32_t) tscFCvtt2n;
++        ticks = nsecs * ch + (uint64_t) th * cl + (((uint64_t) tl * cl) >> 32);
++    }
+     return ticks;
+ }
+ 
+diff --git a/osfmk/arm/trap.c b/osfmk/arm/trap.c
+index 503e14ea3da22032670c7e61333442cde408200b..f248d4aeece5760184d3febd4f48e322e78b5345 100644
+--- a/osfmk/arm/trap.c
++++ b/osfmk/arm/trap.c
+@@ -325,6 +325,15 @@ void sleh_abort(void *context, int reason)
+      * We do not want anything entering sleh_abort recursively.
+      */
+     if (__abort_count != 0) {
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++        /* Debugger() executes "bkpt" while a fatal abort is being reported; with no remote
++         * debugger that debug event re-entered here forever and scrolled the first report
++         * off the screen. Step over it so the report stays and the system halts. */
++        if (reason == SLEH_ABORT_TYPE_PREFETCH_ABORT && (ifsr & 0x40fU) == 0x2U && debug_mode) {
++            arm_ctx->pc += (arm_ctx->cpsr & (1 << 5)) ? 2 : 4;
++            return;
++        }
++#endif
+         sleh_fatal_exception(arm_ctx, "sleh_abort: recursive abort");
+     }
+     __abort_count++;
+@@ -333,6 +342,19 @@ void sleh_abort(void *context, int reason)
+      * Panic if it's an alignment fault?
+      */
+     if ((ifsr == 1) || (dfsr == 1)) {
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++        /* A user-mode alignment fault (e.g. ldrd through a bad pointer) is the process's
++         * problem: deliver EXC_BAD_ACCESS/EXC_ARM_DA_ALIGN like iOS does instead of panicking. */
++        if ((arm_ctx->cpsr & 0x1FU) == 0x10U && thread && thread->task && thread->task->bsd_info) {
++            __abort_count--;
++            printf("galaxys: %s[%d]: user alignment fault at 0x%08x pc 0x%08x lr 0x%08x -> EXC_BAD_ACCESS\n",
++                   proc_name_address(thread->task->bsd_info), proc_pid(thread->task->bsd_info),
++                   arm_ctx->far, arm_ctx->pc, arm_ctx->lr);
++            ml_set_interrupts_enabled(TRUE);
++            doexception(EXC_BAD_ACCESS, 0x101 /* EXC_ARM_DA_ALIGN */, arm_ctx->far);
++            return;
++        }
++#endif
+         sleh_fatal_exception(arm_ctx, "sleh_abort: alignment fault");
+     }
+ 
+@@ -369,6 +391,28 @@ void sleh_abort(void *context, int reason)
+                 vm_map_t map;
+                 kern_return_t code;
+ 
++                /*
++                 * galaxys: a kernel "bkpt" (TRAP_DEBUGGER in stack_snapshot2, Debugger())
++                 * arrives here as a debug-event prefetch abort. Let KDP handle it (it takes
++                 * the requested stackshot and returns) and resume after the breakpoint;
++                 * otherwise the same bkpt re-executes and the second pass waits for a
++                 * remote debugger forever.
++                 */
++                {
++                    boolean_t thumb = (arm_ctx->cpsr & (1 << 5)) != 0;
++                    boolean_t is_bkpt = thumb ?
++                        (((*(volatile uint16_t *) arm_ctx->pc) & 0xff00) == 0xbe00) :
++                        (((*(volatile uint32_t *) arm_ctx->pc) & 0x0ff000f0) == 0x01200070);
++                    if (is_bkpt && current_debugger) {
++                        /* leave the abort nesting count balanced, as every other path does */
++                        __abort_count--;
++                        kdp_raise_exception(EXC_BREAKPOINT, 0, 0, arm_ctx);
++                        arm_ctx->pc += thumb ? 2 : 4;
++                        printf("galaxys: kernel bkpt handled by KDP, resuming at 0x%08x\n", arm_ctx->pc);
++                        return;
++                    }
++                }
++
+                 /*
+                  * Get the kernel thread map.
+                  */
+@@ -423,11 +467,18 @@ void sleh_abort(void *context, int reason)
+                  * Attempt to fault the page.
+                  */
+                 __abort_count--;
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++                if (!(arm_ctx->cpsr & 0x80))
++                    ml_set_interrupts_enabled(TRUE);    /* 0102: they were on: copyin and the like */
++#endif
+                 code =
+                     vm_fault(map, vm_map_trunc_page(dfar),
+                              (dfsr & 0x800) ? (VM_PROT_READ | VM_PROT_WRITE)
+                              : (VM_PROT_READ), FALSE, THREAD_UNINT, NULL,
+                              vm_map_trunc_page(0));
++#if BOARD_CONFIG_ARMPBA8
++                ml_set_interrupts_enabled(FALSE);
++#endif
+ 
+                 if (code != KERN_SUCCESS) {
+                     /*
+@@ -507,6 +558,9 @@ void sleh_abort(void *context, int reason)
+                  */
+                 assert(get_preemption_level() == 0);
+                 __abort_count--;
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++                ml_set_interrupts_enabled(TRUE);    /* 0102: the fault may read from the card */
++#endif
+                 code =
+                     vm_fault(map, vm_map_trunc_page(arm_ctx->pc),
+                              (VM_PROT_EXECUTE | VM_PROT_READ), FALSE,
+@@ -595,6 +649,9 @@ void sleh_abort(void *context, int reason)
+                  */
+                 assert(get_preemption_level() == 0);
+                 __abort_count--;
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++                ml_set_interrupts_enabled(TRUE);    /* 0102: the fault may read from the card */
++#endif
+                 code =
+                     vm_fault(map, vm_map_trunc_page(dfar),
+                              (dfsr & 0x800) ? (VM_PROT_READ | VM_PROT_WRITE)
+@@ -881,6 +938,10 @@ void sleh_undef(arm_saved_state_t * state)
+              */
+             thread->machine.vfp_dirty = 0;
+             if (!thread->machine.vfp_enable) {
++#if BOARD_CONFIG_ARMPBA8
++                /* galaxys (D-021): no switch between loading the registers and marking them live. */
++                boolean_t galaxys_vfp_istate = ml_set_interrupts_enabled(FALSE);
++#endif
+                 /*
+                  * Enable VFP.
+                  */
+@@ -890,6 +951,9 @@ void sleh_undef(arm_saved_state_t * state)
+                  * Continue user execution.
+                  */
+                 thread->machine.vfp_enable = TRUE;
++#if BOARD_CONFIG_ARMPBA8
++                (void) ml_set_interrupts_enabled(galaxys_vfp_istate);
++#endif
+             }
+             return;
+         }
+diff --git a/osfmk/arm/traps_lo.s b/osfmk/arm/traps_lo.s
+index a26efe82dc844c498590ea5418546f1a82f171c2..ab58728fc34669fcb410e5864140f65bf7f3a47e 100644
+--- a/osfmk/arm/traps_lo.s
++++ b/osfmk/arm/traps_lo.s
+@@ -381,7 +381,10 @@ prefetch_abort_in_kernel:
+     mov     r0, sp
+     mov     r1, #3      /* Prefetch Abort */
+     bl      _sleh_abort
+-    b       restore_kernel_context
++    /* galaxys: restore_kernel_context expects abort mode with SVC sp/lr already
++     * restored; entering it from SVC mode left SVC sp 12 bytes low and lr clobbered.
++     * Resume exactly like a kernel data abort does. */
++    b       return_to_kernel
+ 
+ /**
+  * fleh_dataabt
+@@ -552,9 +555,7 @@ irq_restore_kernel:
+     ldr     r0, [r12, MACHINE_THREAD_PREEMPT_COUNT]
+ 
+     /* Preempt thread if necessary */
+-#if defined(BOARD_CONFIG_QSD8250_LEO)
+     cmp     r0, #0
+-#endif
+     bne     restore_kernel_context
+ 
+ irq_preempt:
+diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
+index aa12240210cd31167c2c43410c98fc2b217c6dc1..564ef9b48e95cea28a68021119438467b9b45eb7 100644
+--- a/pexpert/arm/pe_realview.c
++++ b/pexpert/arm/pe_realview.c
+@@ -101,10 +101,9 @@ int RealView_getc(void)
+     if (!gRealviewUartBase)
+         return -1;
+ 
+-    int i = 0x80000;
+-    while (AMBA_UART_FR(gRealviewUartBase) & (1 << 4)) {
+-        i--; if(!i) return -1;
+-    }
++    /* galaxys 0071: non-blocking, the callers poll (serial_keyboard_poll every 16 ms) */
++    if (AMBA_UART_FR(gRealviewUartBase) & (1 << 4))
++        return -1;
+ 
+     c = AMBA_UART_DR(gRealviewUartBase);
+     return c;

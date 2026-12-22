@@ -2229,3 +2229,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - The first version called step 2 after `doexception`, which does not come back, so steps 2 and 3 never ran; the test showed it.
 - **Built for the phone, not run yet**: booter 0120, `3809fdc5d7ce5e1a4efd1d34f949b975f3d1f86660b9f990b121d99671d11e18`.
 - Next: phone run 0120; its log should say why CommCenterClassic aborts.
+
+## 2026-12-22 — 117 kernel patches become 16 (no change in the code)
+- **Why**: D-049. Each line of the final sources went to the subject of the patch that wrote it (git blame), then the series was cut by subject.
+- **Checked**: old and new series applied with `patch` to the same clean tree give 3919 identical files; the new one applies without fuzz or offsets. `tools/xnu-patches.sh check`: import and export give the same files.
+  Both host tests take the new files: 41500 and 3989 checks, 0 failed.
+- **New**: `tools/xnu-patches.sh`, `docs/patch-notes.md` (descriptions of all old patches).
+- Next: take out diagnostics that have done their work, then look for what makes the system slow.

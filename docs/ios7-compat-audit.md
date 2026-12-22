@@ -4,7 +4,7 @@ Date: 2026-12-19. Base: `references/xnu-hd2` @ 8137aa25. Decision: D-010.
 
 The Galaxy S target follows the **ARMPBA8** path, not Leo: that is the one on which the iOS 6 userland was checked in
 QEMU (M3). The build defines `BOARD_CONFIG_ARMPBA8=1` together with `BOARD_CONFIG_S5PV210_GALAXYS`
-(`makedefs/MakeInc.def`, patch 0012).
+(`makedefs/MakeInc.def`, old patch 0012).
 
 ## `BOARD_CONFIG_ARMPBA8` blocks (~150 places)
 

@@ -54,7 +54,8 @@ The same iOS image also runs in QEMU (`realview-pb-a8`). Everything that does no
 | [docs/JOURNAL.md](docs/JOURNAL.md) | what was done day by day, with failures |
 | [docs/hw/](docs/hw/) | the phone: backup, U-Boot, GPU notes, logs of the runs on the phone |
 | [docs/logs/](docs/logs/) | logs of the QEMU runs |
-| [patches/](patches/) | patches to XNU, to the rest of the xnu-hd2 tree and to the GPU services |
+| [patches/](patches/) | patches to XNU (by subject), to the rest of the xnu-hd2 tree and to the GPU services |
+| [docs/patch-notes.md](docs/patch-notes.md) | what each kernel change is for |
 | [tools/](tools/) | build scripts, log decoder, host tests |
 | [references/linux-s5pv210/](references/linux-s5pv210/) | device tree sources of the Galaxy S from mainline Linux |
 | [AGENTS.md](AGENTS.md) | working rules; much of the code was written with an AI agent |

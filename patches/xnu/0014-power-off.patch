@@ -1,0 +1,278 @@
+Subject: galaxys: switch the phone off when iOS shuts down
+---
+diff --git a/bsd/kern/kern_sig.c b/bsd/kern/kern_sig.c
+index 044b12306f6445eca7e9e6ca869f735c11062364..0ce4753e5e303f5c2c1174b41e0195d0086b140f 100644
+--- a/bsd/kern/kern_sig.c
++++ b/bsd/kern/kern_sig.c
+@@ -1412,6 +1412,59 @@ sigaltstack(__unused proc_t p, struct sigaltstack_args *uap, __unused int32_t *r
+ 	return (0);
+ }
+ 
++#if BOARD_CONFIG_ARMPBA8
++/*
++ * galaxys (0099): launchd waits 20 s for every job that ignores SIGTERM, with the screen already black. At a shutdown
++ * (backboardd is told to end only then) the ones still there after 6 s are killed.
++ */
++#define GALAXYS_TERM_MAX 128
++static struct { pid_t pid; uint64_t uniqueid; } galaxys_term[GALAXYS_TERM_MAX];
++static volatile SInt32 galaxys_terms;
++static int galaxys_going_down;
++
++static void
++galaxys_kill_late_jobs(__unused void *arg)
++{
++	int i, n = galaxys_terms < GALAXYS_TERM_MAX ? galaxys_terms : GALAXYS_TERM_MAX;
++
++	for (i = 0; i < n; i++) {
++		proc_t p = proc_find(galaxys_term[i].pid);
++		if (p == PROC_NULL)
++			continue;
++		if (p != initproc && p->p_uniqueid == galaxys_term[i].uniqueid) {
++			printf("galaxys shutdown: %s[%d] did not end, killed\n", p->p_comm, p->p_pid);
++			psignal(p, SIGKILL);
++		}
++		proc_rele(p);
++	}
++}
++
++void galaxys_note_term(proc_t p);
++void
++galaxys_note_term(proc_t p)
++{
++	SInt32 i = OSIncrementAtomic(&galaxys_terms);
++
++	if (i < GALAXYS_TERM_MAX) {
++		galaxys_term[i].uniqueid = p->p_uniqueid;
++		galaxys_term[i].pid = p->p_pid;
++	}
++	if (!galaxys_going_down && !strncmp(p->p_comm, "backboardd", sizeof(p->p_comm))) {
++		galaxys_going_down = 1;
++		timeout(galaxys_kill_late_jobs, NULL, 6 * hz);
++	}
++}
++
++/* QEMU, galaxys_offtest: what "slide to power off" ends in */
++void galaxys_shutdown_test(void);
++void
++galaxys_shutdown_test(void)
++{
++	if (initproc)
++		psignal(initproc, SIGTERM);
++}
++#endif
++
+ int
+ kill(proc_t cp, struct kill_args *uap, __unused int32_t *retval)
+ {
+@@ -1449,6 +1502,10 @@ kill(proc_t cp, struct kill_args *uap, __unused int32_t *retval)
+ #if BOARD_CONFIG_QSD8250_LEO
+         /* Same referenced target after the original permission check. */
+         leo_prefkill059_note(1U,cp,p,uap->signum);
++#endif
++#if BOARD_CONFIG_ARMPBA8
++		if (uap->signum == SIGTERM && cp->p_pid == 1 && p != cp)
++			galaxys_note_term(p);
+ #endif
+ 		if (uap->signum)
+ 			psignal(p, uap->signum);
+diff --git a/bsd/kern/proc_info.c b/bsd/kern/proc_info.c
+index 791c1a486db40d73f714a5612cce1b8627e8f1c7..0c6c1668dd2520e8252db817c5a7e8a76314c33d 100644
+--- a/bsd/kern/proc_info.c
++++ b/bsd/kern/proc_info.c
+@@ -1980,6 +1980,10 @@ out:
+  * SIGTERM is sent.
+  */
+ 
++#if BOARD_CONFIG_ARMPBA8
++void galaxys_note_term(proc_t p);        /* 0099: kern_sig.c */
++#endif
++
+ int
+ proc_terminate(int pid, int32_t *retval)
+ {
+@@ -2029,6 +2033,10 @@ proc_terminate(int pid, int32_t *retval)
+ 
+ 	proc_removethrottle(p);
+ 
++#if BOARD_CONFIG_ARMPBA8
++	if (current_proc()->p_pid == 1)
++		galaxys_note_term(p);           /* launchd ends its jobs this way, not with kill() */
++#endif
+ 	psignal(p, sig);
+ 	*retval = sig;
+ 
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
+index 4c042f268b7fb1ad36b81641305522602f880daa..38f45d1a2dba75d7a822efe2e921e3d4f0cf7cb4 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
+@@ -37,6 +37,7 @@ extern void ios7lab_register_hid_touch(IOService *platform);
+ extern void ios7lab_register_sd(IOService *platform);
+ #endif
+ #if BOARD_CONFIG_ARMPBA8
++#include <IOKit/IOKitKeys.h>
+ #include <IOKit/pwr_mgt/RootDomain.h>
+ extern void galaxys_register_amfi(IOService *platform); /* GalaxySAMFI.cpp (D-033) */
+ #endif
+@@ -93,6 +94,18 @@ bool AppleARMPE::start(IOService * provider)
+     removeProperty(kIOPlatformMapperPresentKey);
+     assert(IOService::getPlatform() == this);
+ 
++#if BOARD_CONFIG_ARMPBA8
++    /*
++     * galaxys (0099): gethostuuid() waits for this resource, and nothing can interrupt it: ubd hung there for good.
++     * The value is made up, and the same on every device: there is no NVRAM to take one from.
++     */
++    if (OSString *uuid = OSString::withCString("6A1A5E90-0000-5000-8000-6774693930AA")) {
++        provider->setProperty(kIOPlatformUUIDKey, uuid);
++        publishResource(kIOPlatformUUIDKey, uuid);
++        uuid->release();
++    }
++#endif
++
+     registerService();
+ 
+     /*
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
+index af5bd6882a5c88a86a348be2712c9e3b6686c96f..11d75cc06bb18464f9d3eb15a878fe310595eb7c 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
+@@ -121,6 +121,7 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
+     void flushLog(void);
+     void flushLogLocked(void);
+     static void panicFlush(void);
++    static void lastFlush(void);
+     static void logTick(OSObject *owner, IOTimerEventSource *source);
+     bool writeAllowed(uint64_t block, uint32_t count) {
+         if (logLba && block >= logLba && block + count <= logLba + kLogSectors) return true;
+@@ -373,6 +374,7 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
+ 
+ /* 0060: the live log driver, for the panic path */
+ static GalaxySSDHCI *gGalaxySLiveSD;
++extern "C" void (*gGalaxySLastLog)(void);     /* 0099: pexpert/arm/pe_s5pv210_galaxys.c */
+ extern "C" void (*galaxys_panic_flush)(void);
+ 
+ bool GalaxySSDHCI::start(IOService *provider)
+@@ -442,6 +444,7 @@ bool GalaxySSDHCI::start(IOService *provider)
+             logTimer->setTimeoutMS(5000);
+             gGalaxySLiveSD = this;
+             galaxys_panic_flush = panicFlush;   /* 0060 */
++            gGalaxySLastLog = lastFlush;                /* 0099 */
+         }
+     } else if (live) IOLog("[galaxys-sd] live log: off (%s)\n", writable && !csdProtected ? "file not usable" : "read-only");
+     return true;
+@@ -549,8 +552,20 @@ void GalaxySSDHCI::panicFlush(void)
+     sd->flushLogLocked();
+ }
+ 
++/* 0099: the last thing before the power goes. Never waits for long: whoever holds the mutex may be gone. */
++void GalaxySSDHCI::lastFlush(void)
++{
++    GalaxySSDHCI *sd = gGalaxySLiveSD;
++    if (!sd || !sd->logLba || !sd->logVa) return;
++    for (unsigned n = 0; !IOLockTryLock(sd->mutex); ++n) {
++        if (n == 200) return;
++        IOSleep(10);
++    }
+     sd->neverSleep = true;
+     sd->crumbsToo = 1;
++    sd->flushLogLocked();
++}
++
+ /* Header + new text sectors + crumb ring, under the transfer mutex. */
+ void GalaxySSDHCI::flushLog(void)
+ {
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+index d80cf7af4c8437980737e3b22c883b462b26a472..733c729955dadbe5cf4bdeeaea7ff28ed3a138f0 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+@@ -104,6 +104,7 @@ public:
+     }
+ };
+ class IOS7LabHIDTouchClient;
++extern "C" void galaxys_shutdown_test(void);     /* 0099: bsd/kern/kern_sig.c */
+ extern "C" { void galaxys_mark(int kind, uint32_t arg, const char *name); void galaxys_perf_touch(int down); int galaxys_perf_stalled(void); void galaxys_sample_now(unsigned n); }  /* 0102 */
+ class IOHIDEventService : public IOService {
+     OSDeclareDefaultStructors(IOHIDEventService)
+@@ -122,6 +123,7 @@ class IOHIDEventService : public IOService {
+     bool opened,pending,previousDown,lastValid;
+     unsigned emitted,queueErrors,observedHead,readerProgress;
+     uint64_t keyTestNext;unsigned keyTestPeriod,keyTestCount;bool keyTestDown;  /* 0082 */
++    uint64_t offTestAt;unsigned offTest;  /* 0099 */
+     uint64_t swipeAt,swipeLast;unsigned swipeTest,swipeCount;bool swipeDown;  /* 0102 */
+     void swipe(void);
+     bool sendCommand(uint8_t value);
+@@ -164,6 +166,7 @@ bool IOHIDEventService::init(OSDictionary *dictionary)
+     if(!IOService::init(dictionary))return false;
+     device=queueMemory=0;mapping=0;lock=0;registers=0;loop=0;timer=0;queue=0;consumer=0;
+     opened=pending=previousDown=lastValid=false;emitted=queueErrors=observedHead=readerProgress=0;
++    keyTestNext=0;keyTestPeriod=0;keyTestCount=0;keyTestDown=false;offTestAt=0;offTest=0;
+     swipeAt=swipeLast=0;swipeTest=swipeCount=0;swipeDown=false;
+     bzero(&state,sizeof(state));bzero(&pollState,sizeof(pollState));packetLogs=0;
+     bzero(&pendingPacket,sizeof(pendingPacket));bzero(&lastPacket,sizeof(lastPacket));
+@@ -226,6 +229,7 @@ bool IOHIDEventService::start(IOService *provider)
+     setProperty("IOCFPlugInTypes",plugins);path->release();plugins->release();
+     PE_parse_boot_argn("galaxys_keytest",&keyTestPeriod,sizeof(keyTestPeriod));  /* 0082 */
+     PE_parse_boot_argn("galaxys_keyusage",&keyTestUsage,sizeof(keyTestUsage));  /* 0103: 0x40 home, 0x30 power */
++    PE_parse_boot_argn("galaxys_offtest",&offTest,sizeof(offTest));  /* 0099 */
+     PE_parse_boot_argn("galaxys_swipetest",&swipeTest,sizeof(swipeTest));  /* 0102 */
+     timer->setTimeoutMS(8);
+     IOLog("IOS7LAB native HID event service ready: physical PL050, usage13/4, queue4096\n");
+@@ -289,6 +293,12 @@ void IOHIDEventService::poll(void)
+             IOLog("IOS7LAB native HID reader advanced head=%u tail=%u\n",(unsigned)currentHead,(unsigned)queue->writerTail());
+         observedHead=currentHead;
+     }
++    if(offTest && opened){
++        /* 0099: QEMU shutdown test, once, offTest s after iOS opened the service */
++        uint64_t now=mach_absolute_time(),span;
++        if(!offTestAt){nanoseconds_to_absolutetime((uint64_t)offTest*1000000000ULL,(AbsoluteTime *)&span);offTestAt=now+span;}
++        else if(now>=offTestAt){offTest=0;IOLog("galaxys offtest: SIGTERM to launchd\n");galaxys_shutdown_test();}
++    }
+     if(keyTestPeriod && opened && keyTestCount<12){
+         /* 0082: QEMU key test: Home (Consumer 0x40) down, 150 ms later up, every keyTestPeriod s */
+         uint64_t now=mach_absolute_time(),span;
+diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
+index 00c45b4022f62bfe688c9d4ccf0db9166f90fb46..c0fbe01791c84b530b6477e818363b7a4d0025b3 100644
+--- a/pexpert/arm/pe_s5pv210_galaxys.c
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -38,6 +38,8 @@ vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
+ vm_offset_t gGalaxySClockBase;
+ static vm_offset_t gGalaxySUartBase;
+ static vm_offset_t gGalaxySSwResetBase;
++static vm_offset_t gGalaxySPsHoldBase;      /* 0099: the page with PS_HOLD_CONTROL */
++void (*gGalaxySLastLog)(void);              /* 0099: set by the SD driver: RAM log -> card, from a thread */
+ 
+ static boolean_t uart_ready = FALSE;
+ static int uart_tx = 1;                 /* 0089: until the boot-args are read; then galaxys_uart (default 0) */
+@@ -216,6 +218,7 @@ void GalaxyS_uart_init(void)
+     /* "UART init" is also the core mapping routine, as on S5L8930X. */
+     gGalaxySClockBase = ml_io_map(S5PV210_CLOCK_BASE, PAGE_SIZE);
+     gGalaxySSwResetBase = ml_io_map(S5PV210_CLOCK_BASE + 0x2000, PAGE_SIZE);
++    gGalaxySPsHoldBase = ml_io_map(S5PV210_CLOCK_BASE + 0xE000, PAGE_SIZE);
+     page = ml_io_map(S5PV210_UART_BASE, PAGE_SIZE);
+     if (!gGalaxySClockBase || !gGalaxySSwResetBase || !page)
+         panic("GalaxyS: core IO mapping failed");
+@@ -509,7 +512,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
+ 
+ /* ---------------------------------------------------------------- Restart */
+ 
++#define PS_HOLD_CONTROL 0x81CU      /* in the page at 0xE010E000 */
++#define PS_HOLD_HIGH    (1U << 8)
++
++int GalaxyS_halt_restart(int type)
+ {
++    int off = type == kPEHaltCPU && gGalaxySPsHoldBase;
++
++    kprintf(KPRINTF_PREFIX "%s\n", off ? "power off (PS_HOLD low)" : "restart (SWRESET)");
++    if (!debug_mode && ml_get_interrupts_enabled() && gGalaxySLastLog)
++        gGalaxySLastLog();
++    if (off) {
++        (void) ml_set_interrupts_enabled(FALSE);
++        GalaxyS_panel_dark(1);
++        HwReg(gGalaxySPsHoldBase + PS_HOLD_CONTROL) &= ~PS_HOLD_HIGH;
++        /* With a cable the PMIC may stay on until it is pulled: wait here, dark, instead of starting again. */
++        for (;;)
++            __asm__ volatile("wfi");
++    }
+     if (gGalaxySSwResetBase)
+         HwReg(gGalaxySSwResetBase) = 0x1;   /* SWRESET */
+     for (;;)

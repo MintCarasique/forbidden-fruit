@@ -1,0 +1,1080 @@
+Subject: galaxys: the GPU scales the frames of iOS into the panel buffer
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
+index 12735be7c16c5968aace4c06d44288a7fa748d76..02efc92bda6dd437eb064e808c7d3a473376f5ed 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
+@@ -35,6 +35,7 @@ extern "C" {
+ #include <kern/thread.h>
+ int vsnprintf(char *, size_t, const char *, va_list);
+ vm_offset_t ml_vtophys(vm_offset_t vaddr);
++vm_offset_t ml_stack_remaining(void);
+ void flush_dcache(vm_offset_t va, unsigned length, boolean_t phys);
+ void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
+ }
+@@ -56,6 +57,7 @@ void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
+ #define GSGX_GATE_G3D      (1u << 8)
+ #define GSGX_REGS_PHYS     0xF3000000u
+ #define GSGX_REGS_SIZE     0x4000
++static void gsgx_cache_bench(void);   /* 0103 */
+ #define GSGX_VIC2_PHYS     0xF2200000u
+ #define GSGX_IRQ_BIT       (1u << 10)
+ 
+@@ -158,6 +160,7 @@ unsigned int galaxys_sgx_pages_in_use(void);
+ /* D-038 step 2: the services' kernel part (Linux PVRCore_Init), then srvinit (Linux /system/bin/pvrsrvinit). */
+ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
+ {
++    gsgx_cache_bench();
+ #if defined(GALAXYS_SGX_DDK)
+     unsigned int mask = 0;
+     (void) PE_parse_boot_argn("galaxys_sgx_dbg", &mask, sizeof(mask));
+@@ -186,6 +189,13 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
+                       !bad ? "PASSED: every pixel right" : bad > 0 ? "FAILED: wrong pixels" : "FAILED: error", bad,
+                       galaxys_sgx_lisr_hits() - now);
+                 galaxys_sgx_report("after the fills");
++#if defined(GALAXYS_SGX_STUB)
++                bad = 0;    /* the stand-in does not draw the fills */
++#endif
++                if (!bad) {
++                    int s = galaxys_sgx_present_start();
++                    IOLog("[galaxys-sgx] bring-up: iOS frames %s (%d)\n", s ? "stay on the CPU" : "go through the GPU", s);
++                }
+             }
+         }
+ #if defined(GALAXYS_SGX_STUB)
+@@ -344,6 +354,111 @@ extern "C" void *gsgx_k_alloc_pages(unsigned int size, unsigned int *phys, void
+ 
+ extern "C" void gsgx_k_free_pages(void *cookie) { gsgx_k_unmap(cookie); }
+ 
++/*
++ * 0096: memory that a user process already has (an IOSurface) for the GPU: keep the pages where they are, list them.
++ * Surfaces in the display pool may be mapped from memory the VM does not manage; those cannot move, their addresses come
++ * from the page tables.
++ */
++extern "C" pmap_t get_task_pmap(task_t);
++extern "C" boolean_t pmap_valid_page(ppnum_t);
++extern "C" ppnum_t pmap_find_phys(pmap_t, addr64_t);
++extern "C" void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigned int *pages)
++{
++    static unsigned int logs;
++    IOMemoryDescriptor *md = IOMemoryDescriptor::withAddressRange((mach_vm_address_t) uaddr, size, kIODirectionInOut, current_task());
++    unsigned int o;
++    if (md && md->prepare(kIODirectionInOut) == kIOReturnSuccess) {
++        for (o = 0; o < size; o += 4096) {
++            IOByteCount len = 0;
++            unsigned int p = (unsigned int) md->getPhysicalSegment(o, &len);
++            if (!p || (p & 4095)) break;
++            pages[o / 4096] = p;
++        }
++        if (o >= size) {
++            if (logs++ < 4) IOLog("[galaxys-sgx] user memory %08x, %u bytes: wired, first page %08x\n", uaddr, size, pages[0]);
++            return md;
++        }
++        md->complete();
++    }
++    if (md) md->release();
++    for (o = 0; o < size; o += 4096) {
++        ppnum_t pn = pmap_find_phys(get_task_pmap(current_task()), (addr64_t) (uaddr + o));
++        if (!pn || pmap_valid_page(pn)) {   /* managed pages could be taken away: not without wiring them */
++            IOLog("[galaxys-sgx] user memory %08x, %u bytes: page at %08x cannot be used (%x)\n", uaddr, size, uaddr + o, pn);
++            return 0;
++        }
++        pages[o / 4096] = (unsigned int) pn << 12;
++    }
++    if (logs++ < 4) IOLog("[galaxys-sgx] user memory %08x, %u bytes: outside the VM, first page %08x\n", uaddr, size, pages[0]);
++    return (void *) 1;
++}
++
++extern "C" void gsgx_k_unwire_user(void *cookie)
++{
++    if (!cookie || cookie == (void *) 1) return;
++    ((IOMemoryDescriptor *) cookie)->complete();
++    ((IOMemoryDescriptor *) cookie)->release();
++}
++
++extern "C" void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys)
++{
++    void *kva = IOMallocContiguous(size, 4096, 0);
++    if (kva) *phys = (unsigned int) ml_vtophys((vm_offset_t) kva);
++    return kva;
++}
++/*
++ * 0103: RAM is mapped write-through (pmap_get_cache_attributes), so every store goes to the DRAM. How much would
++ * write-back bring? Measured once at start on memory of our own: clear, copy and blend, best of 5.
++ */
++static void gsgx_cache_bench(void)
++{
++    static const struct { unsigned int wimg; const char *name; } mode[2] = { { GSGX_WIMG_WTHRU, "write-through" }, { 2 /* VM_WIMG_COPYBACK */, "write-back" } };
++    static const unsigned int sizes[2] = { 128 << 10, 1 << 20 };        /* in and beyond the L2 cache (512 KiB) */
++    uint8_t *m = (uint8_t *) IOMallocContiguous(sizes[1], 4096, 0);
++    if (!m) return;
++    unsigned int pn = (unsigned int) ml_vtophys((vm_offset_t) m) >> 12;
++    for (int k = 0; k < 2; k++) {
++        flush_dcache((vm_offset_t) m, sizes[1], FALSE);
++        for (unsigned int i = 0; i < sizes[1] / 4096; i++) pmap_set_cache_attributes(pn + i, mode[k].wimg);
++        for (int z = 0; z < 2; z++) {
++            unsigned int size = sizes[z], best[3] = { ~0u, ~0u, ~0u };
++            for (int run = 0; run < 5; run++) {
++                uint64_t t0 = mach_absolute_time();
++                bzero(m, size);
++                uint64_t t1 = mach_absolute_time();
++                memcpy(m, m + size / 2, size / 2);
++                uint64_t t2 = mach_absolute_time();
++                volatile uint32_t *p = (volatile uint32_t *) m;
++                for (unsigned int i = 0; i < size / 4; i++) p[i] = ((p[i] >> 1) & 0x7f7f7f7f) + 0x10101010;
++                uint64_t t3 = mach_absolute_time();
++                unsigned int t[3] = { (unsigned int) (t1 - t0), (unsigned int) (t2 - t1), (unsigned int) (t3 - t2) };
++                for (int j = 0; j < 3; j++) if (t[j] < best[j]) best[j] = t[j];
++            }
++            IOLog("[galaxys-sgx] memory %s, %u KiB: clear %u us, copy half %u us, blend %u us\n", mode[k].name, size >> 10,
++                  best[0] / 1000, best[1] / 1000, best[2] / 1000);
++        }
++    }
++    flush_dcache((vm_offset_t) m, sizes[1], FALSE);
++    for (unsigned int i = 0; i < sizes[1] / 4096; i++) pmap_set_cache_attributes(pn + i, GSGX_WIMG_WTHRU);
++    IOFreeContiguous(m, sizes[1]);
++}
++extern "C" void gsgx_k_flush(void *va, unsigned int size) { flush_dcache((vm_offset_t) va, size, FALSE); }
++extern "C" void gsgx_k_dsb(void) { __asm__ volatile("dsb sy" ::: "memory"); }
++extern "C" int gsgx_k_boot_arg(const char *name, int value)
++{
++    (void) PE_parse_boot_argn(name, &value, sizeof(value));
++    return value;
++}
++
++static unsigned int gsgx_stack_low = ~0u;
++extern "C" void gsgx_k_stack_reset(void) { gsgx_stack_low = ~0u; }
++extern "C" void gsgx_k_stack_probe(void)
++{
++    unsigned int left = (unsigned int) ml_stack_remaining();
++    if (left < gsgx_stack_low) gsgx_stack_low = left;
++}
++extern "C" unsigned int gsgx_k_stack_min(void) { return gsgx_stack_low; }
++
+ static struct { void *lin, *map; } gsgx_maps[64];
+ extern "C" void gsgx_k_remember_map(void *lin, void *map)
+ {
+@@ -367,6 +482,7 @@ extern "C" void *gsgx_k_mutex_alloc(void)
+     if (!m->lock) { IOFree(m, sizeof(*m)); return 0; }
+     return m;
+ }
++extern "C" void gsgx_k_mutex_lock(void *p) { gsgx_kmutex *m = (gsgx_kmutex *) p; gsgx_k_stack_probe(); IOLockLock(m->lock); m->owner = current_thread(); }
+ extern "C" void gsgx_k_mutex_unlock(void *p) { gsgx_kmutex *m = (gsgx_kmutex *) p; m->owner = 0; IOLockUnlock(m->lock); }
+ extern "C" int gsgx_k_mutex_owned(void *p) { return p && ((gsgx_kmutex *) p)->owner == current_thread(); }
+ 
+@@ -393,6 +509,12 @@ extern "C" void gsgx_k_call_enter_ms(void *p, unsigned int ms)
+     clock_interval_to_deadline(ms, kMillisecondScale, &deadline);
+     thread_call_enter_delayed(c->call, deadline);
+ }
++extern "C" void gsgx_k_call_enter_us(void *p, unsigned int us)      /* 0107 */
++{
++    AbsoluteTime deadline;
++    clock_interval_to_deadline(us, kMicrosecondScale, &deadline);
++    thread_call_enter_delayed(((gsgx_kcall *) p)->call, deadline);
++}
+ extern "C" void gsgx_k_call_cancel_wait(void *p) { thread_call_cancel_wait(((gsgx_kcall *) p)->call); }
+ extern "C" void gsgx_k_call_free(void *p)
+ {
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
+index 517c3baa592739ce6d8a2aabe1f66c410d9fd03c..8ba778a796a4472d2de33c365035b02fc3124931 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
+@@ -161,6 +161,8 @@ IMG_SIZE_T OSGetPageSize(IMG_VOID)
+ /* Every mapping handed to the DDK is a GSGX_MAP, so OSMapLinToCPUPhys can translate inside it. */
+ typedef struct _GSGX_MAP {
+ 	IMG_UINT32 ui32Magic;
++	IMG_UINT32 ui32Kind;          /* 1 allocated pages, 2 mapped physical range, 3 registered memory, 4 part of another,
++	                                 5 pages of a client, not mapped in the kernel */
+ 	IMG_UINT8 *pbLin;
+ 	IMG_UINT32 ui32Phys;
+ 	IMG_UINT32 ui32Size;
+@@ -371,6 +373,33 @@ PVRSRV_ERROR OSUnRegisterMem(IMG_VOID *pvCpuVAddr, IMG_SIZE_T ui32Bytes, IMG_UIN
+ 	return PVRSRV_OK;
+ }
+ 
++/* 0096: pages of a client for the GPU's page tables. The kernel itself never looks at them: no address here. */
++PVRSRV_ERROR OSReserveDiscontigPhys(IMG_SYS_PHYADDR *pBasePAddr, IMG_SIZE_T ui32Bytes, IMG_UINT32 ui32Flags,
++                                    IMG_VOID **ppvCpuVAddr, IMG_HANDLE *phOSMemHandle)
++{
++	GSGX_MAP *m = gsgx_map_new(5, IMG_NULL, pBasePAddr[0].uiAddr, ui32Bytes, IMG_NULL);
++	PVR_UNREFERENCED_PARAMETER(ui32Flags);
++	*ppvCpuVAddr = IMG_NULL;
++	*phOSMemHandle = m;
++	return m ? PVRSRV_OK : PVRSRV_ERROR_OUT_OF_MEMORY;
++}
++
++PVRSRV_ERROR OSUnReserveDiscontigPhys(IMG_VOID *pvCpuVAddr, IMG_SIZE_T ui32Bytes, IMG_UINT32 ui32Flags, IMG_HANDLE hOSMemHandle)
++{
++	GSGX_MAP *m = hOSMemHandle;
++	PVR_UNREFERENCED_PARAMETER(pvCpuVAddr);
++	PVR_UNREFERENCED_PARAMETER(ui32Bytes);
++	PVR_UNREFERENCED_PARAMETER(ui32Flags);
++	if (!m || m->ui32Magic != GSGX_MAP_MAGIC || m->ui32Kind != 5) return PVRSRV_ERROR_INVALID_PARAMS;
++	gsgx_map_free(m);
++	return PVRSRV_OK;
++}
++
++	/* 0096: only for user processes, inside their bridge call. IMG_SYS_PHYADDR is one address of 32 bits. */
++	if (!GSGX_USER() || sizeof(*psSysPAddr) != sizeof(unsigned int)) return PVRSRV_ERROR_NOT_SUPPORTED;
++	*phOSWrapMem = gsgx_k_wire_user((unsigned int) pvCPUVAddr, ui32Bytes, (unsigned int *) psSysPAddr);
++	return *phOSWrapMem ? PVRSRV_OK : PVRSRV_ERROR_BAD_MAPPING;
++	gsgx_k_unwire_user(hOSWrapMem);
+ IMG_INT32 OSGetMemMultiPlaneInfo(IMG_HANDLE hOSMemHandle, IMG_UINT32 *pui32AddressOffsets,
+                                     IMG_UINT32 *ui32NumAddrOffsets)
+ {
+@@ -391,6 +420,7 @@ IMG_UINT32 OSReadHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset)
+ 
+ IMG_VOID OSWriteHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset, IMG_UINT32 ui32Value)
+ {
++	gsgx_k_stack_probe();
+ 	/* SGX540 has SGX_FEATURE_MULTI_EVENT_KICK: the microkernel is started through EUR_CR_EVENT_KICK2 */
+ 	if (ui32Offset == 0x0AC0 /* EUR_CR_EVENT_KICK2 */ || ui32Offset == 0x0AC8 /* EUR_CR_EVENT_KICK */) gsgx_snapshot();
+ #if defined(GALAXYS_SGX_STUB)
+@@ -765,6 +795,7 @@ static IMG_UINT32 gsgx_lisr_polls, gsgx_lisr_last_status;
+ 
+ static void gsgx_lisr_poll(void *arg)
+ {
++	static unsigned busy;		/* 0107: polls left at every clock tick; 100 after each interrupt */
+ 	SYS_DATA *psSysData = arg;
+ 	if (!gsgx_lisr_on) return;
+ 	gsgx_lisr_polls++;
+@@ -772,8 +803,13 @@ static void gsgx_lisr_poll(void *arg)
+ 		gsgx_lisr_last_status = OSReadHWReg(((PVRSRV_SGXDEV_INFO *) gsgx_lisr_node->pvDevice)->pvRegsBaseKM, EUR_CR_EVENT_STATUS);
+ 	if (PVRSRVDeviceLISR(gsgx_lisr_node)) {
+ 		gsgx_lisr_hits++;
++		busy = 100;
+ 		OSScheduleMISR(psSysData);
+ 	}
++	if (!gsgx_lisr_on) return;
++	if (!busy) { gsgx_k_call_enter_ms(gsgx_lisr_call, GSGX_LISR_POLL_MS); return; }
++	busy--;
++	gsgx_k_call_enter_us(gsgx_lisr_call, 500);	/* the next tick */
+ }
+ 
+ PVRSRV_ERROR OSInstallDeviceLISR(IMG_VOID *pvSysData, IMG_UINT32 ui32Irq, IMG_CHAR *pszISRName, IMG_VOID *pvDeviceNode)
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
+index db3b2abc5f3d265270b30e35fa5128324d57ce71..7ffaccf11c0c88ca14cb391814eecdd41185c810 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
+@@ -92,6 +92,69 @@ unsigned int galaxys_sgx_stub_mem_read(unsigned int dev)
+ 	return ui32Val;
+ }
+ 
++/*
++ * 0097: "this surface is finished", galaxys_sgx_slow ms later. The address is translated now, while the page tables of
++ * the context are at hand; the writes keep their order.
++ */
++#define GSGX_LATER 256
++static struct { volatile IMG_UINT32 *p; void *cookie; IMG_UINT32 ui32Value; unsigned long long due; } gsgx_later[GSGX_LATER];
++static IMG_UINT32 gsgx_later_in, gsgx_later_out, gsgx_later_ms;
++static void *gsgx_later_call, *gsgx_later_lock;
++
++static void gsgx_stub_later(void *arg)
++{
++	IMG_UINT32 ui32Left, ui32Done = 0;
++	(void) arg;
++	gsgx_k_mutex_lock(gsgx_later_lock);
++	while (gsgx_later_out != gsgx_later_in && gsgx_later[gsgx_later_out % GSGX_LATER].due <= gsgx_k_uptime_us()) {
++		IMG_UINT32 n = gsgx_later_out++ % GSGX_LATER;
++		*gsgx_later[n].p = gsgx_later[n].ui32Value;
++		gsgx_k_unmap(gsgx_later[n].cookie);
++		ui32Done++;
++	}
++	ui32Left = gsgx_later_in - gsgx_later_out;
++	gsgx_k_mutex_unlock(gsgx_later_lock);
++	if (ui32Done) gsgx_stub_regs[EUR_CR_EVENT_STATUS / 4] |= EUR_CR_EVENT_STATUS_SW_EVENT_MASK | EUR_CR_EVENT_STATUS_MASTER_INTERRUPT_MASK;
++	if (ui32Left) gsgx_k_call_enter_ms(gsgx_later_call, 2);
++}
++
++void galaxys_sgx_stub_mem_write_later(unsigned int dev, unsigned int val)
++{
++	void *cookie = IMG_NULL;
++	volatile IMG_UINT32 *p;
++	if (!gsgx_later_call) {
++		gsgx_later_ms = (IMG_UINT32) gsgx_k_boot_arg("galaxys_sgx_slow", 0);
++		gsgx_later_lock = gsgx_k_mutex_alloc();
++		gsgx_later_call = gsgx_k_call_alloc(gsgx_stub_later, IMG_NULL);
++	}
++	if (!gsgx_later_ms || !gsgx_later_call || !gsgx_later_lock || gsgx_later_in - gsgx_later_out >= GSGX_LATER) {
++		gsgx_stub_write(dev, val);
++		return;
++	}
++	p = gsgx_stub_map(dev, &cookie);
++	if (!p) return;
++	gsgx_k_mutex_lock(gsgx_later_lock);
++	gsgx_later[gsgx_later_in % GSGX_LATER].p = p;
++	gsgx_later[gsgx_later_in % GSGX_LATER].cookie = cookie;
++	gsgx_later[gsgx_later_in % GSGX_LATER].ui32Value = val;
++	gsgx_later[gsgx_later_in % GSGX_LATER].due = gsgx_k_uptime_us() + gsgx_later_ms * 1000ull;
++	gsgx_later_in++;
++	gsgx_k_mutex_unlock(gsgx_later_lock);
++	gsgx_k_call_enter_ms(gsgx_later_call, gsgx_later_ms);
++}
++
++void galaxys_sgx_stub_mem_copy(void *dst, unsigned int dev, unsigned int size)
++{
++	IMG_UINT32 *d = dst, i = 0;
++	while (i < size / 4) {
++		void *cookie = IMG_NULL;
++		volatile IMG_UINT32 *p = gsgx_stub_map(dev + i * 4, &cookie);
++		IMG_UINT32 n = (4096 - ((dev + i * 4) & 0xFFF)) / 4;
++		for (; n && i < size / 4; n--, i++) d[i] = p ? *p++ : 0;
++		if (p) gsgx_k_unmap(cookie);
++	}
++}
++
+ /* the microkernel's SGXMKIF_CMD_GETMISCINFO: features, structure sizes, then the READY flag */
+ static IMG_VOID gsgx_stub_miscinfo(PVRSRV_SGXDEV_INFO *psDevInfo, IMG_UINT32 ui32DevVAddr)
+ {
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
+index ed4a7bb015edee0e823a83bc7e2cee90f09727e0..e59ca7f575b25b31a403ed0df440760a0338c9b4 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
+@@ -2,6 +2,9 @@
+  * Galaxy S SGX540 port (D-038 step 2): the first drawing job for the GPU. A client of the DDK's transfer queue
+  * (services4/srvclient/devices/sgx/sgxtransfer_*.c), run in the kernel like srvinit: it creates a memory context and a
+  * transfer context, lets the 3D core fill a small surface, and the CPU checks every pixel.
++ *
++ * 0088 (D-041): then it scales a small test picture with the bilinear filter, checks that too, and takes over the
++ * scaling of the iOS frames (640x960) into the panel buffer (480x720), see pexpert/arm/galaxys_gpu_present.h.
+  */
+ #if defined(GALAXYS_SGX_DDK)
+ #include "img_defs.h"
+@@ -143,12 +146,282 @@ int galaxys_sgx_fill_test(void)
+ 	return (int) ui32Bad;
+ }
+ 
++/* ---------------------------------------------------------------- scaling blits (0088) */
++#define GSGX_PANEL_W 480
++#define GSGX_PANEL_H 720
++
++/* a linear ARGB8888 picture in memory the GPU reaches through psMem */
++typedef struct {
++	PVRSRV_CLIENT_MEM_INFO *psMem;
++	IMG_UINT32 ui32Offset, ui32Width, ui32Height, ui32Stride;
++} GSGX_PICTURE;
++
++static GSGX_PICTURE gsgx_pool, gsgx_panel;
++static IMG_UINT32 gsgx_pool_phys, gsgx_pool_size, gsgx_panel_top, gsgx_blits;
++static IMG_BOOL gsgx_flush_needed;
++
++#if defined(GALAXYS_SGX_STUB)
++static struct { GSGX_PICTURE sSrc, sDst; IMG_RECT sRect; IMG_BOOL bValid; } gsgx_stub_job;
++static IMG_UINT32 gsgx_stub_blits;
++static int gsgx_stub_fault; /* galaxys_gpu_fault: 1 = wrong pixels, 2 = never completes, from the 4th frame on */
++#endif
++
++/* physically contiguous memory that already exists (iOS surfaces, panel buffer) becomes visible to the GPU */
++static PVRSRV_ERROR gsgx_wrap(IMG_UINT32 ui32Phys, IMG_UINT32 ui32Size, PVRSRV_CLIENT_MEM_INFO **ppsMem)
++{
++	IMG_SYS_PHYADDR sPhys;
++	PVRSRV_ERROR e;
++	sPhys.uiAddr = ui32Phys;
++	e = PVRSRVWrapExtMemory(&gsgx_dev, gsgx_memctx, ui32Size, 0, IMG_TRUE, &sPhys, IMG_NULL, 0, ppsMem);
++	if (e != PVRSRV_OK) PVR_DPF((PVR_DBG_ERROR, "tq: wrapping %08x+%x failed, error %d", ui32Phys, ui32Size, e));
++#if defined(GALAXYS_SGX_STUB)
++	else { /* wrapped memory has no CPU address for the client; the stand-in draws with the CPU */
++		void *pvCookie;
++		(*ppsMem)->pvLinAddr = gsgx_k_map_phys(ui32Phys, ui32Size, &pvCookie);
++		if (!(*ppsMem)->pvLinAddr) e = PVRSRV_ERROR_BAD_MAPPING;
++	}
++	if (e == PVRSRV_OK)
++#else
++	else
++#endif
++		PVR_DPF((PVR_DBG_WARNING, "tq: %08x+%x is at %08x for the GPU", ui32Phys, ui32Size, (*ppsMem)->sDevVAddr.uiAddr));
++	return e;
++}
++
++static IMG_VOID gsgx_tq_surface(SGXTQ_SURFACE *psS, const GSGX_PICTURE *psP, SGXTQ_MEMLAYOUT eLayout)
++{
++	SGX_TQSURFACE_SET_ADDR(*psS, psP->psMem, psP->ui32Offset);
++	psS->ui32Width = psP->ui32Width;
++	psS->ui32Height = psP->ui32Height;
++	psS->i32StrideInBytes = (IMG_INT32) psP->ui32Stride;
++	psS->eFormat = PVRSRV_PIXEL_FORMAT_ARGB8888;
++	psS->eMemLayout = eLayout;
++	psS->psSyncInfo = psP->psMem->psClientSyncInfo;
++}
++
++/* the whole source picture, scaled bilinearly into a rectangle of the destination; does not wait */
++static PVRSRV_ERROR gsgx_tq_blit(const GSGX_PICTURE *psSrc, const GSGX_PICTURE *psDst, const IMG_RECT *psRect)
++{
++	static SGX_QUEUETRANSFER sQ; /* callers are serialised: bring-up thread first, then the display's primaryLock */
++
++	PVRSRVMemSet(&sQ, 0, sizeof(sQ));
++	sQ.eType = SGXTQ_BLIT;
++	sQ.ui32Flags = SGX_TRANSFER_DISPATCH_DISABLE_SW;
++	sQ.Details.sBlit.eFilter = SGXTQ_FILTERTYPE_LINEAR;
++	sQ.ui32NumSources = 1;
++	gsgx_tq_surface(&sQ.asSources[0], psSrc, SGXTQ_MEMLAYOUT_STRIDE);
++	sQ.ui32NumDest = 1;
++	gsgx_tq_surface(&sQ.asDests[0], psDst, SGXTQ_MEMLAYOUT_OUT_LINEAR);
++	SGX_QUEUETRANSFER_NUM_SRC_RECTS(sQ) = 1;
++	SGX_QUEUETRANSFER_SRC_RECT(sQ, 0).x1 = (IMG_INT32) psSrc->ui32Width;
++	SGX_QUEUETRANSFER_SRC_RECT(sQ, 0).y1 = (IMG_INT32) psSrc->ui32Height;
++	SGX_QUEUETRANSFER_NUM_DST_RECTS(sQ) = 1;
++	SGX_QUEUETRANSFER_DST_RECT(sQ, 0) = *psRect;
++#if defined(GALAXYS_SGX_STUB)
++	gsgx_stub_job.sSrc = *psSrc;
++	gsgx_stub_job.sDst = *psDst;
++	gsgx_stub_job.sRect = *psRect;
++	gsgx_stub_job.bValid = IMG_TRUE;
++#endif
++	gsgx_k_dsb(); /* the CPU's pixels have left its write buffers */
++	return SGXQueueTransfer(gsgx_tq, &sQ);
++}
++
++static int gsgx_tq_written(const GSGX_PICTURE *psDst)
++{
++	volatile PVRSRV_SYNC_DATA *psSync = psDst->psMem->psClientSyncInfo->psSyncData;
++	return psSync->ui32WriteOpsComplete == psSync->ui32WriteOpsPending;
++}
++
++#define GSGX_SCALED 48
++#define GSGX_AT 8
++static IMG_INT32 gsgx_abs(IMG_INT32 v) { return v < 0 ? -v : v; }
++
++/*
++ * 64x64 -> 48x48 at (8,8) of the fill test's surface, from memory with the attributes of the iOS surfaces (cached,
++ * write-through). Red and green are ramps, 3 per pixel, and show the position; blue alternates by column and shows the
++ * filter. Returns 0 if right, > 0 for wrong pixels, < 0 for errors.
++ */
++static int gsgx_blit_check(const GSGX_PICTURE *psSrc, volatile IMG_UINT32 *pui32Src, IMG_BOOL bFlush)
++{
++	GSGX_PICTURE sDst = { gsgx_surf, 0, GSGX_W, GSGX_H, GSGX_W * 4 };
++	IMG_RECT sRect = { GSGX_AT, GSGX_AT, GSGX_AT + GSGX_SCALED, GSGX_AT + GSGX_SCALED };
++	volatile IMG_UINT32 *p = gsgx_surf->pvLinAddr;
++	IMG_UINT32 i, ui32Bad = 0, ui32Outside = 0, ui32Poison = 0;
++	IMG_INT32 i32MaxPos = 0, i32MaxFilter = 0, i32SumX = 0, i32SumY = 0;
++	unsigned long long t0, t1;
++	PVRSRV_ERROR e;
++
++	/* old contents, written back; the ramps after it are only there for the GPU if the cache writes through */
++	for (i = 0; i < GSGX_W * GSGX_H; i++) pui32Src[i] = 0xFF00FF00u ^ (i << 3);
++	gsgx_k_flush((void *) pui32Src, GSGX_W * GSGX_H * 4);
++	for (i = 0; i < GSGX_W * GSGX_H; i++) {
++		IMG_UINT32 x = i % GSGX_W, y = i / GSGX_W;
++		p[i] = GSGX_POISON;
++		pui32Src[i] = 0xFF000000u | (3 * x) << 16 | (3 * y) << 8 | ((x & 1) ? 0xC0 : 0x40);
++	}
++	if (bFlush) gsgx_k_flush((void *) pui32Src, GSGX_W * GSGX_H * 4);
++	t0 = gsgx_k_uptime_us();
++	e = gsgx_tq_blit(psSrc, &sDst, &sRect);
++	t1 = gsgx_k_uptime_us();
++	if (e != PVRSRV_OK) { PVR_DPF((PVR_DBG_ERROR, "tq: blit error %d", e)); return -1; }
++	while (!gsgx_tq_written(&sDst)) {
++		if (gsgx_k_uptime_us() - t1 > 1000000) {
++			PVR_DPF((PVR_DBG_ERROR, "tq: blit not finished after 1 s"));
++			gsgx_tq_regs("after the blit timeout");
++			return -2;
++		}
++		gsgx_k_delay_us(20);
++	}
++	t0 = t1 - t0;
++	t1 = gsgx_k_uptime_us() - t1;
++	for (i = 0; i < GSGX_W * GSGX_H; i++) {
++		IMG_INT32 x = (IMG_INT32) (i % GSGX_W) - GSGX_AT, y = (IMG_INT32) (i / GSGX_W) - GSGX_AT, sx, sy, r, g, b, f, c;
++		IMG_UINT32 v = p[i];
++		if (x < 0 || y < 0 || x >= GSGX_SCALED || y >= GSGX_SCALED) {
++			if (v != GSGX_POISON) ui32Outside++;
++			continue;
++		}
++		if (v == GSGX_POISON) ui32Poison++;
++		/* the source position of the pixel's centre, in 1/256 pixels: (x + 1/2) * 4/3 - 1/2 */
++		sx = (2 * x + 1) * 512 / 3 - 128;
++		sy = (2 * y + 1) * 512 / 3 - 128;
++		r = (IMG_INT32) ((v >> 16) & 0xFF) - (3 * sx + 128) / 256;
++		g = (IMG_INT32) ((v >> 8) & 0xFF) - (3 * sy + 128) / 256;
++		c = sx >> 8; f = sx & 255;
++		b = (IMG_INT32) (v & 0xFF) - ((c & 1) ? 0xC0 - f / 2 : 0x40 + f / 2);
++		i32SumX += r; i32SumY += g;
++		if (gsgx_abs(r) > i32MaxPos) i32MaxPos = gsgx_abs(r);
++		if (gsgx_abs(g) > i32MaxPos) i32MaxPos = gsgx_abs(g);
++		if (gsgx_abs(b) > i32MaxFilter) i32MaxFilter = gsgx_abs(b);
++		if ((gsgx_abs(r) > 4 || gsgx_abs(g) > 4) && ui32Bad++ < 4)
++			PVR_DPF((PVR_DBG_ERROR, "tq: blit pixel (%d,%d) is %08x, expected about (%d,%d)", x, y, v,
++			         (3 * sx + 128) / 256, (3 * sy + 128) / 256));
++	}
++	PVR_DPF((PVR_DBG_WARNING, "tq: blit %ux%u -> %ux%u%s: queued in %u us, finished %u us later; %u of %u pixels right, "
++	         "%u never written, %u touched outside; largest error %d (position), %d (filter), shift %d,%d thousandths of a pixel",
++	         GSGX_W, GSGX_H, GSGX_SCALED, GSGX_SCALED, bFlush ? " (cache flushed)" : "", (IMG_UINT32) t0,
++	         (IMG_UINT32) t1, GSGX_SCALED * GSGX_SCALED - ui32Bad, GSGX_SCALED * GSGX_SCALED, ui32Poison, ui32Outside,
++	         i32MaxPos, i32MaxFilter, i32SumX * 1000 / (3 * GSGX_SCALED * GSGX_SCALED),
++	         i32SumY * 1000 / (3 * GSGX_SCALED * GSGX_SCALED)));
++	return (int) (ui32Bad + ui32Outside);
++}
++
++static int gsgx_present_queue(unsigned int uiPhys, const void *pvSource)
++{
++	GSGX_PICTURE sSrc = gsgx_pool;
++	IMG_RECT sRect;
++	PVRSRV_ERROR e;
++
++	if (uiPhys < gsgx_pool_phys || uiPhys - gsgx_pool_phys + sSrc.ui32Stride * sSrc.ui32Height > gsgx_pool_size) return -1;
++	sSrc.ui32Offset = uiPhys - gsgx_pool_phys;
++	sRect.x0 = 0; sRect.y0 = (IMG_INT32) gsgx_panel_top;
++	sRect.x1 = GSGX_PANEL_W; sRect.y1 = sRect.y0 + GSGX_PANEL_H;
++	if (gsgx_flush_needed) gsgx_k_flush((void *) (IMG_UINTPTR_T) pvSource, sSrc.ui32Stride * sSrc.ui32Height);
++	if (gsgx_blits == 0) gsgx_k_stack_reset();
++	e = gsgx_tq_blit(&sSrc, &gsgx_panel, &sRect);
++	if (e != PVRSRV_OK) PVR_DPF((PVR_DBG_ERROR, "tq: frame blit error %d", e));
++	if (gsgx_blits++ == 0)
++		PVR_DPF((PVR_DBG_WARNING, "tq: first frame queued: %08x -> %08x, at least %u bytes of kernel stack were free",
++		         gsgx_pool.psMem->sDevVAddr.uiAddr + sSrc.ui32Offset, gsgx_panel.psMem->sDevVAddr.uiAddr, gsgx_k_stack_min()));
++	return e == PVRSRV_OK ? 0 : -2;
++}
++
++static int gsgx_present_done(void) { return gsgx_tq_written(&gsgx_panel); }
++
++static void gsgx_present_failed(void)
++{
++	volatile PVRSRV_SYNC_DATA *psSync = gsgx_panel.psMem->psClientSyncInfo->psSyncData;
++	PVR_DPF((PVR_DBG_ERROR, "tq: present failed after %u blits, write ops %u of %u", gsgx_blits,
++	         psSync->ui32WriteOpsComplete, psSync->ui32WriteOpsPending));
++	gsgx_tq_regs("after the failure");
++}
++
++/* the platform expert (galaxys_gpu_present.h and its includers) */
++int galaxys_present_target(unsigned int *t);
++void galaxys_present_set_gpu(int (*queue)(unsigned int, const void *), int (*done)(void), void (*failed)(void),
++                             void *panel, unsigned int row);
++
++/* called once the fill test has passed: 0 = the GPU has the frames from now on */
++int galaxys_sgx_present_start(void)
++{
++	GSGX_PICTURE sSrc = { IMG_NULL, 0, GSGX_W, GSGX_H, GSGX_W * 4 };
++	unsigned int t[7], uiPhys = 0, i;
++	void *pvSrc = gsgx_k_alloc_cached(GSGX_W * GSGX_H * 4, &uiPhys), *pvPanel = IMG_NULL, *pvCookie;
++	int bad;
++
++	if (!pvSrc) return -1;
++	if (gsgx_wrap(uiPhys, GSGX_W * GSGX_H * 4, &sSrc.psMem) != PVRSRV_OK) return -2;
++	bad = gsgx_blit_check(&sSrc, pvSrc, IMG_FALSE);
++	if (bad > 0) {
++		bad = gsgx_blit_check(&sSrc, pvSrc, IMG_TRUE);
++		if (!bad) gsgx_flush_needed = IMG_TRUE;
++	}
++	gsgx_tq_regs("after the blits");
++	PVR_DPF((PVR_DBG_WARNING, "tq: blit test %s", bad ? "FAILED" : gsgx_flush_needed ? "PASSED, but only with a cache flush" : "PASSED"));
++	if (bad) return -3;
++	/* the display pool is there about 12 s after boot; wait for it in case the GPU was faster */
++	for (i = 0; !galaxys_present_target(t); i++) {
++		if (i == 600) { PVR_DPF((PVR_DBG_ERROR, "tq: no display to draw to")); return -4; }
++		gsgx_k_sleep_ms(100);
++	}
++	/* t: pool address, pool size, panel address, panel row bytes, panel width, height, first row of the picture */
++	if (!t[2]) { /* QEMU lab: its display shows the iOS surface itself, so draw to a buffer of our own */
++		if (!(pvPanel = gsgx_k_alloc_pages(t[3] * t[5], &t[2], &pvCookie))) return -5;
++	}
++	if (t[4] < GSGX_PANEL_W || t[6] + GSGX_PANEL_H > t[5]) return -6;
++	gsgx_pool_phys = t[0]; gsgx_pool_size = t[1];
++	gsgx_pool.ui32Width = 640; gsgx_pool.ui32Height = 960; gsgx_pool.ui32Stride = 640 * 4;
++	gsgx_panel.ui32Width = t[4]; gsgx_panel.ui32Height = t[5]; gsgx_panel.ui32Stride = t[3];
++	gsgx_panel_top = t[6];
++	if (gsgx_wrap(t[0], t[1], &gsgx_pool.psMem) != PVRSRV_OK) return -7;
++	if (gsgx_wrap(t[2], t[3] * t[5], &gsgx_panel.psMem) != PVRSRV_OK) return -8;
++#if defined(GALAXYS_SGX_STUB)
++	gsgx_stub_fault = gsgx_k_boot_arg("galaxys_gpu_fault", 0);
++	gsgx_stub_blits = 0;
++#endif
++	galaxys_present_set_gpu(gsgx_present_queue, gsgx_present_done, gsgx_present_failed,
++	                        pvPanel ? (IMG_UINT8 *) pvPanel + t[6] * t[3] : IMG_NULL, t[3]);
++	return 0;
++}
++
+ #if defined(GALAXYS_SGX_STUB)
+ /*
+  * The stand-in's side of SGXMKIF_CMD_TRANSFER, as the microkernel does the bookkeeping: take the commands out of the
++ * context's CCB, complete the sync objects, write the status values. Fills are not drawn. Since 0088 the scaling blits
++ * are, by a CPU loop from what gsgx_tq_blit was asked for, not from the hardware commands: enough to test everything
++ * around the GPU, no proof of what the GPU will draw.
+  */
+ static IMG_VOID gsgx_stub_copy(IMG_VOID *pvDst, IMG_UINT32 ui32DevVAddr, IMG_UINT32 ui32Size)
+ {
++	galaxys_sgx_stub_mem_copy(pvDst, ui32DevVAddr, ui32Size);
++}
++
++/* a + (b - a) * f / 256 for all four channels, two at a time */
++#define GSGX_MIX(a, b, f) \
++	(((((a) & 0xFF00FFu) * (256 - (f)) + ((b) & 0xFF00FFu) * (f) + 0x800080u) >> 8 & 0xFF00FFu) | \
++	 ((((a) >> 8 & 0xFF00FFu) * (256 - (f)) + ((b) >> 8 & 0xFF00FFu) * (f) + 0x800080u) & 0xFF00FF00u))
++
++static IMG_VOID gsgx_stub_draw(IMG_VOID)
++{
++	const GSGX_PICTURE *s = &gsgx_stub_job.sSrc, *d = &gsgx_stub_job.sDst;
++	const IMG_RECT *r = &gsgx_stub_job.sRect;
++	const IMG_UINT8 *ps = (const IMG_UINT8 *) s->psMem->pvLinAddr + s->ui32Offset;
++	IMG_UINT8 *pd = (IMG_UINT8 *) d->psMem->pvLinAddr + d->ui32Offset;
++	IMG_INT32 x, y, w = r->x1 - r->x0, h = r->y1 - r->y0, sw = (IMG_INT32) s->ui32Width, sh = (IMG_INT32) s->ui32Height;
++
++	for (y = 0; y < h; y++) {
++		IMG_INT32 sy = (2 * y + 1) * sh * 128 / h - 128, y0 = sy < 0 ? 0 : sy >> 8, y1 = y0 + 1 < sh ? y0 + 1 : y0;
++		const IMG_UINT32 *a = (const IMG_UINT32 *) (ps + y0 * s->ui32Stride), *b = (const IMG_UINT32 *) (ps + y1 * s->ui32Stride);
++		volatile IMG_UINT32 *o = (volatile IMG_UINT32 *) (pd + (r->y0 + y) * d->ui32Stride) + r->x0;
++		IMG_UINT32 fy = sy < 0 ? 0 : sy & 255;
++		for (x = 0; x < w; x++) {
++			IMG_INT32 sx = (2 * x + 1) * sw * 128 / w - 128, x0 = sx < 0 ? 0 : sx >> 8, x1 = x0 + 1 < sw ? x0 + 1 : x0;
++			IMG_UINT32 fx = sx < 0 ? 0 : sx & 255, t = GSGX_MIX(a[x0], a[x1], fx), u = GSGX_MIX(b[x0], b[x1], fx);
++			IMG_UINT32 v = GSGX_MIX(t, u, fy);
++			o[x] = ((gsgx_stub_fault == 1 && gsgx_stub_blits >= 3) || (gsgx_stub_fault == 3 && gsgx_stub_blits == 3)) ? 0x00FF00FFu : v;
++		}
++	}
+ }
+ 
+ static IMG_VOID gsgx_stub_done(IMG_DEV_VIRTADDR sAddr, IMG_UINT32 ui32Value)
+@@ -160,6 +433,7 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+ {
+ 	static SGXMKIF_HWTRANSFERCONTEXT sCtx;
+ 	static SGXMKIF_TRANSFERCMD sCmd;
++	static IMG_UINT32 ui32Seen;
+ 	IMG_UINT32 ui32Read, ui32Write, i;
+ 	unsigned long long t0 = gsgx_k_uptime_us();
+ 
+@@ -175,9 +449,16 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+ 			PVR_DPF((PVR_DBG_ERROR, "stub: bad transfer command at %x, size %u", ui32Read, sCmd.ui32Size));
+ 			break;
+ 		}
++		if (ui32Seen < 4) PVR_DPF((PVR_DBG_WARNING, "stub: transfer: size %u flags %x bgobj tag %08x render %08x rgn %08x box %08x-%08x pds exec %08x data %08x info %08x",
+ 		         sCmd.ui32Size, sCmd.ui32Flags, sCmd.sHWRegs.ui32ISPBgObjTag, sCmd.sHWRegs.ui32ISPRender,
+ 		         sCmd.sHWRegs.ui32ISPRgnBase, sCmd.sHWRegs.ui32ISPRenderBox1, sCmd.sHWRegs.ui32ISPRenderBox2,
+ 		         sCmd.sHWRegs.ui32EDMPixelPDSExec, sCmd.sHWRegs.ui32EDMPixelPDSData, sCmd.sHWRegs.ui32EDMPixelPDSInfo));
++		if (gsgx_stub_job.bValid) {
++			if (gsgx_stub_fault == 2 && gsgx_stub_blits >= 3) break;
++			gsgx_stub_draw();
++			gsgx_stub_job.bValid = IMG_FALSE;
++			gsgx_stub_blits++;
++		}
+ 		for (i = 0; i < psS->ui32NumSrcSyncs; i++)
+ 			gsgx_stub_done(psS->asSrcSyncs[i].sReadOpsCompleteDevVAddr, psS->asSrcSyncs[i].ui32ReadOpsPendingVal + 1);
+ 		for (i = 0; i < psS->ui32NumDstSyncs; i++)
+@@ -190,6 +471,9 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+ 		galaxys_sgx_stub_mem_write(sCtx.sCCBCtlDevAddr.uiAddr + offsetof(PVRSRV_SGX_CCB_CTL, ui32ReadOffset), ui32Read);
+ 	}
+ 	galaxys_sgx_stub_set_pd(0);
++	if (ui32Seen++ < 8) PVR_DPF((PVR_DBG_WARNING, "stub: transfer kick served in %u us", (IMG_UINT32) (gsgx_k_uptime_us() - t0)));
+ }
++					if (sSync.sWriteOpsCompleteDevVAddr.uiAddr)
++						galaxys_sgx_stub_mem_write_later(sSync.sWriteOpsCompleteDevVAddr.uiAddr, sSync.ui32WriteOpsPendingVal + 1);
+ #endif
+ #endif /* GALAXYS_SGX_DDK */
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
+index 8601b657125efa6dbd6885fda6c1d4906a7dc0f8..2a347b6a500e5f4406e215179a70420512104614 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
+@@ -17,11 +17,16 @@ void gsgx_k_free(void *p, unsigned int size);
+ /* physically contiguous pages, mapped uncached; *phys gets the first page */
+ void *gsgx_k_alloc_pages(unsigned int size, unsigned int *phys, void **cookie);
+ void gsgx_k_free_pages(void *cookie);
++void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys); /* contiguous, with RAM's normal cache attributes */
++void gsgx_k_flush(void *va, unsigned int size); /* clean and invalidate the data cache */
++void gsgx_k_dsb(void);
+ void *gsgx_k_map_phys(unsigned int phys, unsigned int size, void **cookie); /* uncached */
+ void gsgx_k_unmap(void *cookie);
+ void gsgx_k_remember_map(void *lin, void *map);
+ void *gsgx_k_forget_map(void *lin);
+ unsigned int gsgx_k_vtophys(void *va);
++void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigned int *pages); /* memory of the current task; 0 = failed */
++void gsgx_k_unwire_user(void *cookie);
+ 
+ void *gsgx_k_mutex_alloc(void);
+ void gsgx_k_mutex_lock(void *m);
+@@ -31,6 +36,7 @@ int gsgx_k_mutex_owned(void *m);
+ /* thread calls: fn(arg) runs on a kernel thread ms milliseconds after enter (0 = now) */
+ void *gsgx_k_call_alloc(void (*fn)(void *), void *arg);
+ void gsgx_k_call_enter_ms(void *call, unsigned int ms);
++void gsgx_k_call_enter_us(void *call, unsigned int us);
+ void gsgx_k_call_cancel_wait(void *call);
+ void gsgx_k_call_free(void *call);
+ 
+@@ -48,12 +54,19 @@ int gsgx_k_vsnprintf(char *buf, unsigned int size, const char *fmt, va_list ap);
+ int gsgx_k_snprintf(char *buf, unsigned int size, const char *fmt, ...);
+ void gsgx_k_log(const char *line);
+ void gsgx_k_panic(const char *msg);
++int gsgx_k_boot_arg(const char *name, int value); /* value: the default */
++/* free kernel stack at the deepest point seen (every mutex lock and register write counts) since the reset */
++void gsgx_k_stack_reset(void);
++void gsgx_k_stack_probe(void);
++unsigned int gsgx_k_stack_min(void);
+ 
+ /* the SGX MMU's translation of a device virtual address: the PTE (GalaxySSGXSys.c) */
+ unsigned int galaxys_sgx_walk(unsigned int pdPhys, unsigned int devVAddr, unsigned int *pde);
+ unsigned int galaxys_sgx_reg(unsigned int off); /* 0xDEAD0003 while the clocks are off */
+ /* the first GPU job: two fills through the transfer queue, checked by the CPU (GalaxySSGXTQ.c) */
+ int galaxys_sgx_fill_test(void);
++/* after it: test the scaling blit, then take over the iOS frames; 0 = done, else the CPU keeps copying (0088) */
++int galaxys_sgx_present_start(void);
+ #if defined(GALAXYS_SGX_STUB)
+ void *galaxys_sgx_stub_window(unsigned int phys, unsigned int size); /* 0 if not a stubbed range */
+ unsigned int galaxys_sgx_stub_read(unsigned int off);
+@@ -61,8 +74,10 @@ void galaxys_sgx_stub_write(unsigned int off, unsigned int val);
+ void galaxys_sgx_stub_report(void);
+ void galaxys_sgx_stub_set_pd(unsigned int pd);
+ unsigned int galaxys_sgx_stub_mem_read(unsigned int dev);
++void galaxys_sgx_stub_mem_copy(void *dst, unsigned int dev, unsigned int size); /* whole words */
+ void galaxys_sgx_stub_mem_write(unsigned int dev, unsigned int val);
+ void galaxys_sgx_stub_transfer(unsigned int ctx);
++void galaxys_sgx_stub_mem_write_later(unsigned int dev, unsigned int val); /* 0097: galaxys_sgx_slow */
+ #endif
+ #ifdef __cplusplus
+ }
+diff --git a/pexpert/arm/galaxys_gpu_present.h b/pexpert/arm/galaxys_gpu_present.h
+index f32b633e9fc6529b620e1a7efe23fc9d6e826b83..5d8a0c40681ff45b689b67e9a8d82ffdd77696f8 100644
+--- a/pexpert/arm/galaxys_gpu_present.h
++++ b/pexpert/arm/galaxys_gpu_present.h
+@@ -1,3 +1,210 @@
++/*
++ * Galaxy S (0088, D-041): the iOS frame goes to the panel through the SGX540, with the CPU copy as the fallback.
++ *
++ * Included by pe_s5pv210_galaxys.c (phone) and by pe_realview.c (QEMU lab: the scaled frame goes to a buffer nobody
++ * looks at, so that the same code runs under a real iOS boot). The includer defines the GP_* macros below.
++ * sgx/GalaxySSGXTQ.c hands over the functions once the GPU has passed its self-tests; until then, and for good after
++ * the first error, timeout or wrong picture, the frames are copied by the CPU.
++ *
++ *   present: gp_queue(physical) starts the blit and returns TRUE, or returns FALSE: copy with the CPU
++ *   vblank:  gp_idle() is TRUE once the GPU has written the whole frame
++ *
++ * Both run under IOS7LabDisplay.cpp's primaryLock, which present holds until vblank has returned TRUE, so there is
++ * never more than one frame in flight and iOS does not draw into a surface the GPU still reads.
++ */
++#ifndef GALAXYS_GPU_PRESENT_H
++#define GALAXYS_GPU_PRESENT_H
++
++#define GP_SRC_W 640
++#define GP_SRC_H 960
++#define GP_DST_W 480
++#define GP_DST_H 720
++#define GP_CPU_WARMUP 5         /* frames still copied by the CPU once the GPU is ready: times to compare with */
++#define GP_WATCHED 8            /* first GPU frames: exact completion time, picture compared with the source */
++#define GP_TIMEOUT_US 500000
++
++extern uint64_t mach_absolute_time(void);
++extern void absolutetime_to_nanoseconds(uint64_t abstime, uint64_t *result);
++extern void delay(int usec);
++
++static int (*volatile gpQueue)(uint32_t physical, const void *source);
++static int (*gpDone)(void);
++static void (*gpFailed)(void);
++static volatile uint32_t *gpPanel;      /* CPU view (uncached) of the scan-out buffer's first scaled row */
++static uint32_t gpPanelRow;             /* in pixels */
++static uint32_t gpPending, gpFrames, gpWarm, gpCpuFrames;
++static const uint32_t *gpPendingSource;
++static uint64_t gpStart, gpGpuUs, gpCpuUs;
++
++static uint64_t gp_us(void)
++{
++    uint64_t ns;
++    absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
++    return ns / 1000ULL;
++}
++
++/* 0096: with galaxys_gl bit 16 the GPU has written the frame; drop the CPU's old view of it before the CPU reads it */
++static void gp_cpu_reads(const void *source)
++{
++    extern void flush_dcache(vm_offset_t va, unsigned length, boolean_t phys);
++    static int level = -1;
++    if (level < 0) {
++        int v = 0;
++        (void) PE_parse_boot_argn("galaxys_gl", &v, sizeof(v));
++        level = v;
++    }
++    if (level & 16)
++        flush_dcache((vm_offset_t) source, GP_SRC_W * GP_SRC_H * 4, FALSE);
++}
++
++/* from the GPU driver; row: bytes */
++void galaxys_present_set_gpu(int (*queue)(uint32_t, const void *), int (*done)(void), void (*failed)(void),
++                             void *panel, uint32_t row);
++void galaxys_present_set_gpu(int (*queue)(uint32_t, const void *), int (*done)(void), void (*failed)(void),
++                             void *panel, uint32_t row)
++{
++    int on = 1;
++    (void) PE_parse_boot_argn("galaxys_gpu_present", &on, sizeof(on));
++    kprintf(KPRINTF_PREFIX "GPU present: %s\n", on ? "ready, frames go through the SGX540" :
++            "switched off by galaxys_gpu_present=0, the CPU keeps copying");
++    if (!on)
++        return;
++    gpDone = done;
++    gpFailed = failed;
++    if (panel) {
++        gpPanel = (volatile uint32_t *) panel;
++        gpPanelRow = row / 4;
++    }
++    __sync_synchronize();
++    gpQueue = queue;
++}
++
++static void gp_cpu_time(uint64_t us)
++{
++    gpCpuFrames++;
++    gpCpuUs += us;
++    if (gpCpuFrames <= 10 || (gpCpuFrames % 100U) == 0)
++        kprintf(KPRINTF_PREFIX "GPU present: frame copied by the CPU in %u us (%u so far, %u us on average)\n",
++                (uint32_t) us, gpCpuFrames, (uint32_t) (gpCpuUs / gpCpuFrames));
++}
++
++static void gp_off(const char *why)
++{
++    gpQueue = NULL;
++    kprintf(KPRINTF_PREFIX "GPU present: OFF after %u frames: %s; back to the CPU copy\n", gpFrames, why);
++    if (gpFailed)
++        gpFailed();
++}
++
++/*
++ * Every 10th pixel both ways: each channel must lie between the smallest and the largest value of the 4x4 source
++ * pixels around it. True for nearest and bilinear filtering alike, false for a stale, shifted or torn picture.
++ */
++static uint32_t gp_check(const uint32_t *src, uint32_t *samples)
++{
++    uint32_t x, y, c, bad = 0, n = 0;
++    int i, j;
++
++    for (y = 5; y < GP_DST_H; y += 10)
++        for (x = 5; x < GP_DST_W; x += 10, n++) {
++            uint32_t p = gpPanel[y * gpPanelRow + x], wrong = 0;
++            int sx = (int) (x * 4 / 3), sy = (int) (y * 4 / 3);
++            for (c = 0; c < 24 && !wrong; c += 8) {
++                int v = (int) ((p >> c) & 0xFF), lo = 255, hi = 0;
++                for (j = sy - 1; j <= sy + 2; j++)
++                    for (i = sx - 1; i <= sx + 2; i++) {
++                        int s;
++                        if (i < 0 || j < 0 || i >= GP_SRC_W || j >= GP_SRC_H)
++                            continue;
++                        s = (int) ((src[j * GP_SRC_W + i] >> c) & 0xFF);
++                        if (s < lo) lo = s;
++                        if (s > hi) hi = s;
++                    }
++                wrong = v < lo - 4 || v > hi + 4;
++            }
++            if (wrong && bad++ < 3)
++                kprintf(KPRINTF_PREFIX "GPU present: pixel (%u,%u) is %08x, source (%d,%d) %08x\n", x, y, p, sx, sy,
++                        src[sy * GP_SRC_W + sx]);
++        }
++    *samples = n;
++    return bad;
++}
++
++#define GP_WRONG_MAX 3
++static uint32_t gpWrong, gpRepeats;     /* wrong pictures in a row; frames copied once more */
++
++static int gp_idle(void)
++{
++    uint32_t physical = gpPending, samples = 0, bad = 0, us;
++
++    if (!physical)
++        return 1;
++    us = (uint32_t) (gp_us() - gpStart);
++    if (!gpDone()) {
++        if (us < GP_TIMEOUT_US)
++            return 0;
++        gpPending = 0;
++        gp_off("the frame was not finished in time");
++        GP_CPU_COPY(physical);
++        return 1;
++    }
++    gpPending = 0;
++    gpFrames++;
++    gpGpuUs += us;
++    if (gpFrames <= GP_WATCHED || (gpFrames % 100U) == 0 || gpWrong) {
++        gp_cpu_reads(gpPendingSource);
++        bad = gp_check(gpPendingSource, &samples);
++        kprintf(KPRINTF_PREFIX "GPU present: frame %u from %08x on the panel after %u us (%u us on average), "
++                "%u of %u samples right\n", gpFrames, physical, us, (uint32_t) (gpGpuUs / gpFrames),
++                samples - bad, samples);
++        if (bad * 100U <= samples) {
++            gpWrong = 0;
++        } else if (++gpWrong < GP_WRONG_MAX) {
++            /* 0097: perhaps iOS was still drawing it; copy what is there now and look again */
++            kprintf(KPRINTF_PREFIX "GPU present: wrong picture, once more (%u so far)\n", ++gpRepeats);
++            gpStart = gp_us();
++            if (gpQueue(physical, gpPendingSource) == 0) {
++                gpPending = physical;
++                return 0;
++            }
++            gp_off("the blit could not be queued");
++            GP_CPU_COPY(physical);
++        } else {
++            gp_off("wrong picture");
++            GP_CPU_COPY(physical);
++        }
++    }
++    return 1;
++}
++
++static boolean_t gp_queue(uint32_t physical, const uint32_t *source)
++{
++    int (*queue)(uint32_t, const void *) = gpQueue;
++
++    if (!queue || !source || !gpPanel)
++        return FALSE;
++    if (gpWarm < GP_CPU_WARMUP) {
++        gpWarm++;
++        return FALSE;
++    }
++    while (!gp_idle())          /* not expected: present waits for its frame */
++        delay(100);
++    if (!gpQueue)
++        return FALSE;
++    gpStart = gp_us();
++    if (queue(physical, source)) {
++        gp_off("the blit could not be queued");
++        return FALSE;
++    }
++    if (gpFrames < GP_WATCHED)
++        kprintf(KPRINTF_PREFIX "GPU present: blit queued in %u us\n", (uint32_t) (gp_us() - gpStart));
++    gpPendingSource = source;
++    gpPending = physical;
++    if (gpFrames < GP_WATCHED)
++        while (!gpDone() && gp_us() - gpStart < GP_TIMEOUT_US)
++            delay(20);
++    return TRUE;
++}
+ 
+ /*
+  * 0095: osfmk/ipc/mach_msg.c shows us SpringBoard's requests to backboardd. All arguments are bits of a float.
+@@ -37,3 +244,4 @@ uint32_t galaxys_idle_timer(uint32_t seconds)
+     kprintf(KPRINTF_PREFIX "idle timer before the first frame: 45 s instead of 8\n");
+     return 0x42340000U; /* 45.0 */
+ }
++#endif /* GALAXYS_GPU_PRESENT_H */
+diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
+index c755478ff48bf7564cd33b9b9bf9dd436081bfb2..f3126a2632cbc19e0a72d4533594e8eb061a8265 100644
+--- a/pexpert/arm/pe_realview.c
++++ b/pexpert/arm/pe_realview.c
+@@ -323,7 +323,34 @@ static void _fb_putc(int c)
+     RealView_putc(c);
+ }
+ 
++/*
++ * 0088: the PL111 shows the iOS surface itself. With galaxys_sgx=3 each frame is also scaled "by the GPU" (its
++ * stand-in) into an offscreen buffer, through the same code as on the phone.
++ */
++#define GP_CPU_COPY(physical) ((void) (physical))
+ #define GP_PANEL_DARK(on) ((void) (on))
++#include "galaxys_gpu_present.h"
++#define GP_LAB_POOL 0x3e000000U
++#define GP_LAB_POOL_SIZE (8 * 0x301000U)
++static vm_offset_t gpLabPoolVa;
++
++int galaxys_present_target(uint32_t *t);
++int galaxys_present_target(uint32_t *t)
++{
++    if (PE_state.video.v_width != GP_SRC_W || PE_state.video.v_height != GP_SRC_H) return 0;
++    if (!gpLabPoolVa) gpLabPoolVa = ml_io_map(GP_LAB_POOL, GP_LAB_POOL_SIZE);
++    if (!gpLabPoolVa) return 0;
++    t[0] = GP_LAB_POOL; t[1] = GP_LAB_POOL_SIZE;
++    t[2] = 0; t[3] = 480 * 4; t[4] = 480; t[5] = 800; t[6] = 40;
++    return 1;
++}
++
++static void gp_lab_present(uint32_t physical)
++{
++    if (!gpLabPoolVa || physical < GP_LAB_POOL || physical >= GP_LAB_POOL + GP_LAB_POOL_SIZE) return;
++    if (!gp_queue(physical, (const uint32_t *) (gpLabPoolVa + (physical - GP_LAB_POOL)))) gp_cpu_time(0);
++}
++
+ /* Only the primary allocation and eight reserved full-frame IOSurface slots
+  * are legal. The guest display driver holds the selected slot's lifetime. */
+ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -348,13 +375,14 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+     HARDWARE_REGISTER(gRealviewPl111Base + PL111_UPPER_FB) = physical;
+     HARDWARE_REGISTER(gRealviewPl111Base + PL111_LOWER_FB) = physical;
+     __sync_synchronize();
++    gp_lab_present(physical);
+     return HARDWARE_REGISTER(gRealviewPl111Base + PL111_UPPER_FB) == physical &&
+         HARDWARE_REGISTER(gRealviewPl111Base + PL111_LOWER_FB) == physical;
+ }
+ 
+ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
+ {
+-    if (!gRealviewPl111Base || !physical) return 0;
++    if (!gRealviewPl111Base || !physical || !gp_idle()) return 0;
+     /* LCDRIS, LCDUPCURR and LCDLPCURR are ordinary display registers. */
+     return (HARDWARE_REGISTER(gRealviewPl111Base + 0x20) & 0x0c) == 0x0c &&
+         HARDWARE_REGISTER(gRealviewPl111Base + 0x2c) == physical &&
+diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
+index e0a1d540047a912126316c7776e921dd63da3f0e..00c45b4022f62bfe688c9d4ccf0db9166f90fb46 100644
+--- a/pexpert/arm/pe_s5pv210_galaxys.c
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -399,10 +399,48 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
+     gGalaxySLabPE.video.v_display = 1;
+ }
+ 
++/* The CPU's way: nearest pixel. Also the fallback of the GPU's (0088). */
++static void gp_cpu_reads(const void *source);
++static void galaxys_cpu_present(uint32_t physical)
++{
++    const uint32_t *src = (const uint32_t *) (gGalaxySLabPoolVa + (physical - gGalaxySLabPoolBase));
++    uint32_t y, x, top = (PE_state.video.v_height - LAB_OH) / 2;
++
++    gp_cpu_reads(src);
++    for (y = 0; y < LAB_OH; y++) {
++        const uint32_t *s = src + ((y * LAB_H) / LAB_OH) * LAB_W;
++        volatile uint32_t *d = (volatile uint32_t *) (gGalaxySFbVa + (y + top) * PE_state.video.v_rowBytes);
++        for (x = 0; x < LAB_OW; x++)
++            d[x] = s[gGalaxySLabXMap[x]] & 0x00FFFFFFU;
++    }
++}
++
++#define GP_CPU_COPY(physical) galaxys_cpu_present(physical)
+ #define GP_PANEL_DARK(on) GalaxyS_panel_dark(on)
++#include "galaxys_gpu_present.h"
++
++/* for sgx/GalaxySSGXTQ.c: pool address, size, panel address, row bytes, width, height, first row of the picture */
++int galaxys_present_target(uint32_t *t);
++int galaxys_present_target(uint32_t *t)
++{
++    if (!gGalaxySLabPoolEnd || !gGalaxySFbVa || PE_state.video.v_depth != 32 || PE_state.video.v_height < LAB_OH)
++        return 0;
++    t[0] = gGalaxySLabPoolBase;
++    t[1] = gGalaxySLabPoolEnd - gGalaxySLabPoolBase;
++    t[2] = (uint32_t) PE_state.video.v_baseAddr;
++    t[3] = PE_state.video.v_rowBytes;
++    t[4] = PE_state.video.v_width;
++    t[5] = PE_state.video.v_height;
++    t[6] = (t[5] - LAB_OH) / 2;
++    gpPanel = (volatile uint32_t *) (gGalaxySFbVa + t[6] * t[3]);
++    gpPanelRow = t[3] / 4;
++    return 1;
++}
++
+ int ios7lab_realview_present_framebuffer(uint32_t physical)
+ {
+     const uint32_t *src;
++    uint32_t y, x;
+ 
+     if (!gGalaxySFbVa || !gGalaxySLabPoolVa || PE_state.video.v_depth != 32 ||
+         PE_state.video.v_width < LAB_OW || PE_state.video.v_height < LAB_OH ||
+@@ -423,6 +461,7 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+             kprintf(KPRINTF_PREFIX "iOS display: keep console until a non-black frame: %s\n",
+                     keepcon ? "yes" : "no (galaxys_keepcon=0)");
+         }
++        gp_cpu_reads(src);
+         /* 0052: every pixel, so sparse content on black is not missed. */
+         for (i = 0; keepcon && i < LAB_W * LAB_H && !seen; i++)
+             seen = src[i] & 0x00FFFFFFU;
+@@ -444,6 +483,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+         kprintf(KPRINTF_PREFIX "iOS display: first frame from %08x, panel scaled 640x960 -> 480x720"
+                 " (after %u black)\n", physical, gGalaxySLabBlackSkipped);
+     }
++    if (!gp_queue(physical, src)) {
++        uint64_t t0 = gp_us();
++        galaxys_cpu_present(physical);
++        gp_cpu_time(gp_us() - t0);
+     }
+     if (++gGalaxySLabPresents <= 60 || (gGalaxySLabPresents % 100U) == 0) {
+         extern uint64_t mach_absolute_time(void);
+@@ -456,10 +499,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+     return 1;
+ }
+ 
++/* The CPU's copy is synchronous, so a surface it presented is "on screen" at once; the GPU's has to finish (0088). */
+ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
+ {
+     /* While black frames are skipped (0050) the "copy" is also immediate. */
+     return (gGalaxySIOSOwnsFb || gGalaxySLabBlackSkipped) &&
++           physical >= gGalaxySLabPoolBase && physical < gGalaxySLabPoolEnd && gp_idle();
+ }
+ 
+ /* ---------------------------------------------------------------- Restart */

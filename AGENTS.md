@@ -10,7 +10,8 @@ What to do and in what order: [docs/PLAN.md](docs/PLAN.md). Why: [docs/DECISIONS
 ## Hard prohibitions
 - Do not commit proprietary Apple material: IPSW, rootfs, kernelcache, dyld_shared_cache, DeviceTree/Image3
   from Apple devices, decryption keys. All of it lives in `local/` (in `.gitignore`).
-- Do not modify `references/` (the reference). Changes to xnu go as patches in `patches/xnu/`, work happens in `work/`.
+- Do not modify `references/` (the reference). Changes to xnu go as patches in `patches/xnu/` (one per subject, edited with
+  `tools/xnu-patches.sh`, D-049), work happens in `work/`.
 - Never flash or erase anything on the device yourself. Commands for `heimdall`, `dd`, writes to OneNAND/
   EFS are only given to the owner as instructions, with an explicit warning. Never touch SPL/IBL/PBL/SBL.
 - Do not publish (push, PR, posts) unless the owner asks.

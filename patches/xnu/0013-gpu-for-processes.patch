@@ -1,0 +1,1246 @@
+Subject: galaxys: /dev/gx: user processes draw with the GPU, through our own OpenGL ES plugin
+---
+diff --git a/bsd/conf/files b/bsd/conf/files
+index 118244ccc87f3901a47f8a30b0eaa45fa2775c1d..0fb196dc9da2165038fd90411c9e6d3148cd19f3 100644
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -523,6 +523,7 @@ bsd/kern/kern_descrip.c			standard
+ bsd/kern/kern_event.c			standard
+ bsd/kern/kern_control.c			optional networking
+ bsd/kern/kern_exec.c			standard
++bsd/kern/galaxys_gx.c			standard
+ bsd/kern/kern_exit.c			standard
+ bsd/kern/kern_lockf.c			standard
+ bsd/kern/kern_fork.c			standard
+diff --git a/bsd/kern/galaxys_gx.c b/bsd/kern/galaxys_gx.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..f1e0b320f6e4f1d724a8791b2b06f1b3b134b9ce
+--- /dev/null
++++ b/bsd/kern/galaxys_gx.c
+@@ -0,0 +1,280 @@
++/*
++ * galaxys_gx.c: our GL plugin for iOS (D-043): install it on the data partition, point OpenGLES.framework at it, /dev/gx.
++ * 0093: /dev/gx also carries the calls to the GPU driver (galaxys_gx_abi.h; the driver sets galaxys_gx_gpu when it runs).
++ */
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <sys/kernel.h>
++#include <sys/proc_internal.h>
++#include <sys/kauth.h>
++#include <sys/conf.h>
++#include <sys/fcntl.h>
++#include <sys/mount_internal.h>
++#include <sys/vnode_internal.h>
++#include <sys/uio.h>
++#include <sys/ubc.h>
++#include <kern/kalloc.h>
++#include <miscfs/devfs/devfs.h>
++#include <pexpert/pexpert.h>
++#include <vm/vm_shared_region.h>
++#include <pexpert/arm/galaxys_gx.h>
++
++#if BOARD_CONFIG_ARMPBA8
++
++/* written by tools/build-kernel.sh: GALAXYS_GLENG_BIN (path for .incbin) and the plugin's hash in a comment */
++#if __has_include("galaxys_gleng.h")
++#include "galaxys_gleng.h"
++#endif
++
++int	galaxys_gl_enabled(void);
++void	galaxys_gx_spawn(void);
++void	galaxys_gx_patch_cache(memory_object_control_t control, struct shared_file_mapping_np *m, unsigned count);
++void	galaxys_gx_exit(int pid);
++
++const struct galaxys_gx_gpu *volatile galaxys_gx_gpu;	/* NULL until the GPU runs */
++
++#ifdef GALAXYS_GLENG_BIN
++extern const char galaxys_gleng[], galaxys_gleng_end[];
++__asm__(".const\n.align 4\n.globl _galaxys_gleng\n_galaxys_gleng:\n.incbin \"" GALAXYS_GLENG_BIN "\"\n"
++	".globl _galaxys_gleng_end\n_galaxys_gleng_end:\n.byte 0\n.align 2\n.text\n");
++
++#include "galaxys_gx_abi.h"	/* userland/gleng, copied by tools/build-kernel.sh */
++
++static const char gleng_file[] = "/private/var/GLENGINE";
++static int gl_level = 1;
++
++int
++galaxys_gl_enabled(void)
++{
++	static int on = -1;
++
++	if (on < 0) {
++		PE_parse_boot_argn("galaxys_gl", &gl_level, sizeof(gl_level));
++		on = gl_level != 0;
++	}
++	return on;
++}
++
++/* ---- /dev/gx ---- */
++static int
++gx_open(__unused dev_t dev, __unused int flags, __unused int type, __unused struct proc *p)
++{
++	return 0;
++}
++
++static int
++gx_close(__unused dev_t dev, __unused int flags, __unused int type, __unused struct proc *p)
++{
++	return 0;
++}
++
++/* a write is one log line; the plugin is loaded into many processes, so there is a limit for the whole boot */
++static int
++gx_write(__unused dev_t dev, struct uio *uio, __unused int ioflag)
++{
++	static unsigned lines;
++	char s[200], name[MAXCOMLEN + 1];
++	int n = (int)uio_resid(uio), i, err;
++
++	if (n > (int)sizeof(s) - 1)
++		n = sizeof(s) - 1;
++	if (n <= 0)
++		return 0;
++	if ((err = uiomove(s, n, uio)))
++		return err;
++	uio_setresid(uio, 0);
++	for (i = 0; i < n; i++)
++		if ((unsigned char)s[i] < ' ' || (unsigned char)s[i] > '~')
++			s[i] = ' ';
++	s[n] = 0;
++	proc_selfname(name, sizeof(name));
++	if (lines++ < 400)
++		printf("[gx] %s[%d]: %s\n", name, proc_selfpid(), s);
++	return 0;
++}
++
++/* ---- the GPU (0093) ---- */
++#define GX_PROCS 64
++static int gx_pids[GX_PROCS];		/* processes that may hold GPU resources */
++
++static int
++gx_ioctl(__unused dev_t dev, u_long cmd, caddr_t data, __unused int fflag, __unused struct proc *p)
++{
++	const struct galaxys_gx_gpu *gpu = galaxys_gx_gpu;
++	int pid = proc_selfpid(), i;
++
++	switch (cmd) {
++	case GXIOC_INFO: {
++		static volatile UInt32 tested;
++		struct gx_info *a = (struct gx_info *)(void *)data;
++		a->gpu = gpu != NULL;
++		a->level = gl_level;
++		a->test = gpu != NULL && OSCompareAndSwap(0, 1, &tested);
++		return 0;
++	}
++	case GXIOC_PTE: {
++		struct gx_pte *a = (struct gx_pte *)(void *)data;
++		a->pte = galaxys_user_pte(a->addr);
++		return 0;
++	}
++	}
++	if (gpu == NULL)
++		return ENXIO;
++	switch (cmd) {
++	case GXIOC_OPEN:
++		for (i = 0; i < GX_PROCS && gx_pids[i] != pid; i++)
++			;
++		for (i = i < GX_PROCS ? i : 0; i < GX_PROCS; i++)
++			if (gx_pids[i] == pid || OSCompareAndSwap(0, pid, (volatile UInt32 *)&gx_pids[i]))
++				return gpu->open(pid);
++		return EMFILE;
++	case GXIOC_CLOSE:
++		gpu->close(pid, 0);
++		return 0;
++	case GXIOC_REPORT:
++		gpu->report(pid);
++		return 0;
++	case GXIOC_BRIDGE: {
++		struct gx_bridge *a = (struct gx_bridge *)(void *)data;
++		return gpu->bridge(pid, a->id, a->in, a->in_size, a->out, a->out_size, a->services);
++	}
++	case GXIOC_MAP: {
++		struct gx_map *a = (struct gx_map *)(void *)data;
++		return gpu->map(pid, a->services, a->handle, &a->addr, &a->size, &a->refs);
++	}
++	case GXIOC_FENCE: {			/* 0109 */
++		struct gx_fence *a = (struct gx_fence *)(void *)data;
++		return gpu->fence(pid, a->services, a->sync, a->surface);
++	}
++	case GXIOC_UNMAP: {
++		struct gx_map *a = (struct gx_map *)(void *)data;
++		return gpu->unmap(pid, a->services, a->handle, &a->refs);
++	}
++	}
++	return ENOTTY;
++}
++
++/* from proc_exit */
++void
++galaxys_gx_exit(int pid)
++{
++	int i;
++
++	for (i = 0; i < GX_PROCS; i++)
++		if (gx_pids[i] == pid) {
++			if (galaxys_gx_gpu != NULL)
++				galaxys_gx_gpu->close(pid, 1);
++			gx_pids[i] = 0;
++			return;
++		}
++}
++
++static struct cdevsw gx_cdevsw = {
++	gx_open, gx_close, eno_rdwrt, gx_write, gx_ioctl, eno_stop, eno_reset, NULL, eno_select, eno_mmap, eno_strat,
++	eno_getc, eno_putc, 0
++};
++
++/* ---- the plugin file ---- */
++static boolean_t
++gleng_same(vnode_t vp, size_t size, vfs_context_t ctx)
++{
++	off_t have = 0, off;
++	int resid = 0;
++	boolean_t same = TRUE;
++	char *buf;
++
++	if (vnode_size(vp, &have, ctx) || have != (off_t)size || (buf = kalloc(65536)) == NULL)
++		return FALSE;
++	for (off = 0; same && off < have; off += 65536) {
++		int n = (int)MIN(have - off, 65536);
++		same = vn_rdwr(UIO_READ, vp, buf, n, off, UIO_SYSSPACE, 0, vfs_context_ucred(ctx), &resid,
++		    vfs_context_proc(ctx)) == 0 && resid == 0 && bcmp(buf, galaxys_gleng + off, n) == 0;
++	}
++	kfree(buf, 65536);
++	return same;
++}
++
++/* After every posix_spawn until it is done: launchd mounts /private/var long before it starts anything that uses GL. */
++void
++galaxys_gx_spawn(void)
++{
++	static volatile UInt32 done;
++	vfs_context_t ctx = vfs_context_current();
++	size_t size = galaxys_gleng_end - galaxys_gleng;
++	vnode_t vp = NULLVP;
++	int err, resid = 0, major;
++	boolean_t ready;
++
++	if (done || !galaxys_gl_enabled())
++		return;
++	if (vnode_lookup("/private/var", 0, &vp, ctx))
++		return;
++	ready = vnode_mount(vp) != vnode_mount(rootvnode) && !(vfs_flags(vnode_mount(vp)) & MNT_RDONLY);
++	vnode_put(vp);
++	if (!ready || !OSCompareAndSwap(0, 1, &done))
++		return;
++
++	major = cdevsw_add(-1, &gx_cdevsw);
++	if (major < 0 || devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "gx") == NULL)
++		printf("[gx] no /dev/gx (major %d)\n", major);
++
++	vp = NULLVP;
++	if (vnode_open(gleng_file, FREAD, 0, 0, &vp, ctx) == 0) {
++		boolean_t same = gleng_same(vp, size, ctx);
++		vnode_close(vp, FREAD, ctx);
++		if (same) {
++			printf("[gx] %s is up to date (%lu bytes)\n", gleng_file, (unsigned long)size);
++			return;
++		}
++	}
++	vp = NULLVP;
++	err = vnode_open(gleng_file, O_CREAT | FWRITE | O_TRUNC, 0755, 0, &vp, ctx);
++	if (err == 0) {
++		err = vn_rdwr(UIO_WRITE, vp, (caddr_t)(uintptr_t)galaxys_gleng, (int)size, 0, UIO_SYSSPACE,
++		    IO_UNIT | IO_SYNC, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++		vnode_close(vp, FWRITE, ctx);
++	}
++	printf("[gx] %s written, %lu bytes -> err %d resid %d\n", gleng_file, (unsigned long)size, err, resid);
++}
++
++/* ---- the path in the dyld shared cache (iOS 6.1.3 10B329, armv7) ---- */
++#define GLENG_PATH_OFF	0x25959a5	/* file offset; OpenGLES.framework __cstring, 0x325959a5 unslid */
++static const char gleng_old[] = "/GLEngine.bundle/GLEngine";
++/* appended to /System/Library/Frameworks/OpenGLES.framework */
++static const char gleng_new[] __attribute__((aligned(64))) = "/../../../../var/GLENGINE";
++
++void
++galaxys_gx_patch_cache(memory_object_control_t control, struct shared_file_mapping_np *m, unsigned count)
++{
++	char s[sizeof(gleng_old)];
++	unsigned i;
++	int kr;
++
++	if (sizeof(gleng_old) != sizeof(gleng_new) || !galaxys_gl_enabled())
++		return;
++	for (i = 0; i < count; i++) {
++		user_addr_t at;
++		if (GLENG_PATH_OFF < m[i].sfm_file_offset ||
++		    GLENG_PATH_OFF + sizeof(s) > m[i].sfm_file_offset + m[i].sfm_size)
++			continue;
++		at = (user_addr_t)(m[i].sfm_address + (GLENG_PATH_OFF - m[i].sfm_file_offset));
++		if (copyin(at, s, sizeof(s)) || bcmp(s, gleng_old, sizeof(s))) {	/* also reads the page in */
++			printf("[gx] GLEngine path not found at 0x%llx: another shared cache?\n", (unsigned long long)at);
++			return;
++		}
++		kr = galaxys_region_patch_page(control, GLENG_PATH_OFF, gleng_new, sizeof(gleng_new));
++		s[0] = 0;
++		(void) copyin(at, s, sizeof(s));
++		s[sizeof(s) - 1] = 0;
++		printf("[gx] GLEngine path at 0x%llx -> \"%s\" (kr %d)\n", (unsigned long long)at, s, kr);
++		return;
++	}
++}
++
++#else	/* no plugin in this kernel */
++int galaxys_gl_enabled(void) { return 0; }
++void galaxys_gx_spawn(void) {}
++void galaxys_gx_exit(__unused int pid) {}
++void galaxys_gx_patch_cache(__unused memory_object_control_t control, __unused struct shared_file_mapping_np *m, __unused unsigned count) {}
++#endif
++#endif	/* BOARD_CONFIG_ARMPBA8 */
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 1c3b5da9ea56adaa305eafa5d461a79d7398e4c0..30034d047b18c27401cbaea1ea37e54bd5bf26da 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1779,6 +1779,7 @@ galaxys_bklog_write(const char *path)
+ #endif
+ 
+ #if BOARD_CONFIG_ARMPBA8
++extern void galaxys_gx_spawn(void);	/* galaxys_gx.c (0092) */
+ /* galaxys (0081): VirtualAudio log level for mediaserverd, before it loads its HAL plug-ins. */
+ static void
+ galaxys_valog_write(const char *path)
+@@ -2143,6 +2144,7 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+ 		galaxys_bklog_write(ios7lab_spawn_path);	/* 0059 */
+ 	if (error == 0 && ios7lab_spawn_path)
+ 		galaxys_valog_write(ios7lab_spawn_path);	/* 0081 */
++	galaxys_gx_spawn();	/* 0092 */
+ #endif
+ 
+ 	if (error == 0) {
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index 595c477c1f38058b01038104cf34121fd50f3a3d..05b56938da869c85ce3545f322aa04e4a21b5609 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -585,6 +585,13 @@ proc_exit(proc_t p)
+ 
+ 	_aio_exit( p );
+ 
++#if BOARD_CONFIG_ARMPBA8
++	{
++		extern void galaxys_gx_exit(int);
++		galaxys_gx_exit(pid);	/* 0093: free the GPU resources of the process */
++	}
++#endif
++
+ 	/*
+ 	 * Close open files and release open-file table.
+ 	 * This may block!
+diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
+index 70ba0bfd8dd91c218fba487cd5d7a7113225f6f4..65c764941839955d422d83647504a49f4298eb2e 100644
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -1524,6 +1524,10 @@ done:
+ 	return error;
+ }
+ 
++#if BOARD_CONFIG_ARMPBA8
++extern void galaxys_gx_patch_cache(memory_object_control_t, struct shared_file_mapping_np *, unsigned);
++#endif
++
+ int
+ shared_region_map_and_slide_np(
+ 	struct proc				*p,
+@@ -1584,6 +1588,9 @@ shared_region_map_and_slide_np(
+ 
+ 
+ 	kr = _shared_region_map(p, uap->fd, mappings_count, mappings, &sr_file_control, &mapping_to_slide);
++#if BOARD_CONFIG_ARMPBA8
++		galaxys_gx_patch_cache(sr_file_control, mappings, mappings_count);	/* 0092: our GL plugin */
++#endif
+ 	if (kr != KERN_SUCCESS) {
+ 		return kr;
+ 	}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
+index 02efc92bda6dd437eb064e808c7d3a473376f5ed..34bbc71cdd13877509d9a0b9c6020a6930c21306 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
+@@ -195,6 +195,7 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
+                 if (!bad) {
+                     int s = galaxys_sgx_present_start();
+                     IOLog("[galaxys-sgx] bring-up: iOS frames %s (%d)\n", s ? "stay on the CPU" : "go through the GPU", s);
++                    galaxys_sgx_users_start();  /* 0093 */
+                 }
+             }
+         }
+@@ -400,6 +401,23 @@ extern "C" void gsgx_k_unwire_user(void *cookie)
+     ((IOMemoryDescriptor *) cookie)->release();
+ }
+ 
++/* 0093: user processes. The cache mode comes from the pages' attribute, as for every mapping here. */
++extern "C" void *gsgx_k_map_user(unsigned int phys, unsigned int size, unsigned int *addr)
++{
++    IOMemoryDescriptor *md = IOMemoryDescriptor::withPhysicalAddress(phys, size, kIODirectionInOut);
++    IOMemoryMap *map = md ? md->createMappingInTask(current_task(), 0, kIOMapAnywhere | kIOMapInhibitCache) : 0;
++    if (md) md->release();  /* the map holds it */
++    if (map) *addr = (unsigned int) map->getAddress();
++    return map;
++}
++extern "C" void gsgx_k_unmap_user(void *map) { ((IOMemoryMap *) map)->release(); }
++extern "C" void gsgx_k_set_normal(unsigned int phys, unsigned int size)
++{
++    for (unsigned int i = 0; i < size / 4096; i++) pmap_set_cache_attributes((phys >> 12) + i, GSGX_WIMG_IO | 0x100 /* GALAXYS_WIMG_NORMAL */);
++}
++extern "C" int gsgx_k_copyin(unsigned int uaddr, void *dst, unsigned int size) { return copyin((user_addr_t) uaddr, (char *) dst, size); }
++extern "C" int gsgx_k_copyout(const void *src, unsigned int uaddr, unsigned int size) { return copyout(src, (user_addr_t) uaddr, size); }
++
+ extern "C" void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys)
+ {
+     void *kva = IOMallocContiguous(size, 4096, 0);
+@@ -443,6 +461,8 @@ static void gsgx_cache_bench(void)
+     IOFreeContiguous(m, sizes[1]);
+ }
+ extern "C" void gsgx_k_flush(void *va, unsigned int size) { flush_dcache((vm_offset_t) va, size, FALSE); }
++extern "C" boolean_t ml_set_interrupts_enabled(boolean_t);
++extern "C" int gsgx_k_irq(int on) { return ml_set_interrupts_enabled(on); }
+ extern "C" void gsgx_k_dsb(void) { __asm__ volatile("dsb sy" ::: "memory"); }
+ extern "C" int gsgx_k_boot_arg(const char *name, int value)
+ {
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
+index 8ba778a796a4472d2de33c365035b02fc3124931..fe3c6b147fa01630df91c584da059f045d8e1638 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
+@@ -17,11 +17,13 @@
+ #include "sgx_bridge.h"
+ #include "bridged_pvr_bridge.h"
+ #include "perproc.h"
++#include "refcount.h"
+ #include "env_data.h"
+ #include "galaxys_sgx_kern.h"
+ #include "sgxdefs.h"
+ #include "sgxinfo.h"
+ #include "sgxinfokm.h"
++#include <pexpert/arm/galaxys_gx.h>
+ 
+ #define GSGX_KPID 0x4B53u /* "process" id of the in-kernel services client (srvinit) */
+ #define GSGX_EVENT_TIMEOUT_MS 100
+@@ -29,6 +31,9 @@
+ 
+ static IMG_UINT32 gsgx_dbg_mask = DBGPRIV_FATAL | DBGPRIV_ERROR | DBGPRIV_WARNING;
+ static void *gsgx_bridge_lock; /* Linux gPVRSRVLock */
++/* 0093: the user process whose bridge call holds the lock, 0 = an in-kernel client */
++static IMG_UINT32 gsgx_client_pid;
++#define GSGX_USER() (gsgx_k_mutex_owned(gsgx_bridge_lock) ? gsgx_client_pid : 0)
+ 
+ /* ---------------------------------------------------------------- debug output */
+ static void gsgx_vlog(const char *prefix, const char *fmt, va_list ap)
+@@ -163,6 +168,7 @@ typedef struct _GSGX_MAP {
+ 	IMG_UINT32 ui32Magic;
+ 	IMG_UINT32 ui32Kind;          /* 1 allocated pages, 2 mapped physical range, 3 registered memory, 4 part of another,
+ 	                                 5 pages of a client, not mapped in the kernel */
++	IMG_UINT32 ui32Ram;           /* pages of kind 1, or a part of them */
+ 	IMG_UINT8 *pbLin;
+ 	IMG_UINT32 ui32Phys;
+ 	IMG_UINT32 ui32Size;
+@@ -180,9 +186,34 @@ static GSGX_MAP *gsgx_map_new(IMG_UINT32 kind, void *lin, IMG_UINT32 phys, IMG_U
+ 	m->ui32Phys = phys;
+ 	m->ui32Size = size;
+ 	m->pvCookie = cookie;
++	m->ui32Ram = kind == 1;
+ 	return m;
+ }
+ 
++/* 0093: what user processes have mapped; under the bridge lock */
++typedef struct _GSGX_UMAP {
++	struct _GSGX_UMAP *psNext;
++	GSGX_MAP *psMap;
++	IMG_UINT32 ui32PID, ui32Refs, ui32Addr, ui32Size;
++	void *pvMap;
++} GSGX_UMAP;
++static GSGX_UMAP *gsgx_umaps;
++
++/* m: the memory goes away; pid: the process does (either may be 0) */
++static IMG_UINT32 gsgx_umap_drop(GSGX_MAP *m, IMG_UINT32 pid)
++{
++	GSGX_UMAP **pp = &gsgx_umaps, *u;
++	IMG_UINT32 n = 0;
++	while ((u = *pp)) {
++		if ((m && u->psMap != m) || (pid && u->ui32PID != pid)) { pp = &u->psNext; continue; }
++		*pp = u->psNext;
++		gsgx_k_unmap_user(u->pvMap);
++		gsgx_k_free(u, sizeof(*u));
++		n++;
++	}
++	return n;
++}
++
+ static void gsgx_map_free(GSGX_MAP *m)
+ {
+ 	m->ui32Magic = 0;
+@@ -287,6 +318,7 @@ PVRSRV_ERROR OSFreePages(IMG_UINT32 ui32Flags, IMG_SIZE_T ui32Size, IMG_PVOID pv
+ 	PVR_UNREFERENCED_PARAMETER(ui32Size);
+ 	PVR_UNREFERENCED_PARAMETER(pvLinAddr);
+ 	if (!m || m->ui32Magic != GSGX_MAP_MAGIC || m->ui32Kind != 1) return PVRSRV_ERROR_INVALID_PARAMS;
++	gsgx_umap_drop(m, 0);
+ 	gsgx_alloc_track(m, IMG_FALSE);
+ 	gsgx_alloc_bytes -= m->ui32Size;
+ 	gsgx_k_free_pages(m->pvCookie);
+@@ -334,6 +366,7 @@ IMG_BOOL OSUnMapPhysToLin(IMG_VOID *pvLinAddr, IMG_SIZE_T ui32Bytes, IMG_UINT32
+ 	PVR_UNREFERENCED_PARAMETER(ui32Bytes);
+ 	PVR_UNREFERENCED_PARAMETER(ui32Flags);
+ 	if (!m || m->ui32Magic != GSGX_MAP_MAGIC || m->ui32Kind != 2) return IMG_FALSE;
++	gsgx_umap_drop(m, 0);
+ 	gsgx_k_unmap(m->pvCookie);
+ 	gsgx_map_free(m);
+ 	return IMG_TRUE;
+@@ -369,6 +402,35 @@ PVRSRV_ERROR OSUnRegisterMem(IMG_VOID *pvCpuVAddr, IMG_SIZE_T ui32Bytes, IMG_UIN
+ 	PVR_UNREFERENCED_PARAMETER(ui32Bytes);
+ 	PVR_UNREFERENCED_PARAMETER(ui32Flags);
+ 	if (!m || m->ui32Magic != GSGX_MAP_MAGIC || m->ui32Kind != 3) return PVRSRV_ERROR_INVALID_PARAMS;
++	gsgx_umap_drop(m, 0);
++	gsgx_map_free(m);
++	return PVRSRV_OK;
++}
++
++/* 0093: a block inside pages that several blocks share (the services' arenas): a user mapping needs to know which part */
++PVRSRV_ERROR OSGetSubMemHandle(IMG_HANDLE hOSMemHandle, IMG_UINTPTR_T uiByteOffset, IMG_SIZE_T ui32Bytes,
++                               IMG_UINT32 ui32Flags, IMG_HANDLE *phOSMemHandleRet)
++{
++	GSGX_MAP *p = hOSMemHandle, *m;
++	PVR_UNREFERENCED_PARAMETER(ui32Flags);
++	*phOSMemHandleRet = IMG_NULL;
++	if (!p || p->ui32Magic != GSGX_MAP_MAGIC || uiByteOffset > p->ui32Size || ui32Bytes > p->ui32Size - uiByteOffset) {
++		gsgx_log("OSGetSubMemHandle: %x+%x is not inside %p\n", (IMG_UINT32) uiByteOffset, (IMG_UINT32) ui32Bytes, p);
++		return PVRSRV_ERROR_INVALID_PARAMS;
++	}
++	m = gsgx_map_new(4, p->pbLin + uiByteOffset, p->ui32Phys + uiByteOffset, ui32Bytes, IMG_NULL);
++	if (!m) return PVRSRV_ERROR_OUT_OF_MEMORY;
++	m->ui32Ram = p->ui32Ram;
++	*phOSMemHandleRet = m;
++	return PVRSRV_OK;
++}
++
++PVRSRV_ERROR OSReleaseSubMemHandle(IMG_HANDLE hOSMemHandle, IMG_UINT32 ui32Flags)
++{
++	GSGX_MAP *m = hOSMemHandle;
++	PVR_UNREFERENCED_PARAMETER(ui32Flags);
++	if (!m || m->ui32Magic != GSGX_MAP_MAGIC || m->ui32Kind != 4) return PVRSRV_ERROR_INVALID_PARAMS;
++	gsgx_umap_drop(m, 0);
+ 	gsgx_map_free(m);
+ 	return PVRSRV_OK;
+ }
+@@ -395,11 +457,24 @@ PVRSRV_ERROR OSUnReserveDiscontigPhys(IMG_VOID *pvCpuVAddr, IMG_SIZE_T ui32Bytes
+ 	return PVRSRV_OK;
+ }
+ 
++PVRSRV_ERROR OSAcquirePhysPageAddr(IMG_VOID *pvCPUVAddr, IMG_SIZE_T ui32Bytes, IMG_SYS_PHYADDR *psSysPAddr,
++                                   IMG_HANDLE *phOSWrapMem)
++{
+ 	/* 0096: only for user processes, inside their bridge call. IMG_SYS_PHYADDR is one address of 32 bits. */
+ 	if (!GSGX_USER() || sizeof(*psSysPAddr) != sizeof(unsigned int)) return PVRSRV_ERROR_NOT_SUPPORTED;
+ 	*phOSWrapMem = gsgx_k_wire_user((unsigned int) pvCPUVAddr, ui32Bytes, (unsigned int *) psSysPAddr);
+ 	return *phOSWrapMem ? PVRSRV_OK : PVRSRV_ERROR_BAD_MAPPING;
++}
++
++PVRSRV_ERROR OSReleasePhysPageAddr(IMG_HANDLE hOSWrapMem)
++{
+ 	gsgx_k_unwire_user(hOSWrapMem);
++	return PVRSRV_OK;
++}
++
++IMG_VOID OSWriteMemoryBarrier(IMG_VOID) { gsgx_k_dsb(); }
++IMG_VOID OSMemoryBarrier(IMG_VOID) { gsgx_k_dsb(); }
++
+ IMG_INT32 OSGetMemMultiPlaneInfo(IMG_HANDLE hOSMemHandle, IMG_UINT32 *pui32AddressOffsets,
+                                     IMG_UINT32 *ui32NumAddrOffsets)
+ {
+@@ -421,6 +496,7 @@ IMG_UINT32 OSReadHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset)
+ IMG_VOID OSWriteHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset, IMG_UINT32 ui32Value)
+ {
+ 	gsgx_k_stack_probe();
++	gsgx_k_dsb(); /* what the GPU will read is in memory before the register is written (0093) */
+ 	/* SGX540 has SGX_FEATURE_MULTI_EVENT_KICK: the microkernel is started through EUR_CR_EVENT_KICK2 */
+ 	if (ui32Offset == 0x0AC0 /* EUR_CR_EVENT_KICK2 */ || ui32Offset == 0x0AC8 /* EUR_CR_EVENT_KICK */) gsgx_snapshot();
+ #if defined(GALAXYS_SGX_STUB)
+@@ -430,29 +506,56 @@ IMG_VOID OSWriteHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset, IMG_UIN
+ #endif
+ }
+ 
++/* ---------------------------------------------------------------- user copies */
++/* In a user process's bridge call the pointers inside the parameters are user addresses; for the in-kernel clients they
++ * are kernel addresses (0093). Kernel-side buffers may be uncached device memory: small aligned steps through the stack. */
+ IMG_BOOL OSAccessOK(IMG_VERIFY_TEST eVerification, IMG_VOID *pvUserPtr, IMG_SIZE_T ui32Bytes)
+ {
+ 	PVR_UNREFERENCED_PARAMETER(eVerification);
++	return pvUserPtr != IMG_NULL || ui32Bytes == 0; /* the copies check the range */
+ }
+ 
+ PVRSRV_ERROR OSCopyToUser(IMG_PVOID pvProcess, IMG_VOID *pvDest, IMG_VOID *pvSrc, IMG_SIZE_T ui32Bytes)
+ {
++	IMG_UINT32 tmp[64], done, n;
+ 	PVR_UNREFERENCED_PARAMETER(pvProcess);
++	if (!GSGX_USER()) {
++		OSMemCopy(pvDest, pvSrc, ui32Bytes);
++		return PVRSRV_OK;
++	}
++	for (done = 0; done < ui32Bytes; done += n) {
++		n = ui32Bytes - done < sizeof(tmp) ? ui32Bytes - done : sizeof(tmp);
++		OSMemCopy(tmp, (IMG_UINT8 *) pvSrc + done, n);
++		if (gsgx_k_copyout(tmp, (IMG_UINT32) pvDest + done, n)) return PVRSRV_ERROR_FAILED_TO_COPY_VIRT_MEMORY;
++	}
+ 	return PVRSRV_OK;
+ }
+ 
+ PVRSRV_ERROR OSCopyFromUser(IMG_PVOID pvProcess, IMG_VOID *pvDest, IMG_VOID *pvSrc, IMG_SIZE_T ui32Bytes)
+ {
++	IMG_UINT32 tmp[64], done, n;
+ 	PVR_UNREFERENCED_PARAMETER(pvProcess);
++	if (!GSGX_USER()) {
++		OSMemCopy(pvDest, pvSrc, ui32Bytes);
++		return PVRSRV_OK;
++	}
++	for (done = 0; done < ui32Bytes; done += n) {
++		n = ui32Bytes - done < sizeof(tmp) ? ui32Bytes - done : sizeof(tmp);
++		if (gsgx_k_copyin((IMG_UINT32) pvSrc + done, tmp, n)) return PVRSRV_ERROR_FAILED_TO_COPY_VIRT_MEMORY;
++		OSMemCopy((IMG_UINT8 *) pvDest + done, tmp, n);
++	}
+ 	return PVRSRV_OK;
+ }
+ 
+ IMG_UINT32 OSGetCurrentProcessIDKM(IMG_VOID)
+ {
++	IMG_UINT32 pid = GSGX_USER();
++	return pid ? pid : GSGX_KPID;
+ }
+ 
+ IMG_BOOL OSProcHasPrivSrvInit(IMG_VOID)
+ {
++	return GSGX_USER() ? IMG_FALSE : IMG_TRUE; /* only the kernel's srvinit starts the microkernel */
+ }
+ 
+ int OSGetProcCmdline(IMG_UINT32 ui32PID, char *buffer, int buff_size)
+@@ -714,6 +817,7 @@ PVRSRV_ERROR OSEventObjectWaitKM(IMG_HANDLE hOSEventKM)
+ {
+ 	GSGX_EVENT_WAITER *w = hOSEventKM;
+ 	GSGX_EVENT_LIST *l;
++	IMG_UINT32 stamp, waited = 0, client = GSGX_USER();
+ 	IMG_BOOL relock = IMG_FALSE;
+ 	if (!w || w->ui32Magic != GSGX_EVW_MAGIC) return PVRSRV_ERROR_INVALID_PARAMS;
+ 	l = w->psList;
+@@ -732,6 +836,7 @@ PVRSRV_ERROR OSEventObjectWaitKM(IMG_HANDLE hOSEventKM)
+ 		else waited = 1;
+ 		if (relock) {
+ 			gsgx_k_mutex_lock(gsgx_bridge_lock);
++			gsgx_client_pid = client; /* other calls ran meanwhile */
+ 			relock = IMG_FALSE;
+ 		}
+ 		stamp = l->ui32Stamp;
+@@ -859,6 +964,7 @@ IMG_INT galaxys_sgx_bridge(IMG_VOID *pvPackage)
+ 	PVRSRV_PER_PROCESS_DATA *psPerProc;
+ 	IMG_INT err = -1;
+ 	gsgx_k_mutex_lock(gsgx_bridge_lock);
++	gsgx_client_pid = 0;
+ 	if (pkg->ui32BridgeID != PVRSRV_BRIDGE_CONNECT_SERVICES) {
+ 		if (PVRSRVLookupHandle(KERNEL_HANDLE_BASE, (IMG_PVOID *)&psPerProc, pkg->hKernelServices,
+ 		                       PVRSRV_HANDLE_TYPE_PERPROC_DATA) != PVRSRV_OK) {
+@@ -884,6 +990,7 @@ PVRSRV_ERROR galaxys_sgx_open(IMG_VOID)
+ {
+ 	PVRSRV_ERROR e;
+ 	gsgx_k_mutex_lock(gsgx_bridge_lock);
++	gsgx_client_pid = 0;
+ 	e = PVRSRVPerProcessDataConnect(GSGX_KPID, 0);
+ 	gsgx_k_mutex_unlock(gsgx_bridge_lock);
+ 	return e;
+@@ -892,10 +999,256 @@ PVRSRV_ERROR galaxys_sgx_open(IMG_VOID)
+ IMG_VOID galaxys_sgx_close(IMG_VOID)
+ {
+ 	gsgx_k_mutex_lock(gsgx_bridge_lock);
++	gsgx_client_pid = 0;
+ 	PVRSRVPerProcessDataDisconnect(GSGX_KPID);
+ 	gsgx_k_mutex_unlock(gsgx_bridge_lock);
+ }
+ 
++/* ---------------------------------------------------------------- user processes: /dev/gx (0093) */
++/* The numbers are XNU's errno values; no BSD header fits next to the DDK's. */
++#define GX_ENOMEM 12
++#define GX_EACCES 13
++#define GX_EFAULT 14
++#define GX_EINVAL 22
++#define GX_MAX_PARAM 0x1000 /* Linux PVRSRV_MAX_BRIDGE_IN_SIZE / OUT_SIZE */
++
++static void gsgx_user_begin(int pid)
++{
++	gsgx_k_mutex_lock(gsgx_bridge_lock);
++	gsgx_client_pid = (IMG_UINT32) pid;
++}
++
++static void gsgx_user_end(void)
++{
++	gsgx_client_pid = 0;
++	gsgx_k_mutex_unlock(gsgx_bridge_lock);
++}
++
++/* the caller's per-process data; a handle of another process is refused */
++static PVRSRV_PER_PROCESS_DATA *gsgx_user_data(int pid, unsigned int services)
++{
++	PVRSRV_PER_PROCESS_DATA *p = IMG_NULL;
++	if (PVRSRVLookupHandle(KERNEL_HANDLE_BASE, (IMG_PVOID *) &p, (IMG_HANDLE) services,
++	                       PVRSRV_HANDLE_TYPE_PERPROC_DATA) != PVRSRV_OK || p->ui32PID != (IMG_UINT32) pid)
++		return IMG_NULL;
++	return p;
++}
++
++/*
++ * 0109: renders into surfaces that the display waits for. Entries come and go under the bridge lock; the present thread
++ * reads them without it, with interrupts off (there is one CPU).
++ */
++#define GSGX_FENCES 8
++#define GX_EBUSY 16
++static struct { PVRSRV_KERNEL_SYNC_INFO *psSync; IMG_UINT32 ui32Surface, ui32Until, ui32PID; } gsgx_fences[GSGX_FENCES];
++int galaxys_surface_shown(unsigned int id);	/* IOS7LabDisplay.cpp */
++
++static int gsgx_fence_open(IMG_UINT32 i)
++{
++	return gsgx_fences[i].psSync &&
++	       (IMG_INT32) (gsgx_fences[i].ui32Until - gsgx_fences[i].psSync->psSyncData->ui32WriteOpsComplete) > 0;
++}
++
++static void gsgx_fences_drop(IMG_UINT32 pid)	/* 0: those that have been reached */
++{
++	IMG_UINT32 i;
++	for (i = 0; i < GSGX_FENCES; i++) {
++		PVRSRV_KERNEL_SYNC_INFO *p = gsgx_fences[i].psSync;
++		if (!p || (pid ? gsgx_fences[i].ui32PID != pid : gsgx_fence_open(i))) continue;
++		gsgx_fences[i].psSync = IMG_NULL;
++		PVRSRVKernelSyncInfoDecRef(p, IMG_NULL);
++	}
++}
++
++static int gsgx_user_fence(int pid, unsigned int services, unsigned int sync, unsigned int surface)
++{
++	PVRSRV_PER_PROCESS_DATA *psPerProc;
++	PVRSRV_KERNEL_SYNC_INFO *p = IMG_NULL;
++	IMG_UINT32 i;
++	int err = GX_EINVAL;
++	if (!surface || !galaxys_surface_shown(surface)) return GX_EBUSY;
++	gsgx_user_begin(pid);
++	psPerProc = gsgx_user_data(pid, services);
++	if (!psPerProc || PVRSRVLookupHandle(psPerProc->psHandleBase, (IMG_PVOID *) &p, (IMG_HANDLE) sync,
++	                                     PVRSRV_HANDLE_TYPE_SYNC_INFO) != PVRSRV_OK || !p) goto out;
++	gsgx_fences_drop(0);
++	err = GX_EBUSY;
++	for (i = 0; i < GSGX_FENCES && gsgx_fences[i].psSync; i++) ;
++	if (i == GSGX_FENCES) goto out;
++	PVRSRVKernelSyncInfoIncRef(p, IMG_NULL);
++	gsgx_fences[i].ui32Surface = surface;
++	gsgx_fences[i].ui32PID = (IMG_UINT32) pid;
++	gsgx_fences[i].ui32Until = p->psSyncData->ui32WriteOpsPending;
++	gsgx_k_dsb();
++	gsgx_fences[i].psSync = p;
++	err = 0;
++out:
++	gsgx_user_end();
++	return err;
++}
++
++static int gsgx_surface_busy(unsigned int surface)
++{
++	int old = gsgx_k_irq(0), busy = 0;
++	IMG_UINT32 i;
++	for (i = 0; i < GSGX_FENCES && !busy; i++) busy = gsgx_fences[i].ui32Surface == surface && gsgx_fence_open(i);
++	gsgx_k_irq(old);
++	return busy;
++}
++
++static int gsgx_user_open(int pid)
++{
++	PVRSRV_ERROR e;
++	gsgx_user_begin(pid);
++	e = PVRSRVPerProcessDataConnect((IMG_UINT32) pid, 0);
++	gsgx_user_end();
++	return e == PVRSRV_OK ? 0 : GX_ENOMEM;
++}
++
++static void gsgx_user_close(int pid, int all)
++{
++	IMG_UINT32 before, left = 0, n = 0;
++	gsgx_user_begin(pid);
++	before = gsgx_alloc_bytes;
++	gsgx_fences_drop((IMG_UINT32) pid);	/* 0109 */
++	while (PVRSRVPerProcessData((IMG_UINT32) pid)) {
++		PVRSRVPerProcessDataDisconnect((IMG_UINT32) pid);
++		n++;
++		if (!all) break;
++	}
++	if (!PVRSRVPerProcessData((IMG_UINT32) pid)) left = gsgx_umap_drop(IMG_NULL, (IMG_UINT32) pid);
++	before -= gsgx_alloc_bytes;
++	gsgx_user_end();
++	if (all && n) gsgx_log("process %d ended with %u open connection(s): %u KiB of GPU pages freed, %u mappings were left\n",
++	                       pid, n, before / 1024, left);
++}
++
++static int gsgx_user_bridge(int pid, unsigned int id, unsigned int in, unsigned int in_size, unsigned int out,
++                            unsigned int out_size, unsigned int services)
++{
++	PVRSRV_BRIDGE_PACKAGE pkg;
++	PVRSRV_PER_PROCESS_DATA *psPerProc;
++	IMG_UINT32 size;
++	IMG_UINT8 *buf;
++	int err = GX_EFAULT;
++	if (in_size > GX_MAX_PARAM || out_size > GX_MAX_PARAM) return GX_EINVAL;
++	/* the handlers read and write their whole parameter structures: always give them room */
++	size = 2 * GX_MAX_PARAM;
++	buf = gsgx_k_malloc(size);
++	if (!buf) return GX_ENOMEM;
++	OSMemSet(buf, 0, size);
++	if (in_size && gsgx_k_copyin(in, buf, in_size)) goto out_free;
++	gsgx_user_begin(pid);
++	psPerProc = id == PVRSRV_BRIDGE_CONNECT_SERVICES ? PVRSRVPerProcessData((IMG_UINT32) pid) : gsgx_user_data(pid, services);
++	if (!psPerProc) {
++		err = GX_EACCES;
++	} else {
++		OSMemSet(&pkg, 0, sizeof(pkg));
++		pkg.ui32BridgeID = PVRSRV_GET_BRIDGE_ID(id);
++		pkg.ui32Size = sizeof(pkg);
++		pkg.pvParamIn = buf;
++		pkg.ui32InBufferSize = in_size;
++		pkg.pvParamOut = buf + GX_MAX_PARAM;
++		pkg.ui32OutBufferSize = out_size;
++		pkg.hKernelServices = (IMG_HANDLE) services;
++		err = BridgedDispatchKM(psPerProc, &pkg) ? GX_EINVAL : 0;
++	}
++	gsgx_user_end();
++	if (!err && out_size && gsgx_k_copyout(buf + GX_MAX_PARAM, out, out_size)) err = GX_EFAULT;
++out_free:
++	gsgx_k_free(buf, size);
++	return err;
++}
++
++static int gsgx_user_map(int pid, unsigned int services, unsigned int handle, unsigned int *addr, unsigned int *size,
++                         unsigned int *refs)
++{
++	PVRSRV_PER_PROCESS_DATA *psPerProc;
++	IMG_HANDLE h = IMG_NULL;
++	GSGX_MAP *m;
++	GSGX_UMAP *u = IMG_NULL;
++	IMG_UINT32 off;
++	int err = GX_EINVAL;
++	gsgx_user_begin(pid);
++	psPerProc = gsgx_user_data(pid, services);
++	if (!psPerProc || PVRSRVLookupOSMemHandle(psPerProc->psHandleBase, &h, (IMG_HANDLE) handle) != PVRSRV_OK) goto out;
++	m = h;
++	if (!m || m->ui32Magic != GSGX_MAP_MAGIC || !m->ui32Phys) goto out;
++	off = m->ui32Phys & 4095u;
++	for (u = gsgx_umaps; u; u = u->psNext) if (u->psMap == m && u->ui32PID == (IMG_UINT32) pid) break;
++	if (!u) {
++		err = GX_ENOMEM;
++		u = gsgx_k_malloc(sizeof(*u));
++		if (!u) goto out;
++		u->psMap = m;
++		u->ui32PID = (IMG_UINT32) pid;
++		u->ui32Refs = 0;
++		u->ui32Size = (off + m->ui32Size + 4095) & ~4095u;
++		if (m->ui32Ram) gsgx_k_set_normal(m->ui32Phys - off, u->ui32Size);
++		u->pvMap = gsgx_k_map_user(m->ui32Phys - off, u->ui32Size, &u->ui32Addr);
++		if (!u->pvMap) {
++			gsgx_k_free(u, sizeof(*u));
++			goto out;
++		}
++		u->psNext = gsgx_umaps;
++		gsgx_umaps = u;
++	}
++	*addr = u->ui32Addr + off;
++	*size = u->ui32Size;
++	*refs = ++u->ui32Refs;
++	err = 0;
++out:
++	gsgx_user_end();
++	return err;
++}
++
++static int gsgx_user_unmap(int pid, unsigned int services, unsigned int handle, unsigned int *refs)
++{
++	PVRSRV_PER_PROCESS_DATA *psPerProc;
++	IMG_HANDLE h = IMG_NULL;
++	GSGX_UMAP *u = IMG_NULL;
++	int err = GX_EINVAL;
++	gsgx_user_begin(pid);
++	psPerProc = gsgx_user_data(pid, services);
++	if (psPerProc && PVRSRVLookupOSMemHandle(psPerProc->psHandleBase, &h, (IMG_HANDLE) handle) == PVRSRV_OK)
++		for (u = gsgx_umaps; u; u = u->psNext) if (u->psMap == h && u->ui32PID == (IMG_UINT32) pid) break;
++	if (u) {
++		*refs = --u->ui32Refs;
++		if (!u->ui32Refs) gsgx_umap_drop(h, (IMG_UINT32) pid);
++		err = 0;
++	}
++	gsgx_user_end();
++	return err;
++}
++
++/* 0094. The registers may only be read while the GPU has its clock (else the bus faults): keep power changes out and look. */
++static void gsgx_user_report(int pid)
++{
++	gsgx_user_begin(pid);
++	if (PVRSRVPowerLock(KERNEL_ID, IMG_FALSE) == PVRSRV_OK) {
++		if (galaxys_sgx_clocks_on()) {
++			galaxys_sgx_report("for a process");
++			galaxys_sgx_regs("for a process");
++		} else {
++			gsgx_log("report for a process: the GPU is powered down\n");
++		}
++		PVRSRVPowerUnlock(KERNEL_ID);
++	}
++	gsgx_user_end();
++}
++
++static const struct galaxys_gx_gpu gsgx_users = {
++	gsgx_user_open, gsgx_user_close, gsgx_user_bridge, gsgx_user_map, gsgx_user_unmap, gsgx_user_report,
++	gsgx_user_fence, gsgx_surface_busy
++};
++
++void galaxys_sgx_users_start(void)
++{
++	gsgx_k_dsb();
++	galaxys_gx_gpu = &gsgx_users;
++	gsgx_log("user processes can use the GPU now (/dev/gx)\n");
++}
++
+ /* Linux PVRCore_Init: OS layer, bridge table, then the system layer (which registers and initialises the SGX). */
+ PVRSRV_ERROR galaxys_sgx_core_init(IMG_UINT32 ui32DebugMask)
+ {
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
+index 7ffaccf11c0c88ca14cb391814eecdd41185c810..60d38bed72754e0c0b41c42108c43f5a5d1fadb2 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
+@@ -211,6 +211,9 @@ static IMG_VOID gsgx_stub_kick(IMG_VOID)
+ 		for (i = 0; i < SGXMKIF_CMD_MAX && psDevInfo->aui32HostKickAddr[i] != sCmd.ui32ServiceAddress; i++) ;
+ 		if (i == SGXMKIF_CMD_GETMISCINFO) gsgx_stub_miscinfo(psDevInfo, sCmd.ui32Data[1]);
+ 		else if (i == SGXMKIF_CMD_TRANSFER) galaxys_sgx_stub_transfer(sCmd.ui32Data[1]);
++		else if (i == SGXMKIF_CMD_TA) galaxys_sgx_stub_render(sCmd.ui32Data[1]);
++		else if (i == SGXMKIF_CMD_CLEANUP) gsgx_stub_rmw(ui32HostCtl + offsetof(SGXMKIF_HOST_CTL, ui32CleanupStatus),
++		                                                 PVRSRV_USSE_EDM_CLEANUPCMD_COMPLETE, IMG_NULL);
+ 		else PVR_DPF((PVR_DBG_WARNING, "stub: command %u (service %08x) dropped", i, sCmd.ui32ServiceAddress));
+ 		gsgx_stub_cmds++;
+ 		ui32Read = (ui32Read + 1) & 255;
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXSys.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXSys.c
+index 0c283e8ea08990bfaa7ea6536d11c2af30c4795e..797b46740be2bb79d0ef85df30b79c2943f0c40d 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXSys.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXSys.c
+@@ -432,6 +432,8 @@ unsigned int galaxys_sgx_reg(unsigned int ui32Off)
+ /* Bring-up report: what the microkernel has written into its host control block, and the SGX event registers.
+  * ui32InitStatus bit 0 (PVRSRV_USSE_EDM_INIT_COMPLETE) is set by the microkernel's init code; ui32TimeWraps and
+  * ui32HostClock move while its timer task runs. */
++int galaxys_sgx_clocks_on(void) { return gsSysSpecificData.bSGXClocksEnabled; }
++
+ IMG_VOID galaxys_sgx_report(const IMG_CHAR *pszWhen)
+ {
+ 	PVRSRV_SGXDEV_INFO *psDevInfo = gpsSGXDevNode ? gpsSGXDevNode->pvDevice : IMG_NULL;
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
+index e59ca7f575b25b31a403ed0df440760a0338c9b4..51821cd15125f8a48979682de04226dab90811a5 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
+@@ -78,6 +78,8 @@ static IMG_VOID gsgx_tq_regs(const IMG_CHAR *pszWhen)
+ #undef R
+ }
+ 
++void galaxys_sgx_regs(const char *when) { gsgx_tq_regs(when); } /* 0094 */
++
+ /* one solid rectangle; waits until the GPU has completed the surface's write operation */
+ static PVRSRV_ERROR gsgx_tq_fill(IMG_INT32 x0, IMG_INT32 y0, IMG_INT32 x1, IMG_INT32 y1, IMG_UINT32 ui32Colour)
+ {
+@@ -473,7 +475,81 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+ 	galaxys_sgx_stub_set_pd(0);
+ 	if (ui32Seen++ < 8) PVR_DPF((PVR_DBG_WARNING, "stub: transfer kick served in %u us", (IMG_UINT32) (gsgx_k_uptime_us() - t0)));
+ }
++
++/* A 3D scene (0093): nothing is drawn, but everything the client waits for happens, as after a finished render. */
++void galaxys_sgx_stub_render(unsigned int ctx)
++{
++	static SGXMKIF_HWRENDERCONTEXT sCtx;
++	static SGXMKIF_CMDTA sCmd;
++	static IMG_UINT32 ui32Seen;
++	IMG_UINT32 ui32Read, ui32Write, i, n;
++
++	gsgx_stub_copy(&sCtx, ctx, sizeof(sCtx));
++	galaxys_sgx_stub_set_pd(sCtx.sCommon.sPDDevPAddr.uiAddr);
++	ui32Write = galaxys_sgx_stub_mem_read(sCtx.sTACCBCtlDevAddr.uiAddr + offsetof(PVRSRV_SGX_CCB_CTL, ui32WriteOffset));
++	ui32Read = galaxys_sgx_stub_mem_read(sCtx.sTACCBCtlDevAddr.uiAddr + offsetof(PVRSRV_SGX_CCB_CTL, ui32ReadOffset));
++	while (ui32Read != ui32Write) {
++		SGXMKIF_CMDTA_SHARED *psS = &sCmd.sShared;
++		gsgx_stub_copy(&sCmd, sCtx.sTACCBBaseDevAddr.uiAddr + ui32Read, sizeof(sCmd));
++		if (sCmd.ui32Size < offsetof(SGXMKIF_CMDTA, s3DRegUpdates) || sCmd.ui32Size > 4096 ||
++		    psS->ui32NumTAStatusVals > SGX_MAX_TA_STATUS_VALS || psS->ui32Num3DStatusVals > SGX_MAX_3D_STATUS_VALS) {
++			PVR_DPF((PVR_DBG_ERROR, "stub: bad render command at %x, size %u", ui32Read, sCmd.ui32Size));
++			break;
++		}
++		/* 0094: the last kick of a scene must have colour output, else the real GPU writes no pixel */
++		if ((sCmd.ui32Flags & SGXMKIF_TAFLAGS_LASTKICK) && (sCmd.ui32RenderFlags & (SGXMKIF_RENDERFLAGS_ZONLYRENDER | SGXMKIF_RENDERFLAGS_NORENDER)))
++			PVR_DPF((PVR_DBG_ERROR, "stub: this scene would draw nothing: render flags %x", sCmd.ui32RenderFlags));
++		if (ui32Seen++ < 24) PVR_DPF((PVR_DBG_WARNING, "stub: %s: size %u flags %x render flags %x, status values %u/%u, render target data %08x",
++		         sCmd.ui32Flags & SGXMKIF_TAFLAGS_LASTKICK ? "render" : "geometry only", sCmd.ui32Size, sCmd.ui32Flags, sCmd.ui32RenderFlags, psS->ui32NumTAStatusVals, psS->ui32Num3DStatusVals,
++		         sCmd.sHWRTDataSetDevAddr.uiAddr));
++#if defined(SUPPORT_SGX_GENERALISED_SYNCOBJECTS)
++		for (i = 0; i < psS->ui32NumTASrcSyncs && i < SGX_MAX_TA_SRC_SYNCS; i++)
++			gsgx_stub_done(psS->asTASrcSyncs[i].sReadOpsCompleteDevVAddr, psS->asTASrcSyncs[i].ui32ReadOpsPendingVal + 1);
++		for (i = 0; i < psS->ui32NumTADstSyncs && i < SGX_MAX_TA_DST_SYNCS; i++)
++			gsgx_stub_done(psS->asTADstSyncs[i].sWriteOpsCompleteDevVAddr, psS->asTADstSyncs[i].ui32WriteOpsPendingVal + 1);
++		for (i = 0; i < psS->ui32Num3DSrcSyncs && i < SGX_MAX_3D_SRC_SYNCS; i++)
++			gsgx_stub_done(psS->as3DSrcSyncs[i].sReadOpsCompleteDevVAddr, psS->as3DSrcSyncs[i].ui32ReadOpsPendingVal + 1);
++#else
++		for (i = 0; i < psS->ui32NumSrcSyncs && i < SGX_MAX_SRC_SYNCS; i++)
++			gsgx_stub_done(psS->asSrcSyncs[i].sReadOpsCompleteDevVAddr, psS->asSrcSyncs[i].ui32ReadOpsPendingVal + 1);
++#endif
++		gsgx_stub_done(psS->sTATQSyncReadOpsCompleteDevVAddr, psS->ui32TATQSyncReadOpsPendingVal + 1);
++		gsgx_stub_done(psS->s3DTQSyncReadOpsCompleteDevVAddr, psS->ui323DTQSyncReadOpsPendingVal + 1);
++		if (sCmd.ui32RenderFlags & SGXMKIF_RENDERFLAGS_TA_DEPENDENCY)
++			gsgx_stub_done(psS->sTA3DDependency.sWriteOpsCompleteDevVAddr, psS->sTA3DDependency.ui32WriteOpsPendingVal + 1);
++		for (i = 0; i < psS->ui32NumTAStatusVals; i++)
++			gsgx_stub_done(psS->sCtlTAStatusInfo[i].sStatusDevAddr, psS->sCtlTAStatusInfo[i].ui32StatusValue);
++		if (sCmd.ui32Flags & SGXMKIF_TAFLAGS_LASTKICK) {
++			if (sCmd.sHWDstSyncListDevAddr.uiAddr) {
++				IMG_UINT32 ui32List = sCmd.sHWDstSyncListDevAddr.uiAddr;
++				n = galaxys_sgx_stub_mem_read(ui32List + offsetof(SGXMKIF_HWDEVICE_SYNC_LIST, ui32NumSyncObjects));
++				for (i = 0; i < n && i < 16; i++) {
++					PVRSRV_DEVICE_SYNC_OBJECT sSync;
++					gsgx_stub_copy(&sSync, ui32List + offsetof(SGXMKIF_HWDEVICE_SYNC_LIST, asSyncData) + i * sizeof(sSync), sizeof(sSync));
+ 					if (sSync.sWriteOpsCompleteDevVAddr.uiAddr)
+ 						galaxys_sgx_stub_mem_write_later(sSync.sWriteOpsCompleteDevVAddr.uiAddr, sSync.ui32WriteOpsPendingVal + 1);
++				}
++				galaxys_sgx_stub_mem_write(galaxys_sgx_stub_mem_read(ui32List + offsetof(SGXMKIF_HWDEVICE_SYNC_LIST, sAccessDevAddr)), 0);
++			}
++			for (i = 0; i < psS->ui32Num3DStatusVals; i++)
++				gsgx_stub_done(psS->sCtl3DStatusInfo[i].sStatusDevAddr, psS->sCtl3DStatusInfo[i].ui32StatusValue);
++			if (sCmd.sHWRTDataSetDevAddr.uiAddr) {
++				i = sCmd.sHWRTDataSetDevAddr.uiAddr + offsetof(SGXMKIF_HWRTDATASET, ui32CompleteCount);
++				galaxys_sgx_stub_mem_write(i, galaxys_sgx_stub_mem_read(i) + 1);
++			}
++			if (sCmd.sHWRenderDetailsDevAddr.uiAddr)
++				galaxys_sgx_stub_mem_write(galaxys_sgx_stub_mem_read(sCmd.sHWRenderDetailsDevAddr.uiAddr +
++				                                                     offsetof(SGXMKIF_HWRENDERDETAILS, sAccessDevAddr)), 0);
++		}
++		ui32Read = (ui32Read + sCmd.ui32Size) & ((SGX_CCB_SIZE) - 1);
++		galaxys_sgx_stub_mem_write(sCtx.sTACCBCtlDevAddr.uiAddr + offsetof(PVRSRV_SGX_CCB_CTL, ui32ReadOffset), ui32Read);
++		i = ctx + offsetof(SGXMKIF_HWRENDERCONTEXT, ui32TACount);
++		galaxys_sgx_stub_set_pd(0);
++		n = galaxys_sgx_stub_mem_read(i);
++		if (n) galaxys_sgx_stub_mem_write(i, n - 1);
++		galaxys_sgx_stub_set_pd(sCtx.sCommon.sPDDevPAddr.uiAddr);
++	}
++	galaxys_sgx_stub_set_pd(0);
++}
+ #endif
+ #endif /* GALAXYS_SGX_DDK */
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
+index 2a347b6a500e5f4406e215179a70420512104614..9359d5ec567a7c3b8d9ad58ade6a3ebf2a47f91f 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
+@@ -20,13 +20,24 @@ void gsgx_k_free_pages(void *cookie);
+ void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys); /* contiguous, with RAM's normal cache attributes */
+ void gsgx_k_flush(void *va, unsigned int size); /* clean and invalidate the data cache */
+ void gsgx_k_dsb(void);
++int gsgx_k_irq(int on); /* 0109: returns the old state */
+ void *gsgx_k_map_phys(unsigned int phys, unsigned int size, void **cookie); /* uncached */
+ void gsgx_k_unmap(void *cookie);
+ void gsgx_k_remember_map(void *lin, void *map);
+ void *gsgx_k_forget_map(void *lin);
+ unsigned int gsgx_k_vtophys(void *va);
++/* user processes (0093) */
++void *gsgx_k_map_user(unsigned int phys, unsigned int size, unsigned int *addr); /* into the current task; 0 = failed */
++void gsgx_k_unmap_user(void *map);
+ void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigned int *pages); /* memory of the current task; 0 = failed */
+ void gsgx_k_unwire_user(void *cookie);
++void gsgx_k_set_normal(unsigned int phys, unsigned int size); /* RAM pages from gsgx_k_alloc_pages: normal uncached */
++int gsgx_k_copyin(unsigned int uaddr, void *dst, unsigned int size);
++int gsgx_k_copyout(const void *src, unsigned int uaddr, unsigned int size);
++void galaxys_sgx_users_start(void); /* let /dev/gx in (GalaxySSGXOS.c) */
++void galaxys_sgx_stub_render(unsigned int ctx); /* QEMU only, GalaxySSGXTQ.c */
++void galaxys_sgx_regs(const char *when); /* the 3D core's registers, GalaxySSGXTQ.c */
++int galaxys_sgx_clocks_on(void);
+ 
+ void *gsgx_k_mutex_alloc(void);
+ void gsgx_k_mutex_lock(void *m);
+diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
+index e33cc8bc754d8e8927abcac9f1d511265c58835b..ddc3f6e62b3588dd25a220e189f4187d5497ebba 100644
+--- a/osfmk/arm/pmap.c
++++ b/osfmk/arm/pmap.c
+@@ -366,6 +366,7 @@ typedef enum {
+     PMAP_OSPTE_TYPE_NOENCRYPT = 0x8,
+     PMAP_OSPTE_TYPE_NOCACHE = 0x10,
+     PMAP_OSPTE_TYPE_PTA = 0x20,
++    PMAP_OSPTE_TYPE_NORMAL_NC = 0x40,   /* galaxys (0093): with NOCACHE: normal memory, not strongly ordered */
+ } __internal_pmap_ospte_bits_t;
+ 
+ /*
+@@ -1242,7 +1243,10 @@ unsigned int pmap_get_cache_attributes(ppnum_t pn) {
+     unsigned int attr = pv_h->flags;
+     unsigned int template = 0;
+     
+-    if (attr & PMAP_OSPTE_TYPE_NOCACHE)
++    if (attr & PMAP_OSPTE_TYPE_NORMAL_NC)
++        /* TEX 100, C 0, B 0: normal memory, inner and outer non-cacheable (0093) */
++        template |= ARM_L2_4KB_TEX(ARM_L2_TEX_100);
++    else if (attr & PMAP_OSPTE_TYPE_NOCACHE)
+         /* No cache, strongly ordered memory. */
+         template |= 0;
+     else
+@@ -1425,6 +1429,8 @@ void pmap_set_cache_attributes(ppnum_t pn, unsigned int cacheattr)
+          * Template of 0 is non-cacheable, strongly ordered memory.
+          */
+         template &= cacheability_mask;
++        if (cacheattr & GALAXYS_WIMG_NORMAL)    /* 0093 */
++            template = ARM_L2_4KB_TEX(ARM_L2_TEX_100);
+     } else {
+         /*
+          * Writethrough.
+@@ -1453,6 +1459,10 @@ void pmap_set_cache_attributes(ppnum_t pn, unsigned int cacheattr)
+         phys_attribute_set(pn, PMAP_OSPTE_TYPE_NOCACHE);
+     else 
+         phys_attribute_clear(pn, PMAP_OSPTE_TYPE_NOCACHE);
++    if ((cacheattr & VM_MEM_NOT_CACHEABLE) && (cacheattr & GALAXYS_WIMG_NORMAL))
++        phys_attribute_set(pn, PMAP_OSPTE_TYPE_NORMAL_NC);
++    else
++        phys_attribute_clear(pn, PMAP_OSPTE_TYPE_NORMAL_NC);
+ 
+     UNLOCK_PVH(pai);
+ 
+@@ -4597,3 +4607,12 @@ void pt_fake_zone_info(int *count, vm_size_t * cur_size, vm_size_t * max_size, v
+     *exhaustable = 0;
+     *caller_acct = 1;
+ }
++
++/* galaxys (0093): the page table entry of a user address of the current process, 0 if there is none (for /dev/gx) */
++unsigned int
++galaxys_user_pte(unsigned int va)
++{
++    pmap_t pmap = vm_map_pmap(current_map());
++    pt_entry_t *ptep = pmap == kernel_pmap ? 0 : (pt_entry_t *) pmap_pte(pmap, va);
++    return ptep ? (unsigned int) *ptep : 0;
++}
+diff --git a/osfmk/arm/pmap.h b/osfmk/arm/pmap.h
+index 9544c49441296086d1ae362a527a3b8c609c05ae..40fcc64570d2919ab320fb8cac577e35b428fa8d 100644
+--- a/osfmk/arm/pmap.h
++++ b/osfmk/arm/pmap.h
+@@ -175,6 +175,8 @@ typedef struct arm_l2_t {
+ /* write combining mode, aka store gather */
+ #define VM_WIMG_WCOMB		(VM_MEM_NOT_CACHEABLE | VM_MEM_COHERENT)
+ #define	VM_WIMG_INNERWBACK	VM_MEM_COHERENT
++/* galaxys (0093), added to VM_WIMG_IO in pmap_set_cache_attributes: uncached, but normal memory */
++#define GALAXYS_WIMG_NORMAL	0x100
+ 
+ #define L1SHIFT       20
+ 
+diff --git a/osfmk/vm/vm_shared_region.c b/osfmk/vm/vm_shared_region.c
+index fe7cbf837c8036a46dca9ca1eb0b67aef18e834f..6ed45e08cc49bc463f6e850ad30c62f9f7ac0618 100644
+--- a/osfmk/vm/vm_shared_region.c
++++ b/osfmk/vm/vm_shared_region.c
+@@ -110,6 +110,9 @@
+ #include <vm/vm_shared_region.h>
+ 
+ #include <vm/vm_protos.h>
++#include <vm/vm_object.h>
++#include <vm/vm_page.h>
++#include <vm/memory_object.h>
+ 
+ #include <machine/commpage.h>
+ #include <machine/cpu_capabilities.h>
+@@ -1949,3 +1952,33 @@ post_sys_powersource_internal(int i, int internal)
+ 	}
+ }
+ #endif /* __i386__ || __x86_64__ */
++
++/*
++ * galaxys (0092): change a few bytes of one resident page of a mapped file, in memory only. The page is not marked dirty,
++ * so nothing goes back to the file, and it is wired, so it is not read again. "bytes" is a static kernel object that
++ * does not cross a page.
++ */
++kern_return_t
++galaxys_region_patch_page(memory_object_control_t control, vm_object_offset_t offset, const void *bytes, vm_size_t size)
++{
++	vm_object_t	object = memory_object_control_to_vm_object(control);
++	ppnum_t		from = pmap_find_phys(kernel_pmap, (addr64_t)(uintptr_t)bytes);
++	vm_page_t	m;
++	kern_return_t	kr = KERN_FAILURE;
++
++	if (object == VM_OBJECT_NULL || from == 0 ||
++	    (offset & PAGE_MASK) + size > PAGE_SIZE || ((uintptr_t)bytes & PAGE_MASK) + size > PAGE_SIZE)
++		return KERN_INVALID_ARGUMENT;
++	vm_object_lock(object);
++	m = vm_page_lookup(object, vm_object_trunc_page(offset));
++	if (m != VM_PAGE_NULL && !m->busy && !m->absent && !m->error && !m->unusual && !m->fictitious) {
++		bcopy_phys(((addr64_t)from << PAGE_SHIFT) + ((uintptr_t)bytes & PAGE_MASK),
++		    ((addr64_t)m->phys_page << PAGE_SHIFT) + (offset & PAGE_MASK), size);
++		vm_page_lockspin_queues();
++		vm_page_wire(m);
++		vm_page_unlock_queues();
++		kr = KERN_SUCCESS;
++	}
++	vm_object_unlock(object);
++	return kr;
++}
+diff --git a/osfmk/vm/vm_shared_region.h b/osfmk/vm/vm_shared_region.h
+index 7986b7643637fe1e63c1220b931f531fd96addbf..7cb2e7725cd7c021d394eb9f7742a94fec43a372 100644
+--- a/osfmk/vm/vm_shared_region.h
++++ b/osfmk/vm/vm_shared_region.h
+@@ -201,6 +201,13 @@ extern kern_return_t vm_commpage_remove(
+ 	struct _vm_map		*map,
+ 	struct task		*task);
+ 
++/* galaxys (0092): change bytes of a resident page of a mapped file in memory only, and wire the page */
++extern kern_return_t galaxys_region_patch_page(
++	memory_object_control_t	control,
++	vm_object_offset_t	offset,
++	const void		*bytes,
++	vm_size_t		size);
++
+ #endif /* KERNEL_PRIVATE */
+ 
+ #endif	/* _VM_SHARED_REGION_H_ */
+diff --git a/pexpert/pexpert/arm/Makefile b/pexpert/pexpert/arm/Makefile
+index 4d9a20a797040eb15b75ad86a4bbd7d2e85976c2..ca2a37f08305e580f19fd34555c89f818fab3bb8 100644
+--- a/pexpert/pexpert/arm/Makefile
++++ b/pexpert/pexpert/arm/Makefile
+@@ -11,7 +11,8 @@ DATAFILES = \
+         boot.h \
+ 	protos.h \
+         leo_entry.h \
+-        leo_handoff.h
++        leo_handoff.h \
++        galaxys_gx.h
+ 
+ INSTALL_MD_LIST	= ${DATAFILES}
+ 
+diff --git a/pexpert/pexpert/arm/galaxys_gx.h b/pexpert/pexpert/arm/galaxys_gx.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..38224a69dcd40869644e026c551a63e3e863f8b7
+--- /dev/null
++++ b/pexpert/pexpert/arm/galaxys_gx.h
+@@ -0,0 +1,29 @@
++/*
++ * galaxys (0093): between /dev/gx (bsd/kern/galaxys_gx.c) and the GPU driver (AppleARMPlatform/sgx/GalaxySSGXOS.c).
++ * Addresses are user addresses of the calling process. Results are errno values.
++ */
++#ifndef PEXPERT_ARM_GALAXYS_GX_H
++#define PEXPERT_ARM_GALAXYS_GX_H
++
++struct galaxys_gx_gpu {
++	int	(*open)(int pid);
++	void	(*close)(int pid, int all);	/* all: the process ends */
++	int	(*bridge)(int pid, unsigned int id, unsigned int in, unsigned int in_size, unsigned int out,
++		    unsigned int out_size, unsigned int services);
++	int	(*map)(int pid, unsigned int services, unsigned int handle, unsigned int *addr, unsigned int *size,
++		    unsigned int *refs);
++	int	(*unmap)(int pid, unsigned int services, unsigned int handle, unsigned int *refs);
++	void	(*report)(int pid);		/* 0094: the state of the GPU in the kernel log */
++	/* 0109: renders into a surface's memory (its sync object) go on; 0: the display waits for them, the caller need not */
++	int	(*fence)(int pid, unsigned int services, unsigned int sync, unsigned int surface);
++	int	(*busy)(unsigned int surface);	/* 0109: 1 = the renders of the last fence have not ended */
++};
++#ifdef __cplusplus
++extern "C" {
++#endif
++extern const struct galaxys_gx_gpu *volatile galaxys_gx_gpu;	/* set by the driver when the GPU runs */
++unsigned int galaxys_user_pte(unsigned int va);			/* osfmk/arm/pmap.c: current process, 0 = not mapped */
++#ifdef __cplusplus
++}
++#endif
++#endif

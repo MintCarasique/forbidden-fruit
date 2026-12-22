@@ -12,7 +12,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 ---
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-@@ -13,6 +13,13 @@
+@@ -13,13 +13,32 @@
   * the clock and then the power domain on, reads the ID registers, checks that the SGX timer counts, and does a
   * write/read-back of BIF_DIR_LIST_BASE0 (restored). Registers are only read once the power domain reports on.
   * Afterwards the GPU is switched off again (galaxys_sgx=2 leaves it on). galaxys_sgx=0 disables the probe.
@@ -24,9 +24,10 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 + * and waits for it to report that it has started. galaxys_sgx_dbg=<mask> widens the DDK log (8 = messages).
 + * This file also provides the kernel services (galaxys_sgx_kern.h) that the DDK's OS layer uses.
   */
- #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+-#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS) || defined(GALAXYS_SGX_DDK)
  #include <IOKit/IOService.h>
-@@ -20,6 +27,18 @@
+ #include <IOKit/IOWorkLoop.h>
  #include <IOKit/IOTimerEventSource.h>
  #include <IOKit/IOMemoryDescriptor.h>
  #include <IOKit/IOLib.h>
@@ -53,7 +54,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
  };
  OSDefineMetaClassAndStructors(GalaxySSGX, IOService)
  
-@@ -67,6 +87,18 @@
+@@ -67,6 +87,20 @@
  }
  
  #define R32(base, off) ((base)[(off) / 4])
@@ -61,7 +62,9 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +/* galaxys_sgx: 0 off, 1 probe, 2 probe and leave the GPU on, 3 DDK bring-up (default when built in) */
 +static int gsgx_mode(void)
 +{
-+#if defined(GALAXYS_SGX_DDK)
++#if defined(GALAXYS_SGX_STUB)
++    int mode = 0;   /* QEMU lab: only with galaxys_sgx=3, against GalaxySSGXStub.c */
++#elif defined(GALAXYS_SGX_DDK)
 +    int mode = 3;
 +#else
 +    int mode = 1;
@@ -72,12 +75,19 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
  
  /* PLL output in kHz from a 24 MHz input: APLL uses 2^(S-1), the others 2^S (S5PV210 UM, PLL control). */
  static uint32_t gsgx_pll_khz(uint32_t con, bool apll)
-@@ -88,20 +120,61 @@
+@@ -87,21 +121,80 @@
+         IOLog("[galaxys-sgx] no work loop or timer, probe skipped\n");
          return true;
      }
-     timer->setTimeoutMS(30000);
+-    timer->setTimeoutMS(30000);
 -    IOLog("[galaxys-sgx] probe in 30 s\n");
-+    IOLog("[galaxys-sgx] %s in 30 s\n", gsgx_mode() == 3 ? "DDK bring-up" : "probe");
++#if defined(GALAXYS_SGX_STUB)
++    int delay = 5;
++#else
++    int delay = 30;
++#endif
++    timer->setTimeoutMS(delay * 1000);
++    IOLog("[galaxys-sgx] %s in %d s\n", gsgx_mode() == 3 ? "DDK bring-up" : "probe", delay);
      return true;
  }
  
@@ -86,7 +96,9 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
      GalaxySSGX *me = OSDynamicCast(GalaxySSGX, owner);
 -    if (me) me->probe();
 +    if (!me) return;
++#if !defined(GALAXYS_SGX_STUB)
 +    if (gsgx_mode() != 3) { me->probe(); return; }
++#endif
 +    thread_t th;
 +    if (kernel_thread_start(&GalaxySSGX::bringupThread, me, &th) == KERN_SUCCESS) thread_deallocate(th);
 +    else IOLog("[galaxys-sgx] cannot start the bring-up thread\n");
@@ -99,6 +111,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +void galaxys_sgx_report(const char *when);
 +void galaxys_sgx_diag(void);
 +unsigned int galaxys_sgx_lisr_hits(void);
++unsigned int galaxys_sgx_ping(unsigned int count);
 +unsigned int galaxys_sgx_pages_in_use(void);
 +}
 +#endif
@@ -122,7 +135,17 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +        if (e) galaxys_sgx_diag();
 +        IOSleep(2000);
 +        galaxys_sgx_report("2 s later");
-+        IOLog("[galaxys-sgx] bring-up: %u SGX interrupts handled\n", galaxys_sgx_lisr_hits());
++        unsigned int hits = galaxys_sgx_lisr_hits();
++        IOLog("[galaxys-sgx] bring-up: %u SGX interrupts handled\n", hits);
++        if (!e) {
++            unsigned int ok = galaxys_sgx_ping(20);
++            unsigned int now = galaxys_sgx_lisr_hits();
++            IOLog("[galaxys-sgx] bring-up: %u of 20 test commands answered, %u interrupts for them\n", ok, now - hits);
++        }
++#if defined(GALAXYS_SGX_STUB)
++        galaxys_sgx_stub_report();
++#endif
++        IOLog("[galaxys-sgx] bring-up: finished\n");
 +    }
 +#else
 +    IOLog("[galaxys-sgx] bring-up: kernel built without the DDK (local/sgx missing)\n");
@@ -138,7 +161,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
      IOMemoryDescriptor *clkMem = 0, *regMem = 0, *vicMem = 0;
      IOMemoryMap *clkMap = 0, *regMap = 0, *vicMap = 0;
      volatile uint32_t *clk = gsgx_map(GSGX_CLK_PHYS, 0x10000, &clkMem, &clkMap);
-@@ -177,10 +250,167 @@
+@@ -177,10 +270,171 @@
      gsgx_unmap(regMem, regMap); gsgx_unmap(clkMem, clkMap); gsgx_unmap(vicMem, vicMap);
  }
  
@@ -155,6 +178,10 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +    gsgx_kmap *k = (gsgx_kmap *) IOMalloc(sizeof(*k));
 +    if (!k) return 0;
 +    k->kva = 0; k->size = size;
++#if defined(GALAXYS_SGX_STUB)
++    k->md = 0; k->map = 0;
++    if (void *window = galaxys_sgx_stub_window(phys, size)) { *cookie = k; return window; }
++#endif
 +    k->md = IOMemoryDescriptor::withPhysicalAddress(phys, size, kIODirectionInOut);
 +    k->map = k->md ? k->md->map(kIOMapInhibitCache) : 0;
 +    if (!k->map) {
@@ -308,9 +335,15 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
      GalaxySSGX *sgx = new GalaxySSGX;
      if (!sgx) return;
      bool attached = sgx->init() && sgx->attach(platform);
+@@ -188,4 +442,4 @@
+     else if (attached) sgx->detach(platform);
+     sgx->release();
+ }
+-#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
++#endif /* BOARD_CONFIG_S5PV210_GALAXYS || GALAXYS_SGX_DDK */
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
-@@ -0,0 +1,879 @@
+@@ -0,0 +1,887 @@
 +/*
 + * Galaxy S SGX540 port (D-038 step 2): the XNU environment of the PowerVR services kernel part (DDK 1.8@869593).
 + *
@@ -694,14 +727,22 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +
 +IMG_UINT32 OSReadHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset)
 +{
++#if defined(GALAXYS_SGX_STUB)
++	return galaxys_sgx_stub_read(ui32Offset);
++#else
 +	return *(volatile IMG_UINT32 *)((IMG_UINT8 *)pvLinRegBaseAddr + ui32Offset);
++#endif
 +}
 +
 +IMG_VOID OSWriteHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset, IMG_UINT32 ui32Value)
 +{
 +	/* SGX540 has SGX_FEATURE_MULTI_EVENT_KICK: the microkernel is started through EUR_CR_EVENT_KICK2 */
 +	if (ui32Offset == 0x0AC0 /* EUR_CR_EVENT_KICK2 */ || ui32Offset == 0x0AC8 /* EUR_CR_EVENT_KICK */) gsgx_snapshot();
++#if defined(GALAXYS_SGX_STUB)
++	galaxys_sgx_stub_write(ui32Offset, ui32Value);
++#else
 +	*(volatile IMG_UINT32 *)((IMG_UINT8 *)pvLinRegBaseAddr + ui32Offset) = ui32Value;
++#endif
 +}
 +
 +/* ---------------------------------------------------------------- user copies: the only client is in the kernel */
@@ -1192,7 +1233,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +#endif /* GALAXYS_SGX_DDK */
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXSys.c
-@@ -0,0 +1,503 @@
+@@ -0,0 +1,534 @@
 +/*
 + * Galaxy S SGX540 port (D-038 step 2): the S5PV210 system layer of the PowerVR services (DDK 1.8@869593),
 + * in place of the DDK's services4/system/omap4. Same structure as the omap4 sysconfig.c/sysutils_linux.c:
@@ -1599,7 +1640,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +#include "sgxmmu.h"
 +
 +/* What the GPU's MMU maps device virtual address ui32DevVAddr to: the PTE (0 if the PDE is not valid). */
-+static IMG_UINT32 gsgx_walk(IMG_UINT32 ui32PDPhys, IMG_UINT32 ui32DevVAddr, IMG_UINT32 *pui32PDE)
++unsigned int galaxys_sgx_walk(unsigned int ui32PDPhys, unsigned int ui32DevVAddr, unsigned int *pui32PDE)
 +{
 +	IMG_VOID *pvCookie;
 +	volatile IMG_UINT32 *pui32;
@@ -1624,7 +1665,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +	volatile IMG_UINT32 *pui32;
 +	if (!psMemInfo) { PVR_DPF((PVR_DBG_WARNING, "diag %s: none", pszName)); return; }
 +	sCpuPAddr = OSMapLinToCPUPhys(psMemInfo->sMemBlk.hOSMemHandle, psMemInfo->pvLinAddrKM);
-+	ui32PTE = gsgx_walk(psDevInfo->sKernelPDDevPAddr.uiAddr, psMemInfo->sDevVAddr.uiAddr, &ui32PDE);
++	ui32PTE = galaxys_sgx_walk(psDevInfo->sKernelPDDevPAddr.uiAddr, psMemInfo->sDevVAddr.uiAddr, &ui32PDE);
 +	pui32 = psMemInfo->pvLinAddrKM;
 +	PVR_DPF((PVR_DBG_WARNING, "diag %s: dev %08x size %x cpu lin %p phys %08x | PDE %08x PTE %08x %s | %08x %08x %08x %08x",
 +	         pszName, psMemInfo->sDevVAddr.uiAddr, psMemInfo->uAllocSize, psMemInfo->pvLinAddrKM, sCpuPAddr.uiAddr,
@@ -1634,6 +1675,37 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +}
 +
 +IMG_VOID galaxys_sgx_memdiff(IMG_VOID);
++
++/* ui32Count kernel CCB commands (GETMISCINFO, the cheapest one with an answer) through the running microkernel.
++ * Returns how many were answered; the caller compares the interrupt counters. */
++IMG_UINT32 galaxys_sgx_ping(IMG_UINT32 ui32Count)
++{
++	PVRSRV_SGXDEV_INFO *psDevInfo = gpsSGXDevNode ? gpsSGXDevNode->pvDevice : IMG_NULL;
++	IMG_UINT32 i, ui32Ok = 0, ui32Max = 0;
++	if (!psDevInfo) return 0;
++	for (i = 0; i < ui32Count; i++) {
++		SGX_MISC_INFO sInfo;
++		PVRSRV_ERROR eError;
++		IMG_UINT32 ui32T0 = OSClockus(), ui32T;
++		OSMemSet(&sInfo, 0, sizeof(sInfo));
++		sInfo.eRequest = SGX_MISC_INFO_REQUEST_SGXREV;
++		eError = SGXGetMiscInfoKM(psDevInfo, &sInfo, gpsSGXDevNode, IMG_NULL);
++		ui32T = OSClockus() - ui32T0;
++		if (ui32T > ui32Max) ui32Max = ui32T;
++		if (eError != PVRSRV_OK) {
++			PVR_DPF((PVR_DBG_ERROR, "ping %u: error %d after %u us", i, eError, ui32T));
++			break;
++		}
++		ui32Ok++;
++		if (i == 0)
++			PVR_DPF((PVR_DBG_WARNING, "ping: microkernel says core rev %06x id %08x, DDK %06x build %u, %u us",
++			         sInfo.uData.sSGXFeatures.ui32CoreRev, sInfo.uData.sSGXFeatures.ui32CoreID,
++			         sInfo.uData.sSGXFeatures.ui32DDKVersion, sInfo.uData.sSGXFeatures.ui32DDKBuild, ui32T));
++		OSSleepms(20); /* let the interrupt of this command arrive on its own */
++	}
++	PVR_DPF((PVR_DBG_WARNING, "ping: %u of %u commands answered, slowest %u us", ui32Ok, ui32Count, ui32Max));
++	return ui32Ok;
++}
 +
 +static IMG_VOID gsgx_dump_script(const IMG_CHAR *pszName, SGX_INIT_COMMAND *psCmd, IMG_UINT32 ui32Max)
 +{
@@ -1695,6 +1767,179 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +	galaxys_sgx_memdiff();
 +}
 +
++#endif /* GALAXYS_SGX_DDK */
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
+@@ -0,0 +1,170 @@
++/*
++ * Galaxy S SGX540 port: a software stand-in for the SGX540, for the QEMU lab kernel only (GALAXYS_SGX_STUB,
++ * galaxys_sgx_kern.h). QEMU has neither an SGX nor an S5PV210, so gsgx_k_map_phys hands out the two arrays below for
++ * the clock controller and the SGX registers, and OSReadHWReg/OSWriteHWReg come here.
++ *
++ * What it models: ID registers, EVENT_STATUS with HOST_CLEAR, the timer, and of the microkernel only what the host
++ * can observe: the first kick after a reset reports INIT_COMPLETE, later kicks consume the kernel CCB, GETMISCINFO is
++ * answered, every batch raises SW_EVENT. It reaches memory as the GPU does, by device virtual address through the
++ * page directory in BIF_DIR_LIST_BASE0, so wrong page tables fail here too.
++ * What it does NOT show: that the real microkernel or a shader runs, clocks, power, caches (QEMU has none), IRQs.
++ */
++#if defined(GALAXYS_SGX_DDK)
++#include "services_headers.h"
++#include "sgxdefs.h"
++#include "sgxinfo.h"
++#include "sgxinfokm.h"
++#include "sgxmmu.h"
++#include "sgx_options.h"
++#include "pvrversion.h"
++#include "galaxys_sgx_kern.h"
++#if defined(GALAXYS_SGX_STUB)
++#if !defined(offsetof)
++#define offsetof(t, f) __builtin_offsetof(t, f)
++#endif
++
++static IMG_UINT32 gsgx_stub_regs[0x4000 / 4], gsgx_stub_clk[0x10000 / 4];
++static IMG_UINT32 gsgx_stub_kicks, gsgx_stub_cmds, gsgx_stub_faults, gsgx_stub_clears;
++static IMG_BOOL gsgx_stub_running;
++static unsigned long long gsgx_stub_t0;
++
++IMG_VOID *galaxys_sgx_devinfo(IMG_VOID);
++
++void *galaxys_sgx_stub_window(unsigned int phys, unsigned int size)
++{
++	if (phys == 0xF3000000u && size <= sizeof(gsgx_stub_regs)) {
++		gsgx_stub_regs[EUR_CR_CORE_ID / 4] = 0x01140000;       /* as read from the phone (0083) */
++		gsgx_stub_regs[EUR_CR_CORE_REVISION / 4] = 0x00010200;
++		return gsgx_stub_regs;
++	}
++	if (phys == 0xE0100000u && size <= sizeof(gsgx_stub_clk)) {
++		gsgx_stub_clk[0xC204 / 4] = 1u << 2;                   /* G3D power domain is up */
++		return gsgx_stub_clk;
++	}
++	return IMG_NULL;
++}
++
++/* CPU mapping of the page behind a device virtual address, found through the SGX page tables. */
++static volatile IMG_UINT32 *gsgx_stub_map(IMG_UINT32 ui32DevVAddr, void **ppvCookie)
++{
++	IMG_UINT32 ui32PDE = 0, ui32PTE;
++	IMG_UINT8 *pb;
++	ui32PTE = galaxys_sgx_walk(gsgx_stub_regs[EUR_CR_BIF_DIR_LIST_BASE0 / 4], ui32DevVAddr, &ui32PDE);
++	if (!(ui32PTE & SGX_MMU_PTE_VALID)) {
++		if (gsgx_stub_faults++ < 8)
++			PVR_DPF((PVR_DBG_ERROR, "stub: SGX page fault at %08x (PDE %08x PTE %08x)", ui32DevVAddr, ui32PDE, ui32PTE));
++		return IMG_NULL;
++	}
++	pb = gsgx_k_map_phys(ui32PTE & SGX_MMU_PTE_ADDR_MASK, 4096, ppvCookie);
++	return pb ? (volatile IMG_UINT32 *)(pb + (ui32DevVAddr & 0xFFF)) : IMG_NULL;
++}
++
++static IMG_BOOL gsgx_stub_rmw(IMG_UINT32 ui32DevVAddr, IMG_UINT32 ui32Set, IMG_UINT32 *pui32Old)
++{
++	void *cookie = IMG_NULL;
++	volatile IMG_UINT32 *p = gsgx_stub_map(ui32DevVAddr, &cookie);
++	if (!p) return IMG_FALSE;
++	if (pui32Old) *pui32Old = *p;
++	if (ui32Set) *p |= ui32Set;
++	gsgx_k_unmap(cookie);
++	return IMG_TRUE;
++}
++
++static IMG_VOID gsgx_stub_write(IMG_UINT32 ui32DevVAddr, IMG_UINT32 ui32Value)
++{
++	void *cookie = IMG_NULL;
++	volatile IMG_UINT32 *p = gsgx_stub_map(ui32DevVAddr, &cookie);
++	if (!p) return;
++	*p = ui32Value;
++	gsgx_k_unmap(cookie);
++}
++
++/* the microkernel's SGXMKIF_CMD_GETMISCINFO: features, structure sizes, then the READY flag */
++static IMG_VOID gsgx_stub_miscinfo(PVRSRV_SGXDEV_INFO *psDevInfo, IMG_UINT32 ui32DevVAddr)
++{
++	void *cookie = IMG_NULL;
++	PVRSRV_SGX_MISCINFO_INFO *psInfo = (PVRSRV_SGX_MISCINFO_INFO *) gsgx_stub_map(ui32DevVAddr, &cookie);
++	if (!psInfo) return;
++	psInfo->sSGXFeatures.ui32CoreRev = gsgx_stub_regs[EUR_CR_CORE_REVISION / 4];
++	psInfo->sSGXFeatures.ui32CoreID = gsgx_stub_regs[EUR_CR_CORE_ID / 4];
++	psInfo->sSGXFeatures.ui32DDKVersion = (PVRVERSION_MAJ << 16) | (PVRVERSION_MIN << 8) | PVRVERSION_BRANCH;
++	psInfo->sSGXFeatures.ui32DDKBuild = PVRVERSION_BUILD;
++	psInfo->sSGXFeatures.ui32BuildOptions = SGX_BUILD_OPTIONS;
++	if (psInfo->ui32MiscInfoFlags & PVRSRV_USSE_MISCINFO_GET_STRUCT_SIZES)
++		psInfo->sSGXStructSizes = psDevInfo->sSGXStructSizes; /* nothing to compare against here */
++	psInfo->ui32MiscInfoFlags |= PVRSRV_USSE_MISCINFO_READY;
++	gsgx_k_unmap(cookie);
++}
++
++static IMG_VOID gsgx_stub_kick(IMG_VOID)
++{
++	PVRSRV_SGXDEV_INFO *psDevInfo = galaxys_sgx_devinfo();
++	IMG_UINT32 ui32HostCtl, ui32Ctl, ui32Read = 0, ui32Write = 0;
++	gsgx_stub_kicks++;
++	if (!psDevInfo || !psDevInfo->psKernelSGXHostCtlMemInfo) return;
++	ui32HostCtl = psDevInfo->psKernelSGXHostCtlMemInfo->sDevVAddr.uiAddr;
++	ui32Ctl = psDevInfo->psKernelCCBCtlMemInfo->sDevVAddr.uiAddr;
++	if (!gsgx_stub_running) {
++		if (!gsgx_stub_rmw(ui32HostCtl + offsetof(SGXMKIF_HOST_CTL, ui32InitStatus),
++		                   PVRSRV_USSE_EDM_INIT_COMPLETE, IMG_NULL)) return;
++		gsgx_stub_running = IMG_TRUE;
++		gsgx_stub_t0 = gsgx_k_uptime_us();
++		PVR_DPF((PVR_DBG_WARNING, "stub: microkernel start faked, HostCtl dev %08x", ui32HostCtl));
++	}
++	if (!gsgx_stub_rmw(ui32Ctl + offsetof(PVRSRV_SGX_CCB_CTL, ui32WriteOffset), 0, &ui32Write) ||
++	    !gsgx_stub_rmw(ui32Ctl + offsetof(PVRSRV_SGX_CCB_CTL, ui32ReadOffset), 0, &ui32Read)) return;
++	while (ui32Read != ui32Write) {
++		void *cookie = IMG_NULL;
++		SGXMKIF_COMMAND sCmd, *psCmd;
++		IMG_UINT32 i;
++		psCmd = (SGXMKIF_COMMAND *) gsgx_stub_map(psDevInfo->psKernelCCBMemInfo->sDevVAddr.uiAddr +
++		                                          ui32Read * sizeof(SGXMKIF_COMMAND), &cookie);
++		if (!psCmd) return;
++		sCmd = *psCmd;
++		gsgx_k_unmap(cookie);
++		for (i = 0; i < SGXMKIF_CMD_MAX && psDevInfo->aui32HostKickAddr[i] != sCmd.ui32ServiceAddress; i++) ;
++		if (i == SGXMKIF_CMD_GETMISCINFO) gsgx_stub_miscinfo(psDevInfo, sCmd.ui32Data[1]);
++		else PVR_DPF((PVR_DBG_WARNING, "stub: command %u (service %08x) dropped", i, sCmd.ui32ServiceAddress));
++		gsgx_stub_cmds++;
++		ui32Read = (ui32Read + 1) & 255;
++		gsgx_stub_write(ui32Ctl + offsetof(PVRSRV_SGX_CCB_CTL, ui32ReadOffset), ui32Read);
++	}
++	gsgx_stub_rmw(ui32HostCtl + offsetof(SGXMKIF_HOST_CTL, ui32InterruptFlags), PVRSRV_USSE_EDM_INTERRUPT_IDLE, IMG_NULL);
++	gsgx_stub_regs[EUR_CR_EVENT_STATUS / 4] |= EUR_CR_EVENT_STATUS_SW_EVENT_MASK | EUR_CR_EVENT_STATUS_MASTER_INTERRUPT_MASK;
++}
++
++unsigned int galaxys_sgx_stub_read(unsigned int off)
++{
++	if (off == EUR_CR_TIMER) return (unsigned int) (gsgx_k_uptime_us() * 4);
++	/* the lockup detector (SGXOSTimer) wants the microkernel's task counter to move */
++	if (gsgx_stub_running && off == ((PVRSRV_SGXDEV_INFO *) galaxys_sgx_devinfo())->ui32EDMTaskReg0)
++		gsgx_stub_regs[off / 4]++;
++	return off < sizeof(gsgx_stub_regs) ? gsgx_stub_regs[off / 4] : 0;
++}
++
++void galaxys_sgx_stub_write(unsigned int off, unsigned int val)
++{
++	if (off >= sizeof(gsgx_stub_regs)) return;
++	switch (off) {
++	case EUR_CR_EVENT_HOST_CLEAR:
++		gsgx_stub_clears++;
++		gsgx_stub_regs[EUR_CR_EVENT_STATUS / 4] &= ~val;
++		return;
++	case EUR_CR_SOFT_RESET:
++		if (val) gsgx_stub_running = IMG_FALSE;
++		break;
++	case EUR_CR_EVENT_KICK2:
++	case EUR_CR_EVENT_KICK:
++		gsgx_stub_kick();
++		return;
++	}
++	gsgx_stub_regs[off / 4] = val;
++}
++
++void galaxys_sgx_stub_report(void)
++{
++	PVR_DPF((PVR_DBG_WARNING, "stub: %u kicks, %u commands, %u page faults, %u HOST_CLEAR writes",
++	         gsgx_stub_kicks, gsgx_stub_cmds, gsgx_stub_faults, gsgx_stub_clears));
++}
++#endif /* GALAXYS_SGX_STUB */
 +#endif /* GALAXYS_SGX_DDK */
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXUM.c
@@ -1978,7 +2223,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +#endif /* GALAXYS_SGX_DDK */
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,63 @@
 +/*
 + * Galaxy S SGX540 port: the kernel services the DDK's OS layer (GalaxySSGXOS.c, GalaxySSGXUM.c) needs from XNU,
 + * implemented in GalaxySSGX.cpp. Plain C types only, so that this header can sit next to the DDK headers.
@@ -1986,6 +2231,10 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +#ifndef GALAXYS_SGX_KERN_H
 +#define GALAXYS_SGX_KERN_H
 +#include <stdarg.h>
++/* QEMU lab kernel: no SGX there, GalaxySSGXStub.c stands in for the hardware */
++#if !defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#define GALAXYS_SGX_STUB 1
++#endif
 +#ifdef __cplusplus
 +extern "C" {
 +#endif
@@ -2025,6 +2274,15 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +int gsgx_k_snprintf(char *buf, unsigned int size, const char *fmt, ...);
 +void gsgx_k_log(const char *line);
 +void gsgx_k_panic(const char *msg);
++
++/* the SGX MMU's translation of a device virtual address: the PTE (GalaxySSGXSys.c) */
++unsigned int galaxys_sgx_walk(unsigned int pdPhys, unsigned int devVAddr, unsigned int *pde);
++#if defined(GALAXYS_SGX_STUB)
++void *galaxys_sgx_stub_window(unsigned int phys, unsigned int size); /* 0 if not a stubbed range */
++unsigned int galaxys_sgx_stub_read(unsigned int off);
++void galaxys_sgx_stub_write(unsigned int off, unsigned int val);
++void galaxys_sgx_stub_report(void);
++#endif
 +#ifdef __cplusplus
 +}
 +#endif
@@ -2509,9 +2767,36 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +#if defined(GALAXYS_SGX_DDK)
 +#include "../ddk/um/services4/srvinit/devices/sgx/sgxinit.c"
 +#endif
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+@@ -374,8 +374,14 @@
+     if(!client->start(this)){client->detach(this);client->release();return kIOReturnExclusiveAccess;}
+     *handler=client;return kIOReturnSuccess;
+ }
++#if defined(GALAXYS_SGX_DDK)
++void galaxys_register_sgx(IOService *platform); /* 0084: GalaxySSGX.cpp, against GalaxySSGXStub.c */
++#endif
+ void ios7lab_register_hid_touch(IOService *platform)
+ {
++#if defined(GALAXYS_SGX_DDK)
++    galaxys_register_sgx(platform);
++#endif
+     int enabled=0;
+     if(!PE_parse_boot_argn("ios7lab_vmabi",&enabled,sizeof(enabled)) || enabled!=1)return;
+     IOHIDEventService *service=new IOHIDEventService;
+@@ -387,6 +393,9 @@
+ }
+ #endif
+ 
++#if defined(GALAXYS_SGX_DDK)
++#include "GalaxySSGX.cpp"       /* 0084: QEMU lab, galaxys_sgx=3 */
++#endif
+ #endif /* RealView transport is not active in Leo entry-only image. */
+ #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+ #include "GalaxySTouch.cpp"     /* M9.1: mXT224 touchscreen */
 --- a/iokit/conf/files.arm
 +++ b/iokit/conf/files.arm
-@@ -46,6 +46,47 @@
+@@ -46,6 +46,48 @@
  iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoHFSFile.cpp optional iokitcpp
  iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/leo_sdcc.c standard
  iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/fat_locator.c standard
@@ -2555,6 +2840,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/wrap/sgxum_sgxinit.c standard
 +iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c standard
 +iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXSys.c standard
++iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c standard
 +iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXUM.c standard
  # HD2 sources present in the public export but missing from this list
  iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoDisplay.cpp optional iokitcpp
@@ -2583,7 +2869,7 @@ which loads the SGX540 microkernel and waits for it to start, then a report of i
 +	-I$(GSGX_UM_S)/srvclient/bridged -I$(GSGX_UM_S)/srvclient/bridged/sgx -I$(GSGX_UM_S)/srvclient/common \
 +	-I$(GSGX_UM_S)/srvclient/devices/sgx -I$(GSGX_UM_S)/srvclient/env/linux/common \
 +	-I$(GSGX_UM_S)/srvclient/env/linux -I$(GSGX)/ddk/uk
-+GSGX_KM_OBJS = sgxkm_bridged_pvr_bridge.o sgxkm_bridged_support.o sgxkm_bridged_sgx_bridge.o sgxkm_buffer_manager.o sgxkm_deviceclass.o sgxkm_devicemem.o sgxkm_handle.o sgxkm_hash.o sgxkm_lists.o sgxkm_mem.o sgxkm_mem_debug.o sgxkm_metrics.o sgxkm_osfunc_common.o sgxkm_pdump_common.o sgxkm_perproc.o sgxkm_power.o sgxkm_pvrsrv.o sgxkm_queue.o sgxkm_ra.o sgxkm_refcount.o sgxkm_resman.o sgxkm_ttrace.o sgxkm_mmu.o sgxkm_pb.o sgxkm_sgxinit.o sgxkm_sgxkick.o sgxkm_sgxpower.o sgxkm_sgxreset.o sgxkm_sgxtransfer.o sgxkm_sgxutils.o GalaxySSGXOS.o GalaxySSGXSys.o
++GSGX_KM_OBJS = sgxkm_bridged_pvr_bridge.o sgxkm_bridged_support.o sgxkm_bridged_sgx_bridge.o sgxkm_buffer_manager.o sgxkm_deviceclass.o sgxkm_devicemem.o sgxkm_handle.o sgxkm_hash.o sgxkm_lists.o sgxkm_mem.o sgxkm_mem_debug.o sgxkm_metrics.o sgxkm_osfunc_common.o sgxkm_pdump_common.o sgxkm_perproc.o sgxkm_power.o sgxkm_pvrsrv.o sgxkm_queue.o sgxkm_ra.o sgxkm_refcount.o sgxkm_resman.o sgxkm_ttrace.o sgxkm_mmu.o sgxkm_pb.o sgxkm_sgxinit.o sgxkm_sgxkick.o sgxkm_sgxpower.o sgxkm_sgxreset.o sgxkm_sgxtransfer.o sgxkm_sgxutils.o GalaxySSGXOS.o GalaxySSGXSys.o GalaxySSGXStub.o
 +GSGX_UM_OBJS = sgxum_bridged_pvr_bc_glue.o sgxum_bridged_pvr_dc_glue.o sgxum_bridged_pvr_glue.o sgxum_bridged_pvr_pdump_glue.o sgxum_bridged_sgx_glue.o sgxum_srvinit.o sgxum_sgxinit.o GalaxySSGXUM.o
 +$(foreach o,$(GSGX_KM_OBJS),$(eval $(o)_CFLAGS_ADD += $(GSGX_KM)))
 +$(foreach o,$(GSGX_UM_OBJS),$(eval $(o)_CFLAGS_ADD += $(GSGX_UM)))

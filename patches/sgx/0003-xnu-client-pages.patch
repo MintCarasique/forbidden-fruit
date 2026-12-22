@@ -1,0 +1,11 @@
+XNU: let the OS layer handle pages of a client that are not contiguous (PVRSRVWrapExtMemory, D-043 step 4)
+--- a/services4/srvkm/include/osfunc.h
++++ b/services4/srvkm/include/osfunc.h
+@@ -201,3 +201,6 @@
+ 
+-#if defined(__linux__)
++#if defined(GALAXYS_XNU)
++PVRSRV_ERROR OSReserveDiscontigPhys(IMG_SYS_PHYADDR *pBasePAddr, IMG_SIZE_T ui32Bytes, IMG_UINT32 ui32Flags, IMG_VOID **ppvCpuVAddr, IMG_HANDLE *phOSMemHandle);
++PVRSRV_ERROR OSUnReserveDiscontigPhys(IMG_VOID *pvCpuVAddr, IMG_SIZE_T ui32Bytes, IMG_UINT32 ui32Flags, IMG_HANDLE hOSMemHandle);
++#elif defined(__linux__)
+ #ifdef INLINE_IS_PRAGMA

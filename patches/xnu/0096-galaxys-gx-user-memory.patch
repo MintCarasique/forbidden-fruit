@@ -1,0 +1,189 @@
+From: galaxys
+Subject: [PATCH] galaxys: memory of a user process for the GPU (D-043, step 4)
+
+iOS draws its UI into IOSurfaces. PVRSRVWrapExtMemory maps such memory for the GPU where it is; for that the kernel has
+to keep the pages in place and list them (OSAcquirePhysPageAddr).
+With galaxys_gl bit 16 the GPU writes the frames of iOS. The CPU keeps old cache lines of them, so the caches are
+cleaned before the kernel itself reads a frame: the search for the first picture, the copy by the CPU, the checks.
+---
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
+@@ -352,6 +352,52 @@
+ 
+ extern "C" void gsgx_k_free_pages(void *cookie) { gsgx_k_unmap(cookie); }
+ 
++/*
++ * 0096: memory that a user process already has (an IOSurface) for the GPU: keep the pages where they are, list them.
++ * Surfaces in the display pool may be mapped from memory the VM does not manage; those cannot move, their addresses come
++ * from the page tables.
++ */
++extern "C" pmap_t get_task_pmap(task_t);
++extern "C" boolean_t pmap_valid_page(ppnum_t);
++extern "C" ppnum_t pmap_find_phys(pmap_t, addr64_t);
++extern "C" void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigned int *pages)
++{
++    static unsigned int logs;
++    IOMemoryDescriptor *md = IOMemoryDescriptor::withAddressRange((mach_vm_address_t) uaddr, size, kIODirectionInOut, current_task());
++    unsigned int o;
++    if (md && md->prepare(kIODirectionInOut) == kIOReturnSuccess) {
++        for (o = 0; o < size; o += 4096) {
++            IOByteCount len = 0;
++            unsigned int p = (unsigned int) md->getPhysicalSegment(o, &len);
++            if (!p || (p & 4095)) break;
++            pages[o / 4096] = p;
++        }
++        if (o >= size) {
++            if (logs++ < 4) IOLog("[galaxys-sgx] user memory %08x, %u bytes: wired, first page %08x\n", uaddr, size, pages[0]);
++            return md;
++        }
++        md->complete();
++    }
++    if (md) md->release();
++    for (o = 0; o < size; o += 4096) {
++        ppnum_t pn = pmap_find_phys(get_task_pmap(current_task()), (addr64_t) (uaddr + o));
++        if (!pn || pmap_valid_page(pn)) {   /* managed pages could be taken away: not without wiring them */
++            IOLog("[galaxys-sgx] user memory %08x, %u bytes: page at %08x cannot be used (%x)\n", uaddr, size, uaddr + o, pn);
++            return 0;
++        }
++        pages[o / 4096] = (unsigned int) pn << 12;
++    }
++    if (logs++ < 4) IOLog("[galaxys-sgx] user memory %08x, %u bytes: outside the VM, first page %08x\n", uaddr, size, pages[0]);
++    return (void *) 1;
++}
++
++extern "C" void gsgx_k_unwire_user(void *cookie)
++{
++    if (!cookie || cookie == (void *) 1) return;
++    ((IOMemoryDescriptor *) cookie)->complete();
++    ((IOMemoryDescriptor *) cookie)->release();
++}
++
+ /* 0093: user processes. The cache mode comes from the pages' attribute, as for every mapping here. */
+ extern "C" void *gsgx_k_map_user(unsigned int phys, unsigned int size, unsigned int *addr)
+ {
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
+@@ -28,6 +28,8 @@
+ /* user processes (0093) */
+ void *gsgx_k_map_user(unsigned int phys, unsigned int size, unsigned int *addr); /* into the current task; 0 = failed */
+ void gsgx_k_unmap_user(void *map);
++void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigned int *pages); /* memory of the current task; 0 = failed */
++void gsgx_k_unwire_user(void *cookie);
+ void gsgx_k_set_normal(unsigned int phys, unsigned int size); /* RAM pages from gsgx_k_alloc_pages: normal uncached */
+ int gsgx_k_copyin(unsigned int uaddr, void *dst, unsigned int size);
+ int gsgx_k_copyout(const void *src, unsigned int uaddr, unsigned int size);
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
+@@ -162,7 +162,8 @@
+ /* Every mapping handed to the DDK is a GSGX_MAP, so OSMapLinToCPUPhys can translate inside it. */
+ typedef struct _GSGX_MAP {
+ 	IMG_UINT32 ui32Magic;
+-	IMG_UINT32 ui32Kind;          /* 1 allocated pages, 2 mapped physical range, 3 registered memory, 4 part of another */
++	IMG_UINT32 ui32Kind;          /* 1 allocated pages, 2 mapped physical range, 3 registered memory, 4 part of another,
++	                                 5 pages of a client, not mapped in the kernel */
+ 	IMG_UINT32 ui32Ram;           /* pages of kind 1, or a part of them */
+ 	IMG_UINT8 *pbLin;
+ 	IMG_UINT32 ui32Phys;
+@@ -431,20 +432,40 @@
+ 	return PVRSRV_OK;
+ }
+ 
+-/* wrapping a client's own memory for the GPU: not implemented yet (it used to say OK and do nothing) */
++/* 0096: pages of a client for the GPU's page tables. The kernel itself never looks at them: no address here. */
++PVRSRV_ERROR OSReserveDiscontigPhys(IMG_SYS_PHYADDR *pBasePAddr, IMG_SIZE_T ui32Bytes, IMG_UINT32 ui32Flags,
++                                    IMG_VOID **ppvCpuVAddr, IMG_HANDLE *phOSMemHandle)
++{
++	GSGX_MAP *m = gsgx_map_new(5, IMG_NULL, pBasePAddr[0].uiAddr, ui32Bytes, IMG_NULL);
++	PVR_UNREFERENCED_PARAMETER(ui32Flags);
++	*ppvCpuVAddr = IMG_NULL;
++	*phOSMemHandle = m;
++	return m ? PVRSRV_OK : PVRSRV_ERROR_OUT_OF_MEMORY;
++}
++
++PVRSRV_ERROR OSUnReserveDiscontigPhys(IMG_VOID *pvCpuVAddr, IMG_SIZE_T ui32Bytes, IMG_UINT32 ui32Flags, IMG_HANDLE hOSMemHandle)
++{
++	GSGX_MAP *m = hOSMemHandle;
++	PVR_UNREFERENCED_PARAMETER(pvCpuVAddr);
++	PVR_UNREFERENCED_PARAMETER(ui32Bytes);
++	PVR_UNREFERENCED_PARAMETER(ui32Flags);
++	if (!m || m->ui32Magic != GSGX_MAP_MAGIC || m->ui32Kind != 5) return PVRSRV_ERROR_INVALID_PARAMS;
++	gsgx_map_free(m);
++	return PVRSRV_OK;
++}
++
+ PVRSRV_ERROR OSAcquirePhysPageAddr(IMG_VOID *pvCPUVAddr, IMG_SIZE_T ui32Bytes, IMG_SYS_PHYADDR *psSysPAddr,
+                                    IMG_HANDLE *phOSWrapMem)
+ {
+-	PVR_UNREFERENCED_PARAMETER(pvCPUVAddr);
+-	PVR_UNREFERENCED_PARAMETER(ui32Bytes);
+-	PVR_UNREFERENCED_PARAMETER(psSysPAddr);
+-	PVR_UNREFERENCED_PARAMETER(phOSWrapMem);
+-	return PVRSRV_ERROR_NOT_SUPPORTED;
++	/* 0096: only for user processes, inside their bridge call. IMG_SYS_PHYADDR is one address of 32 bits. */
++	if (!GSGX_USER() || sizeof(*psSysPAddr) != sizeof(unsigned int)) return PVRSRV_ERROR_NOT_SUPPORTED;
++	*phOSWrapMem = gsgx_k_wire_user((unsigned int) pvCPUVAddr, ui32Bytes, (unsigned int *) psSysPAddr);
++	return *phOSWrapMem ? PVRSRV_OK : PVRSRV_ERROR_BAD_MAPPING;
+ }
+ 
+ PVRSRV_ERROR OSReleasePhysPageAddr(IMG_HANDLE hOSWrapMem)
+ {
+-	PVR_UNREFERENCED_PARAMETER(hOSWrapMem);
++	gsgx_k_unwire_user(hOSWrapMem);
+ 	return PVRSRV_OK;
+ }
+ 
+--- a/pexpert/arm/galaxys_gpu_present.h
++++ b/pexpert/arm/galaxys_gpu_present.h
+@@ -41,6 +41,20 @@
+     uint64_t ns;
+     absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+     return ns / 1000ULL;
++}
++
++/* 0096: with galaxys_gl bit 16 the GPU has written the frame; drop the CPU's old view of it before the CPU reads it */
++static void gp_cpu_reads(const void *source)
++{
++    extern void flush_dcache(vm_offset_t va, unsigned length, boolean_t phys);
++    static int level = -1;
++    if (level < 0) {
++        int v = 0;
++        (void) PE_parse_boot_argn("galaxys_gl", &v, sizeof(v));
++        level = v;
++    }
++    if (level & 16)
++        flush_dcache((vm_offset_t) source, GP_SRC_W * GP_SRC_H * 4, FALSE);
+ }
+ 
+ /* from the GPU driver; row: bytes */
+@@ -135,6 +149,7 @@
+     gpFrames++;
+     gpGpuUs += us;
+     if (gpFrames <= GP_WATCHED || (gpFrames % 100U) == 0) {
++        gp_cpu_reads(gpPendingSource);
+         bad = gp_check(gpPendingSource, &samples);
+         kprintf(KPRINTF_PREFIX "GPU present: frame %u from %08x on the panel after %u us (%u us on average), "
+                 "%u of %u samples right\n", gpFrames, physical, us, (uint32_t) (gpGpuUs / gpFrames),
+--- a/pexpert/arm/pe_s5pv210_galaxys.c
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -400,11 +400,13 @@
+ }
+ 
+ /* The CPU's way: nearest pixel. Also the fallback of the GPU's (0088). */
++static void gp_cpu_reads(const void *source);
+ static void galaxys_cpu_present(uint32_t physical)
+ {
+     const uint32_t *src = (const uint32_t *) (gGalaxySLabPoolVa + (physical - gGalaxySLabPoolBase));
+     uint32_t y, x, top = (PE_state.video.v_height - LAB_OH) / 2;
+ 
++    gp_cpu_reads(src);
+     for (y = 0; y < LAB_OH; y++) {
+         const uint32_t *s = src + ((y * LAB_H) / LAB_OH) * LAB_W;
+         volatile uint32_t *d = (volatile uint32_t *) (gGalaxySFbVa + (y + top) * PE_state.video.v_rowBytes);
+@@ -459,6 +461,7 @@
+             kprintf(KPRINTF_PREFIX "iOS display: keep console until a non-black frame: %s\n",
+                     keepcon ? "yes" : "no (galaxys_keepcon=0)");
+         }
++        gp_cpu_reads(src);
+         /* 0052: every pixel, so sparse content on black is not missed. */
+         for (i = 0; keepcon && i < LAB_W * LAB_H && !seen; i++)
+             seen = src[i] & 0x00FFFFFFU;

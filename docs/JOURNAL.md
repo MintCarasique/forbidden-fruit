@@ -1835,3 +1835,22 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - 0091: the cable came out at 206 s and did not come back, so charging after a re-plug is still untested.
 - **Built, not run on the phone**: booter `c0c69ea627e3978e2afa2af448d89eb35d74490a29e994f7144abc7f69c69f1c` (0084-0095, `galaxys_gl=7`), kernel `4eb3c71b…`.
 - Next: step 4 (EAGL).
+
+## 2026-12-22 — iOS draws its interface through our OpenGL (0096, D-043 step 4)
+- **EAGL is connected** (`userland/gleng/gx_eagl.c`, `gx_dispatch.h`). backboardd (only it, `galaxys_gl` bit 16) is offered an OpenGL ES 2.0 renderer, and QuartzCore
+  changes from the software to the GL renderer by itself: contexts, share groups, 149 functions of Apple's dispatch table, IOSurfaces as textures and render targets.
+- **Kernel (0096, `patches/sgx/0003`)**: memory that iOS allocated is wired page by page and mapped for the GPU, so surfaces are not copied. Before the CPU reads a
+  frame that the GPU drew (sampling, CPU fallback), its cache lines are dropped.
+- **Found on the way**: QuartzCore gives the row length of every image with `GL_UNPACK_ROW_BYTES_APPLE`, which IMG's driver does not know (GL error 0x500 in the first
+  run; images whose rows do not follow each other would have come out skewed). Handled in our `glPixelStorei` and upload functions. The fixed shaders say
+  `sampler2DRect`, which ES does not know; the names are changed in our `glShaderSource`. Many small surfaces start 32 bytes into a page; at first they were copied,
+  now the GPU reads them in place, as textures start and advance in 32-bit words.
+- Before a swap iOS notifies the plugin (`gliSetInteger` 705) and we call `glFinish`, so that the display never shows an unfinished frame. (The phone run below
+  shows that this does not wait for the right surface.) There are more swaps than notifications because a layer that fills the screen is shown directly.
+- **Ran in QEMU** (`docs/logs/qemu-eagl-0096.log`, `galaxys_gl=29`, Home pressed by the test): SpringBoard comes up, 10 frames through GL, 3 programs linked, no GL
+  error, the panel goes dark and wakes, backboardd and SpringBoard stay alive, no panic. **The pictures are not checked**: QEMU has no SGX, the screen stays black there
+  and the self-test says FAILED by design.
+- **Built, not run on the phone**: booter `7fd7ca3877dfa42dd5e13bba2ca8c2d653e6008392c2396571efa962894671a6` (0084-0096, `galaxys_gl=21`), kernel `ee2f344a…`. It also
+  holds 0095 and 0091 (charging after a re-plug), which are untested on the phone. The way back is booter 0094 or `galaxys_gl=0`.
+- Risk: IMG's shader compiler calls `abort()` on an internal error, which would end backboardd.
+- Next: the phone run; if the picture is right, the G3D clock from 66.7 to 200 MHz as a separate patch.

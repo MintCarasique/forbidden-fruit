@@ -6,5 +6,5 @@
 #define RAND_MAX 0x7fffffff
 void *malloc(size_t),*calloc(size_t,size_t),*realloc(void*,size_t); void free(void*); void abort(void) __attribute__((noreturn)); void exit(int) __attribute__((noreturn));
 long labs(long); int atoi(const char*); double atof(const char*),strtod(const char*,char**); long strtol(const char*,char**,int); unsigned long strtoul(const char*,char**,int); int abs(int),rand(void),atexit(void(*)(void)); void srand(unsigned); char *getenv(const char*);
-void qsort(void*,size_t,size_t,int(*)(const void*,const void*)); void *bsearch(const void*,const void*,size_t,size_t,int(*)(const void*,const void*)); int posix_memalign(void**,size_t,size_t); int system(const char*);
+void qsort(void*,size_t,size_t,int(*)(const void*,const void*)); void *bsearch(const void*,const void*,size_t,size_t,int(*)(const void*,const void*)); int posix_memalign(void**,size_t,size_t); int system(const char*); const char *getprogname(void);
 #endif

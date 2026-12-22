@@ -59,12 +59,12 @@ usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 r
    everything when the process dies. Check: the bridge in QEMU, a memory test and a blit from a user process on the phone.
 3. **First GL frame.** (0094, ran on the phone) The driver linked into the plugin draws a textured, blended quad off screen and compares the pixels.
    Phone only: QEMU has no SGX540. With `PVRSRV_FLIP_Y` a surface has y = 0 in its first row, like a framebuffer object.
-4. **EAGL.** Dispatch table, contexts and share groups, IOSurface textures and render targets.
+4. **EAGL.** (0096, ran in QEMU, pictures not checked there) Dispatch table, contexts and share groups, IOSurface textures and render targets.
 5. **The UI on the GPU.** backboardd gets a context; compare frame time and CPU share with log 0089. Then the G3D clock,
    66.7 MHz now, 200 MHz by the vendor kernel.
 6. **Apps**: GL in other processes, then OpenGL ES 1.1.
 
-## Interfaces for step 4 (static analysis, not run)
+## Interfaces for step 4 (static analysis)
 **Dispatch table.** 914 slots; slot = (offset - 20) / 4 in the private struct of EAGLContext. All 213 ES 2.0 slots agree between GLEngine's
 `gliInitDispatchTable` and the `gl*` functions of OpenGLES.framework. Every entry gets the GLI context as an extra first argument.
 
@@ -76,21 +76,40 @@ usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 r
 of byte +9 set. 52 bytes are copied to the share group (+12).
 
 **Share group.** `-[EAGLSharegroup loadGLIPlugin:sharedWithCompute:]` calls `gfxCreateSharedState` in libGFXShared, which looks for a registered
-driver and device: plugin+264 = id & 0xff00, device+8 = id & ~0xff, and calls plugin[+320] to create the shared state. The functions that
-register them are not exported: `gfxAddDevice` 0x325a0848, `gfxAddPlugin` 0x325a0890, next to the exported `gfxGetPlugins` 0x325a0778.
+driver and device: plugin+264 = id & 0xffff00, device+8 = id & ~0xff, and calls `plugin[+320](device[+16], &shared[+296], 4)` to create the driver's
+part of the shared state (0 = ok) and `plugin[+324](shared[+296])` to destroy it. The functions that register them are not exported:
+`gfxAddDevice` 0x325a0848, `gfxAddPlugin` 0x325a0890, next to the exported `gfxGetPlugins` 0x325a0778. Both take no arguments and return an empty
+entry (296 and 764 bytes). We call them by their distance from `gfxGetPlugins`, after a look at their first instruction.
 
 **IOSurface.** `gliSetInteger(ctx, 910, {surface id, target, internal format, width, height, format, type, plane, 0})`, then
 `gliSetInteger(ctx, 921, {target, inverted})`; 0 = success. IMG's driver takes foreign memory as a texture or render target through
 `glEGLImageTargetTexture2DOES`, with any row length, and asks our EGL stand-in for the address. Formats: RGB565, ARGB4444, ARGB1555, ARGB8888,
-ABGR8888, XRGB8888, XBGR8888; the 8-bit ones (alpha, luminance, video planes) are missing. The kernel has to wrap the surface's memory for the GPU
-(`OSAcquirePhysPageAddr`, now "not supported").
+ABGR8888, XRGB8888, XBGR8888; the 8-bit ones (alpha, luminance, video planes) are missing.
+
+### Our side (`userland/gleng/gx_eagl.c`, patch 0096)
+- Only backboardd is offered a pixel format, and only with bit 16 of `galaxys_gl`. All others keep the software renderer.
+- `gx_dispatch.h` (generated) maps 149 slots to IMG's functions. IMG's driver knows only the current context of the thread, the table's functions get
+  theirs as an argument: every entry compares the two and switches when they differ, as `eglMakeCurrent` would. The other slots lead to a few bytes of code that log their
+  number once and return 0.
+- `glGetError` after every call, with the function's name in the kernel log: iOS hardly ever asks.
+- A context has a 32x32 drawable of its own, because the driver wants one; iOS draws to framebuffer objects only.
+- BGRA images arrive as internal format RGBA (Apple's extension), the driver wants BGRA twice.
+- **Row bytes.** QuartzCore sets `GL_UNPACK_ROW_BYTES_APPLE` (0x8A16) before every image upload without asking for an extension. The driver knows only rows
+  that follow each other; where they do not, the image is copied with tight rows first.
+- Shaders: `2DRect` becomes `2D`, and a fragment shader with a plain `uniform float` gets a default precision.
+- **IOSurface** = `PVRSRVWrapExtMemory` on the surface's address, then an "EGL image" for the driver. The kernel wires the pages (`IOMemoryDescriptor::prepare`). The surface
+  stays retained as long as the driver uses the image, and the same surface is wrapped only once. The 8-bit formats are copied into an ordinary texture instead.
+- `glFlush` waits for the GPU (`glFinish`). On Apple's hardware the kernel orders the work of all processes; here the display, the transfer queue and other processes
+  do not know that a render is under way.
 
 ### What QuartzCore needs
 - About 55 GL functions. IMG's driver has all but `glFinishObjectAPPLE` (slot 470) and `glFramebufferParameteriAPPLE` (902); the second is only used if
   an extension that we do not report is there. 64 of the 213 slots are missing in the driver (fences, queries, pipelines, sync, texture storage).
 - It draws into a texture made from the display's IOSurface, attached to a framebuffer object.
-- Shaders are GLSL ES with precision qualifiers. The fixed ones (blur, threshold and others) say `sampler2DRect` / `texture2DRect`, which ES does not know.
-  Open: whether QuartzCore replaces the names before compiling, or our `glShaderSource` has to.
+- Shaders are GLSL ES with precision qualifiers. The fixed ones (blur, resampling, threshold) say `sampler2DRect` / `texture2DRect`, which ES does not know;
+  their coordinates are already multiplied by the texture matrix, so our `glShaderSource` only changes the names.
+- A frame ends with a swap notification (`gliSetInteger` 705) between `IOMobileFramebufferSwapBegin` and `SwapEnd`, or with `glFlush`. A layer that fills the screen
+  is shown directly, without any GL work: more swaps than flushes in the log is normal.
 - `gl_LastFragData` is written only if framebuffer fetch is reported, which IMG's compiler
   does not know; the blend modes that need it then have to go another way.
 

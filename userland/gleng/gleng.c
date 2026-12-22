@@ -2,11 +2,13 @@
  * GLENGINE: our replacement for OpenGLES.framework/GLEngine.bundle/GLEngine (D-043, docs/hw/gpu-gles.md).
  * The kernel writes it to /private/var/GLENGINE and points OpenGLES.framework at it (patch 0092).
  *
- * Steps 1 and 2: the plugin loads, says so in the kernel log and offers no pixel format. eagl_init then fails as it does
- * with Apple's GLEngine on this hardware, no EAGLContext can be created and iOS keeps its software renderer. When the
- * DDK is there (GX_DDK, see tools/build-gleng.sh), the first process runs a self-test against the GPU.
+ * The plugin loads and says so in the kernel log. When the DDK is there (GX_DDK, see tools/build-gleng.sh), the first
+ * process runs a self-test against the GPU. With boot-arg galaxys_gl bit 16 backboardd gets OpenGL ES 2.0 (gx_eagl.c) and
+ * draws the UI with it. Everybody else is offered no pixel format: eagl_init then fails as it does with Apple's GLEngine on
+ * this hardware, no EAGLContext can be created and the software renderer stays.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -36,7 +38,7 @@ void gx_log(const char *fmt, ...)
 }
 #endif
 
-static int talk, tries;
+static int talk, tries, level;
 
 /* eagl_init: called first; services = the IOAcceleratorES io_service_t list, n = its length */
 EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unused, unsigned options)
@@ -44,6 +46,7 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     struct gx_info info;
     memset(&info, 0, sizeof(info));
     if (gx_fd() >= 0) ioctl(gx_fd(), GXIOC_INFO, &info);
+    level = info.level;
     talk = tries++ == 0;
     if (talk) dlopen("/private/var/GLENGINE", RTLD_LAZY);   /* once more: OpenGLES.framework unloads us after every failed try */
     if (talk) gx_log("GLENGINE loaded, %d accelerator service(s), options %#x, GPU %s", n, options, info.gpu ? "ready" : "not available");
@@ -69,22 +72,30 @@ EXPORT int gliGetVersion(int *major, int *minor, int *gpu)
 EXPORT int gliChoosePixelFormat(void **pf, const int *attribs)
 {
     *pf = 0;
+#if defined(GX_DDK)
+    if ((level & 16) && !strcmp(getprogname(), "backboardd") && gx_eagl_pixel_format(pf)) {
+        gx_log("OpenGL ES 2.0 offered to iOS");
+        return 0;
+    }
+#endif
     if (talk) gx_log("no GL yet: the software renderer stays");
     return GLI_NO_PIXEL_FORMAT;
 }
 
 /* Not reached while there is no pixel format, but eagl_init refuses a plugin that lacks one of them. */
 #define STUB(name) EXPORT int name(void) { gx_log(#name " called without a context"); return GLI_NO_CONTEXT; }
-STUB(gliDestroyPixelFormat)
+EXPORT int gliDestroyPixelFormat(void *pf) { free(pf); return 0; }
 STUB(gliQueryRendererInfo)
 STUB(gliDestroyRendererInfo)
 STUB(gliCreateContext)
+#if !defined(GX_DDK)    /* else in gx_eagl.c */
 STUB(gliCreateContextWithShared)
 STUB(gliDestroyContext)
-STUB(gliAttachDrawable)
-STUB(gliAttachDrawableWithOptions)
 STUB(gliSetInteger)
 STUB(gliGetInteger)
+#endif
+STUB(gliAttachDrawable)
+STUB(gliAttachDrawableWithOptions)
 STUB(gliGetAttribute)
 STUB(gliSetAttribute)
 STUB(gliCopyAttributes)

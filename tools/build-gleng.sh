@@ -23,7 +23,7 @@ if [ -d "$DDK/eurasia" ]; then
   fi
   [ -f "$UK/ukernel.h" ] || bash "$REPO/tools/sgx-ukernel.sh" > /dev/null
   E=$B/eurasia; T=$E/eurasiacon/binary2_540_omap4430_android_debug/target/intermediates; U=$E/tools/intern; S=$E/services4; C=$E/codegen
-  GX="-DGX_DDK"; OURS="gleng gx_services gx_test gx_gl"; HI=${T%/target/*}/host/intermediates
+  GX="-DGX_DDK"; OURS="gleng gx_services gx_test gx_gl gx_eagl"; HI=${T%/target/*}/host/intermediates
   BASE="-w -D__linux__ -include $B/src/inc/gx_config.h -I$E/include4 -I$E/hwdefs -I$E/eurasiacon/include -I$S/include"
   F_srv="-DDEBUG -DPDS_BUILD_OPENGLES -I$C/pixevent -I$C/pixfmts -I$C/usegen -I$C/pds -I$E/common/tls -I$S/srvclient/include -I$S/srvclient/bridged -I$S/srvclient/bridged/sgx -I$S/srvclient/common -I$S/srvclient/devices/sgx -I$S/srvclient/env/linux/common -I$S/srvclient/env/linux -I$S/srvinit/include -I$S/system/omap4 -I$S/system/include -I$UK"
   F_egl="-DIMGEGL_MODULE -DPDS_BUILD_OPENGLES -I$C/pds -I$C/pixevent -I$C/usegen -I$E/common/dmscalc -I$E/common/tls -I$E/eurasiacon/common -I$E/eurasiacon/imgegl"
@@ -43,7 +43,7 @@ one() { # object source flags...
 export -f one; export CC B
 LIST="$B/obj.list"; : > "$LIST"; CMDS="$B/cmds"; : > "$CMDS"
 for f in $OURS; do
-  EX="$BASE $F_srv"; [ "$f" = gleng ] && EX=""; [ "$f" = gx_gl ] && EX="$BASE $F_egl $F_gles2 -DGLSL_ES=1"
+  EX="$BASE $F_srv"; [ "$f" = gleng ] && EX=""; case "$f" in gx_gl|gx_eagl) EX="$BASE $F_egl $F_gles2 -DGLSL_ES=1";; esac
   echo "one $B/obj/$f.o $B/src/$f.c -Wall $GX $EX" >> "$CMDS"; echo "$f.o" >> "$LIST"
 done
 if [ -n "$GX" ]; then

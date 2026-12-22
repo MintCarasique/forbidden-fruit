@@ -1990,3 +1990,23 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Seen elsewhere: https://github.com/devilAPI/ios3ds (iOS 4.2.1 on the Nintendo 3DS, GPL-3.0, so ideas only). It replaces the GL engine of OpenGLES.framework as we do. Its notes on boot time name
   Mail being started by SpringBoard (`SBDisableMailAutoLaunch`); here it started at 167 s in run 0101, while the CPU was at its limit.
 - Next: phone run with the GPU; then the load of syslogd (up to 44 % of the CPU in run 0101), Mail at start, blits of unchanged frames.
+
+## 2026-12-22 — Phone run 0104: the GPU works again; the screen still stands still for a second at times (0102)
+- **Ran on the phone** (booter `19204d5453e00663e8069d10c5d1960989f28b4e8cc2b9a64c6111c8bf7d4963`, `docs/hw/logs/phone-ios6-0104.log`, 170 s, no panic, shutdown to "power off"): the GPU starts, the picture is right,
+  a frame reaches the panel in 5 ms. The owner saw no gain in speed, and pauses of about a second every 2 to 3 seconds, "for several iterations already".
+- What the log says:
+  - Bursts of frames come 15 to 18 ms apart, so drawing can do 60 frames a second.
+  - **20 to 80 % of the timer ticks were lost** until 131 s. A page fault ran `vm_fault` with interrupts off, and the SD driver polls: during a read from the card there was no timer, no touch and no
+    other thread.
+  - **The touch driver dropped moves less than 40 ms after the last one** (0074, from the time when the CPU drew the screen), 32 in two gestures. Scrolling could not be smoother than 25 steps a second.
+  - From 141 to 151 s, with the owner at the screen, the CPU was idle for half of the ticks. So some pauses are waits, not work. The log cannot tell which.
+  - Not the cause: the vsync notifications (no failed send), the kernel log (the UART is off on the phone).
+- **Patch 0102**: interrupts on during page faults (for kernel faults if they were on before); touch moves every 14 ms; the live log writes the 64 KiB of crumbs only at a panic and at power off, not every
+  5 s; the SD driver lets other threads run while the card is busy with a write.
+- New in the log: `galaxys stall` (300 ms or more without a frame although the screen is touched: time by process, idle, interrupts off, SD card) with samples of backboardd and SpringBoard, and
+  `galaxys irqoff`. New for QEMU: `galaxys_swipetest=<s>`.
+- **Ran in QEMU** (`docs/logs/qemu-swipes-0102.log`): 50 swipes with the GL plugin, no panic; a second run: complete shutdown up to "MACH Reboot". The 14 stalls there are CPU load (idle 0: SpringBoard decoding
+  pictures, daemons starting), no waits. QEMU has neither the phone's SD driver nor its touch driver, so those two changes are only built, not tested.
+- Sometimes backboardd finds SpringBoard running when it starts and restarts it ("Found running system app"): also in two runs before 0102, not looked into.
+- **Built for the phone, not run yet**: booter `0e73b4723340fa8f42b8aff56d9d4c63e829a6e0f3c923a1feac70d7f84f26fe`.
+- Next: phone run; `galaxys stall` lines should name what the pauses wait for, `galaxys tick` should show far fewer lost ticks.

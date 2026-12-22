@@ -431,7 +431,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 
 ## 5. Next tasks
 
-1. **Sound, the rest** (D-047): tell iOS about the headphone jack, so that it shows it and keeps a volume of its own for headphones.
+1. **Sound, the rest** (D-047): headphone jack told to iOS (0115, ran in QEMU, booter 0118 to be tried on the phone); then the volume buttons.
 2. **Small drivers**, together in one booter: several fingers on the touchscreen, brightness (panel commands), vibration (PWM1).
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 1.1 (D-043 step 6).

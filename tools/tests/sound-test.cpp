@@ -145,6 +145,14 @@ int main(int argc, char **argv)
     for (int db = -124; db <= 20; db++) { int c = gsnd_volume_code(db, false); CHECK(c >= prev && c <= 0xC0); prev = c; }
     CHECK(gsnd_volume_code(0, false) == 0xC0 && gsnd_volume_code(-12, false) == 0xC0 - 32 && gsnd_volume_code(0, true) == 0 && gsnd_volume_code(-62, false) == 0);
 
+    /* 0115: the output that is connected; silence until iOS has opened it; the other one's level if it never does */
+    for (int m = 0; m < 8; m++) {
+        GSndLevel ours = { -30, (m & 1) != 0 }, other = { -6, (m & 2) != 0 }, l = gsnd_level_for(ours, other, (m & 4) != 0);
+        if (!(m & 1)) CHECK(l.db == -30 && !l.mute);
+        else if (m == 5) CHECK(l.db == -6 && !l.mute);
+        else CHECK(l.mute);
+    }
+
     /* DMA program: three rounds and a bit */
     for (int barrier = 0; barrier < 2; barrier++) {
         uint8_t prog[256]; memset(prog, 0xFF, sizeof(prog));

@@ -2175,3 +2175,16 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not seen in this log**: the volume buttons (no key event), so their effect is not confirmed; in 0115b the keys reached iOS, but there the volume could not change.
 - README brought up to date.
 - Next: the volume buttons; tell iOS about the headphone jack.
+
+## 2026-12-22 — iOS is told about the headphone jack (0115)
+- **What was missing**: the driver switched to the headphones by itself; iOS kept the route, volume and name of the speaker.
+- **Patch 0115**: control 300 has the state of the jack, and a change is sent to CoreAudio's notification port as `{ 300, 'cval', new state }`. Level and mute come from the controls of the present output (306/307 headphones,
+  314/315 speaker). After a change the driver is silent until iOS has opened the new output, at most 1.5 s. The jack is also looked at while nothing plays. Lab: `galaxys_jacktest=N`.
+- **Mistake on the way**: the first version (booter 0117, `4ddfcca1e212715c51e15ab830bc5ce692b76f8498eea5fd08c5c9f63474c32b`) sent 0 as the new state, because I took it that CoreAudio reads the control again. It does not: it
+  compares the third word of the message with the value it knows (CoreAudio 10B329, 0x30e59060). iOS saw headphones only if they were in at the start. That booter was on the card, but there is no phone run of it.
+- **Host tests**: 5443 and 3989 checks, 0 failed.
+- **Ran in QEMU** (`docs/logs/qemu-sound-0115.log`, simulated jack): each time the headphones go in, iOS mutes the speaker and opens the headphones, and the other way round when they come out; levels are separate (0 dB and -23 to
+  -28 dB); 12 system sounds, no panic. Second run (`docs/logs/qemu-sound-0115-plugged.log`): headphones in from the start, 61 swipes, no panic. The GPU tests fail there as always, QEMU has no GPU.
+- **Known**: in slow QEMU iOS sometimes needs more than 1.5 s, and the other output's level is used for a moment.
+- **Built for the phone, on the card, not run yet**: booter 0118, `b8177d9e3736a5990bc1a8798fe7963be90ffaa3a344f009c8f2d70f49d7d069`.
+- Next: phone run: plug and unplug while sound plays, separate volumes, the volume buttons.

@@ -641,7 +641,9 @@ the next steps, once it is confirmed that iOS accepts the events.
   stamps for CoreAudio come from the address the DMA has reached, looked at every 40 ms. What has been played is wiped behind it, so a late iOS gives silence and not an echo. The outputs go on with the IO
   and off 3 s after it; codec, I2S and DMA never stop.
 - **Why.** The clock iOS sees is the codec's own, so nothing drifts and nothing has to be resampled. No interrupt path to get wrong, and starting to play costs no codec set-up.
-- **Speaker or headphones** are chosen in the driver from the jack switch. iOS is not told yet, so it uses one volume for both. The speaker is mono.
+- **Speaker or headphones** are chosen in the driver from the jack switch. The speaker is mono.
+- **Headphone jack** (0115, ran in QEMU). iOS is told of a change with `{ 300, 'cval', new state }`; it then opens the level and mute of the other output (306/307 headphones, 314/315 speaker) by itself. The driver
+  still switches at once and is silent until iOS has opened the new output; after 1.5 s it takes the other output's level, so that sound does not stay away.
 - **Fallback.** If anything does not start (power, clock, codec, DMA rate off by more than a tenth) the silent device of D-035 stays, and the log says why.
 - **Boot arguments.** `galaxys_sound=0`: the silent device; `galaxys_chime=0`: no start sound. The start sound tells a fault in the hardware part from one between iOS and the driver.
 - **Master clock** (0112, after phone run 0113). The 24 MHz on XCLKOUT are switched on by the driver, not taken over from the boot loader: our U-Boot runs after Samsung's SBL and skips its own clock

@@ -646,6 +646,8 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Boot arguments.** `galaxys_sound=0`: the silent device; `galaxys_chime=0`: no start sound. The start sound tells a fault in the hardware part from one between iOS and the driver.
 - **Master clock** (0112, after phone run 0113). The 24 MHz on XCLKOUT are switched on by the driver, not taken over from the boot loader: our U-Boot runs after Samsung's SBL and skips its own clock
   set-up. The driver measures the clock through the codec; if the crystal gives nothing it takes EPLL / 4.
+- **DMA pace** (0113, after phone run 0114). The peripheral request is flushed after every word, as in Samsung's kernel; otherwise the DMA does not wait for the I2S. The bus rate is measured without the DMA, by hand-fed
+  words, and the DMA must keep to it; four ways (PDMA0 or PDMA1, with or without a barrier) are tried. A rate other than 44100 Hz is taken as it is: a wrong pitch is better than silence.
 - **Lab.** QEMU has no codec: the registers are an array there and the DMA place comes from the clock. The register sequences, the DMA program and the I2C are checked by `tools/tests/sound-test.sh`.
 
 ## D-048 · 2026-12-22 · Licence: MIT for our own code

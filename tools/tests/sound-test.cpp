@@ -73,20 +73,21 @@ static unsigned slept;
 static uint32_t dma_steps, dma_next, dma_wrong;
 static void dma_run(const uint8_t *p, unsigned len, uint32_t ring, uint32_t words, uint32_t fifo, unsigned peri, uint32_t stores)
 {
-    uint32_t sar = 0, dar = 0, ccr = 0, fifoWord = 0; unsigned lc[2] = { 0, 0 }, pc = 0, waited = 0, held = 0, flush = 0;
+    uint32_t sar = 0, dar = 0, ccr = 0, fifoWord = 0; unsigned lc[2] = { 0, 0 }, pc = 0, waited = 0, held = 0, fresh = 0;
     dma_steps = dma_next = dma_wrong = 0;
     while (dma_next < stores && dma_wrong == 0) {
         if (pc >= len || dma_steps++ > stores * 8 + 1000) { dma_wrong = 1; break; }
         switch (p[pc]) {
         case 0xBC: { uint32_t v; memcpy(&v, p + pc + 2, 4); (p[pc + 1] == 0 ? sar : p[pc + 1] == 1 ? ccr : dar) = v; pc += 6; break; }
-        case 0x35: flush = p[pc + 1] == peri << 3; pc += 2; break;
+        case 0x35: fresh = p[pc + 1] == peri << 3; pc += 2; break;  /* 0113: a served request stays until it is flushed */
+        case 0x13: pc++; break;
         case 0x20: lc[0] = p[pc + 1]; pc += 2; break;
         case 0x22: lc[1] = p[pc + 1]; pc += 2; break;
-        case 0x30: if (p[pc + 1] != peri << 3 || !flush || waited || held) dma_wrong = 2; waited = 1; pc += 2; break;
+        case 0x30: if (p[pc + 1] != peri << 3 || !fresh || waited || held) dma_wrong = 2; waited = 1; pc += 2; break;
         case 0x04: if (!waited || held) dma_wrong = 3; held = 1; fifoWord = sar; sar += (ccr & 1) ? 4 : 0; pc++; break;
         case 0x29: if (!held || p[pc + 1] != peri << 3 || dar != fifo) dma_wrong = 4;
                    if (fifoWord != ring + 4 * (dma_next % words)) dma_wrong = 5;
-                   dma_next++; held = waited = 0; dar += (ccr >> 14 & 1) ? 4 : 0; pc += 2; break;
+                   dma_next++; held = waited = fresh = 0; dar += (ccr >> 14 & 1) ? 4 : 0; pc += 2; break;
         case 0x38: if (lc[0]) { lc[0]--; pc -= p[pc + 1]; } else pc += 2; break;
         case 0x3C: if (lc[1]) { lc[1]--; pc -= p[pc + 1]; } else pc += 2; break;
         case 0x28: pc -= p[pc + 1]; break;
@@ -145,12 +146,14 @@ int main(int argc, char **argv)
     CHECK(gsnd_volume_code(0, false) == 0xC0 && gsnd_volume_code(-12, false) == 0xC0 - 32 && gsnd_volume_code(0, true) == 0 && gsnd_volume_code(-62, false) == 0);
 
     /* DMA program: three rounds and a bit */
-    uint8_t prog[256]; memset(prog, 0xFF, sizeof(prog));
-    unsigned n = gsnd_dma_program(prog, 0x34560000, 16384, 0xEEE30010, 10, false);
-    CHECK(n < 128);
-    dma_run(prog, n, 0x34560000, 16384, 0xEEE30010, 10, 16384 * 3 + 77);
-    CHECK(dma_wrong == 0); if (dma_wrong) printf("dma: %u after %u\n", dma_wrong, dma_next);
-    printf("DMA program, %u bytes:", n); for (unsigned i = 0; i < n; i++) printf(" %02x", prog[i]); printf("\n");
+    for (int barrier = 0; barrier < 2; barrier++) {
+        uint8_t prog[256]; memset(prog, 0xFF, sizeof(prog));
+        unsigned n = gsnd_dma_program(prog, 0x34560000, 16384, 0xEEE30010, 10, false, barrier);
+        CHECK(n < 128);
+        dma_run(prog, n, 0x34560000, 16384, 0xEEE30010, 10, 16384 * 3 + 77);
+        CHECK(dma_wrong == 0); if (dma_wrong) printf("dma: %u after %u\n", dma_wrong, dma_next);
+        printf("DMA program, %u bytes:", n); for (unsigned i = 0; i < n; i++) printf(" %02x", prog[i]); printf("\n");
+    }
 
     /* time: readings up to 60 us late, a rate a little off, over ten minutes */
     GSndClock c; uint64_t t0 = 5000000000ULL; const double rate = 44099.986; int64_t worst = 0; uint64_t lastWrap = 0, rounds = 0;

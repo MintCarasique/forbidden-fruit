@@ -2140,3 +2140,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   sounds in a row, no panic. A second run with a good first source and 60 swipes had no panic either.
 - **Built for the phone, on the card**: booter `853fe7e9d571280f793bdd2fd7b5c2becae45674bb2e6cfbbe57dfc83a8b433f`. Copied at the owner's word before the QEMU runs had ended; they passed afterwards.
 - Next: phone run. Two bell notes about 2 s after the kernel starts; in the log `master clock` should say about 24000 kHz and `stream` about 44100 Hz.
+
+## 2026-12-22 — Phone run 0114: the speaker sounds, but the DMA runs free (0113)
+- **Ran on the phone** (booter `853fe7e9d571280f793bdd2fd7b5c2becae45674bb2e6cfbbe57dfc83a8b433f`, `docs/hw/logs/phone-ios6-0114.log`, 135 s, no panic). The owner heard the start sound, "somehow strange", and nothing from iOS.
+  So codec, amplifier and speaker work.
+- **What the log says**: 61943 Hz again with both clock sources, and an impossible "master clock 138624 kHz". The measurement did not see whole rounds of the ring. One speed explains every reading of runs 0113 and 0114
+  to the frame or within one: 1846168 frames a second. The DMA did not wait for the I2S (its FIFO stood full at 64 words), and most samples were lost. That was the strange sound; the rate check then kept iOS on the silent device.
+- **Correction** to the entry above: 61953 Hz said nothing about the codec's clock, so the missing 24 MHz was not shown to be the cause of the silence. What the clock really is has not been measured yet.
+- **Cause**: our PL330 program flushed the peripheral request once, at the start. Samsung's 2.6.35 kernel does it after every word, and Linux today in every turn of the loop. The controller is right: Linux's device tree for this
+  phone also uses PDMA0, request 10. The host test had the same wrong idea of the request; it now demands a flush for every word.
+- **Patch 0113**: the flush; the bus rate measured without the DMA; the DMA measured often enough to see whole rounds; PDMA1 and a barrier as fallbacks; iOS gets the real device even at another rate.
+- **Host tests**: 5435 and 3989 checks, 0 failed. **QEMU**: (`docs/logs/qemu-sound-0113.log`) with a dead first clock source and a first DMA way that runs free, both on purpose: the driver went over to the second of each,
+  measured 44099 Hz and played; 12 system sounds in a row, no panic. A second run without faults and with 61 swipes had no panic either.
+- **Built for the phone, on the card, not run yet**: booter `9ffd46123634defbd4c984f3943f72e7817ff25920c4cadb2c0fecb338d35d0e`. Copied at the owner's word before the QEMU runs had ended; they passed afterwards.
+- Next: phone run. In the log `bus` and `stream` should both say about 44100 Hz.

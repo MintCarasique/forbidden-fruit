@@ -431,10 +431,10 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 
 ## 5. Next tasks
 
-1. **Sound, the rest** (D-047): the volume buttons bring up iOS's display (run 0118), check that they change the sound. The log of run 0119 ends too early for that: CommCenterClassic aborts, is not ended by the kernel
-   and faults in a loop until the log is full. Fix that loop first.
+1. **Phone run 0121**: 16 patches instead of 117, diagnostics off, the card read by DMA (D-050). Look at the time until the lock screen, the `[galaxys-sd]` lines (three times for 128 KB, clocks, "reads by DMA, interrupt 60"),
+   why CommCenterClassic aborts, and whether the volume buttons change the sound. If the clocks show that the card runs at 12.5 or 25 MHz, a faster clock is the next step for the card.
 2. **Small drivers**, together in one booter: several fingers on the touchscreen, brightness (panel commands), vibration (PWM1).
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 1.1 (D-043 step 6).
-5. BMA023 accelerometer; USB gadget; DMA for the SD card; Wi-Fi (BCM4329).
+5. BMA023 accelerometer; USB gadget; Wi-Fi (BCM4329).
 6. Known faults: a short Power press reacts slowly; backupd and fud crash; one mediaserverd ends itself early in every boot.

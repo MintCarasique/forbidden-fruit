@@ -640,7 +640,7 @@ index ab21729d4a56e55dfd14ec0089696da051308ff9..c755478ff48bf7564cd33b9b9bf9dd43
   * are legal. The guest display driver holds the selected slot's lifetime. */
  int ios7lab_realview_present_framebuffer(uint32_t physical)
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index d4fd81444ffc41bc543987df6b04c75f78d12e1e..6e3963fcf5da1ec02c4720c2972da1329737d7bf 100644
+index ac6611fed64511e0e4ae9450158b1dd50aa9ee0d..81437fe7a7cd2cb27c0270b1739c6b4921bd6f69 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
 @@ -132,10 +132,32 @@ static void GalaxyS_ramlog_putc(char c)
@@ -676,7 +676,7 @@ index d4fd81444ffc41bc543987df6b04c75f78d12e1e..6e3963fcf5da1ec02c4720c2972da132
      if (!n)
          return;
      if (!gGalaxySLogAll) {
-@@ -314,6 +336,7 @@ void GalaxyS_framebuffer_init(void)
+@@ -339,6 +361,7 @@ void GalaxyS_framebuffer_init(void)
          if (va)
              gGalaxySFbVa = va + (pa & PAGE_MASK);
      }
@@ -684,7 +684,7 @@ index d4fd81444ffc41bc543987df6b04c75f78d12e1e..6e3963fcf5da1ec02c4720c2972da132
  
      if (PE_parse_boot_argn("-graphics-mode", tempbuf, sizeof(tempbuf)))
          initialize_screen((void *) &PE_state.video, kPEGraphicsMode);
-@@ -380,6 +403,7 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
+@@ -405,6 +428,7 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
      gGalaxySLabPE.video.v_display = 1;
  }
  

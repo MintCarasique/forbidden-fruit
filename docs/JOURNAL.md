@@ -2256,3 +2256,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Shutdown** checked with this and the DMA change in the kernel: 12 of 12 (`qemu-shutdown-0121.log` is one of them); 8 of 8 with the code before the clean-up. One earlier run of the clean-up with this change stood still half way: 28 processes had ended,
   something kept the processor busy in system calls for memory and `wait4`. Not seen again, cause not known.
 - Next: reads by DMA.
+
+## 2026-12-22 — Card reads by DMA, with the thread asleep (D-050)
+- **Why**: in the phone logs of booters 0113 and 0118 about half of the processor's time in the first 90 s goes into the card driver: 20 to 30 % copying the FIFO word by word, about 25 % waiting in a loop.
+- **Changed**: `GalaxySSDHCI.cpp` reads 4 KB and more by SDMA into its own 128 KB buffer and sleeps until interrupt 60. One interrupt for one driver in `pe_s5pv210_galaxys.c`: masked when it fires, armed again for the next wait.
+  A test at every start compares processor, DMA and DMA with interrupt; without agreement the processor reads as before. Writes and the panic log are unchanged. `galaxys_sd_dma=0` switches it off.
+- **Tested** in QEMU against its Samsung SD host controller: `tools/tests/sd-test.sh` takes the driver out of the patches and runs it with lost interrupts, transfer errors, a wrong buffer address, `galaxys_sd_dma=0` and after a panic.
+  721 checks, 0 failed. This says nothing about caches and timing of the real chip. The QEMU lab itself has another controller and does not use this driver.

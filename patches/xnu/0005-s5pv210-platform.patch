@@ -639,10 +639,10 @@ index 564ef9b48e95cea28a68021119438467b9b45eb7..ab21729d4a56e55dfd14ec0089696da0
  
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..d4fd81444ffc41bc543987df6b04c75f78d12e1e
+index 0000000000000000000000000000000000000000..ac6611fed64511e0e4ae9450158b1dd50aa9ee0d
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,519 @@
 +/*
 + * Platform Expert for the Samsung Galaxy S (GT-I9000, S5PV210 "aries").
 + *
@@ -908,6 +908,27 @@ index 0000000000000000000000000000000000000000..d4fd81444ffc41bc543987df6b04c75f
 +    ml_set_interrupts_enabled(was_enabled);
 +}
 +
++/*
++ * One interrupt for one driver (the card's DMA). It is masked when it fires and has to be armed again for the next one, so
++ * a device that keeps its line up cannot cause a storm.
++ */
++static uint32_t galaxys_irq_number = 0xFFFFFFFFU;
++static void (*galaxys_irq_handler)(void);
++
++void GalaxyS_irq_attach(uint32_t irq, void (*handler)(void))
++{
++    boolean_t was_enabled = ml_set_interrupts_enabled(FALSE);
++    galaxys_irq_handler = handler;
++    galaxys_irq_number = handler ? irq : 0xFFFFFFFFU;
++    ml_set_interrupts_enabled(was_enabled);
++}
++
++void GalaxyS_irq_arm(uint32_t irq)
++{
++    if (irq == galaxys_irq_number)
++        HwReg(gGalaxySVicBase[irq / 32] + VICINTENABLE) = 1U << (irq % 32);
++}
++
 +void GalaxyS_handle_interrupt(void *context)
 +{
 +    uint32_t budget, status, irq;
@@ -927,7 +948,11 @@ index 0000000000000000000000000000000000000000..d4fd81444ffc41bc543987df6b04c75f
 +                spurious_irqs++;
 +            return;
 +        }
-+        if (!GalaxyS_timer_handle_irq(context, irq))
++        if (irq == galaxys_irq_number) {
++            HwReg(gGalaxySVicBase[irq / 32] + VICINTENCLEAR) = 1U << (irq % 32);
++            __asm__ volatile("dsb sy" ::: "memory");
++            galaxys_irq_handler();
++        } else if (!GalaxyS_timer_handle_irq(context, irq))
 +            irq_iokit_dispatch(irq);
 +    }
 +    panic("GalaxyS: IRQ storm (last irq %u)", irq);

@@ -994,10 +994,10 @@ index c755478ff48bf7564cd33b9b9bf9dd436081bfb2..f3126a2632cbc19e0a72d4533594e8eb
      return (HARDWARE_REGISTER(gRealviewPl111Base + 0x20) & 0x0c) == 0x0c &&
          HARDWARE_REGISTER(gRealviewPl111Base + 0x2c) == physical &&
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index 6e3963fcf5da1ec02c4720c2972da1329737d7bf..fd3f36bd8804a7a10eebf60684e408a3899f73c1 100644
+index 81437fe7a7cd2cb27c0270b1739c6b4921bd6f69..738049155518988b6ddd88c7450e9b35e02477c6 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -403,10 +403,48 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
+@@ -428,10 +428,48 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
      gGalaxySLabPE.video.v_display = 1;
  }
  
@@ -1046,7 +1046,7 @@ index 6e3963fcf5da1ec02c4720c2972da1329737d7bf..fd3f36bd8804a7a10eebf60684e408a3
  
      if (!gGalaxySFbVa || !gGalaxySLabPoolVa || PE_state.video.v_depth != 32 ||
          PE_state.video.v_width < LAB_OW || PE_state.video.v_height < LAB_OH ||
-@@ -427,6 +465,7 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -452,6 +490,7 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
              kprintf(KPRINTF_PREFIX "iOS display: keep console until a non-black frame: %s\n",
                      keepcon ? "yes" : "no (galaxys_keepcon=0)");
          }
@@ -1054,7 +1054,7 @@ index 6e3963fcf5da1ec02c4720c2972da1329737d7bf..fd3f36bd8804a7a10eebf60684e408a3
          /* 0052: every pixel, so sparse content on black is not missed. */
          for (i = 0; keepcon && i < LAB_W * LAB_H && !seen; i++)
              seen = src[i] & 0x00FFFFFFU;
-@@ -448,6 +487,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -473,6 +512,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
          kprintf(KPRINTF_PREFIX "iOS display: first frame from %08x, panel scaled 640x960 -> 480x720"
                  " (after %u black)\n", physical, gGalaxySLabBlackSkipped);
      }
@@ -1065,7 +1065,7 @@ index 6e3963fcf5da1ec02c4720c2972da1329737d7bf..fd3f36bd8804a7a10eebf60684e408a3
      }
      if (++gGalaxySLabPresents <= 60 || (gGalaxySLabPresents % 100U) == 0) {
          extern uint64_t mach_absolute_time(void);
-@@ -460,10 +503,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -485,10 +528,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
      return 1;
  }
  

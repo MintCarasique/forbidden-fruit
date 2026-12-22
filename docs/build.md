@@ -148,5 +148,7 @@ python tools/galaxys-xnulog.py F:\galaxys-xnulog.bin run.log
 ```powershell
 wsl -d Ubuntu-24.04 -- bash tools/tests/charge-test.sh
 wsl -d Ubuntu-24.04 -- bash tools/tests/sound-test.sh
+wsl -d Ubuntu-24.04 -- bash tools/tests/sd-test.sh
 ```
-They take the battery and sound code out of the patches and run it against models of the chips. No kernel tree and no phone needed.
+They take the code out of the patches. Battery and sound run against models of the chips; the card driver runs in QEMU against its
+Samsung SD host controller (machine `smdkc210`, needs clang-18, lld-18 and qemu-system-arm). No kernel tree and no phone needed.

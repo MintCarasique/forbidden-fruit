@@ -24,6 +24,7 @@ itself; a value that is not given is the default.
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `galaxys_sd=0` | 1 | no microSD driver |
+| `galaxys_sd_dma=0` | 1 | card reads by the processor, without DMA |
 | `galaxys_touch=0` | 1 | no touchscreen and no buttons |
 | `galaxys_keys=0` | 1 | no buttons |
 | `galaxys_audio=0` | 1 | no sound device at all |

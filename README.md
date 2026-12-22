@@ -83,6 +83,9 @@ Our own code, scripts and notes are under the [MIT licence](LICENSE). It does no
 
 - Patches follow the licence of the code they change: Apple Public Source License 2.0 for XNU, GPL for U-Boot (`tools/uboot/patches/`)
   and xpwn (`tools/docker/xpwn-readlink.patch`), and the terms of the PowerVR DDK for `patches/sgx/`.
+- Files that `patches/xnu/` adds as new are ours, with two exceptions. `pexpert/arm/pe_s5pv210_galaxys.c` is based on `pe_s5l8930x.c` from the
+  same tree and stays under that file's terms. The files in `sgx/` replace the operating system layer of the PowerVR DDK and follow
+  its structure; treat them as covered by its terms.
 - Files the xnu-hd2 author added to XNU carry no licence of their own ("provided for inspection", see its `LICENSE-NOTICE.md`). Lines of
   them quoted in our patches stay under those terms.
 - The files in `references/linux-s5pv210/` are GPL-2.0, from Linux.

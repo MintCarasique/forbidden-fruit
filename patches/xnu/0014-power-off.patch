@@ -133,10 +133,10 @@ index 4c042f268b7fb1ad36b81641305522602f880daa..38f45d1a2dba75d7a822efe2e921e3d4
  
      /*
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-index e2e9b66f8b38985fd81d77960cb79b32b75e6cb5..b9778aaf844a0c7cea1b44f11688c3fe7e47ec92 100644
+index 68a22a8fc98c692b3c0740e78fb0cc13cac1b3b8..a71d513663d3ded25d9c49bd7c9c7208fcffc8d0 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-@@ -123,6 +123,7 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
+@@ -147,6 +147,7 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
      void flushLog(void);
      void flushLogLocked(void);
      static void panicFlush(void);
@@ -144,7 +144,7 @@ index e2e9b66f8b38985fd81d77960cb79b32b75e6cb5..b9778aaf844a0c7cea1b44f11688c3fe
      static void logTick(OSObject *owner, IOTimerEventSource *source);
      bool writeAllowed(uint64_t block, uint32_t count) {
          if (logLba && block >= logLba && block + count <= logLba + kLogSectors) return true;
-@@ -375,6 +376,7 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
+@@ -505,6 +506,7 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
  
  /* 0060: the live log driver, for the panic path */
  static GalaxySSDHCI *gGalaxySLiveSD;
@@ -152,7 +152,7 @@ index e2e9b66f8b38985fd81d77960cb79b32b75e6cb5..b9778aaf844a0c7cea1b44f11688c3fe
  extern "C" void (*galaxys_panic_flush)(void);
  
  bool GalaxySSDHCI::start(IOService *provider)
-@@ -445,6 +447,7 @@ bool GalaxySSDHCI::start(IOService *provider)
+@@ -583,6 +585,7 @@ bool GalaxySSDHCI::start(IOService *provider)
              logTimer->setTimeoutMS(5000);
              gGalaxySLiveSD = this;
              galaxys_panic_flush = panicFlush;   /* 0060 */
@@ -160,7 +160,7 @@ index e2e9b66f8b38985fd81d77960cb79b32b75e6cb5..b9778aaf844a0c7cea1b44f11688c3fe
          }
      } else if (live) IOLog("[galaxys-sd] live log: off (%s)\n", writable && !csdProtected ? "file not usable" : "read-only");
      return true;
-@@ -552,8 +555,20 @@ void GalaxySSDHCI::panicFlush(void)
+@@ -690,8 +693,20 @@ void GalaxySSDHCI::panicFlush(void)
      sd->flushLogLocked();
  }
  
@@ -231,7 +231,7 @@ index d80cf7af4c8437980737e3b22c883b462b26a472..733c729955dadbe5cf4bdeeaea7ff28e
          /* 0082: QEMU key test: Home (Consumer 0x40) down, 150 ms later up, every keyTestPeriod s */
          uint64_t now=mach_absolute_time(),span;
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index fd3f36bd8804a7a10eebf60684e408a3899f73c1..48493b0b08c3422f5f40b286ac1c323b12309233 100644
+index 738049155518988b6ddd88c7450e9b35e02477c6..e73639d67b06ebc2a793c80d28209d654f2d7684 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
 @@ -38,6 +38,8 @@ vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
@@ -251,7 +251,7 @@ index fd3f36bd8804a7a10eebf60684e408a3899f73c1..48493b0b08c3422f5f40b286ac1c323b
      page = ml_io_map(S5PV210_UART_BASE, PAGE_SIZE);
      if (!gGalaxySClockBase || !gGalaxySSwResetBase || !page)
          panic("GalaxyS: core IO mapping failed");
-@@ -513,7 +516,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
+@@ -538,7 +541,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
  
  /* ---------------------------------------------------------------- Restart */
  

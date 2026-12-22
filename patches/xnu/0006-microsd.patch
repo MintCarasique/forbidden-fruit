@@ -2,17 +2,19 @@ Subject: galaxys: microSD block device, and the kernel log as a file on the card
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32b75e6cb5
+index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13cac1b3b8
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-@@ -0,0 +1,695 @@
+@@ -0,0 +1,840 @@
 +/*
 + * Samsung Galaxy S (S5PV210) microSD block device for XNU: SDHCI2 at 0xEB200000 (M6).
 + *
 + * Included at the end of IOS7LabPL181.cpp for BOARD_CONFIG_S5PV210_GALAXYS (patch 0012), so it is
 + * built without a new files.arm entry. Structure follows IOS7LabPL181 (same IOStorage personalities,
 + * same SD protocol helpers); the transport is a standard SD Host Controller 2.0 (Samsung sdhci-s3c):
-+ *   - polled PIO, no DMA, no controller IRQ (signal enable = 0);
++ *   - reads go by DMA (SDMA) into a buffer, the thread sleeps until the controller's interrupt. Checked against PIO at every
++ *     start; whatever goes wrong, the driver goes back to PIO. galaxys_sd_dma=0: PIO from the start;
++ *   - writes and the panic log: polled PIO;
 + *   - U-Boot already powered the slot (LDO5), muxed the pins and chose the base clock: we keep its
 + *     POWER/HOST/CONTROL2 setup and its SDCLK divider for transfers, use /256 for identification;
 + *   - the card is re-identified from CMD0 (U-Boot's RCA is unknown);
@@ -32,12 +34,22 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +#include "IOS7LabStoragePersonalities.h"
 +extern "C" {
 +#include <pexpert/pexpert.h>
++#include <kern/sched_prim.h>
++#include <vm/pmap.h>
++void flush_dcache(vm_offset_t va, unsigned length, boolean_t phys);     /* cleans and invalidates */
++void GalaxyS_irq_attach(uint32_t irq, void (*handler)(void));           /* pexpert/arm/pe_s5pv210_galaxys.c */
++void GalaxyS_irq_arm(uint32_t irq);
++extern vm_offset_t gGalaxySClockBase;
++ppnum_t pmap_find_phys(pmap_t pmap, addr64_t va);
 +}
 +
 +#define GSD_BASE            0xEB200000U     /* SDHCI2 = external microSD on aries */
 +#define GSD_GPH3_DAT        0xE0200C64U     /* card detect GPH3(4), active low */
 +
++#define GSD_IRQ             60U             /* VIC1 #28 */
++
 +/* SDHCI registers */
++#define SD_SYSADDR          0x00            /* SDMA: where the data goes */
 +#define SD_BLKSIZE          0x04            /* 16: block size | count 16 at 0x06 */
 +#define SD_ARG              0x08
 +#define SD_XFER_CMD         0x0C            /* 16 transfer mode | 16 command */
@@ -59,6 +71,7 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +
 +#define INT_CMD_DONE        (1U << 0)
 +#define INT_XFER_DONE       (1U << 1)
++#define INT_DMA             (1U << 3)       /* SDMA stopped at a boundary (never with our buffer) */
 +#define INT_WRITE_READY     (1U << 4)
 +#define INT_READ_READY      (1U << 5)
 +#define INT_ERROR           (1U << 15)
@@ -81,6 +94,7 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +#define CMD_INDEX           0x10
 +#define CMD_DATA            0x20
 +/* transfer mode flags (lower half) */
++#define XM_DMA              (1U << 0)
 +#define XM_BLKCNT_EN        (1U << 1)
 +#define XM_AUTO_CMD12       (1U << 2)
 +#define XM_READ             (1U << 4)
@@ -92,7 +106,9 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +extern "C" void galaxys_perf_sd(unsigned kind, uint64_t since);     /* osfmk/arm/galaxys_diag.c */
 +extern "C" void galaxys_io_note(int writing, uint64_t block, uint32_t count);
 +extern "C" { boolean_t ml_get_interrupts_enabled(void); int get_preemption_level(void); }
-+static const unsigned kMaxBlocks = 64;      /* per CMD18/CMD25, bounce buffer 32 KiB */
++static const unsigned kMaxBlocks = 64;      /* per CMD18/CMD25 by PIO: 32 KiB */
++static const unsigned kDmaBlocks = 256;     /* by DMA, and the size of the bounce buffer: 128 KiB, the largest request */
++static const unsigned kDmaBoundary = 7U << 12;      /* SDMA stops every 512 KiB; the buffer is aligned to its own size */
 +/* RAM log shared with the booter and U-Boot (pexpert/arm/pe_s5pv210_galaxys.h, D-011) */
 +static const uint32_t kLogPa = 0x34F00000U, kLogBytes = 0x00100000U, kLogCrumbBytes = 0x00010000U;
 +static const uint32_t kLogSectors = kLogBytes / 512U, kLogMagic = 0x474C5347U;
@@ -122,6 +138,14 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +        IODelay(us);
 +        return us;
 +    }
++    uint32_t bouncePa, irqCount, irqMissed, dmaErrors;
++    bool dmaOk, irqOk;
++    int irqEvent;
++    bool maySleep() { return !neverSleep && ml_get_interrupts_enabled() && !get_preemption_level(); }
++    static void cardInterrupt(void);
++    void dmaSetup(uint32_t block);
++    IOReturn waitDma(void);
++    IOReturn readDma(uint32_t arg, uint32_t count);
 +    IOMemoryDescriptor *logMem;
 +    IOMemoryMap *logMap;
 +    volatile uint8_t *logVa;
@@ -189,6 +213,7 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +    mmio = gpio = 0; mmioMap = gpioMap = 0; regs = 0; gpioRegs = 0; mutex = 0; bounce = 0;
 +    sectorCount = 0; rca = 0; xferClock = 0; step = 0; lastStatus = 0; wrCount = 0;
 +    highCapacity = csdProtected = writable = initialized = faulted = neverSleep = false; crumbsToo = 0;
++    bouncePa = irqCount = irqMissed = dmaErrors = 0; dmaOk = irqOk = false; irqEvent = 0;
 +    return true;
 +}
 +
@@ -354,6 +379,110 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +    return kIOReturnTimeout;
 +}
 +
++static GalaxySSDHCI *gGalaxySDmaSD;
++
++/* Interrupt context. The status stays in the controller for waitDma; only its line to the VIC goes down. */
++void GalaxySSDHCI::cardInterrupt(void)
++{
++    GalaxySSDHCI *sd = gGalaxySDmaSD;
++    if (!sd) return;
++    sd->wr32(SD_SIGEN, 0);
++    (void) sd->rd32(SD_SIGEN);
++    ++sd->irqCount;
++    thread_wakeup((event_t) &sd->irqEvent);
++}
++
++IOReturn GalaxySSDHCI::waitDma(void)
++{
++    for (unsigned us = 0; us < 2000000; ) {
++        uint32_t st = rd32(SD_INTSTAT);
++        if (st & (INT_ERROR | INT_ERR_MASK)) {
++            lastStatus = st;
++            wr32(SD_INTSTAT, st & (INT_ERR_MASK | INT_ERROR));
++            return (st & (INT_ERR_CMD_TIMEOUT | INT_ERR_DAT_TIMEOUT)) ? kIOReturnTimeout : kIOReturnIOError;
++        }
++        if (st & INT_XFER_DONE) { wr32(SD_INTSTAT, INT_XFER_DONE | (st & INT_DMA)); return kIOReturnSuccess; }
++        if (st & INT_DMA) { lastStatus = st; return kIOReturnDMAError; }
++        if (!irqOk || !maySleep()) { us += pauseFor(us >= 200, 10); continue; }
++        /* First wait, then let the interrupt come: it may be pending already. */
++        assert_wait_timeout((event_t) &irqEvent, THREAD_UNINT, 100, NSEC_PER_MSEC);
++        wr32(SD_SIGEN, INT_XFER_DONE | INT_DMA | INT_ERR_MASK);
++        GalaxyS_irq_arm(GSD_IRQ);
++        if (thread_block(THREAD_CONTINUE_NULL) == THREAD_TIMED_OUT) {
++            us += 100000;
++            if ((rd32(SD_INTSTAT) & INT_XFER_DONE) && ++irqMissed >= 2) irqOk = false;  /* done, and nobody told us */
++        }
++        wr32(SD_SIGEN, 0);
++    }
++    lastStatus = rd32(SD_INTSTAT) | 0x80000000U;
++    return kIOReturnTimeout;
++}
++
++/* Into the bounce buffer. On an error the card is put back into transfer state; the caller tries again without DMA. */
++IOReturn GalaxySSDHCI::readDma(uint32_t arg, uint32_t count)
++{
++    uint32_t resp[4], len = count * 512U;
++    flush_dcache((vm_offset_t) bounce, len, FALSE);         /* a dirty line must not be written over the new data */
++    wr32(SD_SYSADDR, bouncePa);
++    wr32(SD_BLKSIZE, (count << 16) | kDmaBoundary | 512U);
++    IOReturn r = command(count > 1 ? 18 : 17, arg, R1, resp,
++                         XM_DMA | XM_BLKCNT_EN | XM_READ | (count > 1 ? (XM_MULTI | XM_AUTO_CMD12) : 0) | 0x10000U);
++    if (r == kIOReturnSuccess && (resp[0] & r1Errors)) r = kIOReturnIOError;
++    if (r == kIOReturnSuccess) r = waitDma();
++    if (r != kIOReturnSuccess) {
++        uint32_t status = lastStatus;
++        resetLines(RESET_CMD | RESET_DAT);
++        (void) command(12, 0, R1B, resp);
++        (void) ready();
++        lastStatus = status;
++        if (++dmaErrors >= 3) dmaOk = false;
++        return r;
++    }
++    flush_dcache((vm_offset_t) bounce, len, FALSE);         /* lines the processor fetched while the data came in */
++    return kIOReturnSuccess;
++}
++
++/* Reads the same 128 KiB by PIO, by DMA with polling and by DMA with the interrupt. DMA is used only if all three agree. */
++void GalaxySSDHCI::dmaSetup(uint32_t block)
++{
++    int want = 1;
++    uint32_t us[3] = { 0, 0, 0 }, bytes = kDmaBlocks * 512U;
++    if (gGalaxySClockBase)
++        IOLog("[galaxys-sd] clocks: APLL %08x MPLL %08x EPLL %08x VPLL %08x, CLK_SRC4 %08x CLK_DIV4 %08x\n",
++              *(volatile uint32_t *) (gGalaxySClockBase + 0x100), *(volatile uint32_t *) (gGalaxySClockBase + 0x108),
++              *(volatile uint32_t *) (gGalaxySClockBase + 0x110), *(volatile uint32_t *) (gGalaxySClockBase + 0x120),
++              *(volatile uint32_t *) (gGalaxySClockBase + 0x210), *(volatile uint32_t *) (gGalaxySClockBase + 0x310));
++    (void) PE_parse_boot_argn("galaxys_sd_dma", &want, sizeof(want));
++    if (!want || !bouncePa) { IOLog("[galaxys-sd] reads by PIO (%s)\n", want ? "no DMA buffer" : "galaxys_sd_dma=0"); return; }
++    uint8_t *copy = (uint8_t *) IOMalloc(bytes);
++    if (!copy) return;
++    IOReturn r = kIOReturnSuccess;
++    unsigned step = 0;
++    bool same = true;
++    gGalaxySDmaSD = this;
++    GalaxyS_irq_attach(GSD_IRQ, cardInterrupt);
++    for (step = 0; step < 3 && same && r == kIOReturnSuccess; ++step) {
++        uint64_t t0, ns;
++        memset(bounce, 0xA5 ^ step, bytes);                 /* old data in the cache would be seen */
++        dmaOk = step > 0; irqOk = step == 2;
++        t0 = mach_absolute_time();
++        r = transfer(block, kDmaBlocks, bounce, false);
++        (absolutetime_to_nanoseconds)(mach_absolute_time() - t0, &ns);
++        us[step] = (uint32_t) (ns / 1000);
++        if (!step) memcpy(copy, bounce, bytes);
++        else same = r == kIOReturnSuccess && !memcmp(copy, bounce, bytes);
++    }
++    dmaOk = same && r == kIOReturnSuccess && !dmaErrors;
++    IOLog("[galaxys-sd] 128 KB: PIO %u us, DMA %u us, DMA with interrupt %u us (%u interrupts, %u missed)\n",
++          us[0], us[1], us[2], irqCount, irqMissed);
++    if (dmaOk) IOLog("[galaxys-sd] reads by DMA, %s\n", irqOk && irqCount ? "interrupt 60" : "polled");
++    else IOLog("[galaxys-sd] reads by PIO: DMA step %u gave 0x%x, status %08x, data %s\n", step, (unsigned) r, (unsigned) lastStatus,
++               same ? "not compared" : "differs");
++    if (!irqCount) irqOk = false;
++    dmaErrors = 0;
++    IOFree(copy, bytes);
++}
++
 +IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, bool writing)
 +{
 +    uint32_t arg = 0, resp[4];
@@ -361,6 +490,7 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +    if (!inserted()) return kIOReturnNoMedia;
 +    if (writing && (!writable || csdProtected || !writeAllowed(block, count))) return kIOReturnNotWritable;
 +
++    if (!writing && dmaOk && !neverSleep && count >= 8 && data == bounce) return readDma(arg, count);
 +    wr32(SD_BLKSIZE, (count << 16) | 512U);
 +    uint32_t mode = XM_BLKCNT_EN | (writing ? 0 : XM_READ) | (count > 1 ? (XM_MULTI | XM_AUTO_CMD12) : 0);
 +    uint32_t index = writing ? (count > 1 ? 25 : 24) : (count > 1 ? 18 : 17);
@@ -392,7 +522,14 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +    int rw = 0;
 +    writable = PE_parse_boot_argn("galaxys_sd_rw", &rw, sizeof(rw)) && rw == 1;
 +    mutex = IOLockAlloc();
-+    bounce = (uint8_t *) IOMallocAligned(kMaxBlocks * 512U, 64);
++    bounce = (uint8_t *) IOMallocContiguous(kDmaBlocks * 512U, kDmaBlocks * 512U, 0);
++    if (bounce) {
++        ppnum_t first = pmap_find_phys(kernel_pmap, (addr64_t) (vm_offset_t) bounce);
++        bouncePa = (uint32_t) first << PAGE_SHIFT;
++        for (uint32_t i = 1; i < kDmaBlocks * 512U / PAGE_SIZE; ++i)
++            if (pmap_find_phys(kernel_pmap, (addr64_t) ((vm_offset_t) bounce + i * PAGE_SIZE)) != first + i) bouncePa = 0;
++        if (bouncePa & (kDmaBlocks * 512U - 1U)) bouncePa = 0;
++    } else bounce = (uint8_t *) IOMallocAligned(kDmaBlocks * 512U, 64);
 +    mmio = IOMemoryDescriptor::withPhysicalAddress(GSD_BASE, 4096, kIODirectionInOut);
 +    gpio = IOMemoryDescriptor::withPhysicalAddress(GSD_GPH3_DAT & ~0xFFFU, 4096, kIODirectionInOut);
 +    if (!mutex || !bounce || !mmio || !gpio) return false;
@@ -435,6 +572,7 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +          highCapacity ? "SDHC/SDXC" : "SDSC", (unsigned long long) sectorCount,
 +          (unsigned long long) (sectorCount >> 11), (unsigned) rd16(SD_CLKCTL),
 +          writable && !csdProtected ? "read-write" : "READ-ONLY");
++    dmaSetup(wrCount ? wrStart[0] : 0);
 +    int live = 1;
 +    (void) PE_parse_boot_argn("galaxys_livelog", &live, sizeof(live));
 +    if (live && writable && !csdProtected && findLogFile()) {
@@ -613,7 +751,8 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +{
 +    if (mmioMap) mmioMap->release(); if (gpioMap) gpioMap->release();
 +    if (mmio) mmio->release(); if (gpio) gpio->release();
-+    if (bounce) IOFreeAligned(bounce, kMaxBlocks * 512U);
++    if (gGalaxySDmaSD == this) { GalaxyS_irq_attach(GSD_IRQ, 0); gGalaxySDmaSD = 0; }
++    if (bounce && bouncePa) IOFreeContiguous(bounce, kDmaBlocks * 512U);
 +    if (mutex) IOLockFree(mutex);
 +    IOBlockStorageDevice::free();
 +}
@@ -637,13 +776,19 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +    if (faulted) { IOLockUnlock(mutex); IOStorage::complete(&copied, kIOReturnNotReady, 0); return kIOReturnSuccess; }
 +    galaxys_io_note(writing, block, (uint32_t) count);
 +    while (done < count) {
-+        uint32_t n = (uint32_t) ((count - done) > kMaxBlocks ? kMaxBlocks : (count - done));
++        uint32_t most = !writing && dmaOk ? kDmaBlocks : kMaxBlocks;
++        uint32_t n = (uint32_t) ((count - done) > most ? most : (count - done));
 +        IOByteCount off = (IOByteCount) (done * 512U), len = n * 512U;
 +        if (writing && buffer->readBytes(off, bounce, len) != len) { result = kIOReturnUnderrun; break; }
 +        result = transfer(block + done, n, bounce, writing);
 +        if (result != kIOReturnSuccess) {
-+            /* one retry after a line reset, then give up on this request */
++            /* one retry after a line reset, without DMA, then give up on this request */
++            bool dma = dmaOk;
++            if (!writing && dmaErrors) IOLog("[galaxys-sd] read block %llu x%u by DMA failed 0x%x, status %08x, error %u\n",
++                                             (unsigned long long) (block + done), n, (unsigned) result, (unsigned) lastStatus, dmaErrors);
++            dmaOk = false;
 +            result = transfer(block + done, n, bounce, writing);
++            dmaOk = dma;
 +            if (result != kIOReturnSuccess) {
 +                IOLog("[galaxys-sd] %s block %llu x%u failed 0x%x\n", writing ? "write" : "read",
 +                      (unsigned long long) (block + done), n, (unsigned) result);
@@ -671,7 +816,7 @@ index 0000000000000000000000000000000000000000..e2e9b66f8b38985fd81d77960cb79b32
 +
 +char *GalaxySSDHCI::getVendorString() { static char t[] = "Samsung"; return t; }
 +char *GalaxySSDHCI::getProductString() { static char t[] = "S5PV210 SDHCI2 microSD"; return t; }
-+char *GalaxySSDHCI::getRevisionString() { static char t[] = "PIO1"; return t; }
++char *GalaxySSDHCI::getRevisionString() { static char t[] = "DMA1"; return t; }
 +char *GalaxySSDHCI::getAdditionalDeviceInfoString() { static char t[] = "Galaxy S GT-I9000"; return t; }
 +IOReturn GalaxySSDHCI::reportBlockSize(UInt64 *v) { if (!v) return kIOReturnBadArgument; *v = 512; return kIOReturnSuccess; }
 +IOReturn GalaxySSDHCI::reportMaxValidBlock(UInt64 *v) { if (!v || !sectorCount) return kIOReturnNotReady; *v = sectorCount - 1; return kIOReturnSuccess; }

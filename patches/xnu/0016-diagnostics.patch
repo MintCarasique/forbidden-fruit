@@ -88,10 +88,10 @@ index 52814640dd0f899b03340f76d5bc5b41c6a6d889..4da1bb217a226992272da4c8a788983a
  		if (uap->signum == SIGTERM && cp->p_pid == 1 && p != cp)
  			galaxys_note_term(p);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 3c9eab3f596ec80f13f0a297385f7e1b38b21e01..f935ce2f67f6f7d71021fc8d8e3678d15a55039a 100644
+index e283fd057c657d15fc452dded54ee3e3c45b8329..ff060c2a1c60e23eb5478390686d8dc812a87824 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-@@ -1453,7 +1453,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1472,7 +1472,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          if (!valid)
              return kIOReturnBadArgument;
          IOReturn displayed = kIOReturnNotFound;
@@ -131,10 +131,10 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..9fbe22e7a781c03267c74d80cb76571bdfb7be82
+index 0000000000000000000000000000000000000000..0fa00732da13c61c0572a4be6e7a039efb4d8abd
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,1817 @@
+@@ -0,0 +1,1973 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
@@ -164,6 +164,7 @@ index 0000000000000000000000000000000000000000..9fbe22e7a781c03267c74d80cb76571b
 +#include <kern/clock.h>
 +#include <vm/pmap.h>
 +#include <vm/vm_map.h>
++#include <vm/vm_page.h>
 +#include <vm/vm_shared_region.h>
 +#include <arm/misc_protos.h>
 +#include <pexpert/pexpert.h>
@@ -173,6 +174,153 @@ index 0000000000000000000000000000000000000000..9fbe22e7a781c03267c74d80cb76571b
 +extern void *get_bsdtask_info(task_t);
 +
 +int galaxys_diag;
++
++/* ---------------------------------------------------------------- pages of wrapped pictures, always */
++
++/*
++ * galaxys (0143): a band of one page of zeros on the knob of the lock screen (run 0141). Pictures of iOS are read by the GPU
++ * where they are. For each of them this keeps the physical pages, and looks again and again whether
++ *  - a page was all zeros from the beginning (then whoever drew the picture, or the way to here, lost it),
++ *  - a page became zeros later at the same place (then somebody cleared a page that is in use),
++ *  - the program has another page there now, or the GPU was given another one than the surface has.
++ * If none of these lines comes with a band on the screen, it is the page table of the GPU.
++ */
++extern unsigned int pmap_find_phys(pmap_t, addr64_t);
++extern boolean_t pmap_valid_page(ppnum_t);
++#define GWATCH_MAX 256
++static struct gwatch { const void *key; pmap_t pmap; uint32_t va, id, n, readonly, *page; uint8_t *flag; } galaxys_watched[GWATCH_MAX];
++enum { GW_ZERO = 1, GW_MOVED = 2 };
++static unsigned galaxys_watch_lines, galaxys_watch_now, galaxys_watch_pages;
++
++static int galaxys_page_is_zero(uint32_t phys)
++{
++    const uint32_t *p, *e;
++    if (!pmap_valid_page(phys >> PAGE_SHIFT)) return 0;
++    p = (const uint32_t *) phys_to_virt(phys & ~PAGE_MASK);
++    for (e = p + PAGE_SIZE / 4; p < e; p += 4)
++        if (p[0] | p[1] | p[2] | p[3]) return 0;
++    return 1;
++}
++
++static void galaxys_watch_print(const char *what, const struct gwatch *w, uint32_t k, uint32_t phys, uint32_t other)
++{
++    extern vm_page_t vm_pages;
++    vm_page_t m = vm_pages + ((phys >> PAGE_SHIFT) - vm_pages[0].phys_page);
++    if (galaxys_watch_lines++ >= 120) return;
++    printf("galaxys page: surface %u at %08x%s, page %u of %u, %08x: %s %08x", w->id, w->va, w->readonly ? " (read-only)" : "", k, w->n,
++           phys, what, other);
++    if (m->phys_page == phys >> PAGE_SHIFT)
++        printf("; wired %u, object %p offset %llx, dirty %d busy %d absent %d free %d active %d inactive %d throttled %d", m->wire_count,
++               m->object, (unsigned long long) m->offset, m->dirty, m->busy, m->absent, m->free, m->active, m->inactive, m->throttled);
++    printf("\n");
++}
++
++void galaxys_watch_add(const void *key, uint32_t id, uint32_t va, uint32_t n, const uint32_t *page, int readonly);
++void galaxys_watch_add(const void *key, uint32_t id, uint32_t va, uint32_t n, const uint32_t *page, int readonly)
++{
++    struct gwatch w;
++    uint32_t k, zeros = 0, shown = 0;
++    unsigned i;
++    if (!n || n > 1024) return;
++    w.key = key; w.pmap = vm_map_pmap(current_map()); w.va = va & ~PAGE_MASK; w.id = id; w.n = n; w.readonly = readonly != 0;
++    w.page = (uint32_t *) kalloc(n * 5);
++    if (!w.page) return;
++    w.flag = (uint8_t *) (w.page + n);
++    for (k = 0; k < n; ++k) {
++        uint32_t pte = pmap_find_phys(w.pmap, (addr64_t) (w.va + k * PAGE_SIZE));
++        w.page[k] = page[k];
++        w.flag[k] = galaxys_page_is_zero(page[k]) ? GW_ZERO : 0;
++        zeros += w.flag[k] != 0;
++        if (pte && pte != page[k] >> PAGE_SHIFT) {
++            galaxys_watch_print("another page in the program when wrapped,", &w, k, page[k], pte << PAGE_SHIFT);
++            w.flag[k] |= GW_MOVED;
++        }
++    }
++    /* empty pages in a small picture that is not empty: a few of them are right (transparent rows) */
++    if (zeros && zeros < n && n < 200)
++        for (k = 0; k < n && shown < 2; ++k)
++            if ((w.flag[k] & GW_ZERO) && k && k + 1 < n && !(w.flag[k - 1] & GW_ZERO) && !(w.flag[k + 1] & GW_ZERO)) {
++                galaxys_watch_print("zeros when wrapped, all in all", &w, k, page[k], zeros);
++                ++shown;
++            }
++    disable_preemption();
++    for (i = 0; i < GWATCH_MAX && galaxys_watched[i].key; ++i) ;
++    if (i < GWATCH_MAX) { galaxys_watched[i] = w; ++galaxys_watch_now; galaxys_watch_pages += n; }
++    enable_preemption();
++    if (i == GWATCH_MAX) kfree(w.page, n * 5);
++}
++
++void galaxys_watch_remove(const void *key);
++void galaxys_watch_remove(const void *key)
++{
++    unsigned i;
++    uint32_t *page = NULL, n = 0;
++    disable_preemption();
++    for (i = 0; i < GWATCH_MAX; ++i)
++        if (key && galaxys_watched[i].key == key) {
++            page = galaxys_watched[i].page; n = galaxys_watched[i].n;
++            galaxys_watched[i].key = NULL;
++            --galaxys_watch_now;
++            break;
++        }
++    enable_preemption();
++    if (page) kfree(page, n * 5);
++}
++
++/* What the GPU was given for this memory of the current process: the pages of the surface? */
++void galaxys_watch_compare(uint32_t va, uint32_t n, const unsigned int *page);
++void galaxys_watch_compare(uint32_t va, uint32_t n, const unsigned int *page)
++{
++    pmap_t pmap = vm_map_pmap(current_map());
++    struct gwatch found;
++    uint32_t k = 0, mine = 0, bad = 0;
++    unsigned i;
++    va &= ~PAGE_MASK;
++    disable_preemption();
++    for (i = 0; i < GWATCH_MAX && !bad; ++i) {
++        const struct gwatch *w = &galaxys_watched[i];
++        if (!w->key || w->pmap != pmap || va < w->va || va >= w->va + w->n * PAGE_SIZE) continue;
++        for (k = 0; k < n && (va - w->va) / PAGE_SIZE + k < w->n; ++k) {
++            mine = w->page[(va - w->va) / PAGE_SIZE + k];
++            if (mine != page[k]) { found = *w; bad = 1; break; }
++        }
++    }
++    enable_preemption();
++    if (bad) galaxys_watch_print("the GPU was given another page,", &found, k, mine, page[k]);
++}
++
++/* A few pages of the current process at each call of the display or the GPU: all of them several times a second. */
++void galaxys_watch_step(void);
++void galaxys_watch_step(void)
++{
++    static unsigned at, atpage, calls;
++    pmap_t pmap = vm_map_pmap(current_map());
++    struct gwatch found;
++    uint32_t k = 0, phys = 0, pte = 0, event = 0;
++    unsigned budget = 8, turns = 0;
++    if (!galaxys_watch_now) return;
++    disable_preemption();
++    while (budget && !event && turns < GWATCH_MAX) {
++        struct gwatch *w = &galaxys_watched[at];
++        if (!w->key || w->pmap != pmap || atpage >= w->n) { at = (at + 1) % GWATCH_MAX; atpage = 0; ++turns; continue; }
++        k = atpage++;
++        --budget;
++        phys = w->page[k];
++        if (galaxys_page_is_zero(phys)) {
++            if (!(w->flag[k] & GW_ZERO)) { w->flag[k] |= GW_ZERO; found = *w; event = GW_ZERO; }
++        } else w->flag[k] &= ~GW_ZERO;
++        if (!event && !(w->flag[k] & GW_MOVED)) {
++            pte = pmap_find_phys(pmap, (addr64_t) (w->va + k * PAGE_SIZE)) << PAGE_SHIFT;
++            if (pte && pte != phys) { w->flag[k] |= GW_MOVED; found = *w; event = GW_MOVED; }
++        }
++    }
++    enable_preemption();
++    if (event == GW_ZERO) galaxys_watch_print("became zeros,", &found, k, phys, pte);
++    if (event == GW_MOVED) galaxys_watch_print("the program has another page there now,", &found, k, phys, pte);
++    if (!(++calls & 0x3fff))
++        printf("galaxys page: %u pictures watched now, %u pages so far, %u calls, %u lines\n", galaxys_watch_now, galaxys_watch_pages, calls,
++               galaxys_watch_lines);
++}
 +
 +/* ---------------------------------------------------------------- crashes and syslog, always */
 +
@@ -1553,6 +1701,14 @@ index 0000000000000000000000000000000000000000..9fbe22e7a781c03267c74d80cb76571b
 +			len += snprintf(line + len, sizeof(line) - len, " %s[%d] %u%%", top[i].name, top[i].pid, pct);
 +		}
 +		printf("%s\n", line);
++		{
++			extern unsigned int galaxys_anon_clean, vm_pageout_inactive, vm_pageout_inactive_clean;
++			extern unsigned int vm_page_throttled_count, vm_page_speculative_count;
++			printf("galaxys mem %u: pages free %u active %u inactive %u speculative %u throttled %u wired %u; looked at to free %u, "
++			       "unwritten %u, of these from programs %u\n", n, vm_page_free_count, vm_page_active_count, vm_page_inactive_count,
++			       vm_page_speculative_count, vm_page_throttled_count, vm_page_wire_count, vm_pageout_inactive,
++			       vm_pageout_inactive_clean, galaxys_anon_clean);
++		}
 +	}
 +	if (kernel * 100 / span >= 5) {
 +		printf("galaxys top %u: kernel threads", n);

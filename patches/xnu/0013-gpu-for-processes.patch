@@ -14,10 +14,10 @@ index 118244ccc87f3901a47f8a30b0eaa45fa2775c1d..0fb196dc9da2165038fd90411c9e6d31
  bsd/kern/kern_fork.c			standard
 diff --git a/bsd/kern/galaxys_gx.c b/bsd/kern/galaxys_gx.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..441d5a2d965ddb2e9fdd1df0ee5d7ffc186bf2c5
+index 0000000000000000000000000000000000000000..6b35b101fb1c72a27fd4f9b8f49e2f5dfd75e040
 --- /dev/null
 +++ b/bsd/kern/galaxys_gx.c
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,316 @@
 +/*
 + * galaxys_gx.c: our GL plugin for iOS (D-043): install it on the data partition, point OpenGLES.framework at it, /dev/gx.
 + * 0093: /dev/gx also carries the calls to the GPU driver (galaxys_gx_abi.h; the driver sets galaxys_gx_gpu when it runs).
@@ -184,7 +184,9 @@ index 0000000000000000000000000000000000000000..441d5a2d965ddb2e9fdd1df0ee5d7ffc
 +		gpu->report(pid);
 +		return 0;
 +	case GXIOC_BRIDGE: {
++		extern void galaxys_watch_step(void);	/* 0143 */
 +		struct gx_bridge *a = (struct gx_bridge *)(void *)data;
++		galaxys_watch_step();
 +		return gpu->bridge(pid, a->id, a->in, a->in_size, a->out, a->out_size, a->services);
 +	}
 +	case GXIOC_MAP: {
@@ -389,7 +391,7 @@ index 70ba0bfd8dd91c218fba487cd5d7a7113225f6f4..5136b4686107f236fd9b91e6e4bd98ff
  		return kr;
  	}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-index 02efc92bda6dd437eb064e808c7d3a473376f5ed..e52bd31f676d8898f3220d576314d4703d210651 100644
+index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f63a2bcb3 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
 @@ -58,6 +58,8 @@ void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
@@ -453,7 +455,11 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..e52bd31f676d8898f3220d576314d470
      thread_terminate(current_thread());
  }
  
-@@ -365,9 +377,12 @@ extern "C" ppnum_t pmap_find_phys(pmap_t, addr64_t);
+@@ -362,12 +374,16 @@ extern "C" void gsgx_k_free_pages(void *cookie) { gsgx_k_unmap(cookie); }
+ extern "C" pmap_t get_task_pmap(task_t);
+ extern "C" boolean_t pmap_valid_page(ppnum_t);
+ extern "C" ppnum_t pmap_find_phys(pmap_t, addr64_t);
++extern "C" void galaxys_watch_compare(uint32_t va, uint32_t n, const unsigned int *page);  /* 0143, galaxys_diag.c */
  extern "C" void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigned int *pages)
  {
      static unsigned int logs;
@@ -468,13 +474,14 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..e52bd31f676d8898f3220d576314d470
          for (o = 0; o < size; o += 4096) {
              IOByteCount len = 0;
              unsigned int p = (unsigned int) md->getPhysicalSegment(o, &len);
-@@ -375,12 +390,14 @@ extern "C" void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigne
+@@ -375,12 +391,15 @@ extern "C" void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigne
              pages[o / 4096] = p;
          }
          if (o >= size) {
 -            if (logs++ < 4) IOLog("[galaxys-sgx] user memory %08x, %u bytes: wired, first page %08x\n", uaddr, size, pages[0]);
 +            if (logs++ < 4) IOLog("[galaxys-sgx] user memory %08x, %u bytes: wired%s, first page %08x\n", uaddr, size,
 +                                  way ? " (read-only)" : "", pages[0]);
++            galaxys_watch_compare(uaddr, size / 4096, pages);
              return md;
          }
          md->complete();
@@ -485,7 +492,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..e52bd31f676d8898f3220d576314d470
      for (o = 0; o < size; o += 4096) {
          ppnum_t pn = pmap_find_phys(get_task_pmap(current_task()), (addr64_t) (uaddr + o));
          if (!pn || pmap_valid_page(pn)) {   /* managed pages could be taken away: not without wiring them */
-@@ -400,6 +417,23 @@ extern "C" void gsgx_k_unwire_user(void *cookie)
+@@ -400,6 +419,23 @@ extern "C" void gsgx_k_unwire_user(void *cookie)
      ((IOMemoryDescriptor *) cookie)->release();
  }
  
@@ -509,7 +516,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..e52bd31f676d8898f3220d576314d470
  extern "C" void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys)
  {
      void *kva = IOMallocContiguous(size, 4096, 0);
-@@ -443,6 +477,16 @@ static void gsgx_cache_bench(void)
+@@ -443,6 +479,16 @@ static void gsgx_cache_bench(void)
      IOFreeContiguous(m, sizes[1]);
  }
  extern "C" void gsgx_k_flush(void *va, unsigned int size) { flush_dcache((vm_offset_t) va, size, FALSE); }
@@ -526,7 +533,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..e52bd31f676d8898f3220d576314d470
  extern "C" void gsgx_k_dsb(void) { __asm__ volatile("dsb sy" ::: "memory"); }
  extern "C" int gsgx_k_boot_arg(const char *name, int value)
  {
-@@ -484,6 +528,13 @@ extern "C" void *gsgx_k_mutex_alloc(void)
+@@ -484,6 +530,13 @@ extern "C" void *gsgx_k_mutex_alloc(void)
  }
  extern "C" void gsgx_k_mutex_lock(void *p) { gsgx_kmutex *m = (gsgx_kmutex *) p; gsgx_k_stack_probe(); IOLockLock(m->lock); m->owner = current_thread(); }
  extern "C" void gsgx_k_mutex_unlock(void *p) { gsgx_kmutex *m = (gsgx_kmutex *) p; m->owner = 0; IOLockUnlock(m->lock); }
@@ -1466,7 +1473,7 @@ index 2a347b6a500e5f4406e215179a70420512104614..20a9c6bfd60ab7d6ffc22fa0ea452e81
  
  /* thread calls: fn(arg) runs on a kernel thread ms milliseconds after enter (0 = now) */
 diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
-index e33cc8bc754d8e8927abcac9f1d511265c58835b..ddc3f6e62b3588dd25a220e189f4187d5497ebba 100644
+index 67a86eab84b8a4c4c4e161802a32f8b26191ae56..4980cd2c33fad0d18956731386e80ee76f4ed494 100644
 --- a/osfmk/arm/pmap.c
 +++ b/osfmk/arm/pmap.c
 @@ -366,6 +366,7 @@ typedef enum {
@@ -1509,7 +1516,7 @@ index e33cc8bc754d8e8927abcac9f1d511265c58835b..ddc3f6e62b3588dd25a220e189f4187d
  
      UNLOCK_PVH(pai);
  
-@@ -4597,3 +4607,12 @@ void pt_fake_zone_info(int *count, vm_size_t * cur_size, vm_size_t * max_size, v
+@@ -4655,3 +4665,12 @@ void pt_fake_zone_info(int *count, vm_size_t * cur_size, vm_size_t * max_size, v
      *exhaustable = 0;
      *caller_acct = 1;
  }

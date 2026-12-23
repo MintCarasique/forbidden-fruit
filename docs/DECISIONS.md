@@ -740,5 +740,6 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Decision.** The display controller says in VIDCON1 which line it sends. One look at each tick, together with the time, gives the start of the picture; looks far apart give the exact length. The tick and its number follow that.
   The registers are only read. Interrupts of the controller are not used: a tick is a timer anyway, and iOS switches it off when nothing moves.
 - **Checked without the phone** by `tools/tests/panel-clock-test.sh`: panels of 48 to 72 Hz, counting up and down, pauses of a minute, a panel that starts anew.
-- **Not known.** The real rate of the panel; the next log says it ("galaxys panel: ... Hz").
+- **The rate of the panel**, computed from the registers that U-Boot saved to the card in an early session (`galaxys-fimd.bin`, `galaxys-clock.bin`): 831 lines of 514 dots at 667 MHz / 5 / 5 = 62.46 Hz. A tick of 60 Hz therefore had one frame shown
+  twice about 2.5 times a second. The same dump shows the line counter at work (line 704, active). Not measured on the phone yet; the next log says it ("galaxys panel: ... Hz").
 - **Ways out.** No answer from the controller, or a counter that stands still: the clock of 60 Hz for the rest of the boot. `galaxys_panelsync=0`.

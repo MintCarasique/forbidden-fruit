@@ -47,6 +47,8 @@ SGXDIR="$KDIR/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx"
 if [ "$TREE" = hd2 ] && [ -d "$SGXDIR" ] && [ ! -d "$SGXDIR/ddk" ] && [ -d "$REPO/local/sgx/ddk/eurasia_km" ]; then
   bash "$REPO/tools/sgx-prep.sh" "$SGXDIR/ddk"   # D-038: PowerVR DDK sources, never in git
 fi
+W="$KDIR/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform"
+if [ "$TREE" = hd2 ] && [ -f "$W/GalaxySWiFi.cpp" ]; then bash "$REPO/tools/wifi-prep.sh" "$W/galaxys_wifi_fw.h"; fi   # D-063: firmware of the Wi-Fi chip, never in git
 if [ "$TREE" = hd2 ] && [ -f "$KDIR/bsd/kern/galaxys_gx.c" ]; then   # D-043: our GL plugin is part of the kernel image
   bash "$REPO/tools/build-gleng.sh" "$KDIR/bsd/kern/galaxys_gleng.bin"
   A="$REPO/userland/gleng/galaxys_gx_abi.h"; cmp -s "$A" "$KDIR/bsd/kern/galaxys_gx_abi.h" || cp "$A" "$KDIR/bsd/kern/"

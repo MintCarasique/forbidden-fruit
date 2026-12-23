@@ -1,0 +1,742 @@
+Subject: Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 (D-063). First stage: power, identification, start of the firmware, a search for networks,
+all into the log. Off unless boot-arg galaxys_wifi says otherwise. The firmware is put next to it by tools/wifi-prep.sh.
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
+index 38f45d1a2dba75d7a822efe2e921e3d4f0cf7cb4..390ddc7912623a4dff2f77d038d5abd51945b893 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
+@@ -43,6 +43,7 @@ extern void galaxys_register_amfi(IOService *platform); /* GalaxySAMFI.cpp (D-03
+ #endif
+ #if BOARD_CONFIG_S5PV210_GALAXYS
+ extern void galaxys_register_sd(IOService *platform); /* GalaxySSDHCI.cpp (M7) */
++extern void galaxys_register_wifi(void); /* GalaxySWiFi.cpp */
+ extern void galaxys_register_touch(IOService *platform); /* GalaxySTouch.cpp (M9.1) */
+ extern void galaxys_register_battery(IOService *platform); /* GalaxySBattery.cpp (M9.4) */
+ extern void ios7lab_register_display(IOService *platform); /* IOS7LabDisplay.cpp + GalaxySLabDisplay.h (M6) */
+@@ -137,6 +138,7 @@ bool AppleARMPE::start(IOService * provider)
+     ios7lab_register_display(this);
+     galaxys_register_touch(this);
+     galaxys_register_battery(this);
++    galaxys_register_wifi();
+ #endif
+ #if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
+     galaxys_register_amfi(this);
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
+new file mode 100755
+index 0000000000000000000000000000000000000000..aeccc5265fb95919f809ec9a236c6440805f099d
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
+@@ -0,0 +1,160 @@
++/*
++ * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). First stage: power, identification, firmware, a search for
++ * networks, everything into the log; then the chip is switched off again. There is no network interface yet.
++ * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search. The pins are from the device tree of
++ * the Galaxy S in Linux. The firmware comes from the owner's own Android (tools/wifi-prep.sh) and is not in git; without it the
++ * driver stops after the identification.
++ */
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#if __has_include("galaxys_wifi_fw.h")
++#include "galaxys_wifi_fw.h"
++#define GALAXYS_WIFI_FW 1
++#endif
++
++extern "C" { boolean_t ml_set_interrupts_enabled(boolean_t); }
++
++namespace galaxys_wifi {
++
++static volatile uint8_t *gw_regs, *gw_card, *gw_gpio;       /* SDHCI1, SDHCI2 (the memory card), the pins */
++static inline uint32_t gw_rd32(unsigned o) { OSSynchronizeIO(); return *(volatile uint32_t *) (gw_regs + o); }
++static inline void gw_wr32(unsigned o, uint32_t v) { *(volatile uint32_t *) (gw_regs + o) = v; OSSynchronizeIO(); }
++static void gw_us(unsigned us) { if (us >= 1000) IOSleep(us / 1000); else IODelay(us); }
++#define gw_log(...) IOLog("[galaxys-wifi] " __VA_ARGS__)
++#include "galaxys_wifi_chip.h"
++
++enum { GPB = 0x040, GPG1 = 0x1C0, GPG2 = 0x1E0, GPH2 = 0xC40, GPH3 = 0xC60 };      /* CON, DAT, PUD, DRV */
++
++static void change(volatile uint8_t *at, uint32_t clear, uint32_t set)      /* other drivers use the same registers */
++{
++    boolean_t on = ml_set_interrupts_enabled(FALSE);
++    volatile uint32_t *r = (volatile uint32_t *) at;
++    *r = (*r & ~clear) | set;
++    OSSynchronizeIO();
++    (void) ml_set_interrupts_enabled(on);
++}
++static uint32_t look(volatile uint8_t *at) { OSSynchronizeIO(); return *(volatile uint32_t *) at; }
++
++static void pin(unsigned bank, unsigned n, unsigned kind, unsigned pull)    /* kind: 0 in, 1 out, else a function */
++{
++    change(gw_gpio + bank + 8, 3U << (2 * n), pull << (2 * n));
++    change(gw_gpio + bank, 15U << (4 * n), kind << (4 * n));
++}
++static void level(unsigned bank, unsigned n, unsigned v) { change(gw_gpio + bank + 4, 1U << n, v << n); }
++
++static void clocks(bool on)
++{
++    volatile uint8_t *c = (volatile uint8_t *) gGalaxySClockBase;
++    if (!on) { change(c + 0x468, 1U << 17, 0); change(c + 0x280, 1U << 9, 0); return; }
++    /* the same source and divider as the memory card, whose clock is known to be right */
++    change(c + 0x310, 0xF0, (look(c + 0x310) >> 4) & 0xF0);
++    change(c + 0x210, 0xF0, (look(c + 0x210) >> 4) & 0xF0);
++    change(c + 0x280, 0, 1U << 9);
++    change(c + 0x468, 0, 1U << 17);
++    IODelay(10);
++}
++
++static void power(bool on)
++{
++    if (on) {
++        level(GPB, 5, 0); pin(GPB, 5, 1, 0);        /* supply of the chip, Wi-Fi and Bluetooth */
++        level(GPG1, 2, 0); pin(GPG1, 2, 1, 0);      /* reset of the Wi-Fi part, active low */
++        level(GPH3, 5, 0); pin(GPH3, 5, 1, 0);      /* wakes the chip: not used */
++        pin(GPH2, 4, 0, 1);                         /* the chip wakes us: not used */
++        static const unsigned line[6] = { 0, 1, 3, 4, 5, 6 };
++        for (unsigned i = 0; i < 6; ++i) pin(GPG1, line[i], 2, i ? 2 : 0);
++        change(gw_gpio + GPG1 + 12, 0x3FCF, look(gw_gpio + GPG2 + 12) & 0x3FCF);        /* as strong as the lines of the memory card */
++        IOSleep(10);
++        level(GPB, 5, 1);
++        IOSleep(80);
++        level(GPG1, 2, 1);
++        IOSleep(500);
++    } else {
++        level(GPG1, 2, 0);
++        level(GPB, 5, 0);
++    }
++}
++
++static const char *const why[] = { "good", "no answer", "error on the bus", "the card refuses", "controller busy", "not what we expect", "the firmware refuses" };
++static bool said(GW *g, const char *what, int r)
++{
++    if (r == GW_OK) IOLog("[galaxys-wifi] %s: good\n", what);
++    else IOLog("[galaxys-wifi] %s: failed at step %u: %s, status %08x; controller: present %08x clock %08x host %08x interrupts %08x\n", what,
++               (unsigned) g->step, why[r], (unsigned) g->status, (unsigned) gw_rd32(GW_PRESENT), (unsigned) gw_rd32(GW_CLKCTL),
++               (unsigned) gw_rd32(GW_HOSTCTL), (unsigned) gw_rd32(GW_INTSTAT));
++    return r == GW_OK;
++}
++
++static uint32_t now_ms(void)
++{
++    AbsoluteTime t; UInt64 ns;
++    clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
++    return (uint32_t) (ns / 1000000);
++}
++
++static void work(void *argument)
++{
++    unsigned stages = (unsigned) (uintptr_t) argument;
++    IOSleep(40 * 1000);                     /* iOS is up by then, and the log is quiet */
++    GW *g = (GW *) IOMalloc(sizeof(GW));
++    uint8_t *data = (uint8_t *) IOMalloc(8000);
++    IOMemoryDescriptor *m[3]; IOMemoryMap *map[3];
++    static const uint32_t where[3] = { 0xEB100000U, 0xEB200000U, 0xE0200000U };
++    volatile uint8_t *va[3] = { 0, 0, 0 };
++    for (unsigned i = 0; i < 3; ++i) {
++        m[i] = IOMemoryDescriptor::withPhysicalAddress(where[i], 4096, kIODirectionInOut);
++        map[i] = m[i] ? m[i]->map(kIOMapInhibitCache) : 0;
++        if (map[i]) va[i] = (volatile uint8_t *) map[i]->getVirtualAddress();
++    }
++    if (!g || !data || !va[0] || !va[1] || !va[2] || !gGalaxySClockBase) { IOLog("[galaxys-wifi] no memory\n"); return; }
++    bzero(g, sizeof(GW));
++    gw_regs = va[0]; gw_card = va[1]; gw_gpio = va[2];
++    IOLog("[galaxys-wifi] stages %u; pins before: GPB %08x %02x, GPG1 %08x %02x, GPH3 %08x %02x\n", stages, (unsigned) look(gw_gpio + GPB), (unsigned) look(gw_gpio + GPB + 4),
++          (unsigned) look(gw_gpio + GPG1), (unsigned) look(gw_gpio + GPG1 + 4), (unsigned) look(gw_gpio + GPH3), (unsigned) look(gw_gpio + GPH3 + 4));
++    uint32_t t0 = now_ms();
++    clocks(true);
++    power(true);
++    volatile uint8_t *c = (volatile uint8_t *) gGalaxySClockBase;
++    IOLog("[galaxys-wifi] powered; clocks: source %08x divider %08x mask %08x gate %08x; controller %08x can %08x\n", (unsigned) look(c + 0x210), (unsigned) look(c + 0x310),
++          (unsigned) look(c + 0x280), (unsigned) look(c + 0x468), (unsigned) gw_rd32(0xFC), (unsigned) gw_rd32(0x40));
++    gw_reset_lines(1U << 24);
++    for (unsigned o = 0x80; o <= 0x8C; o += 4) if (o != 0x88) gw_wr32(o, look(gw_card + o));        /* which clock, as for the memory card */
++    bool good = said(g, "identification", gw_identify(g));
++#if GALAXYS_WIFI_FW
++    if (good && (stages & 6)) {
++        uint32_t t1 = now_ms();
++        good = said(g, "firmware", gw_start(g, gw_firmware, sizeof gw_firmware, gw_settings, sizeof gw_settings));
++        if (good) {
++            int what = 0, r = gw_ask_name(g, "ver", data, 256, &what);
++            good = said(g, "question for the version", r);
++            data[255] = 0;
++            if (good) IOLog("[galaxys-wifi] firmware after %u ms, answer %d: %s\n", (unsigned) (now_ms() - t1), what, (char *) data);
++        }
++        if (good) {
++            int what = 0, r = gw_ask_name(g, "cur_etheraddr", data, 32, &what);
++            good = said(g, "question for the address", r);
++            if (good) IOLog("[galaxys-wifi] address: answer %d, maker %02x:%02x:%02x\n", what, data[0], data[1], data[2]);
++        }
++    }
++    if (good && (stages & 4)) {
++        unsigned found = 0;
++        said(g, "search", gw_scan(g, data, 8000, &found));
++    }
++#else
++    if (stages & 6) IOLog("[galaxys-wifi] built without the firmware\n");
++#endif
++    IOLog("[galaxys-wifi] %u frames, %u events, %u bad; %u ms in all; off again\n", (unsigned) g->frames, (unsigned) g->events, (unsigned) g->bad, (unsigned) (now_ms() - t0));
++    gw_wr32(GW_CLKCTL, 0); gw_wr32(GW_HOSTCTL, 0);
++    power(false);
++    clocks(false);
++    IOFree(data, 8000); IOFree(g, sizeof(GW));
++    for (unsigned i = 0; i < 3; ++i) { map[i]->release(); m[i]->release(); }
++}
++
++} /* namespace */
++
++void galaxys_register_wifi(void)
++{
++    int stages = 0;
++    if (PE_parse_boot_argn("galaxys_wifi", &stages, sizeof(stages)) && stages > 0) IOCreateThread(galaxys_wifi::work, (void *) (uintptr_t) stages);
++}
++#endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
+index 7389d3aa68cd317d35515b50e200d942e1546cf5..3b88812781f1554eef03081d980c39069398b208 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
+@@ -283,4 +283,5 @@ void ios7lab_register_sd(IOService *platform)
+ /* galaxys M6: S5PV210 SDHCI2 microSD driver, built through this already-listed file. */
+ #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+ #include "GalaxySSDHCI.cpp"
++#include "GalaxySWiFi.cpp"      /* 0133: BCM4329 on SDHCI1 */
+ #endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..ebbeb7c5a57b65181cebdd1601ced8ed4b96b640
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
+@@ -0,0 +1,537 @@
++/*
++ * BCM4329 (Wi-Fi) behind an SD host controller of the S5PV210: identify the chip, start its firmware, talk to it (D-063).
++ * No kernel in here: whoever includes this gives gw_rd32/gw_wr32 (registers of the controller), gw_us (a pause) and gw_log. The
++ * kernel does it in GalaxySWiFi.cpp, tools/tests/wifi-test.cpp with a model of the controller and the chip.
++ * Register facts: SD Host Controller and SDIO Simplified Specifications; for the chip the open Linux driver brcmfmac (3.10).
++ * Everything is polled and goes through the processor; that is enough for the start of the chip.
++ */
++#define GW_BLKSIZE      0x04
++#define GW_ARG          0x08
++#define GW_XFER_CMD     0x0C
++#define GW_RESP0        0x10
++#define GW_BUFFER       0x20
++#define GW_PRESENT      0x24
++#define GW_HOSTCTL      0x28            /* 8 host | 8 power | 16 */
++#define GW_CLKCTL       0x2C            /* 16 clock | 8 timeout | 8 reset */
++#define GW_INTSTAT      0x30
++#define GW_INTEN        0x34
++#define GW_SIGEN        0x38
++
++#define GW_INT_CMD      (1U << 0)
++#define GW_INT_XFER     (1U << 1)
++#define GW_INT_WRITE    (1U << 4)
++#define GW_INT_READ     (1U << 5)
++#define GW_INT_ERROR    0xFFFF8000U
++
++#define GW_CORE_CC      0x18000000U     /* chipcommon; the first register is the chip's number */
++#define GW_CORE_ARM     0x18002000U
++#define GW_CORE_RAM     0x18003000U
++#define GW_CORE_BUS     0x18011000U
++#define GW_RAM_SIZE     0x48000U
++#define GW_CHIPCLK      0x1000EU        /* function 1 */
++
++enum { GW_OK = 0, GW_TIMEOUT, GW_BUS_ERROR, GW_CARD_ERROR, GW_BUSY, GW_WRONG, GW_FIRMWARE };
++
++typedef struct {
++    uint32_t window;                    /* 32 KiB of the chip's address space that function 1 shows */
++    uint32_t status;                    /* of the controller at the last error */
++    uint32_t step;                      /* where it stopped */
++    uint16_t request;                   /* number of the last question to the firmware */
++    uint8_t  tx, credit;                /* number of our next frame; the first one the chip does not take yet */
++    uint32_t frames, events, bad;
++    uint8_t  buffer[8192 + 512] __attribute__((aligned(4)));
++} GW;
++
++static uint32_t gw_le32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t) p[3] << 24); }
++static uint32_t gw_le16(const uint8_t *p) { return p[0] | (p[1] << 8); }
++static void gw_put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
++
++/* ---- the controller */
++static void gw_reset_lines(uint32_t which)      /* bit 24 all, 25 commands, 26 data */
++{
++    unsigned n, i;
++    for (i = 24; i < 27; i++) {
++        if (!(which & (1U << i))) continue;
++        gw_wr32(GW_CLKCTL, (gw_rd32(GW_CLKCTL) & 0x00FFFFFFU) | (1U << i));
++        for (n = 0; n < 100000 && (gw_rd32(GW_CLKCTL) & (1U << i)); n++) gw_us(1);
++    }
++}
++
++static int gw_clock(uint32_t divider)           /* the base clock divided by twice this */
++{
++    unsigned n;
++    gw_wr32(GW_CLKCTL, 0x000E0000U | divider << 8 | 1);
++    for (n = 0; n < 20000; n++) {
++        if (gw_rd32(GW_CLKCTL) & 2) {
++            gw_wr32(GW_CLKCTL, 0x000E0000U | divider << 8 | 5);
++            gw_us(100);
++            return GW_OK;
++        }
++        gw_us(1);
++    }
++    return GW_TIMEOUT;
++}
++
++static int gw_wait(GW *g, uint32_t bits, unsigned us)
++{
++    unsigned n;
++    for (n = 0; n < us; ) {
++        uint32_t st = gw_rd32(GW_INTSTAT);
++        if (st & GW_INT_ERROR) {
++            g->status = st;
++            gw_wr32(GW_INTSTAT, st & GW_INT_ERROR);
++            return st & 0x00110000U ? GW_TIMEOUT : GW_BUS_ERROR;
++        }
++        if (st & bits) { gw_wr32(GW_INTSTAT, st & bits); return GW_OK; }
++        if (n < 1000) { gw_us(1); n++; } else { gw_us(1000); n += 1000; }
++    }
++    g->status = gw_rd32(GW_INTSTAT);
++    return GW_TIMEOUT;
++}
++
++/* kind: 0 no answer, 1 an answer without check sum (R4), 2 with. mode: 0 or the transfer mode of a command with data */
++static int gw_command(GW *g, uint32_t index, uint32_t arg, int kind, uint32_t mode, int data, uint32_t *answer)
++{
++    uint32_t flags = kind == 0 ? 0 : kind == 1 ? 0x02 : 0x1A;
++    unsigned n;
++    int r;
++    for (n = 0; gw_rd32(GW_PRESENT) & (data ? 3 : 1); n++) {
++        if (n > 100000) { gw_reset_lines(6U << 24); return GW_BUSY; }
++        gw_us(1);
++    }
++    gw_wr32(GW_INTSTAT, 0xFFFFFFFFU);
++    gw_wr32(GW_ARG, arg);
++    gw_wr32(GW_XFER_CMD, index << 24 | (flags | (data ? 0x20 : 0)) << 16 | mode);
++    if ((r = gw_wait(g, GW_INT_CMD, 100000)) != GW_OK) { gw_reset_lines(6U << 24); return r; }
++    if (answer) *answer = gw_rd32(GW_RESP0);
++    return GW_OK;
++}
++
++/* ---- the card */
++static int gw_byte(GW *g, int write, unsigned function, uint32_t address, uint8_t *v)       /* CMD52 */
++{
++    uint32_t a = 0;
++    int r = gw_command(g, 52, (uint32_t) (write != 0) << 31 | function << 28 | address << 9 | (write ? *v : 0), 2, 0, 0, &a);
++    if (r != GW_OK) return r;
++    if (a & 0xCB00) { g->status = a; return GW_CARD_ERROR; }
++    if (!write) *v = a & 0xFF;
++    return GW_OK;
++}
++static int gw_set(GW *g, unsigned function, uint32_t address, uint8_t v) { return gw_byte(g, 1, function, address, &v); }
++static int gw_get(GW *g, unsigned function, uint32_t address, uint8_t *v) { return gw_byte(g, 0, function, address, v); }
++
++/* CMD53. The controller moves whole words; a length that is not a multiple of 4 is for the caller to round. */
++static int gw_piece(GW *g, int write, unsigned function, uint32_t address, int count_up, uint8_t *p, unsigned size, unsigned blocks)
++{
++    uint32_t a = 0;
++    unsigned b, i, n = blocks ? blocks : 1;
++    int r;
++    gw_wr32(GW_BLKSIZE, n << 16 | size);
++    r = gw_command(g, 53, (uint32_t) (write != 0) << 31 | function << 28 | (uint32_t) (blocks != 0) << 27 | (uint32_t) (count_up != 0) << 26 |
++                   address << 9 | (blocks ? blocks : size & 0x1FF), 2, 2 | (write ? 0 : 0x10) | (blocks > 1 ? 0x20 : 0), 1, &a);
++    if (r == GW_OK && (a & 0xCB00)) { g->status = a; r = GW_CARD_ERROR; }
++    for (b = 0; r == GW_OK && b < n; b++) {
++        if ((r = gw_wait(g, write ? GW_INT_WRITE : GW_INT_READ, 500000)) != GW_OK) break;
++        for (i = 0; i < size; i += 4, p += 4) {
++            if (write) gw_wr32(GW_BUFFER, gw_le32(p));
++            else gw_put32(p, gw_rd32(GW_BUFFER));
++        }
++    }
++    if (r == GW_OK) r = gw_wait(g, GW_INT_XFER, 500000);
++    if (r != GW_OK) {
++        gw_reset_lines(6U << 24);
++        (void) gw_set(g, 0, 6, function);       /* abort what the function was doing */
++    }
++    return r;
++}
++
++static int gw_bytes(GW *g, int write, unsigned function, uint32_t address, int count_up, uint8_t *p, unsigned length)
++{
++    unsigned block = function == 2 ? 512 : 64, n;
++    int r = GW_OK;
++    while (r == GW_OK && length) {
++        if (length > block) {
++            unsigned blocks = length / block;
++            if (blocks > 256) blocks = 256;
++            n = blocks * block;
++            r = gw_piece(g, write, function, address, count_up, p, block, blocks);
++        } else {
++            n = length;
++            r = gw_piece(g, write, function, address, count_up, p, n, 0);
++        }
++        p += n; length -= n;
++        if (count_up) address += n;
++    }
++    return r;
++}
++
++/* ---- the inside of the chip, through function 1 */
++static int gw_window(GW *g, uint32_t address)
++{
++    uint32_t w = address & 0xFFFF8000U;
++    int r;
++    if (w == g->window) return GW_OK;
++    g->window = 1;                              /* unknown, should one of the three fail */
++    if ((r = gw_set(g, 1, 0x1000A, (w >> 8) & 0x80)) != GW_OK || (r = gw_set(g, 1, 0x1000B, w >> 16)) != GW_OK || (r = gw_set(g, 1, 0x1000C, w >> 24)) != GW_OK) return r;
++    g->window = w;
++    return GW_OK;
++}
++
++static int gw_memory(GW *g, int write, uint32_t address, uint8_t *p, unsigned length)
++{
++    int r = GW_OK;
++    while (r == GW_OK && length) {
++        unsigned n = 0x8000 - (address & 0x7FFF);
++        if (n > length) n = length;
++        if (n > 2048) n = 2048;
++        if ((r = gw_window(g, address)) == GW_OK) r = gw_bytes(g, write, 1, (address & 0x7FFF) | 0x8000, 1, p, n);
++        address += n; p += n; length -= n;
++    }
++    return r;
++}
++static int gw_read(GW *g, uint32_t address, uint32_t *v)
++{
++    uint8_t b[4] __attribute__((aligned(4)));
++    int r = gw_memory(g, 0, address, b, 4);
++    *v = r == GW_OK ? gw_le32(b) : 0;
++    return r;
++}
++static int gw_write(GW *g, uint32_t address, uint32_t v)
++{
++    uint8_t b[4] __attribute__((aligned(4)));
++    gw_put32(b, v);
++    return gw_memory(g, 1, address, b, 4);
++}
++
++#define GW_TRY(x) do { int r_ = (x); if (r_ != GW_OK) return r_; } while (0)
++#define GW_STATE_LOW(core)      ((core) + 0xF98)        /* 1 reset, 2 reject, bit 16 clock, bit 17 clock everywhere */
++#define GW_STATE_HIGH(core)     ((core) + 0xF9C)        /* 1 error, 4 busy */
++#define GW_INITIATOR(core)      ((core) + 0xF90)        /* bits 17, 18 errors, 23, 24 busy, 25 reject */
++
++static int gw_core_off(GW *g, uint32_t core)
++{
++    uint32_t v, id;
++    unsigned n;
++    GW_TRY(gw_read(g, GW_STATE_LOW(core), &v));
++    if (v & 1) return GW_OK;
++    if (v & 0x10000) {
++        GW_TRY(gw_write(g, GW_STATE_LOW(core), v | 2));
++        GW_TRY(gw_read(g, GW_STATE_LOW(core), &v));
++        for (n = 0; n < 1000; n++) { GW_TRY(gw_read(g, GW_STATE_HIGH(core), &v)); if (!(v & 4)) break; gw_us(100); }
++        GW_TRY(gw_read(g, core + 0xFF8, &id));
++        if (id & 0x80) {
++            GW_TRY(gw_read(g, GW_INITIATOR(core), &v));
++            GW_TRY(gw_write(g, GW_INITIATOR(core), v | 0x02000000));
++            for (n = 0; n < 1000; n++) { GW_TRY(gw_read(g, GW_INITIATOR(core), &v)); if (!(v & 0x01800000)) break; gw_us(100); }
++        }
++        GW_TRY(gw_write(g, GW_STATE_LOW(core), 0x30003));
++        GW_TRY(gw_read(g, GW_STATE_LOW(core), &v));
++        gw_us(10);
++        if (id & 0x80) {
++            GW_TRY(gw_read(g, GW_INITIATOR(core), &v));
++            GW_TRY(gw_write(g, GW_INITIATOR(core), v & ~0x02000000U));
++        }
++    }
++    GW_TRY(gw_write(g, GW_STATE_LOW(core), 3));
++    gw_us(1);
++    return GW_OK;
++}
++
++static int gw_core_on(GW *g, uint32_t core)
++{
++    uint32_t v;
++    GW_TRY(gw_core_off(g, core));
++    GW_TRY(gw_write(g, GW_STATE_LOW(core), 0x30001));
++    GW_TRY(gw_read(g, GW_STATE_LOW(core), &v));
++    gw_us(1);
++    GW_TRY(gw_read(g, GW_STATE_HIGH(core), &v));
++    if (v & 1) GW_TRY(gw_write(g, GW_STATE_HIGH(core), 0));
++    GW_TRY(gw_read(g, GW_INITIATOR(core), &v));
++    if (v & 0x60000) GW_TRY(gw_write(g, GW_INITIATOR(core), v & ~0x60000U));
++    GW_TRY(gw_write(g, GW_STATE_LOW(core), 0x30000));
++    GW_TRY(gw_read(g, GW_STATE_LOW(core), &v));
++    gw_us(1);
++    GW_TRY(gw_write(g, GW_STATE_LOW(core), 0x10000));
++    GW_TRY(gw_read(g, GW_STATE_LOW(core), &v));
++    gw_us(1);
++    return v & 3 ? GW_WRONG : GW_OK;
++}
++
++static int gw_clock_wait(GW *g, uint8_t bit, unsigned ms)       /* 0x40: the slow clock runs, 0x80: the fast one */
++{
++    uint8_t v = 0;
++    unsigned n;
++    for (n = 0; n < ms; n++) {
++        GW_TRY(gw_get(g, 1, GW_CHIPCLK, &v));
++        if (v & bit) return GW_OK;
++        gw_us(1000);
++    }
++    g->status = v;
++    return GW_TIMEOUT;
++}
++
++/* ---- first part: is there a card, and is it the chip we expect */
++static int gw_identify(GW *g)
++{
++    uint32_t a = 0, v, core;
++    uint8_t b, c[20], id[4] = { 0, 0, 0, 0 };
++    unsigned n;
++    g->window = 1; g->step = 1;
++    gw_reset_lines(1U << 24);
++    gw_wr32(GW_HOSTCTL, 0x00000F00);            /* power on, one data line */
++    gw_wr32(GW_INTEN, 0xFFFF003FU);
++    gw_wr32(GW_SIGEN, 0);
++    GW_TRY(gw_clock(0x80));                     /* about 190 kHz */
++    gw_us(2000);
++    g->step = 2;
++    (void) gw_command(g, 0, 0, 0, 0, 0, 0);
++    gw_us(2000);
++    GW_TRY(gw_command(g, 5, 0, 1, 0, 0, &a));
++    gw_log("card: %u functions, voltages %06x%s\n", (unsigned) (a >> 28 & 7), (unsigned) (a & 0xFFFFFF), a & 0x08000000 ? ", memory too" : "");
++    g->step = 3;
++    v = a & 0x00300000 ? a & 0x00300000 : a & 0x00FF8000;       /* 3.2 to 3.4 V, if it says so */
++    for (n = 0; n < 100; n++) {
++        GW_TRY(gw_command(g, 5, v, 1, 0, 0, &a));
++        if (a & 0x80000000U) break;
++        gw_us(10000);
++    }
++    if (!(a & 0x80000000U)) { g->status = a; return GW_TIMEOUT; }
++    g->step = 4;
++    GW_TRY(gw_command(g, 3, 0, 2, 0, 0, &a));
++    GW_TRY(gw_command(g, 7, a & 0xFFFF0000U, 2, 0, 0, &v));
++    g->step = 5;
++    for (n = 0; n < 20; n++) GW_TRY(gw_get(g, 0, n, &c[n]));
++    gw_log("card: revision %02x %02x, can %02x, bus %02x, speed %02x, power %02x\n", c[0], c[1], c[8], c[7], c[19], c[18]);
++    g->step = 6;                                /* the list of tuples: who made it */
++    a = c[9] | c[10] << 8 | (uint32_t) c[11] << 16;
++    for (n = 0; n < 32 && a >= 0x1000 && a < 0x18000; n++) {
++        uint8_t length = 0;
++        GW_TRY(gw_get(g, 0, a, &b));
++        if (b == 0xFF) break;
++        if (b == 0) { a++; continue; }
++        GW_TRY(gw_get(g, 0, a + 1, &length));
++        if (b == 0x20 && length >= 4) { unsigned i; for (i = 0; i < 4; i++) GW_TRY(gw_get(g, 0, a + 2 + i, &id[i])); }
++        a += 2 + length;
++    }
++    gw_log("card: maker %04x, product %04x\n", (unsigned) gw_le16(id), (unsigned) gw_le16(id + 2));
++    g->step = 7;                                /* four data lines, block sizes, function 1 */
++    GW_TRY(gw_set(g, 0, 7, (c[7] & ~3) | 2));
++    gw_wr32(GW_HOSTCTL, 0x00000F02);
++    GW_TRY(gw_set(g, 0, 0x110, 64)); GW_TRY(gw_set(g, 0, 0x111, 0));
++    GW_TRY(gw_set(g, 0, 0x210, 0)); GW_TRY(gw_set(g, 0, 0x211, 2));
++    GW_TRY(gw_set(g, 0, 2, 2));
++    for (n = 0, b = 0; n < 100 && !(b & 2); n++) { GW_TRY(gw_get(g, 0, 3, &b)); if (!(b & 2)) gw_us(1000); }
++    if (!(b & 2)) { g->status = b; return GW_TIMEOUT; }
++    g->step = 8;
++    GW_TRY(gw_clock(1));                        /* half of the base clock: about 24 MHz */
++    g->step = 9;                                /* the slow clock of the chip */
++    GW_TRY(gw_set(g, 1, GW_CHIPCLK, 0x28));
++    GW_TRY(gw_get(g, 1, GW_CHIPCLK, &b));
++    if ((b & 0x3F) != 0x28) { g->status = b; return GW_WRONG; }
++    GW_TRY(gw_clock_wait(g, 0x40, 1000));
++    GW_TRY(gw_set(g, 1, GW_CHIPCLK, 0x21));
++    gw_us(65);
++    GW_TRY(gw_set(g, 1, 0x1000F, 0));           /* no pull-ups in the chip */
++    g->step = 10;
++    GW_TRY(gw_read(g, GW_CORE_CC, &v));
++    gw_log("chip: %04x revision %u, kind %u, package %u (%08x)\n", (unsigned) (v & 0xFFFF), (unsigned) (v >> 16 & 15), (unsigned) (v >> 28), (unsigned) (v >> 20 & 15), (unsigned) v);
++    if ((v & 0xFFFF) != 0x4329) { g->status = v; return GW_WRONG; }
++    g->step = 11;                               /* are the parts where we think they are? */
++    for (n = 0; n < 3; n++) {
++        static const uint32_t at[3] = { GW_CORE_ARM, GW_CORE_RAM, GW_CORE_BUS };
++        static const uint32_t want[3] = { 0x82A, 0x80E, 0x829 };
++        core = 0;
++        GW_TRY(gw_read(g, at[n] + 0xFFC, &v));
++        core = (v & 0x8FF0) >> 4;
++        gw_log("chip: part at %08x is %03x revision %u, wanted %03x\n", (unsigned) at[n], (unsigned) core, (unsigned) ((v & 0x7000) >> 8 | (v & 15)), (unsigned) want[n]);
++        if (core != want[n]) { g->status = v; return GW_WRONG; }
++    }
++    g->step = 0;
++    return GW_OK;
++}
++
++/* ---- second part: firmware. settings: "name=value" and a 0 each, their length a multiple of 4 */
++static int gw_start(GW *g, const uint8_t *firmware, unsigned length, const uint8_t *settings, unsigned settings_length)
++{
++    unsigned at, n, i, wrong = 0;
++    uint32_t v;
++    uint8_t b, clock;
++    g->step = 20;
++    GW_TRY(gw_core_off(g, GW_CORE_ARM));
++    g->step = 21;
++    GW_TRY(gw_core_on(g, GW_CORE_RAM));
++    GW_TRY(gw_write(g, GW_RAM_SIZE - 4, 0));
++    g->step = 22;
++    if (length > GW_RAM_SIZE - 4 - settings_length || (settings_length & 3)) return GW_WRONG;
++    for (at = 0; at < length; at += n) {
++        n = length - at < 2048 ? length - at : 2048;
++        for (i = 0; i < ((n + 3) & ~3U); i++) g->buffer[i] = i < n ? firmware[at + i] : 0;
++        GW_TRY(gw_memory(g, 1, at, g->buffer, (n + 3) & ~3U));
++    }
++    g->step = 23;
++    for (at = 0; at < length; at += n) {
++        n = length - at < 2048 ? length - at : 2048;
++        GW_TRY(gw_memory(g, 0, at, g->buffer, (n + 3) & ~3U));
++        for (i = 0; i < n; i++) wrong += g->buffer[i] != firmware[at + i];
++    }
++    gw_log("firmware: %u bytes in the chip, %u wrong\n", length, wrong);
++    if (wrong) { g->status = wrong; return GW_WRONG; }
++    g->step = 24;
++    for (i = 0; i < settings_length; i++) g->buffer[i] = settings[i];
++    GW_TRY(gw_memory(g, 1, GW_RAM_SIZE - 4 - settings_length, g->buffer, settings_length));
++    v = settings_length / 4;
++    GW_TRY(gw_write(g, GW_RAM_SIZE - 4, ~v << 16 | v));
++    g->step = 25;
++    GW_TRY(gw_write(g, GW_CORE_BUS + 0x20, 0xFFFFFFFFU));
++    GW_TRY(gw_core_on(g, GW_CORE_ARM));
++    g->step = 26;                               /* the fast clock, which the firmware sets up */
++    GW_TRY(gw_set(g, 1, GW_CHIPCLK, 0));
++    gw_us(65);
++    GW_TRY(gw_set(g, 1, GW_CHIPCLK, 0x10));
++    GW_TRY(gw_clock_wait(g, 0x80, 3000));
++    GW_TRY(gw_get(g, 1, GW_CHIPCLK, &clock));
++    GW_TRY(gw_set(g, 1, GW_CHIPCLK, clock | 2));
++    g->step = 27;                               /* function 2 is there when the firmware runs */
++    GW_TRY(gw_write(g, GW_CORE_BUS + 0x48, 4U << 16));
++    GW_TRY(gw_set(g, 0, 2, 6));
++    for (n = 0, b = 0; n < 3000 && !(b & 4); n++) { GW_TRY(gw_get(g, 0, 3, &b)); if (!(b & 4)) gw_us(1000); }
++    if (!(b & 4)) { g->status = b; return GW_FIRMWARE; }
++    gw_log("firmware: runs, answered after %u ms\n", n);
++    GW_TRY(gw_write(g, GW_CORE_BUS + 0x24, 0x200000F0));
++    GW_TRY(gw_set(g, 1, 0x10008, 8));
++    GW_TRY(gw_set(g, 1, GW_CHIPCLK, clock));
++    g->tx = 0; g->credit = 4;
++    g->step = 0;
++    return GW_OK;
++}
++
++/* ---- third part: frames. 12 bytes before each: length, its complement; number, channel, -, where the data starts; -, how many we may send */
++static int gw_send(GW *g, unsigned channel, unsigned length)    /* the data are in g->buffer from byte 12 on */
++{
++    uint8_t *b = g->buffer;
++    unsigned i, total = 12 + length, round = (total + 3) & ~3U;
++    if (round > 512) round = (round + 511) & ~511U;
++    for (i = total; i < round; i++) b[i] = 0;
++    gw_put32(b, total | (~total & 0xFFFF) << 16);
++    gw_put32(b + 4, g->tx | channel << 8 | 12U << 24);
++    gw_put32(b + 8, 0);
++    GW_TRY(gw_window(g, GW_CORE_CC));
++    GW_TRY(gw_bytes(g, 1, 2, 0x8000, 1, b, round));
++    g->tx++;
++    return GW_OK;
++}
++
++/* 0: there is none. The frame is in g->buffer; *start: where its data begin. */
++static int gw_receive(GW *g, unsigned *length, unsigned *start, unsigned *channel)
++{
++    uint8_t *b = g->buffer;
++    uint32_t v;
++    unsigned n;
++    *length = 0;
++    GW_TRY(gw_read(g, GW_CORE_BUS + 0x20, &v));
++    if (v) GW_TRY(gw_write(g, GW_CORE_BUS + 0x20, v));
++    if (v & 0x80) {                             /* a word in the mailbox: the firmware is up, or it has crashed */
++        uint32_t m;
++        GW_TRY(gw_read(g, GW_CORE_BUS + 0x4C, &m));
++        GW_TRY(gw_write(g, GW_CORE_BUS + 0x40, 2));
++        gw_log("firmware: mailbox %08x\n", (unsigned) m);
++    }
++    GW_TRY(gw_window(g, GW_CORE_CC));
++    GW_TRY(gw_bytes(g, 0, 2, 0x8000, 0, b, 64));
++    n = gw_le16(b);
++    if (!n && !gw_le16(b + 2)) return GW_OK;
++    if ((n ^ gw_le16(b + 2)) != 0xFFFF || n < 12 || n > sizeof g->buffer - 512 || b[7] < 12 || b[7] > n) {
++        g->bad++;
++        g->status = gw_le32(b);
++        (void) gw_set(g, 0, 6, 2);
++        (void) gw_set(g, 1, 0x1000D, 1);        /* the chip drops the frame */
++        return GW_WRONG;
++    }
++    if (n > 64) GW_TRY(gw_bytes(g, 0, 2, 0x8000, 0, b + 64, (n - 64 + 3) & ~3U));
++    g->credit = b[9];
++    g->frames++;
++    *length = n; *start = b[7]; *channel = b[5] & 15;
++    return GW_OK;
++}
++
++/*
++ * Asks the firmware (set 0) or tells it something (set 1). data holds the question and gets the answer. what: the code that the
++ * firmware gives back, 0 is good. Frames of other channels that come in between are counted and dropped.
++ */
++static int gw_ask(GW *g, unsigned command, int set, uint8_t *data, unsigned length, int *what)
++{
++    uint8_t *b = g->buffer + 12;
++    unsigned i, n, start, channel, wait;
++    *what = 0;
++    if (length > 8192 - 64) return GW_WRONG;
++    g->request++;
++    gw_put32(b, command);
++    gw_put32(b + 4, length);
++    gw_put32(b + 8, (uint32_t) g->request << 16 | (set ? 2 : 0));
++    gw_put32(b + 12, 0);
++    for (i = 0; i < length; i++) b[16 + i] = data[i];
++    GW_TRY(gw_send(g, 0, 16 + length));
++    for (wait = 0; wait < 2000; ) {
++        GW_TRY(gw_receive(g, &n, &start, &channel));
++        if (!n) { gw_us(1000); wait++; continue; }
++        if (channel != 0) { g->events++; continue; }
++        b = g->buffer + start;
++        if (n < start + 16 || gw_le32(b) != command || gw_le32(b + 8) >> 16 != g->request) { g->bad++; continue; }
++        if (gw_le32(b + 8) & 1) *what = (int) gw_le32(b + 12);
++        for (i = 0; i < length && start + 16 + i < n; i++) data[i] = b[16 + i];
++        return GW_OK;
++    }
++    return GW_TIMEOUT;
++}
++
++static int gw_ask_name(GW *g, const char *name, uint8_t *data, unsigned length, int *what)
++{
++    unsigned i;
++    for (i = 0; i < length; i++) data[i] = 0;
++    for (i = 0; name[i] && i + 1 < length; i++) data[i] = name[i];
++    g->step = 30;
++    GW_TRY(gw_ask(g, 262, 0, data, length, what));
++    g->step = 0;
++    return GW_OK;
++}
++
++/* ---- fourth part: which networks are there. Names and addresses of other people's networks do not go into the log. */
++static int gw_scan(GW *g, uint8_t *data, unsigned size, unsigned *found)
++{
++    unsigned i, at, length, start, channel;
++    int what;
++    *found = 0;
++    g->step = 40;
++    gw_put32(data, 0);
++    GW_TRY(gw_ask(g, 2, 1, data, 4, &what));    /* the radio on */
++    gw_log("radio on: answer %d\n", what);
++    g->step = 41;
++    for (i = 0; i < 64; i++) data[i] = 0;
++    for (i = 36; i < 42; i++) data[i] = 0xFF;   /* any station */
++    data[42] = 2;                               /* any kind of network */
++    data[43] = 0;                               /* active */
++    for (i = 44; i < 60; i++) data[i] = 0xFF;   /* the usual times */
++    GW_TRY(gw_ask(g, 50, 1, data, 64, &what));
++    gw_log("search started: answer %d\n", what);
++    if (what) { g->status = (uint32_t) what; return GW_FIRMWARE; }
++    for (i = 0; i < 40; i++) {                  /* 4 s; what comes in meanwhile is dropped */
++        gw_us(100000);
++        do { GW_TRY(gw_receive(g, &length, &start, &channel)); if (length) g->events++; } while (length);
++    }
++    g->step = 42;
++    for (i = 0; i < size; i++) data[i] = 0;
++    gw_put32(data, size);
++    GW_TRY(gw_ask(g, 51, 0, data, size, &what));
++    if (what) { g->status = (uint32_t) what; return GW_FIRMWARE; }
++    *found = gw_le32(data + 8);
++    gw_log("search: %u networks, %u bytes, version %u\n", *found, (unsigned) gw_le32(data), (unsigned) gw_le32(data + 4));
++    for (i = 0, at = 12; i < *found && i < 40 && at + 82 <= size; i++) {
++        unsigned n = gw_le32(data + at + 4);
++        gw_log("network %u: channel %u, %d dBm, name of %u letters, %s\n", i + 1, data[at + 72], (int) (int16_t) gw_le16(data + at + 78), data[at + 18],
++               gw_le16(data + at + 16) & 0x10 ? "closed" : "open");
++        if (n < 82 || n > size) break;
++        at += n;
++    }
++    g->step = 0;
++    return GW_OK;
++}

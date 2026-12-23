@@ -797,3 +797,14 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Also added**: `glProgramUniform*`, which Maps uses.
 - **Phone run 0132**: Maps draws its map this way, no error.
 - **Way back.** Leave bit 2048 out of `galaxys_gl`: `galaxys_gl=4117`.
+
+## D-063 · 2026-12-23 · Wi-Fi: our own driver, WPA by the firmware
+- **Context.** The phone and the iPhone 4 have the same chip, a BCM4329 on SDIO, but wired to different host controllers. Without a network Maps, Safari and Mail have nothing to show.
+- **Options.** (a) Apple's drivers out of the kernel of the iPhone: made for another xnu and another SDIO controller, not ours to change, and would have to be taken apart to run. (b) Our own driver for controller and chip.
+- **Decision.** (b). The controller is the same as that of the memory card, `IONetworkingFamily` is already in the tree of the reference port.
+- **Firmware**: `fw_bcm4329_apsta.bin` with the settings `nvram_net.txt` out of the Android image the owner has. Of the two firmwares in it this one can do WPA itself ("idsup"), so the kernel needs no cryptography and iOS no supplicant for the start.
+  Neither is ours: `tools/wifi-prep.sh` puts them into the build, they are not in git, and a booter that contains them is not published. Without them the kernel builds and the driver stops after the identification.
+- **Two files**: `galaxys_wifi_chip.h` has no kernel in it and runs on the host against a model (`tools/tests/wifi-test.sh`); `GalaxySWiFi.cpp` has pins, clocks and the thread.
+- **Privacy**: names and addresses of networks and the lower half of the phone's own address never go into the log. A password will be read from the card and not be logged either.
+- **Off by default**; the chip is switched off when the driver has nothing to do.
+- **Not decided yet**: how Settings gets its list of networks (`wifid` talks to Apple80211, not to an Ethernet interface).

@@ -404,7 +404,7 @@ Criterion: `docs/gpu-research.md` with facts (addresses, revisions, protocol), a
 4. Power/battery: MAX8998 + MAX17040 → `IOPMPowerSource`. RTC. BMA023 accelerometer →
    an `AppleM68Accelerometer`-like HID. WM8994 audio later.
 5. USB OTG DWC2 → gadget + USBMux (nano experience: `n31_usbmux.c`) for `ssh`/logs over USB.
-6. Wi-Fi BCM4329, modem, cameras: outside the current goals.
+6. Modem, cameras: outside the current goals. Wi-Fi: begun, see D-063.
 
 Criterion: SpringBoard (or the chosen UI) is shown and reacts to touch.
 
@@ -435,5 +435,11 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 2. **Still open from phone run 0123** (D-051): how the dark levels of the panel look. Brightness, vibration and multitouch work.
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 2.0 (D-058, D-062): Maps draws with the GPU on the phone (run 0132), about 14 new pictures a second while it is moved; its own processor time is the limit.
-5. BMA023 accelerometer; USB gadget; Wi-Fi (BCM4329).
+5. **Wi-Fi** (BCM4329, D-063), in steps that can each be seen on the phone:
+   1. power, identification, start of the firmware, a search for networks, in the log (built: booter 0133);
+   2. join a network whose name and password the owner puts on the card; WPA is done by the firmware;
+   3. a network interface `en0` on the IONetworkingFamily that is already in the tree; address by DHCP, Safari and Maps get data;
+   4. interrupts and DMA instead of polling, sleep of the chip;
+   5. what `wifid` and Settings ask for (Apple80211), so that networks are chosen in Settings.
+   Then BMA023 accelerometer; USB gadget.
 6. Known faults: a short Power press reacts slowly; backupd and fud crash; one mediaserverd ends itself early in every boot.

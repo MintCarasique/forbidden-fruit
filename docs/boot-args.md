@@ -111,3 +111,14 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | `galaxys_handtest=N` | after N seconds: unlock, open Notes, new note, hold Shift with one finger and type three letters with another; then two fingers that move apart |
 | `galaxys_offtest=N` | after N seconds: shut down |
 | `galaxys_faulttest=N` | a process that faults for ever; bits: 1 make backupd do it, 2 without the first remedy, 4 without the second |
+
+## Wi-Fi (D-063)
+
+| `galaxys_wifi` | |
+| --- | --- |
+| 0 | off (default) |
+| 1 | power and identification of the chip |
+| 2 | start the firmware, ask for its version |
+| 4 | search for networks (needs 2) |
+
+The bits add up. 40 s after the start of the kernel, once; the chip is switched off afterwards. Names and addresses of networks are not logged.

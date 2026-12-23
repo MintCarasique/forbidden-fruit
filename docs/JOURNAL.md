@@ -2544,3 +2544,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Everything else as before**: from 70 s on 83 % of the distances are up to 20 ms (0131: 83 %), a frame is on the panel after 10.6 ms (9.9; not the same movements).
 - **The corrected mutex** shows no side effect.
 - Next: if Maps is to be faster, sample its processor time like that of backboardd first.
+
+## 2026-12-23 — Wi-Fi, first step: identify the chip, start its firmware, search for networks (booter 0133)
+- **What there was to begin with** (D-063): the pins in the device tree of the Galaxy S in Linux, firmware and settings in the Android image of the owner, `IONetworkingFamily` in the tree, our own driver for the same kind of controller.
+- **Driver** (0017-wifi, boot-arg `galaxys_wifi`): 40 s after the start it switches the chip on, identifies it, loads the firmware and reads it back, asks for version and address, searches for networks, writes it all into the log and switches the chip off.
+  Everything in one go, so that one run on the phone tells how far it gets. An error names the step and the state of the controller.
+- **It checks itself**, because some register numbers are from memory and not from a document at hand: the number of the chip and of three of its parts must be the expected ones, and every byte of the firmware is compared, before anything is started.
+- **Host test** `tools/tests/wifi-test.sh`: the driver against a model of controller and chip, 9738 checks, 0 failed; single commands failing one after the other end in an error at once. Seven deliberate faults in the driver: six found, the seventh (border of the
+  32 KiB window) got a check of its own. The model knows only what the driver knows, so it finds slips, not wrong facts. The other seven host tests: 0 failed.
+- **Not run in QEMU**: it has no such chip, and the driver is only in the kernel for the phone. Built for the phone, not run there yet:
+  - 0133, `galaxys_gl=6165 galaxys_wifi=7`: `12ced95e14026ee35b5a324faabad92b04c2851bd9ee86f9b05517d233387515`
+- Next: phone run 0133. Leave the phone on for at least a minute, then look for "galaxys-wifi" in the log.

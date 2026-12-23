@@ -2398,3 +2398,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built for the phone**: booter 0127, `8f43f77a216f95e9523148fd388c2c07be9989623ae25e8324eb1b9cde3882f0`, with `galaxys_gl=21 galaxys_bootprof=60`. Host tests: sound 41500, charge 3989, touch panel 446819, card 1013 checks, 0 failed. On the card, not run yet.
 - Not known yet: whether the real GPU comes up as well at 5 s, beside the busiest part of the start, as it did at 30 s.
 - Next: phone run 0127; look for "GPU ready", "frames go through the GPU" and the time of the first picture.
+
+## 2026-12-23 — Phone run 0127: the GPU is there in time, first picture at 31 s
+- **Ran on the phone** (booter 0127, `docs/hw/logs/phone-ios6-0127.log`, 74.6 s, no panic, clean power off).
+- **GPU**: bring-up from 5.96 to 8.54 s in the busiest part of the start, all self-tests passed. backboardd asked at 30.4 s: "GPU ready", `gl: services ready`; it never had to wait. More than 500 frames went to the panel through the GPU, 4.3 ms each on average, all samples right.
+- **Start**: first picture at 31.0 s (0126: 29.3, 0125: 45.3). The processor becomes idle at about 54 s; in 0125 it was still fully busy at 60 s.
+- **Processor**: backboardd took 0.09 s of the five seconds from 50 s on, 2.2 s in run 0126.
+- The first five frames, 31.0 to 32.5 s, were still copied by the processor, 53 ms each. Not looked into.
+- **New, seen once**: `tccd` jumped to address 0 at 31.2 s and died (signal 10); launchd started it again at 32.2 s and it ran to the end. In no phone log in git before. backupd died twice (signal 6), as before.
+- Next: the owner's word on how it feels; then the next item of the start time or of the plan.

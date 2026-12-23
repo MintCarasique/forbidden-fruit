@@ -10,7 +10,7 @@ static uint32_t semi(uint32_t op, const void *arg)
 }
 static uint32_t gpio[1024], clocks[1024]; static uint8_t ramlog[0x100000] __attribute__((aligned(4096)));
 static uint8_t heap[8 << 20] __attribute__((aligned(1 << 20))); static size_t used;
-static uint64_t now; static int noSleep, dmaArg = 1;
+static uint64_t now; static int noSleep, dmaArg = 1, hsArg = 1;
 /* what the test does to the driver */
 static int loseInterrupts, injectError, wrongAddress, blocks, wakes, armed, flushes; static uint32_t flushVa, flushLen;
 static void (*handler)(void); static bool waiting, woken;
@@ -19,9 +19,29 @@ static void (*handler)(void); static bool waiting, woken;
 static int failed, checks;
 /* QEMU moves the data at once. Real cards take their time: "transfer complete" is shown 10 ms after it happened. */
 static uint64_t doneAt;
+/* High speed. The emulated card takes CMD6; the clock and the delays mean nothing to it, so the trouble is made here. */
+enum { FINE, NOT_ABLE, REFUSED, READS_BREAK, READS_LIE, WRITES_BREAK, MODE_LIES };
+static int trouble; static bool troubleOnlyFirst; static uint32_t clockNow, control[2], lastCommand, words, fastCommands, highSpeedSwitches;
+static bool atHighClock() { return (clockNow & 0xFF04U) == 0x0104U; }
+static bool modeOn;                             /* the card is in high speed mode: from CMD6 until CMD0 */
+static bool troubled(int what) { return trouble == what && atHighClock() && !(troubleOnlyFirst && control[1] == 0x80800000U); }
+void test_write(uint32_t address, uint32_t v)
+{
+    if (address == HW + 0x2C) clockNow = v;
+    if (address == HW + 0x80 || address == HW + 0x84) control[(address >> 2) & 1] = v;
+    if (address == HW + 0x0C) { lastCommand = v >> 24; words = 0; if (atHighClock()) ++fastCommands; if (lastCommand == 6 && (R(0x08) >> 31)) { ++highSpeedSwitches; modeOn = true; } if (!lastCommand) modeOn = false; }
+    *(volatile uint32_t *) address = v;
+    if (address == HW + 0x20 && ++words == 100 && troubled(WRITES_BREAK)) R(0x50) = 1U << 21;
+}
 uint32_t test_read(uint32_t address)
 {
     uint32_t v = *(volatile uint32_t *) address;
+    if (address == HW + 0x80 || address == HW + 0x84) return control[(address >> 2) & 1];
+    if (address == HW + 0x20 && lastCommand == 6) {
+        ++words;
+        if (words == 4 && trouble == NOT_ABLE) v &= ~0x200U;                /* byte 13 bit 1 */
+        if (words == 5 && trouble == REFUSED && (R(0x08) >> 31)) v |= 15U;  /* byte 16: function 15, not changed */
+    }
     if (address == HW + 0x24) doneAt = 0;       /* a new command is about to start */
     if (address != HW + 0x30) return v;
     if (!(v & 2)) { doneAt = 0; return v; }
@@ -71,11 +91,13 @@ boolean_t PE_parse_boot_argn(const char *n, void *v, int)
 {
     if (!strncmp(n, "galaxys_sd_rw", 14)) { *(int *) v = 1; return 1; }
     if (!strncmp(n, "galaxys_sd_dma", 15)) { *(int *) v = dmaArg; return 1; }
+    if (!strncmp(n, "galaxys_sd_hs", 14)) { *(int *) v = hsArg; return 1; }
     return 0;
 }
 void *alloc(size_t n, size_t align) { used = (used + align - 1) & ~(align - 1); void *p = heap + used; used += n; if (used > sizeof(heap)) semi(0x18, (void *) 0x20023); memset(p, 0, n); return p; }
 ppnum_t pmap_find_phys(pmap_t, addr64_t va) { return ((uint32_t) va >> 12) + (wrongAddress ? 0x20 * 8 : 0); }
-void flush_dcache(vm_offset_t va, unsigned length, boolean_t) { ++flushes; flushVa = va; flushLen = length; }
+void flush_dcache(vm_offset_t va, unsigned length, boolean_t) 
+{ ++flushes; flushVa = va; flushLen = length; if ((troubled(READS_LIE) || (trouble == MODE_LIES && modeOn)) && doneAt) ((uint32_t *) va)[length / 8] ^= 4; }
 void GalaxyS_irq_attach(uint32_t irq, void (*h)(void)) { handler = irq == 60 ? h : 0; }
 void GalaxyS_irq_arm(uint32_t) { armed = 1; }
 wait_result_t assert_wait_timeout(event_t, int, uint32_t, uint32_t) { waiting = true; woken = false; return 0; }
@@ -85,7 +107,7 @@ wait_result_t thread_block(void *)
     if (!waiting) { say("FAIL thread_block without assert_wait\n"); ++failed; }
     if (noSleep) { say("FAIL sleeps in a panic\n"); ++failed; }
     ++blocks;
-    if (injectError && !--injectError) R(0x50) = 1U << 21;     /* force event: data CRC error */
+    if ((injectError && !--injectError) || troubled(READS_BREAK)) R(0x50) = 1U << 21;     /* force event: data CRC error */
     for (unsigned ms = 0; ms < 100 && !woken; ++ms, now += 1000000)
         if (armed && !loseInterrupts && (test_read(HW + 0x30) & R(0x38))) { armed = 0; handler(); }
     waiting = false;
@@ -125,17 +147,21 @@ static bool right(uint32_t block, uint32_t count, bool inverted = false)
         if (((uint32_t *) buffer)[i] != (pattern(block + i / 128, i % 128) ^ (inverted ? 0xFFFFFFFFU : 0U))) return false;
     return true;
 }
+static void logText(uint32_t length) { ((uint32_t *) ramlog)[0] = 0x474C5347U; ((uint32_t *) ramlog)[1] = length; for (uint32_t i = 0; i < length; ++i) ramlog[8 + i] = 'a' + i % 23; }
+static bool logRight(GalaxySSDHCI *d) { uint32_t n = (((uint32_t *) ramlog)[1] + 8 + 511) / 512; return request(d, d->logLba, n, false) && !memcmp(buffer, ramlog, n * 512); }
 static GalaxySSDHCI *begin(const char *name)
 {
     say("-- %s\n", name);
     R(0x2C) = 1U << 24; while (R(0x2C) & (1U << 24)) ;          /* as after U-Boot: powered, clock on */
-    R(0x28) = 0x0F02; R(0x2C) = 0x0005 | 0x0200; R(0x38) = 0;
+    R(0x28) = 0x0F02; R(0x2C) = 0x0005 | 0x0200; R(0x38) = 0; control[0] = 0xC00F4120U; control[1] = 0x8080U; fastCommands = highSpeedSwitches = 0;
     used = 0; wakes = blocks = flushes = armed = 0;
     GalaxySSDHCI *d = new GalaxySSDHCI; d->init(0); check(d->start(0), "start"); return d;
 }
 extern "C" void test(void)
 {
-    GalaxySSDHCI *d = begin("normal"); uint32_t seed = 1;
+    hsArg = 0; logText(5000); GalaxySSDHCI *d = begin("normal, 24 MHz"); uint32_t seed = 1;
+    check(!d->fast && !fastCommands && !highSpeedSwitches, "galaxys_sd_hs=0: the clock is left alone");
+    check(d->logLba == 70000 + 32 + 320 + 1 && logRight(d), "log file found and written");
     check(d->dmaOk && d->irqOk && d->irqCount, "DMA with interrupts is in use");
     check(d->bouncePa == (uint32_t) d->bounce && !(d->bouncePa & 0x1FFFF), "buffer aligned to its size");
     for (int i = 0; i < 300; ++i) {
@@ -166,6 +192,36 @@ extern "C" void test(void)
 
     d = begin("panic"); noSleep = 1; d->neverSleep = true; blocks = 0;
     check(request(d, first + 50, 64, false) && right(first + 50, 64) && !blocks, "reads without sleeping"); noSleep = 0;
+
+    hsArg = 1; trouble = FINE; d = begin("high speed");
+    check(d->fast && atHighClock() && highSpeedSwitches == 1 && control[1] == 0x8080U && control[0] == 0xC00F4120U, "in use, with the delays of U-Boot");
+    check(logRight(d) && request(d, d->logLba + 1920, 128, false) && !buffer[0] && !memcmp(buffer, buffer + 1, 65535), "log written, its end empty again");
+    for (int i = 0; i < 200; ++i) { seed = seed * 1103515245U + 12345U; uint32_t count = 1 + (seed >> 16) % 600, b = first + (seed >> 8) % 50000; check(request(d, b, count, false) && right(b, count), "read"); }
+    for (int i = 0; i < 20; ++i) { uint32_t b = first + 58000 + i * 60, count = 1 + i * 2; check(request(d, b, count, true) && request(d, b, count, false) && right(b, count, true), "write and read back"); }
+    logText(9000); d->flushLog(); check(logRight(d) && d->fast && !d->logErrors, "log goes on");
+    injectError = 1; check(request(d, first + 77, 200, false) && right(first + 77, 200), "read with a CRC error");
+    check(!d->fast && !atHighClock() && d->dmaOk && !d->dmaErrors && !d->faulted, "back to the old clock, DMA stays");
+    uint32_t before = fastCommands; check(request(d, first + 99, 256, false) && right(first + 99, 256) && fastCommands == before, "goes on at the old clock");
+
+    d = begin("high speed: a write breaks later"); check(d->fast, "in use"); trouble = WRITES_BREAK;
+    check(request(d, first + 59500, 40, true) && !d->fast && !d->faulted, "written again at the old clock"); check(request(d, first + 59500, 40, false) && right(first + 59500, 40, true), "and right");
+    trouble = FINE; d = begin("high speed: the log breaks later"); check(d->fast, "in use"); trouble = WRITES_BREAK; logText(20000); d->flushLog();
+    check(!d->fast && !d->logErrors && d->logLba && logRight(d), "log complete at the old clock");
+    trouble = FINE; d = begin("high speed: panic in the middle of a transfer"); check(d->fast, "in use"); logText(30000); d->mutex->held = 1; noSleep = 1; blocks = 0; galaxys_panic_flush(); noSleep = 0;
+    check(!d->fast && !d->logErrors && !blocks, "written at the old clock without sleeping"); d->neverSleep = false; d->mutex->held = 0; check(logRight(d), "log complete");
+
+    static const char *names[] = { "", "the card is not able", "the card refuses", "reads break", "reads lie", "writes break" };
+    for (int first2 = 0; first2 < 2; ++first2) for (trouble = first2 ? READS_BREAK : NOT_ABLE; trouble <= WRITES_BREAK; ++trouble) {
+        troubleOnlyFirst = first2; d = begin(names[trouble]);
+        if (first2) check(d->fast && atHighClock() && control[1] == 0x80800000U && (control[0] & 0xC000U) == 0xC000U, "the second set of delays is taken");
+        else check(!d->fast && !atHighClock() && control[1] == 0x8080U && control[0] == 0xC00F4120U, "old clock and old delays");
+        check(highSpeedSwitches == (trouble == NOT_ABLE ? 0U : 1U) && d->dmaOk && !d->faulted && !d->dmaErrors, "the rest is untouched");
+        check(request(d, first + 500, 600, false) && right(first + 500, 600), "read"); check(request(d, first + 59600, 64, true) && request(d, first + 59600, 64, false) && right(first + 59600, 64, true), "write");
+        check(logRight(d), "log");
+    }
+    troubleOnlyFirst = false; trouble = MODE_LIES; d = begin("the card reads wrong in high speed mode, whatever the clock");
+    check(!d->fast && !modeOn && !atHighClock() && d->dmaOk && request(d, first + 500, 600, false) && right(first + 500, 600) && logRight(d), "the card is started again");
+    trouble = FINE; dmaArg = 0; d = begin("high speed without DMA"); check(d->fast && !d->dmaOk && request(d, first + 5, 300, false) && right(first + 5, 300), "in use"); dmaArg = 1;
 
     say("%u checks, %u failed\n", checks, failed);
     semi(0x18, (void *) (failed ? 0x20023 : 0x20026)); for (;;) ;

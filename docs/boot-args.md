@@ -25,6 +25,7 @@ itself; a value that is not given is the default.
 | --- | --- | --- |
 | `galaxys_sd=0` | 1 | no microSD driver |
 | `galaxys_sd_dma=0` | 1 | card reads by the processor, without DMA |
+| `galaxys_sd_hs=0` | 1 | the card stays at 24 MHz |
 | `galaxys_touch=0` | 1 | no touchscreen and no buttons |
 | `galaxys_keys=0` | 1 | no buttons |
 | `galaxys_backlight=0` | 1 | iOS cannot set the brightness; the panel stays at full brightness and is not darkened either |

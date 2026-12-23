@@ -689,3 +689,14 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Screen off.** 0 nits now darkens the panel. The hook in `mach_msg` that listened to SpringBoard's requests for it is gone.
 - **Vibration.** CoreMedia in mediaserverd looks for a service named `vibrator` and hands it strength, times and "repeat". A work loop timer switches the motor; a repeated pattern ends after five minutes should nobody stop it.
 - **Way back.** `galaxys_backlight=0`, `galaxys_vibrator=0`; booter 0122.
+
+## D-052 · 2026-12-23 · The card runs at 48 MHz, after a try-out at every start, and falls back at the first error
+- **Context.** U-Boot leaves the card at 24 MHz (EPLL 96 MHz, divided by 4). 128 KB take 11.8 ms by DMA (run 0121), of which 10.9 ms are the bus. The card's high speed mode allows 50 MHz.
+- **Decision.** The driver asks the card for high speed (CMD6), takes it, and halves the divider. The host's own high speed bit stays off, as in Linux for this controller (`SDHCI_QUIRK_NO_HISPD_BIT`).
+- **Delays.** U-Boot already leaves what mainline Linux uses from 25 MHz up (CONTROL2 `c0004100` plus the clock source, CONTROL3 `8080`; `arch/arm/mach-s5pv210/setup-sdhci.c`, v3.0). If they fail, the values of the vendor kernel for
+  this phone are tried (both feedback clocks, CONTROL3 `80800000`).
+- **Try-out at every start.** First the old clock in the new mode, because that is the way back; if this reads wrong, the card is started again from CMD0. Then 1 MB from four places of the root partition, compared with what came at
+  24 MHz. Then 32 KB of patterns are written and read back, three times, in the end of `galaxys-xnulog.bin`: that part belongs to the driver and is normally empty. Nothing else on the card is written to for the test.
+- **Later on**: the first failed transfer brings the old clock back until the next start, and the transfer is repeated there. Data is covered by the CRC of the SD bus in both directions. After a panic in the middle of a transfer the log goes at the old clock.
+- **Way back.** `galaxys_sd_hs=0`; booter 0123.
+- **Checked** with the driver's own code on QEMU's Samsung controller. It says nothing about signals at 48 MHz: that is what the try-out on the phone is for.

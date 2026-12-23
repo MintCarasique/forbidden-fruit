@@ -2,10 +2,10 @@ Subject: galaxys: microSD block device, and the kernel log as a file on the card
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13cac1b3b8
+index 0000000000000000000000000000000000000000..b599aa8c2ef65c2b3616f059c9b66e81c8dc0a0c
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-@@ -0,0 +1,840 @@
+@@ -0,0 +1,1010 @@
 +/*
 + * Samsung Galaxy S (S5PV210) microSD block device for XNU: SDHCI2 at 0xEB200000 (M6).
 + *
@@ -18,6 +18,8 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 + *   - U-Boot already powered the slot (LDO5), muxed the pins and chose the base clock: we keep its
 + *     POWER/HOST/CONTROL2 setup and its SDCLK divider for transfers, use /256 for identification;
 + *   - the card is re-identified from CMD0 (U-Boot's RCA is unknown);
++ *   - then it is switched to high speed (CMD6) and gets twice the clock, 48 MHz. Tried out at every start; the first error
++ *     brings the old clock back for good. galaxys_sd_hs=0: 24 MHz from the start;
 + *   - read-only unless boot-arg galaxys_sd_rw=1 (first bring-up must not write the owner's card).
 + * Boot-arg galaxys_sd=0 disables the driver. Register layout: SD Host Controller Simplified Spec 2.00.
 + */
@@ -46,6 +48,7 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +#define GSD_BASE            0xEB200000U     /* SDHCI2 = external microSD on aries */
 +#define GSD_GPH3_DAT        0xE0200C64U     /* card detect GPH3(4), active low */
 +
++#define GSD_GPG2            0x1E0U          /* the card's clock, command and data lines: CON, DAT, PUD, DRV */
 +#define GSD_IRQ             60U             /* VIC1 #28 */
 +
 +/* SDHCI registers */
@@ -62,6 +65,8 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +#define SD_INTEN            0x34
 +#define SD_SIGEN            0x38
 +#define SD_CAPS             0x40
++#define SD_CONTROL2         0x80            /* Samsung: clock source and feedback clocks */
++#define SD_CONTROL3         0x84            /* Samsung: delays of the feedback clocks */
 +#define SD_VERSION          0xFC
 +
 +#define PRES_CMD_INHIBIT    (1U << 0)
@@ -141,6 +146,12 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +    uint32_t bouncePa, irqCount, irqMissed, dmaErrors;
 +    bool dmaOk, irqOk;
 +    int irqEvent;
++    uint32_t cardClasses, control2, control3;       /* the last two: as U-Boot left them */
++    bool fast;                      /* high speed is in use; whoever sees an error goes back with slowDown() */
++    void slowDown(void);
++    IOReturn switchFunction(bool set, uint8_t *status);
++    void highSpeed(void);
++    void recover(void);
 +    bool maySleep() { return !neverSleep && ml_get_interrupts_enabled() && !get_preemption_level(); }
 +    static void cardInterrupt(void);
 +    void dmaSetup(uint32_t block);
@@ -214,13 +225,18 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +    sectorCount = 0; rca = 0; xferClock = 0; step = 0; lastStatus = 0; wrCount = 0;
 +    highCapacity = csdProtected = writable = initialized = faulted = neverSleep = false; crumbsToo = 0;
 +    bouncePa = irqCount = irqMissed = dmaErrors = 0; dmaOk = irqOk = false; irqEvent = 0;
++    cardClasses = control2 = control3 = 0; fast = false;
 +    return true;
 +}
 +
 +void GalaxySSDHCI::resetLines(uint32_t which)
 +{
-+    wr32(SD_CLKCTL, (rd32(SD_CLKCTL) & 0x00FFFFFFU) | which);
-+    for (unsigned n = 0; n < 100000 && (rd32(SD_CLKCTL) & which); ++n) IODelay(1);
++    static const uint32_t line[2] = { RESET_CMD, RESET_DAT };
++    for (unsigned i = 0; i < 2; ++i) {          /* one after the other, as Linux does: not every controller takes both at once */
++        if (!(which & line[i])) continue;
++        wr32(SD_CLKCTL, (rd32(SD_CLKCTL) & 0x00FFFFFFU) | line[i]);
++        for (unsigned n = 0; n < 100000 && (rd32(SD_CLKCTL) & line[i]); ++n) IODelay(1);
++    }
 +}
 +
 +/* clkctl: value for the 16-bit clock control register (SDCLK divider in bits 15:8). */
@@ -347,6 +363,7 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +    if (!rca) return kIOReturnIOError;
 +    step = 6;
 +    if ((r = command(9, rca, R2, resp)) != kIOReturnSuccess) return r;
++    cardClasses = ios7lab_sd_csd_bits(resp, 95, 84);
 +    int wp = 0; uint64_t count = 0;
 +    if (!ios7lab_sd_capacity(resp, highCapacity, &count, &wp)) return kIOReturnUnsupported;
 +    sectorCount = count; csdProtected = wp != 0;
@@ -377,6 +394,27 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +        (void) pauseFor(attempt >= 1, 100);
 +    }
 +    return kIOReturnTimeout;
++}
++
++/* Back to the clock that U-Boot used. The card stays in high speed mode, which allows any clock up to 50 MHz. */
++void GalaxySSDHCI::slowDown(void)
++{
++    if (!fast) return;
++    fast = false;
++    wr32(SD_CONTROL2, control2);
++    wr32(SD_CONTROL3, control3);
++    (void) setClock(xferClock);
++}
++
++/* After a failed transfer: old clock, and the card out of whatever it was doing. */
++void GalaxySSDHCI::recover(void)
++{
++    uint32_t resp[4], status = lastStatus;
++    resetLines(RESET_CMD | RESET_DAT);
++    slowDown();
++    (void) command(12, 0, R1B, resp);
++    (void) ready();
++    lastStatus = status;
 +}
 +
 +static GalaxySSDHCI *gGalaxySDmaSD;
@@ -430,12 +468,8 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +    if (r == kIOReturnSuccess && (resp[0] & r1Errors)) r = kIOReturnIOError;
 +    if (r == kIOReturnSuccess) r = waitDma();
 +    if (r != kIOReturnSuccess) {
-+        uint32_t status = lastStatus;
-+        resetLines(RESET_CMD | RESET_DAT);
-+        (void) command(12, 0, R1B, resp);
-+        (void) ready();
-+        lastStatus = status;
-+        if (++dmaErrors >= 3) dmaOk = false;
++        if (!fast && ++dmaErrors >= 3) dmaOk = false;       /* at 48 MHz the clock is blamed first */
++        recover();
 +        return r;
 +    }
 +    flush_dcache((vm_offset_t) bounce, len, FALSE);         /* lines the processor fetched while the data came in */
@@ -483,6 +517,128 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +    IOFree(copy, bytes);
 +}
 +
++/* CMD6: the card answers with 64 bytes about its functions. set: take function 1 (high speed) of group 1. */
++IOReturn GalaxySSDHCI::switchFunction(bool set, uint8_t *status)
++{
++    uint32_t resp[4], word;
++    wr32(SD_BLKSIZE, (1U << 16) | 64U);
++    IOReturn r = command(6, set ? 0x80FFFFF1U : 0x00FFFFF1U, R1, resp, XM_READ | 0x10000U);
++    if (r == kIOReturnSuccess && (resp[0] & r1Errors)) r = kIOReturnIOError;
++    if (r == kIOReturnSuccess) r = waitInt(INT_READ_READY, 500000);
++    for (unsigned w = 0; r == kIOReturnSuccess && w < 16; ++w) {
++        word = rd32(SD_BUFFER);
++        memcpy(status + w * 4, &word, 4);
++    }
++    if (r == kIOReturnSuccess) r = waitInt(INT_XFER_DONE, 500000);
++    if (r != kIOReturnSuccess) recover();
++    return r;
++}
++
++static uint32_t gsd_sum(const uint8_t *data, uint32_t bytes)
++{
++    uint32_t sum = 0;
++    for (const uint32_t *p = (const uint32_t *) data, *end = p + bytes / 4; p < end; ++p) sum = ((sum << 5) | (sum >> 27)) + *p;
++    return sum;
++}
++
++/* Something that moves all four lines at once, one alone, and everything in between. */
++static uint32_t gsd_pattern(uint32_t w)
++{
++    return w % 4 == 0 ? 0xF0F0F0F0U : w % 4 == 1 ? 0x5A5A5A5AU : w % 4 == 2 ? 1U << (w / 4 % 32) : w * 2654435761U;
++}
++
++/*
++ * 24 -> 48 MHz. The card is asked (CMD6), then the divider is halved, and the same four pieces of the root partition are read
++ * twice and compared with what came at the old clock. Writing is tried in the last 64 KB of the log file, which belong to the
++ * crumb ring and are empty unless somebody asks for it. The delays are first those that U-Boot leaves, which are what Linux
++ * uses from 25 MHz up; then those of Samsung's own kernel.
++ */
++void GalaxySSDHCI::highSpeed(void)
++{
++    static const struct { uint32_t feedback, delays; } line[2] = { { 0, 0 }, { 0xC000U, 0x80800000U } };
++    static const unsigned kPieces = 4;
++    uint32_t sums[kPieces], bytes = kDmaBlocks * 512U, us[2] = { 0, 0 }, span = wrCount ? (wrEnd[0] - wrStart[0]) / kPieces : 0;
++    uint8_t status[64];
++    uint64_t t0, ns;
++    int want = 1;
++    (void) PE_parse_boot_argn("galaxys_sd_hs", &want, sizeof(want));
++    if (!want || (xferClock >> 8) < 2 || span < kDmaBlocks || !(cardClasses & (1U << 10))) {
++        IOLog("[galaxys-sd] no high speed: %s (clk %04x, card classes %03x)\n", !want ? "galaxys_sd_hs=0" : "not possible here",
++              (unsigned) xferClock, (unsigned) cardClasses);
++        return;
++    }
++    volatile uint32_t *pins = gpioRegs - (GSD_GPH3_DAT & 0xFFFU) / 4 + GSD_GPG2 / 4;
++    IOLog("[galaxys-sd] card pins: GPG2 CON %08x PUD %04x DRV %04x, ctl4 %08x\n", (unsigned) pins[0], (unsigned) pins[2],
++          (unsigned) pins[3], (unsigned) rd32(0x8C));
++    IOReturn r = kIOReturnSuccess;
++    t0 = mach_absolute_time();
++    for (unsigned i = 0; i < kPieces && r == kIOReturnSuccess; ++i) {
++        r = transfer(wrStart[0] + i * span, kDmaBlocks, bounce, false);
++        sums[i] = gsd_sum(bounce, bytes);
++    }
++    (absolutetime_to_nanoseconds)(mach_absolute_time() - t0, &ns);
++    us[0] = (uint32_t) (ns / 1000) / kPieces;
++    bzero(status, sizeof(status));
++    if (r == kIOReturnSuccess) r = switchFunction(false, status);
++    bool able = r == kIOReturnSuccess && (status[13] & 2) && (status[16] & 15) == 1;
++    if (able) r = switchFunction(true, status);
++    if (r != kIOReturnSuccess || !able || (status[16] & 15) != 1) {
++        IOLog("[galaxys-sd] no high speed: 0x%x, status %08x, the card says %02x%02x %02x\n", (unsigned) r, (unsigned) lastStatus,
++              status[12], status[13], status[16]);
++        return;
++    }
++    /* The way back first: the card in its new mode must be readable at the old clock too. */
++    r = transfer(wrStart[0], kDmaBlocks, bounce, false);
++    if (r != kIOReturnSuccess || gsd_sum(bounce, bytes) != sums[0]) {
++        IOReturn again = cardInit();
++        dmaErrors = 0;
++        IOLog("[galaxys-sd] no high speed: at the old clock the card reads wrong in that mode (0x%x); started again: 0x%x\n",
++              (unsigned) r, (unsigned) again);
++        return;
++    }
++    control2 = rd32(SD_CONTROL2); control3 = rd32(SD_CONTROL3);
++    for (unsigned k = 0; k < 2 && !fast; ++k) {
++        const char *what = "clock";
++        uint32_t reads = 0, writes = 0;
++        bool same = true;
++        wr32(SD_CONTROL2, control2 | line[k].feedback);
++        wr32(SD_CONTROL3, line[k].feedback ? line[k].delays : control3);
++        fast = true;
++        lastStatus = 0;
++        r = setClock((xferClock >> 1) & 0xFF00U);
++        t0 = mach_absolute_time();
++        for (unsigned i = 0; i < kPieces * 2 && same && r == kIOReturnSuccess; ++i) {
++            what = "read";
++            r = transfer(wrStart[0] + i % kPieces * span, kDmaBlocks, bounce, false);
++            same = r != kIOReturnSuccess || gsd_sum(bounce, bytes) == sums[i % kPieces];
++            if (same && r == kIOReturnSuccess) ++reads;
++        }
++        (absolutetime_to_nanoseconds)(mach_absolute_time() - t0, &ns);
++        us[1] = (uint32_t) (ns / 1000) / (kPieces * 2);
++        uint32_t lba = logLba + (kLogBytes - kLogCrumbBytes) / 512U, n = kLogCrumbBytes / 1024U, *p = (uint32_t *) bounce;
++        for (unsigned i = 0; logLba && i < 3 && same && r == kIOReturnSuccess; ++i) {
++            what = "write";
++            for (uint32_t w = 0; w < n * 128U; ++w) p[w] = i == 2 ? 0 : gsd_pattern(w) ^ (i ? 0xFFFFFFFFU : 0);     /* the last one: empty again */
++            r = transfer(lba, n, bounce, true);
++            if (r != kIOReturnSuccess) break;
++            memset(bounce, 0xA5, n * 512U);
++            r = transfer(lba, n, bounce, false);
++            for (uint32_t w = 0; same && r == kIOReturnSuccess && w < n * 128U; ++w) same = p[w] == (i == 2 ? 0 : gsd_pattern(w) ^ (i ? 0xFFFFFFFFU : 0));
++            if (same && r == kIOReturnSuccess) ++writes;
++        }
++        if (same && r == kIOReturnSuccess) {
++            IOLog("[galaxys-sd] high speed: clk %04x, ctl2 %08x ctl3 %08x; 128 KB in %u us, was %u; %u reads and %u writes right\n",
++                  (unsigned) rd16(SD_CLKCTL), (unsigned) rd32(SD_CONTROL2), (unsigned) rd32(SD_CONTROL3), us[1], us[0], reads, writes);
++            break;
++        }
++        IOLog("[galaxys-sd] high speed: ctl2 %08x ctl3 %08x: %s failed after %u reads and %u writes, 0x%x, status %08x, data %s\n",
++              (unsigned) (control2 | line[k].feedback), (unsigned) (line[k].feedback ? line[k].delays : control3), what, reads, writes,
++              (unsigned) r, (unsigned) lastStatus, same ? "not compared" : "differs");
++        slowDown();
++    }
++    if (!fast) IOLog("[galaxys-sd] stays at clk %04x\n", (unsigned) rd16(SD_CLKCTL));
++}
++
 +IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, bool writing)
 +{
 +    uint32_t arg = 0, resp[4];
@@ -507,8 +663,9 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +        }
 +    }
 +    if (r == kIOReturnSuccess) r = waitInt(INT_XFER_DONE, 2000000, writing ? 100 : 2000);
-+    if (r != kIOReturnSuccess) { resetLines(RESET_CMD | RESET_DAT); return r; }
-+    return writing ? ready() : kIOReturnSuccess;
++    if (r == kIOReturnSuccess && writing) r = ready();
++    if (r != kIOReturnSuccess) recover();
++    return r;
 +}
 +
 +/* 0060: the live log driver, for the panic path */
@@ -575,7 +732,9 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +    dmaSetup(wrCount ? wrStart[0] : 0);
 +    int live = 1;
 +    (void) PE_parse_boot_argn("galaxys_livelog", &live, sizeof(live));
-+    if (live && writable && !csdProtected && findLogFile()) {
++    live = live && writable && !csdProtected ? (findLogFile() ? 2 : 1) : live ? 1 : 0;
++    highSpeed();
++    if (live == 2) {
 +        logMem = IOMemoryDescriptor::withPhysicalAddress(kLogPa, kLogBytes, kIODirectionInOut);
 +        logMap = logMem ? logMem->map(kIOMapInhibitCache) : 0;
 +        logVa = logMap ? (volatile uint8_t *) logMap->getVirtualAddress() : 0;
@@ -690,6 +849,7 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +        /* the panic interrupted a transfer: the holder never runs again */
 +        uint32_t resp[4];
 +        sd->resetLines(RESET_CMD | RESET_DAT);
++        sd->slowDown();
 +        (void) sd->command(12, 0, R1B, resp);
 +        (void) sd->ready();
 +    }
@@ -706,9 +866,12 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +    if (!logLba || !logVa) return;
 +    unsigned before = logErrors;
 +    IOLockLock(mutex);
++    bool wasFast = fast;
 +    uint64_t t0 = mach_absolute_time();
 +    flushLogLocked();
 +    galaxys_perf_sd(2, t0);
++    if (wasFast && !fast) IOLog("[galaxys-sd] live log: write at high speed failed, status %08x: back to clk %04x\n",
++                                (unsigned) lastStatus, (unsigned) xferClock);
 +    if (logErrors != before && before < 4) IOLog("[galaxys-sd] live log: write failed\n");
 +    if (logErrors >= 4) logLba = 0;
 +}
@@ -730,7 +893,9 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +            uint32_t n = runs[i].end - s > kMaxBlocks ? kMaxBlocks : runs[i].end - s;
 +            for (uint32_t w = 0; w < n * 128U; ++w)
 +                ((uint32_t *) bounce)[w] = ((volatile uint32_t *) (logVa + s * 512U))[w];
++            bool wasFast = fast;
 +            r = transfer(logLba + s, n, bounce, true);
++            if (r != kIOReturnSuccess && wasFast && !fast) r = transfer(logLba + s, n, bounce, true);
 +            s += n;
 +        }
 +    }
@@ -780,11 +945,15 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +        uint32_t n = (uint32_t) ((count - done) > most ? most : (count - done));
 +        IOByteCount off = (IOByteCount) (done * 512U), len = n * 512U;
 +        if (writing && buffer->readBytes(off, bounce, len) != len) { result = kIOReturnUnderrun; break; }
++        bool wasFast = fast;
 +        result = transfer(block + done, n, bounce, writing);
 +        if (result != kIOReturnSuccess) {
-+            /* one retry after a line reset, without DMA, then give up on this request */
++            /* one retry at the old clock and without DMA, then give up on this request */
 +            bool dma = dmaOk;
-+            if (!writing && dmaErrors) IOLog("[galaxys-sd] read block %llu x%u by DMA failed 0x%x, status %08x, error %u\n",
++            if (wasFast && !fast)
++                IOLog("[galaxys-sd] %s block %llu x%u at high speed failed 0x%x, status %08x: back to clk %04x\n", writing ? "write" : "read",
++                      (unsigned long long) (block + done), n, (unsigned) result, (unsigned) lastStatus, (unsigned) xferClock);
++            else if (!writing && dmaErrors) IOLog("[galaxys-sd] read block %llu x%u by DMA failed 0x%x, status %08x, error %u\n",
 +                                             (unsigned long long) (block + done), n, (unsigned) result, (unsigned) lastStatus, dmaErrors);
 +            dmaOk = false;
 +            result = transfer(block + done, n, bounce, writing);
@@ -810,6 +979,7 @@ index 0000000000000000000000000000000000000000..68a22a8fc98c692b3c0740e78fb0cc13
 +    if (!initialized) return kIOReturnNotReady;
 +    IOLockLock(mutex);
 +    IOReturn r = faulted ? kIOReturnNotReady : ready();
++    if (r != kIOReturnSuccess && fast) { recover(); r = ready(); }
 +    IOLockUnlock(mutex);
 +    return r;
 +}

@@ -2336,3 +2336,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Charger** connected for 4 s: its sound, no vibration, as in the run before.
 - **Seen**: fud and backupd (twice) crash as before.
 - Next: the look of the dark levels; then section 5 of the plan.
+
+## 2026-12-23 — Card at 48 MHz (D-052)
+- **Changed**: `GalaxySSDHCI.cpp` switches the card to high speed and doubles its clock, with a try-out at every start and a fallback to 24 MHz. The log gives the pins, the delays, the time for 128 KB before and after, and on a failure which step it was.
+- **Found by the test**: after a write that broke off in the middle of a block the emulated controller stayed busy and every later transfer failed. The driver reset the command and data lines in one write, which this emulation ignores; now one after the
+  other, as Linux does. A failed transfer without DMA now also takes the card out of the transfer (CMD12), which only the DMA path did.
+- **Tested**: `tools/tests/sd-test.sh`, 1013 checks, 0 failed. New: a FAT32 partition with the log file; cards that cannot or will not switch; reads that break, reads that are wrong without an error, writes that break, each with one or both sets of delays; a card that
+  reads wrong in the new mode; errors later on in a read, a write, the log, and after a panic. The other host tests: sound 41500, battery 3989, touch and panel 446819 checks, 0 failed.
+- **Not run in the QEMU lab**: it has another card controller, and nothing else in the kernel changed.
+- **Built for the phone**: booter 0124, `ef2f363dcab18ea5cb144e3be315e68ef6c15409ac6d1f9bd5f93c93866925de`. **Not run on the phone.**
+- To look at in the log: the line `high speed: clk 0107`, its two times, and any `at high speed failed`.
+- Next: phone run 0124.

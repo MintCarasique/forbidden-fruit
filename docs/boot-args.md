@@ -50,7 +50,7 @@ itself; a value that is not given is the default.
 | `galaxys_sgx_pm=N` | 100 | the GPU is switched off after N ms without work; 0: never (D-056) |
 | `galaxys_sgx_irq=0` | 1 | ask the GPU every millisecond whether it has finished, as before 0128, instead of waiting for its interrupt |
 | `galaxys_panelsync=0` | 1 | iOS draws to a clock of 60 Hz of our own, not to the panel's pictures (D-057) |
-| `galaxys_flip=0` | 1 | one panel buffer instead of three; the picture tears (D-059) |
+| `galaxys_flip=N` | 4 | panel buffers: 4 = a frame waits for its picture (D-060), 3 = a later frame replaces it (D-059), 0 = one buffer, the picture tears |
 | `galaxys_gpu_present=0` | 1 | the processor scales the frames of iOS, not the GPU |
 | `galaxys_async_present=0` | 1 | iOS waits until a frame has been copied |
 | `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 21 |

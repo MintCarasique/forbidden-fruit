@@ -2444,3 +2444,21 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **GPU failure, ran in QEMU** (`galaxys_gpu_fault=2`): the third frame is not finished in time, the kernel goes back to the copy by the processor and the first buffer; the swipes went on, no panic.
 - **Built for the phone**: booter 0129, `7e2ff0ff3c7785be8958abd5eb235ff6ec48c382b8f551c1eca0abd500988bfa`, with `galaxys_gl=21 galaxys_diag=2`. Not run on the phone yet.
 - Next: phone run 0129: is the break gone. Then the two functions for applications.
+
+## 2026-12-23 — Phone run 0129: no more tearing; short stutters on full pages
+- **Ran on the phone** (booter 0129, `docs/hw/logs/phone-ios6-0129.log`, 105 s, no panic, clean power off). The owner: the tearing is gone; small stutters remain when changing to a home screen page full of icons.
+- **Three buffers work**, the GPU stayed in use to the end. But 413 of 2048 frames were replaced before the panel showed them: a frame that comes a little late shares its picture with the next one. The panel repeats a picture and then
+  leaves one out.
+- **Where it happens**: from the present to the finished copy a frame takes 12.1 ms on average, of 16.0. In the gestures where it takes 12.6 ms or more, 23 % of the frames come one picture late, in the others 15 %.
+- **The processor** was never idle in the gestures between 30 and 66 s after the start: other processes than SpringBoard and backboardd had 44 % of the clock ticks there. The log does not say which; daemons were still being started and ended.
+- `galaxys top` gives numbers that cannot be right (backboardd 0 % while scrolling), in all logs since 0107. Not looked into.
+- Next: a queue for the frames (D-060).
+
+## 2026-12-23 — A queue for the frames (booter 0130)
+- **Changed** (D-060): four panel buffers; a finished frame waits for its own picture instead of replacing the one before.
+- **Log**: each gesture line now ends with the time to the end of the render and the frames never shown and in the queue; "others in gestures" names the processes beside SpringBoard and backboardd.
+- **Host tests**: all six, 0 failed; `flip-test.sh` now also counts the frames that are never shown.
+- **Ran in QEMU**: 61 swipes with a panel of 62.4 Hz, no panic (frames come too slowly there to wait). With a panel of one picture in 2 s (`docs/logs/qemu-frame-queue-slow-panel.log`): 61 swipes, no panic, 50 frames waited, 43 given to the panel,
+  20 left out because more than one came during a picture. With a simulated GPU failure: back to the copy by the processor, no panic (this run was made before the last change, which only adds log lines).
+- **Built for the phone**: booter 0130, `ef67ccedc9268f4d6ac83793447f126db2b8b119aae56f2bcd140f0302b52983`, with `galaxys_gl=21 galaxys_diag=2`. Not run on the phone yet.
+- Next: phone run 0130: how many frames are still lost, and who has the processor in the first minute.

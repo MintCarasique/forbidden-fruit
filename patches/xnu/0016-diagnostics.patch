@@ -88,10 +88,10 @@ index 52814640dd0f899b03340f76d5bc5b41c6a6d889..4da1bb217a226992272da4c8a788983a
  		if (uap->signum == SIGTERM && cp->p_pid == 1 && p != cp)
  			galaxys_note_term(p);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index b76f4c341d2700dc090d4d7117a07c096097d7f6..2c6af29fd7ae2d812124081749068e73a42168e4 100644
+index b9cf660c907bb6070e84f2695430191975afdcb9..db2781af75aba776aa297f2138c952c1d9ef17aa 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-@@ -1404,7 +1404,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1412,7 +1412,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          if (!valid)
              return kIOReturnBadArgument;
          IOReturn displayed = kIOReturnNotFound;
@@ -131,10 +131,10 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..106ebd2cda4838cb281a803cb391a94f10f50d34
+index 0000000000000000000000000000000000000000..f0ba24c30922bd20d9a9663d3cc6bd21a8fb8445
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,1592 @@
+@@ -0,0 +1,1627 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
@@ -467,8 +467,11 @@ index 0000000000000000000000000000000000000000..106ebd2cda4838cb281a803cb391a94f
 +static struct galaxys_gesture {
 +    uint32_t start, first, last, frames, max, spread[5], idle, sb, bb, other, show, shows;      /* microseconds */
 +    uint32_t up, after, afterfirst, aftermax;   /* 0110: the release; frames after it, the first of them, the longest wait */
++    uint32_t render, renders, lost, waited;     /* 0130: from the present to the end of the render; frames never shown, in the queue */
 +} galaxys_gestures[32];
-+static uint32_t galaxys_gesture_n, galaxys_gesture_said, galaxys_presented;
++static uint32_t galaxys_gesture_n, galaxys_gesture_said, galaxys_presented, galaxys_rendered;
++extern void galaxys_present_counts(uint32_t *c);        /* platform expert */
++static struct { char name[17]; int pri; uint32_t us; } galaxys_gesture_who[32]; /* 0130: who else had the processor in gestures */
 +
 +/* 0109: where backboardd and SpringBoard were at the clock ticks in and shortly after gestures; 64 bytes of code each */
 +#define GALAXYS_PROF 2048
@@ -523,11 +526,13 @@ index 0000000000000000000000000000000000000000..106ebd2cda4838cb281a803cb391a94f
 +        if (galaxys_gesture_n - galaxys_gesture_said > 32 || g->frames < 3) continue;
 +        printf("galaxys gesture %u at %u ms: first frame after %u ms, then %u in %u ms: up to 20 ms %u, 37 ms %u, 54 ms %u, 100 ms %u, more %u; "
 +               "longest %u | a frame: SpringBoard %u us, backboardd %u, others %u, idle %u; shown in %u | "
-+               "finger down %u ms, then %u frames: first after %u ms, last after %u, longest %u\n", galaxys_gesture_said + 1, g->start / 1000,
++               "finger down %u ms, then %u frames: first after %u ms, last after %u, longest %u | rendered in %u, never shown %u, waited %u\n",
++               galaxys_gesture_said + 1, g->start / 1000,
 +               (g->first - g->start) / 1000, g->frames - 1, (g->last - g->first) / 1000, g->spread[0], g->spread[1], g->spread[2],
 +               g->spread[3], g->spread[4], g->max / 1000, g->sb / (g->frames - 1), g->bb / (g->frames - 1), g->other / (g->frames - 1),
 +               g->idle / (g->frames - 1), g->shows ? g->show / g->shows : 0,
-+               (g->up - g->start) / 1000, g->after, g->afterfirst / 1000, g->after ? (g->last - g->up) / 1000 : 0, g->aftermax / 1000);
++               (g->up - g->start) / 1000, g->after, g->afterfirst / 1000, g->after ? (g->last - g->up) / 1000 : 0, g->aftermax / 1000,
++               g->renders ? g->render / g->renders : 0, g->lost, g->waited);
 +    }
 +#if BOARD_CONFIG_S5PV210_GALAXYS
 +    if (total < said + 4000 || reports >= 6) return;
@@ -539,6 +544,17 @@ index 0000000000000000000000000000000000000000..106ebd2cda4838cb281a803cb391a94f
 +    printf("galaxys prof %u: ticks in gestures: backboardd %u user, %u kernel; SpringBoard %u user, %u kernel; others %u, idle %u; dropped %u\n",
 +           reports, galaxys_prof_total[0][0], galaxys_prof_total[0][1], galaxys_prof_total[1][0], galaxys_prof_total[1][1],
 +           galaxys_prof_other, galaxys_prof_idle, galaxys_prof_drop);
++    len = snprintf(line, sizeof(line), "galaxys prof %u: others in gestures, ms:", reports);
++    for (j = 0; j < 14 && len < (int) sizeof(line) - 40; ++j) {
++        unsigned best = 0;
++        for (i = 1; i < 32; ++i) if (galaxys_gesture_who[i].us > galaxys_gesture_who[best].us) best = i;
++        if (galaxys_gesture_who[best].us < 1000) break;
++        len += snprintf(line + len, sizeof(line) - len, " %s", galaxys_gesture_who[best].name);
++        if (galaxys_gesture_who[best].pri) len += snprintf(line + len, sizeof(line) - len, " p%d", galaxys_gesture_who[best].pri);
++        len += snprintf(line + len, sizeof(line) - len, " %u,", galaxys_gesture_who[best].us / 1000);
++        galaxys_gesture_who[best].us = 0;
++    }
++    printf("%s\n", line);
 +    for (who = 0; who < 2; ++who) for (kind = 0; kind < 4; ++kind) {
 +        uint32_t below = 0xffffffffU, lastat = 0;       /* in falling order without changing the table */
 +        for (len = 0, j = 0; j < most[kind]; ++j) {
@@ -567,7 +583,8 @@ index 0000000000000000000000000000000000000000..106ebd2cda4838cb281a803cb391a94f
 +void
 +galaxys_mark(int kind, uint32_t arg, const char *name)
 +{
-+    if (galaxys_diag == 2 && kind == 'P') galaxys_presented = (uint32_t) galaxys_us();
++    if (galaxys_diag == 2 && kind == 'P') { galaxys_presented = (uint32_t) galaxys_us(); galaxys_rendered = 0; }
++    if (kind == 'R') galaxys_rendered = (uint32_t) galaxys_us();
 +    if (galaxys_diag != 1) return;
 +    unsigned i;
 +    uint32_t now;
@@ -814,6 +831,24 @@ index 0000000000000000000000000000000000000000..106ebd2cda4838cb281a803cb391a94f
 +    if (galaxys_gesture_n && (galaxys_perf_finger || now - galaxys_perf_touched < 600000)) {    /* 0109 */
 +        struct galaxys_gesture *g = &galaxys_gestures[(galaxys_gesture_n - 1) % 32];
 +        uint32_t us = (uint32_t) now;
++        static uint32_t counts[3];
++        uint32_t c[3];
++        galaxys_present_counts(c);
++        if (g->frames) { g->lost += c[1] - counts[1]; g->waited += c[2] - counts[2]; }
++        bcopy(c, counts, sizeof(counts));
++        if (galaxys_rendered && us - galaxys_presented < 500000) { g->render += galaxys_rendered - galaxys_presented; g->renders++; }
++        for (i = 0; i < GALAXYS_PERF_WHO && g->frames; ++i) {
++            if (!who[i].us || !strncmp(who[i].name, "SpringBoard", 11) || !strncmp(who[i].name, "backboardd", 10)) continue;
++            for (j = 0; j < 32; ++j) {
++                if (!galaxys_gesture_who[j].name[0]) {
++                    strlcpy(galaxys_gesture_who[j].name, who[i].name, sizeof(galaxys_gesture_who[j].name));
++                    galaxys_gesture_who[j].pri = who[i].pri;
++                }
++                if (galaxys_gesture_who[j].pri != who[i].pri || strncmp(galaxys_gesture_who[j].name, who[i].name, 16)) continue;
++                galaxys_gesture_who[j].us += who[i].us;
++                break;
++            }
++        }
 +        if (!g->frames++) g->first = us;
 +        else {
 +            uint32_t d = us - g->last;

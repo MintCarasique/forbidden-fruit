@@ -474,7 +474,7 @@ index db3b2abc5f3d265270b30e35fa5128324d57ce71..7ffaccf11c0c88ca14cb391814eecdd4
  static IMG_VOID gsgx_stub_miscinfo(PVRSRV_SGXDEV_INFO *psDevInfo, IMG_UINT32 ui32DevVAddr)
  {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
-index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..6e73d398ebc84f4fe99b64103ed3a4ce3b1ef4ca 100644
+index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c0890209851a 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 @@ -2,6 +2,9 @@
@@ -501,7 +501,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..6e73d398ebc84f4fe99b64103ed3a4ce
 +	IMG_UINT32 ui32Offset, ui32Width, ui32Height, ui32Stride;
 +} GSGX_PICTURE;
 +
-+#define GSGX_PANELS 3		/* D-059 */
++#define GSGX_PANELS 4		/* D-059, D-060 */
 +static GSGX_PICTURE gsgx_pool, gsgx_panels[GSGX_PANELS];
 +static unsigned int gsgx_target;
 +static IMG_UINT32 gsgx_pool_phys, gsgx_pool_size, gsgx_panel_top, gsgx_blits;
@@ -695,7 +695,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..6e73d398ebc84f4fe99b64103ed3a4ce
 +int galaxys_sgx_present_start(void)
 +{
 +	GSGX_PICTURE sSrc = { IMG_NULL, 0, GSGX_W, GSGX_H, GSGX_W * 4 };
-+	unsigned int t[7], uiPhys = 0, i, uiPanel[GSGX_PANELS];
++	unsigned int t[7], uiPhys = 0, i, n = gsgx_k_boot_arg("galaxys_flip", GSGX_PANELS), uiPanel[GSGX_PANELS];
 +	void *pvSrc = gsgx_k_alloc_cached(GSGX_W * GSGX_H * 4, &uiPhys), *pvPanel[GSGX_PANELS] = { IMG_NULL }, *pvCookie;
 +	int bad;
 +
@@ -724,7 +724,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..6e73d398ebc84f4fe99b64103ed3a4ce
 +	gsgx_panel_top = t[6];
 +	if (gsgx_wrap(t[0], t[1], &gsgx_pool.psMem) != PVRSRV_OK) return -7;
 +	uiPanel[0] = t[2];
-+	for (i = 0; i < (gsgx_k_boot_arg("galaxys_flip", 1) ? GSGX_PANELS : 1); i++) {
++	for (i = 0; i < (n < 1 ? 1 : n > GSGX_PANELS ? GSGX_PANELS : n); i++) {
 +		/* the pages come cleared: the rows above and below the picture stay black */
 +		if (i && !(pvPanel[i] = gsgx_k_alloc_pages(t[3] * t[5], &uiPanel[i], &pvCookie))) break;
 +		gsgx_panels[i].ui32Width = t[4]; gsgx_panels[i].ui32Height = t[5]; gsgx_panels[i].ui32Stride = t[3];
@@ -881,22 +881,26 @@ index 8601b657125efa6dbd6885fda6c1d4906a7dc0f8..2a347b6a500e5f4406e215179a704205
  }
 diff --git a/pexpert/arm/galaxys_flip.h b/pexpert/arm/galaxys_flip.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..00612947891eca8e5c462cda53b0c03bd16d8295
+index 0000000000000000000000000000000000000000..14143e6fde2d63a0daa353226fe3880a0eabe393
 --- /dev/null
 +++ b/pexpert/arm/galaxys_flip.h
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,87 @@
 +/*
 + * Galaxy S (D-059): which of the panel's buffers may be drawn to? The GPU used to scale each frame into the buffer that the
 + * panel was sending at that moment, so the panel showed the upper part of one frame and the lower part of another.
 + *
-+ * With three buffers one is on the panel, one may wait for the next picture, and one is free. The display controller takes a
-+ * new address when it begins a picture; whether it has done so since the last change follows from the line it was sending
-+ * then, the line it sends now and the time between. Pure arithmetic, for tools/tests/flip-test.cpp.
++ * One buffer is on the panel, one may have been given to the controller for the next picture. The controller takes a new
++ * address when it begins a picture; whether it has done so since the last change follows from the line it was sending then,
++ * the line it sends now and the time between. Pure arithmetic, for tools/tests/flip-test.cpp.
++ *
++ * With three buffers a frame that is finished while the one before still waits for its picture replaces it. That happens
++ * after every frame that comes a little too late: the panel repeats a picture and then leaves one out (phone run 0129: 413 of
++ * 2048 frames). D-060: with a fourth buffer the later frame waits in a queue of one and gets the picture after that.
 + */
 +#ifndef GALAXYS_FLIP_H
 +#define GALAXYS_FLIP_H
 +
-+#define GPF_BUFFERS 3
++#define GPF_BUFFERS 4
 +
 +struct gpf {
 +    uint32_t shown, pending;    /* on the panel; given to the controller last (the same once it has been taken) */
@@ -905,6 +909,9 @@ index 0000000000000000000000000000000000000000..00612947891eca8e5c462cda53b0c03b
 +    uint64_t period;            /* of a picture, about */
 +    int total;                  /* lines of a picture with those that are not visible */
 +    uint32_t flips, dropped;    /* dropped: replaced before they were shown */
++    uint32_t next;              /* the frame in the queue */
++    int queued;                 /* is there one? */
++    uint32_t waited;            /* frames that have been in the queue */
 +};
 +
 +/* line: the one being sent, -1 = not known or between two pictures */
@@ -925,7 +932,7 @@ index 0000000000000000000000000000000000000000..00612947891eca8e5c462cda53b0c03b
 +    uint32_t i;
 +    if (gpf_taken(f, now, line))
 +        f->shown = f->pending;
-+    for (i = 0; i == f->shown || i == f->pending; i++)
++    for (i = 0; i == f->shown || i == f->pending || (f->queued && i == f->next); i++)
 +        ;
 +    return i;
 +}
@@ -942,12 +949,34 @@ index 0000000000000000000000000000000000000000..00612947891eca8e5c462cda53b0c03b
 +    f->line = line;
 +    f->flips++;
 +}
++
++/* Buffer i is finished. 1: give it to the controller now (gpf_flip); 0: it waits, ask gpf_due. */
++static int gpf_finished(struct gpf *f, uint32_t i, uint64_t now, int line)
++{
++    if (!f->queued && gpf_taken(f, now, line))
++        return 1;
++    if (f->queued)              /* two too many: the newest one counts */
++        f->dropped++;
++    f->next = i;
++    f->queued = 1;
++    f->waited++;
++    return 0;
++}
++
++/* 1: the panel has begun the picture with the last buffer, now the one in the queue (f->next) is to be given to it. */
++static int gpf_due(struct gpf *f, uint64_t now, int line)
++{
++    if (!f->queued || !gpf_taken(f, now, line))
++        return 0;
++    f->queued = 0;
++    return 1;
++}
 +#endif /* GALAXYS_FLIP_H */
 diff --git a/pexpert/arm/galaxys_gpu_present.h b/pexpert/arm/galaxys_gpu_present.h
-index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..604e49507d3a4eef65312fe1ca55aab1e11fe196 100644
+index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015c9ceb4fa 100644
 --- a/pexpert/arm/galaxys_gpu_present.h
 +++ b/pexpert/arm/galaxys_gpu_present.h
-@@ -1,3 +1,270 @@
+@@ -1,3 +1,320 @@
 +/*
 + * Galaxy S (0088, D-041): the iOS frame goes to the panel through the SGX540, with the CPU copy as the fallback.
 + *
@@ -979,6 +1008,9 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..604e49507d3a4eef65312fe1ca55aab1
 +extern void delay(int usec);
 +
 +#include "galaxys_flip.h"
++#ifndef GP_PICTURE_NS
++#define GP_PICTURE_NS 16010000ULL       /* 62.46 Hz, D-057 */
++#endif
 +int galaxys_panel_look(uint64_t *now, uint32_t *con1, uint32_t *tcon0, uint32_t *tcon2);
 +extern boolean_t ml_set_interrupts_enabled(boolean_t enable);
 +static int (*volatile gpQueue)(uint32_t physical, const void *source, uint32_t target);
@@ -1036,9 +1068,10 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..604e49507d3a4eef65312fe1ca55aab1
 +    gpPanelRow = row / 4;
 +    gpFlip.total = 831;
 +    gpFlip.line = -1;
-+    nanoseconds_to_absolutetime(16010000ULL, &gpFlip.period);
-+    gpBuffers = buffers == GPF_BUFFERS ? buffers : 1;
-+    kprintf(KPRINTF_PREFIX "GPU present: %s\n", gpBuffers > 1 ? "three buffers, the panel changes over between two pictures" :
++    nanoseconds_to_absolutetime(GP_PICTURE_NS, &gpFlip.period);
++    gpBuffers = buffers >= 3 ? buffers : 1;
++    kprintf(KPRINTF_PREFIX "GPU present: %s\n", gpBuffers > 3 ? "four buffers, a frame waits for its picture" :
++            gpBuffers > 1 ? "three buffers, the panel changes over between two pictures" :
 +            "one buffer, the panel may show parts of two frames");
 +    __sync_synchronize();
 +    gpQueue = queue;
@@ -1070,6 +1103,49 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..604e49507d3a4eef65312fe1ca55aab1
 + * nobody could tell which of the two buffers is on the panel.
 + */
 +#define GP_LAST_LINE 790
++static int gpQueueing;                  /* D-060: somebody calls galaxys_present_advance */
++
++static void gp_give(uint32_t i, uint64_t now, int line)
++{
++    GP_SHOW(gpPanelPhys[i]);
++    gpf_flip(&gpFlip, i, now, line);
++}
++
++/*
++ * D-060: gives the frame in the queue to the panel once it has begun the picture before. Returns 1 while a frame waits: call
++ * again within some milliseconds. Under primaryLock like the rest.
++ */
++int galaxys_present_advance(void);
++int galaxys_present_advance(void)
++{
++    uint64_t now;
++    boolean_t was;
++    int line, sure;
++
++    gpQueueing = gpBuffers > 3;
++    if (!gpFlip.queued)
++        return 0;
++    was = ml_set_interrupts_enabled(FALSE);
++    line = gp_line(&now);
++    sure = line >= 0 && line < GP_LAST_LINE;
++    if ((sure || line == -2 || now - gpFlip.at > 3 * gpFlip.period) && gpf_due(&gpFlip, now, sure ? line : -1))
++        gp_give(gpFlip.next, now, sure ? line : -1);
++    ml_set_interrupts_enabled(was);
++    if (!gpFlip.queued && gpFlip.waited <= 3)
++        kprintf(KPRINTF_PREFIX "GPU present: buffer %u has waited for its picture, now it is given to the panel (%u so far)\n",
++                gpFlip.next, gpFlip.waited);
++    return gpFlip.queued;
++}
++
++/* for galaxys_diag: frames given to the panel, never shown, that had to wait */
++void galaxys_present_counts(uint32_t *c);
++void galaxys_present_counts(uint32_t *c)
++{
++    c[0] = gpFlip.flips;
++    c[1] = gpFlip.dropped;
++    c[2] = gpFlip.waited;
++}
++
 +static void gp_flip(void)
 +{
 +    uint64_t now, start = gp_us();
@@ -1079,22 +1155,23 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..604e49507d3a4eef65312fe1ca55aab1
 +        boolean_t was = ml_set_interrupts_enabled(FALSE);
 +        int line = gp_line(&now), sure = line >= 0 && line < GP_LAST_LINE;
 +        if (sure || line == -2 || gp_us() - start > 2000) {
-+            GP_SHOW(gpPanelPhys[gpTarget]);
-+            gpf_flip(&gpFlip, gpTarget, now, sure ? line : -1);
++            if (!gpQueueing || gpf_finished(&gpFlip, gpTarget, now, sure ? line : -1))
++                gp_give(gpTarget, now, sure ? line : -1);
 +            ml_set_interrupts_enabled(was);
 +            break;
 +        }
 +        ml_set_interrupts_enabled(was);
 +        delay(20);
 +    }
-+    if (gpFlip.flips >= 64 && !(gpFlip.flips & (gpFlip.flips - 1)))
-+        kprintf(KPRINTF_PREFIX "GPU present: %u frames given to the panel, %u of them replaced before it showed them\n",
-+                gpFlip.flips, gpFlip.dropped);
++    if (gpFrames >= 8 && !(gpFrames & (gpFrames - 1)))
++        kprintf(KPRINTF_PREFIX "GPU present: %u frames given to the panel, %u replaced before it showed them, %u waited for their picture\n",
++                gpFlip.flips, gpFlip.dropped, gpFlip.waited);
 +}
 +
 +static void gp_off(const char *why)
 +{
 +    gpQueue = NULL;
++    gpFlip.queued = 0;
 +    if (gpBuffers > 1)
 +        GP_SHOW(gpPanelPhys[0]);        /* the CPU copies into the first one */
 +    kprintf(KPRINTF_PREFIX "GPU present: OFF after %u frames: %s; back to the CPU copy\n", gpFrames, why);
@@ -1143,6 +1220,8 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..604e49507d3a4eef65312fe1ca55aab1
 +{
 +    uint32_t physical = gpPending, samples = 0, bad = 0, us;
 +
++    if (gpFlip.queued)
++        (void) galaxys_present_advance();       /* the present thread may be waiting for the lock */
 +    if (!physical)
 +        return 1;
 +    us = (uint32_t) (gp_us() - gpStart);
@@ -1218,16 +1297,16 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..604e49507d3a4eef65312fe1ca55aab1
  
  /*
   * 0095: osfmk/ipc/mach_msg.c shows us the idle timer SpringBoard asks backboardd for: bits of a float, in seconds.
-@@ -10,3 +277,4 @@ uint32_t galaxys_idle_timer(uint32_t seconds)
+@@ -10,3 +327,4 @@ uint32_t galaxys_idle_timer(uint32_t seconds)
      kprintf(KPRINTF_PREFIX "idle timer before the first frame: 45 s instead of 8\n");
      return 0x42340000U; /* 45.0 */
  }
 +#endif /* GALAXYS_GPU_PRESENT_H */
 diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
-index ab21729d4a56e55dfd14ec0089696da051308ff9..c349791d4dd6684209bbff7f90a7bf19b5983975 100644
+index ab21729d4a56e55dfd14ec0089696da051308ff9..30129c98e5d6c522785999133d2e2e69ddd7fd6f 100644
 --- a/pexpert/arm/pe_realview.c
 +++ b/pexpert/arm/pe_realview.c
-@@ -323,6 +323,62 @@ static void _fb_putc(int c)
+@@ -323,6 +323,70 @@ static void _fb_putc(int c)
      RealView_putc(c);
  }
  
@@ -1237,6 +1316,14 @@ index ab21729d4a56e55dfd14ec0089696da051308ff9..c349791d4dd6684209bbff7f90a7bf19
 + */
 +#define GP_CPU_COPY(physical) ((void) (physical))
 +#define GP_SHOW(physical) ((void) (physical))
++/* D-060: with galaxys_panelsim=10 a picture takes a second, long enough for frames to wait in the queue in QEMU */
++static uint64_t gp_picture_ns(void)
++{
++    int v = 0;
++    (void) PE_parse_boot_argn("galaxys_panelsim", &v, sizeof(v));
++    return v > 0 && v < 2000 ? 10000000000ULL / (uint32_t) v : 16010000ULL;
++}
++#define GP_PICTURE_NS gp_picture_ns()
 +#include "galaxys_gpu_present.h"
 +/* 0123: no such panel and no motor here; the services log what iOS wants */
 +#define GP_PANEL_DARK(on) ((void) (on))
@@ -1290,7 +1377,7 @@ index ab21729d4a56e55dfd14ec0089696da051308ff9..c349791d4dd6684209bbff7f90a7bf19
  /* Only the primary allocation and eight reserved full-frame IOSurface slots
   * are legal. The guest display driver holds the selected slot's lifetime. */
  int ios7lab_realview_present_framebuffer(uint32_t physical)
-@@ -347,13 +403,14 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -347,13 +411,14 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
      HARDWARE_REGISTER(gRealviewPl111Base + PL111_UPPER_FB) = physical;
      HARDWARE_REGISTER(gRealviewPl111Base + PL111_LOWER_FB) = physical;
      __sync_synchronize();

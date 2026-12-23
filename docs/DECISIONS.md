@@ -760,3 +760,11 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Cost.** 3 MB of memory; a frame appears with the next picture instead of in the middle of the current one.
 - **Checked without the phone** by `tools/tests/flip-test.sh`: panels of 55 to 65 Hz, five ways of pacing, 1.6 million frames, no tear; the old way gives millions of tears in the same test.
 - **Way back.** `galaxys_flip=0`.
+
+## D-060 · 2026-12-23 · A frame waits for its picture instead of replacing the one before
+- **Context.** Run 0129: a fifth of the frames was never shown, because the next one replaced them (D-059 gave each finished frame to the panel at once).
+- **Decision.** A fourth panel buffer (1.5 MB) and a queue of one: a frame that is finished while the one before still waits for its picture gets the picture after that. The present thread gives it to the controller as soon as the panel has
+  begun the earlier one. Only when a further frame is finished before that is one left out.
+- **Checked without the phone** (`tools/tests/flip-test.sh`): frames finished 12 to 16 ms after a picture began, give or take 4 ms: 8 to 23 % are never shown without the queue, none with it.
+- **Cost.** After a late frame the picture is 16 ms further behind the finger until the movement pauses. A steady movement matters more to the eye than that.
+- **Way back.** `galaxys_flip=3`: as in D-059.

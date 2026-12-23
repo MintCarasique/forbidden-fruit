@@ -235,7 +235,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..b1a81a8ee0943c285b70491a722f16fc
          /* 0082: QEMU key test: Home (Consumer 0x40) down, 150 ms later up, every keyTestPeriod s */
          uint64_t now=mach_absolute_time(),span;
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index 29aade14f267c119c71e2ac725d6e250d6f112a7..3fc568d9e8b944543c79db8a40dfa4d74d1750e3 100644
+index 72debf5260d23d9440f004ab58e90a53460967ff..7d05b70910b3deb2a477954652565a7d76b7fb6a 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
 @@ -38,6 +38,8 @@ vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
@@ -247,7 +247,7 @@ index 29aade14f267c119c71e2ac725d6e250d6f112a7..3fc568d9e8b944543c79db8a40dfa4d7
  
  static boolean_t uart_ready = FALSE;
  static int uart_tx = 1;                 /* 0089: until the boot-args are read; then galaxys_uart (default 0) */
-@@ -243,6 +245,7 @@ void GalaxyS_uart_init(void)
+@@ -260,6 +262,7 @@ void GalaxyS_uart_init(void)
      /* "UART init" is also the core mapping routine, as on S5L8930X. */
      gGalaxySClockBase = ml_io_map(S5PV210_CLOCK_BASE, PAGE_SIZE);
      gGalaxySSwResetBase = ml_io_map(S5PV210_CLOCK_BASE + 0x2000, PAGE_SIZE);
@@ -255,7 +255,7 @@ index 29aade14f267c119c71e2ac725d6e250d6f112a7..3fc568d9e8b944543c79db8a40dfa4d7
      page = ml_io_map(S5PV210_UART_BASE, PAGE_SIZE);
      if (!gGalaxySClockBase || !gGalaxySSwResetBase || !page)
          panic("GalaxyS: core IO mapping failed");
-@@ -583,7 +586,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
+@@ -615,7 +618,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
  
  /* ---------------------------------------------------------------- Restart */
  

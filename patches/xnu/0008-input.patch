@@ -26,10 +26,10 @@ index e07437ae664f27a51595983ef79b9c457c966377..99d3be5688514e5fe30ac6f01afd4804
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..029a0b1b7d6647064eac907fee4998bbb36ed555
+index 0000000000000000000000000000000000000000..1e57f67b7c69052cf1d436e3c1e44086844af888
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,703 @@
+@@ -0,0 +1,706 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -528,11 +528,14 @@ index 0000000000000000000000000000000000000000..029a0b1b7d6647064eac907fee4998bb
 +    }
 +    if (keysOn) pollKeys();                          /* 0082 */
 +    if (!chipReady) return;
-+    if (!chg() && !down && (ticks % 50U)) return;   /* 0075: every tick while a finger is down */
++    /* CHG is low while there are messages. Now and then a look without it, more often while a finger is down. */
++    bool look = chg() || !(ticks % (down ? 8U : 50U));
++    if (!look && !down) return;
 +    uint8_t msg[10];
-+    for (unsigned n = 0; n < 8; ++n) {
++    for (unsigned n = 0; look && n < 8; ++n) {
 +        if (!readReg(t5Addr, msg, t5Size - 1) || msg[0] == 0xFF) break;
 +        handleMessage(msg);
++        look = chg();
 +    }
 +    report();
 +    down = false;

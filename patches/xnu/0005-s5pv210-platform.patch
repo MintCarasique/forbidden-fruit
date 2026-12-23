@@ -678,10 +678,10 @@ index 564ef9b48e95cea28a68021119438467b9b45eb7..ab21729d4a56e55dfd14ec0089696da0
  
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..f453c7f94f5cf3a3d85846513527cc98ad5f6d94
+index 0000000000000000000000000000000000000000..f38e0073d74f479e6a4526e64316ca38400ad24a
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -0,0 +1,540 @@
+@@ -0,0 +1,555 @@
 +/*
 + * Platform Expert for the Samsung Galaxy S (GT-I9000, S5PV210 "aries").
 + *
@@ -924,8 +924,8 @@ index 0000000000000000000000000000000000000000..f453c7f94f5cf3a3d85846513527cc98
 +        k->next = 0;
 +        k->ticks = 0;
 +        k->count = 0;
-+        k->magic = diag ? GALAXYS_CRUMB_MAGIC : 0;
-+        if (diag)
++        k->magic = diag == 1 ? GALAXYS_CRUMB_MAGIC : 0;
++        if (diag == 1)
 +            gGalaxySCrumbs = k;
 +    }
 +
@@ -968,24 +968,36 @@ index 0000000000000000000000000000000000000000..f453c7f94f5cf3a3d85846513527cc98
 +}
 +
 +/*
-+ * One interrupt for one driver (the card's DMA). It is masked when it fires and has to be armed again for the next one, so
-+ * a device that keeps its line up cannot cause a storm.
++ * Interrupts for drivers of ours (the card's DMA, the GPU). One is masked when it fires and has to be armed again for the
++ * next one, so a device that keeps its line up cannot cause a storm.
 + */
-+static uint32_t galaxys_irq_number = 0xFFFFFFFFU;
-+static void (*galaxys_irq_handler)(void);
++#define GALAXYS_IRQS 4
++static struct { uint32_t number; void (*handler)(void); } galaxys_irqs[GALAXYS_IRQS];
 +
 +void GalaxyS_irq_attach(uint32_t irq, void (*handler)(void))
 +{
 +    boolean_t was_enabled = ml_set_interrupts_enabled(FALSE);
-+    galaxys_irq_handler = handler;
-+    galaxys_irq_number = handler ? irq : 0xFFFFFFFFU;
++    int i, slot = -1;
++    for (i = 0; i < GALAXYS_IRQS; i++) {
++        if (galaxys_irqs[i].handler && galaxys_irqs[i].number == irq) { slot = i; break; }
++        if (!galaxys_irqs[i].handler && slot < 0) slot = i;
++    }
++    if (slot >= 0) {
++        HwReg(gGalaxySVicBase[irq / 32] + VICINTENCLEAR) = 1U << (irq % 32);
++        galaxys_irqs[slot].number = irq;
++        galaxys_irqs[slot].handler = handler;
++    }
 +    ml_set_interrupts_enabled(was_enabled);
++    if (slot < 0)
++        kprintf(KPRINTF_PREFIX "no room for the handler of interrupt %u\n", irq);
 +}
 +
 +void GalaxyS_irq_arm(uint32_t irq)
 +{
-+    if (irq == galaxys_irq_number)
-+        HwReg(gGalaxySVicBase[irq / 32] + VICINTENABLE) = 1U << (irq % 32);
++    int i;
++    for (i = 0; i < GALAXYS_IRQS; i++)
++        if (galaxys_irqs[i].handler && galaxys_irqs[i].number == irq)
++            HwReg(gGalaxySVicBase[irq / 32] + VICINTENABLE) = 1U << (irq % 32);
 +}
 +
 +void GalaxyS_handle_interrupt(void *context)
@@ -1007,10 +1019,13 @@ index 0000000000000000000000000000000000000000..f453c7f94f5cf3a3d85846513527cc98
 +                spurious_irqs++;
 +            return;
 +        }
-+        if (irq == galaxys_irq_number) {
++        for (v = 0; v < GALAXYS_IRQS; v++)
++            if (galaxys_irqs[v].handler && galaxys_irqs[v].number == irq)
++                break;
++        if (v < GALAXYS_IRQS) {
 +            HwReg(gGalaxySVicBase[irq / 32] + VICINTENCLEAR) = 1U << (irq % 32);
 +            __asm__ volatile("dsb sy" ::: "memory");
-+            galaxys_irq_handler();
++            galaxys_irqs[v].handler();
 +        } else if (!GalaxyS_timer_handle_irq(context, irq))
 +            irq_iokit_dispatch(irq);
 +    }

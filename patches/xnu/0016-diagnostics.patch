@@ -88,10 +88,10 @@ index 52814640dd0f899b03340f76d5bc5b41c6a6d889..4da1bb217a226992272da4c8a788983a
  		if (uap->signum == SIGTERM && cp->p_pid == 1 && p != cp)
  			galaxys_note_term(p);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 396013469b73d4fc59dfc7d9cb17d980728dd844..c6066f9f7d91cadd3c5f5594eaf3a50e512c36ed 100644
+index b76f4c341d2700dc090d4d7117a07c096097d7f6..2c6af29fd7ae2d812124081749068e73a42168e4 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-@@ -1306,7 +1306,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1404,7 +1404,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          if (!valid)
              return kIOReturnBadArgument;
          IOReturn displayed = kIOReturnNotFound;
@@ -131,10 +131,10 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d97fd0924
+index 0000000000000000000000000000000000000000..106ebd2cda4838cb281a803cb391a94f10f50d34
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,1588 @@
+@@ -0,0 +1,1592 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
@@ -143,7 +143,8 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 + *
 + * With galaxys_bootprof=<seconds>: a profile of the start, light enough not to change it (galaxys_bootprof_tick).
 + *
-+ * Only with the boot-arg galaxys_diag=1: CPU use per process, a watchdog for a quiet log, thread samples, timing of
++ * galaxys_diag=2: only the gestures (a line for each, a profile of backboardd and SpringBoard in them) and the processor time
++ * every 10 s; cheap enough to measure how smooth the picture is. Only with the boot-arg galaxys_diag=1: CPU use per process, a watchdog for a quiet log, thread samples, timing of
 + * frames, gestures and SD accesses, the crumb ring of the platform expert. They cost time on every clock tick and thread switch.
 + */
 +#if BOARD_CONFIG_ARMPBA8
@@ -566,7 +567,8 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 +void
 +galaxys_mark(int kind, uint32_t arg, const char *name)
 +{
-+    if (!galaxys_diag) return;
++    if (galaxys_diag == 2 && kind == 'P') galaxys_presented = (uint32_t) galaxys_us();
++    if (galaxys_diag != 1) return;
 +    unsigned i;
 +    uint32_t now;
 +    spl_t s;
@@ -589,7 +591,7 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 +void
 +galaxys_mark_switch(thread_t th)
 +{
-+    if (!galaxys_diag) return;
++    if (galaxys_diag != 1) return;
 +    if (!galaxys_perf_touched) return;
 +    galaxys_mark('S', 0, th == current_processor()->idle_thread ? "-" : th->task == kernel_task ? "kernel" :
 +                 th->task && th->task->bsd_info ? proc_name_address(th->task->bsd_info) : "?");
@@ -680,7 +682,7 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 +galaxys_perf_sd(unsigned kind, uint64_t since)          /* since: mach_absolute_time() at the start */
 +{
 +    if (kind != GALAXYS_SD_LOG) galaxys_bp_card = 0;
-+    if (!galaxys_diag) return;
++    if (galaxys_diag != 1) return;
 +    uint64_t ns;
 +    uint32_t us;
 +    spl_t s;
@@ -706,7 +708,7 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 +void
 +galaxys_io_note(int writing, uint64_t block, uint32_t count)        /* the caller holds the card's lock */
 +{
-+    if ((!galaxys_diag && !galaxys_bootprof) || !count) return;
++    if ((galaxys_diag != 1 && !galaxys_bootprof) || !count) return;
 +    galaxys_bp_begin(writing, count);
 +    uint32_t kb = (count + 1) / 2, i, size = count <= 8 ? 0 : count <= 32 ? 1 : count <= 64 ? 2 : count <= 256 ? 3 : 4;
 +    struct proc *p = (struct proc *) current_task()->bsd_info;
@@ -773,7 +775,7 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 +int
 +galaxys_perf_stalled(void)
 +{
-+    if (!galaxys_diag) return 0;
++    if (galaxys_diag != 1) return 0;
 +    static unsigned samples;
 +    uint64_t now = galaxys_us();
 +    if (galaxys_perf_sampled || samples >= 12 || !galaxys_perf_shown || !galaxys_perf_touched ||
@@ -829,6 +831,7 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 +        g->last = us;
 +        if (us - galaxys_presented < 500000) { g->show += us - galaxys_presented; g->shows++; }
 +    }
++    if (galaxys_diag != 1) return;
 +    /* 0103: a short stop in the middle of a movement, 60 to 300 ms ("jerk") */
 +    gap = before && now - before < 0x7fffffff ? (uint32_t) (now - before) : 0x7fffffff; prevgap = lastgap; lastgap = gap;
 +    jerk = gap >= 60000 && gap < 300000 && prevgap < 60000 && galaxys_perf_touched && now - galaxys_perf_touched < 1500000;
@@ -951,6 +954,7 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 +    splx(s);
 +    if (!tot) return;
 +    galaxys_prof_report();              /* 0109 */
++    if (galaxys_diag != 1) return;
 +    galaxys_io_report();
 +    printf("galaxys tick %u: %u ticks, user %u, idle %u, idle-thread %u\n", n, tot, usr, ist, ith);
 +    galaxys_off_report(n);
@@ -1200,7 +1204,7 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 +void
 +galaxys_sample_now(unsigned n)
 +{
-+	if (!galaxys_diag)
++	if (galaxys_diag != 1)
 +		return;
 +	galaxys_sample_once(n);
 +	galaxys_sample_cpu(n);
@@ -1711,7 +1715,7 @@ index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d
 +	if (!galaxys_diag)
 +		return;
 +#if BOARD_CONFIG_S5PV210_GALAXYS
-+	if (kernel_thread_start_priority(galaxys_hang_watch, NULL, MAXPRI_KERNEL, &th) == KERN_SUCCESS)
++	if (galaxys_diag == 1 && kernel_thread_start_priority(galaxys_hang_watch, NULL, MAXPRI_KERNEL, &th) == KERN_SUCCESS)
 +		thread_deallocate(th);
 +#endif
 +	if (kernel_thread_start_priority(galaxys_top_thread, NULL, BASEPRI_KERNEL, &th) == KERN_SUCCESS)

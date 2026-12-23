@@ -2407,3 +2407,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - The first five frames, 31.0 to 32.5 s, were still copied by the processor, 53 ms each. Not looked into.
 - **New, seen once**: `tccd` jumped to address 0 at 31.2 s and died (signal 10); launchd started it again at 32.2 s and it ran to the end. In no phone log in git before. backupd died twice (signal 6), as before.
 - Next: the owner's word on how it feels; then the next item of the start time or of the plan.
+
+## 2026-12-23 — GPU: sleep, interrupt, pictures in place, first frames, a tick from the panel (booter 0128)
+- **Four of the five points of the list for the GPU** (the fifth, GL for applications, follows). Decisions D-056 and D-057.
+- **Pictures in place** (`IOS7LabDisplay.cpp`, `GalaxySSGX.cpp`): memory of a process that can only be read is no longer refused. In QEMU all pictures of the home screen are taken as they are, about three of four of them read-only, 0 refused;
+  the errors `selector=8 result=e00002be` of the older logs are gone.
+- **First frames**: the warm-up, which let the processor copy the first five frames, is removed. The check of the GPU's picture now looks at 2 frames instead of 8, then at one in 3000 instead of 100.
+- **GPU off when idle** and **its own interrupt** instead of a look every millisecond, both with a way back by themselves.
+- **Tick from the panel** (`galaxys_panel_clock.h`): iOS draws to the panel's pictures instead of to our own 60 Hz.
+- **Touch**: the chip is read only when it says that it has something.
+- **Measuring**: `galaxys_diag=2`, a line for each gesture without the costly rest. It leaves out gestures with fewer than 3 frames, which in QEMU is nearly all of them.
+- **A mistake found by the stand-in in QEMU**: the report of the driver read six registers while the GPU was off. On the phone that would have stopped the bus. All such reads now ask first; no more of them in the later runs.
+- **Host tests**: new `tools/tests/panel-clock-test.sh`, 2634523 checks; sound 41500, charge 3989, touch panel 446819, card 1013; 0 failed.
+- **Ran in QEMU** (`docs/logs/qemu-gpu-sleep-panel-clock.log`): unlock and 59 swipes in each of two runs, no panic. The GPU fell asleep and woke 64 times. A simulated panel of 57.1 Hz was measured as 57.099 Hz.
+  The real GPU, its interrupt and the real panel do not exist in QEMU, so these three are only built.
+- **Built for the phone**: booter 0128, `23ddfc6cc54a0b972c15310feea7b4d734b64af7a2bb64e2038db33aa0e75a2b`, with `galaxys_gl=21 galaxys_diag=2`. Not run on the phone yet.
+- Next: phone run 0128: "GPU power: asleep ... right" three times, "interrupts:", "galaxys panel: ... Hz", the lines "galaxys gesture".

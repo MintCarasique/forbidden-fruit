@@ -2235,10 +2235,10 @@ index 0000000000000000000000000000000000000000..0c283e8ea08990bfaa7ea6536d11c2af
 +#endif /* GALAXYS_SGX_DDK */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..ed4a7bb015edee0e823a83bc7e2cee90f09727e0
+index 0000000000000000000000000000000000000000..9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,196 @@
 +/*
 + * Galaxy S SGX540 port (D-038 step 2): the first drawing job for the GPU. A client of the DDK's transfer queue
 + * (services4/srvclient/devices/sgx/sgxtransfer_*.c), run in the kernel like srvinit: it creates a memory context and a
@@ -2277,6 +2277,7 @@ index 0000000000000000000000000000000000000000..ed4a7bb015edee0e823a83bc7e2cee90
 +	IMG_UINT32 i, ui32Heaps = 0;
 +	PVRSRV_ERROR e;
 +
++	if (gsgx_tq) return PVRSRV_OK;
 +	e = PVRSRVConnect(&gsgx_conn, 0);
 +	if (e != PVRSRV_OK) { PVR_DPF((PVR_DBG_ERROR, "tq: connect error %d", e)); return e; }
 +	for (i = 0; i < gsgx_conn->sClientDevData.ui32NumDevices; i++)

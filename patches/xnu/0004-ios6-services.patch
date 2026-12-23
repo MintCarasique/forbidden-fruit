@@ -4,7 +4,7 @@ Entitlement lookup of AppleMobileFileIntegrity, Sandbox calls without Sandbox.ke
 syscfg and SDIO services; no system sleep, because this port cannot wake up.
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index fc71733050c59837917eaff720caffec27ce509a..de34b2f6716dc91b453b1d4b643f3b66c808abee 100644
+index fc71733050c59837917eaff720caffec27ce509a..fa098b9131fa42fb098b096941abe6af43fbc279 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
 @@ -1737,6 +1737,65 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
@@ -56,7 +56,7 @@ index fc71733050c59837917eaff720caffec27ce509a..de34b2f6716dc91b453b1d4b643f3b66
 +	int err;
 +
 +	if (n >= 11 && !strcmp(path + n - 11, "/backboardd")) {
-+		err = galaxys_write_plist("/private/var/mobile/Library/Preferences/com.apple.backboardd.plist", galaxys_diag ?
++		err = galaxys_write_plist("/private/var/mobile/Library/Preferences/com.apple.backboardd.plist", galaxys_diag == 1 ?
 +		    "\t<key>BKNoWatchdogs</key>\n\t<true/>\n\t<key>BKDataMigratorLastSystemVersion</key>\n\t<string>10B329</string>\n"
 +		    "\t<key>BackBoardLogging</key>\n\t<array>\n\t\t<string>backlight</string>\n\t\t<string>display</string>\n"
 +		    "\t\t<string>workspace</string>\n\t\t<string>keyboard</string>\n\t</array>\n" :
@@ -65,7 +65,7 @@ index fc71733050c59837917eaff720caffec27ce509a..de34b2f6716dc91b453b1d4b643f3b66
 +			printf("galaxys: preferences of backboardd not written: %d\n", err);
 +	} else if (n >= 13 && !strcmp(path + n - 13, "/mediaserverd")) {
 +		for (i = 0; i < sizeof(audio) / sizeof(audio[0]); i++)
-+			(void) galaxys_write_plist(audio[i], galaxys_diag ? "\t<key>logpriority</key>\n\t<string>minutiae</string>\n" : "", galaxys_diag);
++			(void) galaxys_write_plist(audio[i], galaxys_diag == 1 ? "\t<key>logpriority</key>\n\t<string>minutiae</string>\n" : "", galaxys_diag == 1);
 +	}
 +}
 +#endif

@@ -176,10 +176,27 @@ index 12735be7c16c5968aace4c06d44288a7fa748d76..02efc92bda6dd437eb064e808c7d3a47
  extern "C" void gsgx_k_call_free(void *p)
  {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
-index 517c3baa592739ce6d8a2aabe1f66c410d9fd03c..8ba778a796a4472d2de33c365035b02fc3124931 100644
+index 517c3baa592739ce6d8a2aabe1f66c410d9fd03c..f37dc5b6f22ed1a2a3f08713c64c50fd1f7e6e2b 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
-@@ -161,6 +161,8 @@ IMG_SIZE_T OSGetPageSize(IMG_VOID)
+@@ -7,7 +7,7 @@
+  *   - memory: OSAllocPages gives physically contiguous, uncached pages (the GPU and the CPU then always see the
+  *     same data without cache maintenance; RAM is write-through here anyway);
+  *   - one global bridge mutex (Linux gPVRSRVLock), released while a thread sleeps on an event object;
+- *   - timers and the MISR run on thread calls; the device LISR is polled (VIC2 interrupts are not routed yet).
++ *   - timers and the MISR run on thread calls; the device LISR runs on the GPU's interrupt (VIC2), or is polled.
+  * Built only when the DDK sources are present (local/sgx, see tools/sgx-prep.sh).
+  */
+ #if defined(GALAXYS_SGX_DDK)
+@@ -26,6 +26,7 @@
+ #define GSGX_KPID 0x4B53u /* "process" id of the in-kernel services client (srvinit) */
+ #define GSGX_EVENT_TIMEOUT_MS 100
+ #define GSGX_LISR_POLL_MS 2
++#define GSGX_LISR_CARE_MS 100	/* with interrupts: look for a lost one */
+ 
+ static IMG_UINT32 gsgx_dbg_mask = DBGPRIV_FATAL | DBGPRIV_ERROR | DBGPRIV_WARNING;
+ static void *gsgx_bridge_lock; /* Linux gPVRSRVLock */
+@@ -161,6 +162,8 @@ IMG_SIZE_T OSGetPageSize(IMG_VOID)
  /* Every mapping handed to the DDK is a GSGX_MAP, so OSMapLinToCPUPhys can translate inside it. */
  typedef struct _GSGX_MAP {
  	IMG_UINT32 ui32Magic;
@@ -188,7 +205,7 @@ index 517c3baa592739ce6d8a2aabe1f66c410d9fd03c..8ba778a796a4472d2de33c365035b02f
  	IMG_UINT8 *pbLin;
  	IMG_UINT32 ui32Phys;
  	IMG_UINT32 ui32Size;
-@@ -371,6 +373,33 @@ PVRSRV_ERROR OSUnRegisterMem(IMG_VOID *pvCpuVAddr, IMG_SIZE_T ui32Bytes, IMG_UIN
+@@ -371,6 +374,33 @@ PVRSRV_ERROR OSUnRegisterMem(IMG_VOID *pvCpuVAddr, IMG_SIZE_T ui32Bytes, IMG_UIN
  	return PVRSRV_OK;
  }
  
@@ -222,7 +239,7 @@ index 517c3baa592739ce6d8a2aabe1f66c410d9fd03c..8ba778a796a4472d2de33c365035b02f
  IMG_INT32 OSGetMemMultiPlaneInfo(IMG_HANDLE hOSMemHandle, IMG_UINT32 *pui32AddressOffsets,
                                      IMG_UINT32 *ui32NumAddrOffsets)
  {
-@@ -391,6 +420,7 @@ IMG_UINT32 OSReadHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset)
+@@ -391,6 +421,7 @@ IMG_UINT32 OSReadHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset)
  
  IMG_VOID OSWriteHWReg(IMG_PVOID pvLinRegBaseAddr, IMG_UINT32 ui32Offset, IMG_UINT32 ui32Value)
  {
@@ -230,28 +247,158 @@ index 517c3baa592739ce6d8a2aabe1f66c410d9fd03c..8ba778a796a4472d2de33c365035b02f
  	/* SGX540 has SGX_FEATURE_MULTI_EVENT_KICK: the microkernel is started through EUR_CR_EVENT_KICK2 */
  	if (ui32Offset == 0x0AC0 /* EUR_CR_EVENT_KICK2 */ || ui32Offset == 0x0AC8 /* EUR_CR_EVENT_KICK */) gsgx_snapshot();
  #if defined(GALAXYS_SGX_STUB)
-@@ -765,6 +795,7 @@ static IMG_UINT32 gsgx_lisr_polls, gsgx_lisr_last_status;
+@@ -499,14 +530,18 @@ IMG_BOOL OSAtomicDecAndTest(IMG_PVOID pvRefCount)
+ 	return __sync_sub_and_fetch((volatile IMG_UINT32 *)pvRefCount, 1) == 0 ? IMG_TRUE : IMG_FALSE;
+ }
+ 
++/* Around the DDK's own lock, for which a thread would spin: with a higher priority than the owner's, for ever. */
++static void *gsgx_power_lock;
+ PVRSRV_ERROR OSPowerLockWrap(IMG_BOOL bTryLock)
+ {
+-	PVR_UNREFERENCED_PARAMETER(bTryLock);
++	if (!bTryLock) gsgx_k_mutex_lock(gsgx_power_lock);
++	else if (!gsgx_k_mutex_try(gsgx_power_lock)) return PVRSRV_ERROR_RETRY;
+ 	return PVRSRV_OK;
+ }
+ 
+ IMG_VOID OSPowerLockUnwrap(IMG_VOID)
+ {
++	gsgx_k_mutex_unlock(gsgx_power_lock);
+ }
+ 
+ /* ---------------------------------------------------------------- time */
+@@ -717,6 +752,8 @@ PVRSRV_ERROR OSInitEnvData(IMG_PVOID *ppvEnvSpecificData)
+ 	ENV_DATA *e = gsgx_k_malloc(sizeof(*e));
+ 	if (!e) return PVRSRV_ERROR_OUT_OF_MEMORY;
+ 	OSMemSet(e, 0, sizeof(*e));
++	if (!gsgx_power_lock) gsgx_power_lock = gsgx_k_mutex_alloc();
++	if (!gsgx_power_lock) { gsgx_k_free(e, sizeof(*e)); return PVRSRV_ERROR_OUT_OF_MEMORY; }
+ 	*ppvEnvSpecificData = e;
+ 	return PVRSRV_OK;
+ }
+@@ -732,11 +769,47 @@ static PVRSRV_DEVICE_NODE *gsgx_lisr_node;
+ static volatile IMG_BOOL gsgx_lisr_on;
+ static IMG_UINT32 gsgx_lisr_hits;
+ 
++/*
++ * The GPU's interrupt. Its handler hands on to the MISR thread, and that arms the interrupt again. As long as it works, the
++ * LISR is only polled now and then, for an interrupt that got lost. If only the polls find something, or the line is up
++ * without a reason all the time, it is polling again as before (always with galaxys_sgx_irq=0, and in QEMU).
++ */
++static IMG_UINT32 gsgx_irq;			/* 0 = polling */
++static IMG_UINT32 gsgx_irq_good, gsgx_irq_empty, gsgx_irq_lost;
++static IMG_BOOL gsgx_irq_idle;			/* the last one was empty */
++static IMG_VOID *gsgx_irq_sys;
++
++static IMG_BOOL gsgx_lisr(void)			/* interrupts are off: nobody can take the clocks away meanwhile */
++{
++	return gsgx_lisr_on && galaxys_sgx_clocks_on() && PVRSRVDeviceLISR(gsgx_lisr_node);
++}
++
++static void gsgx_irq_handler(void)
++{
++	if (gsgx_lisr()) {
++		gsgx_lisr_hits++;
++		gsgx_irq_good++;
++		gsgx_irq_idle = IMG_FALSE;
++	} else {
++		gsgx_irq_empty++;
++		gsgx_irq_idle = IMG_TRUE;
++	}
++	OSScheduleMISR(gsgx_irq_sys);
++}
++
+ static IMG_UINT32 gsgx_misr_runs;
+ static void gsgx_misr(void *arg)
+ {
++	static IMG_UINT32 ui32Empty;
+ 	gsgx_misr_runs++;
+ 	PVRSRVMISR(arg);
++	if (!gsgx_irq) return;
++	ui32Empty = gsgx_irq_idle ? ui32Empty + 1 : 0;
++	if (ui32Empty >= 1000) {
++		gsgx_irq = 0;
++		gsgx_log("interrupts: %u in a row for nothing, polling from now on\n", ui32Empty);
++		gsgx_k_call_enter_ms(gsgx_lisr_call, GSGX_LISR_POLL_MS);
++	} else if (galaxys_sgx_clocks_on()) gsgx_k_irq_arm(gsgx_irq);
+ }
+ 
+ PVRSRV_ERROR OSInstallMISR(IMG_VOID *pvSysData)
+@@ -765,15 +838,38 @@ static IMG_UINT32 gsgx_lisr_polls, gsgx_lisr_last_status;
  
  static void gsgx_lisr_poll(void *arg)
  {
 +	static unsigned busy;		/* 0107: polls left at every clock tick; 100 after each interrupt */
  	SYS_DATA *psSysData = arg;
++	IMG_BOOL bHit;
++	int was;
  	if (!gsgx_lisr_on) return;
++	was = gsgx_k_irq(0);
++	if (!galaxys_sgx_clocks_on()) { gsgx_k_irq(was); return; }	/* galaxys_sgx_lisr_wake goes on */
  	gsgx_lisr_polls++;
-@@ -772,8 +803,13 @@ static void gsgx_lisr_poll(void *arg)
- 		gsgx_lisr_last_status = OSReadHWReg(((PVRSRV_SGXDEV_INFO *) gsgx_lisr_node->pvDevice)->pvRegsBaseKM, EUR_CR_EVENT_STATUS);
- 	if (PVRSRVDeviceLISR(gsgx_lisr_node)) {
+-	if (gsgx_lisr_node && gsgx_lisr_node->pvDevice)
+-		gsgx_lisr_last_status = OSReadHWReg(((PVRSRV_SGXDEV_INFO *) gsgx_lisr_node->pvDevice)->pvRegsBaseKM, EUR_CR_EVENT_STATUS);
+-	if (PVRSRVDeviceLISR(gsgx_lisr_node)) {
++	gsgx_lisr_last_status = galaxys_sgx_reg(EUR_CR_EVENT_STATUS);
++	bHit = gsgx_lisr();
++	gsgx_k_irq(was);
++	if (bHit) {
  		gsgx_lisr_hits++;
 +		busy = 100;
++		if (gsgx_irq && ++gsgx_irq_lost >= 20 && gsgx_irq_good < gsgx_irq_lost * 10) {
++			gsgx_irq = 0;
++			gsgx_log("interrupts: %u came, %u were only found by polling: polling from now on\n", gsgx_irq_good, gsgx_irq_lost);
++		}
  		OSScheduleMISR(psSysData);
  	}
 +	if (!gsgx_lisr_on) return;
++	if (gsgx_irq) { gsgx_k_call_enter_ms(gsgx_lisr_call, bHit ? GSGX_LISR_POLL_MS : GSGX_LISR_CARE_MS); return; }
 +	if (!busy) { gsgx_k_call_enter_ms(gsgx_lisr_call, GSGX_LISR_POLL_MS); return; }
 +	busy--;
 +	gsgx_k_call_enter_us(gsgx_lisr_call, 500);	/* the next tick */
++}
++
++void galaxys_sgx_lisr_wake(void)
++{
++	if (!gsgx_lisr_on) return;
++	if (gsgx_irq) gsgx_k_irq_arm(gsgx_irq);
++	gsgx_k_call_enter_ms(gsgx_lisr_call, gsgx_irq ? GSGX_LISR_CARE_MS : 1);
  }
  
  PVRSRV_ERROR OSInstallDeviceLISR(IMG_VOID *pvSysData, IMG_UINT32 ui32Irq, IMG_CHAR *pszISRName, IMG_VOID *pvDeviceNode)
+@@ -786,8 +882,13 @@ PVRSRV_ERROR OSInstallDeviceLISR(IMG_VOID *pvSysData, IMG_UINT32 ui32Irq, IMG_CH
+ 	gsgx_lisr_on = IMG_TRUE;
+ 	e->ui32IRQ = ui32Irq;
+ 	e->bLISRInstalled = IMG_TRUE;
++	gsgx_irq_sys = pvSysData;
++	if (gsgx_k_boot_arg("galaxys_sgx_irq", 1) && gsgx_k_irq_attach(ui32Irq, gsgx_irq_handler)) {
++		gsgx_irq = ui32Irq;
++		gsgx_k_irq_arm(ui32Irq);
++	}
+ 	gsgx_k_call_enter_ms(gsgx_lisr_call, GSGX_LISR_POLL_MS);
+-	gsgx_log("LISR for IRQ %u polled every %u ms\n", ui32Irq, GSGX_LISR_POLL_MS);
++	gsgx_log("LISR for IRQ %u %s\n", ui32Irq, gsgx_irq ? "on the interrupt" : "polled");
+ 	return PVRSRV_OK;
+ }
+ 
+@@ -795,6 +896,8 @@ PVRSRV_ERROR OSUninstallDeviceLISR(IMG_VOID *pvSysData)
+ {
+ 	ENV_DATA *e = ((SYS_DATA *)pvSysData)->pvEnvSpecificData;
+ 	gsgx_lisr_on = IMG_FALSE;
++	if (gsgx_irq) gsgx_k_irq_attach(gsgx_irq, IMG_NULL);
++	gsgx_irq = 0;
+ 	if (gsgx_lisr_call) gsgx_k_call_cancel_wait(gsgx_lisr_call);
+ 	e->bLISRInstalled = IMG_FALSE;
+ 	return PVRSRV_OK;
+@@ -806,6 +909,8 @@ IMG_UINT32 galaxys_sgx_lisr_hits(void)
+ 	         gsgx_lisr_polls, (IMG_UINT32) gsgx_lisr_on, gsgx_lisr_node,
+ 	         gsgx_lisr_node ? (void *) gsgx_lisr_node->pfnDeviceISR : IMG_NULL, gsgx_lisr_hits, gsgx_misr_runs,
+ 	         gsgx_timer_runs, gsgx_lisr_last_status);
++	gsgx_log("interrupts: %s; real ones %u, for nothing %u, found by polling %u\n", gsgx_irq ? "in use" : "polling", gsgx_irq_good,
++	         gsgx_irq_empty, gsgx_irq_lost);
+ 	return gsgx_lisr_hits;
+ }
+ 
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
 index db3b2abc5f3d265270b30e35fa5128324d57ce71..7ffaccf11c0c88ca14cb391814eecdd41185c810 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXStub.c
@@ -327,7 +474,7 @@ index db3b2abc5f3d265270b30e35fa5128324d57ce71..7ffaccf11c0c88ca14cb391814eecdd4
  static IMG_VOID gsgx_stub_miscinfo(PVRSRV_SGXDEV_INFO *psDevInfo, IMG_UINT32 ui32DevVAddr)
  {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
-index ed4a7bb015edee0e823a83bc7e2cee90f09727e0..e59ca7f575b25b31a403ed0df440760a0338c9b4 100644
+index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..6fe0da0c066f5358b5b15db15214ace36fa95ba1 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 @@ -2,6 +2,9 @@
@@ -340,7 +487,7 @@ index ed4a7bb015edee0e823a83bc7e2cee90f09727e0..e59ca7f575b25b31a403ed0df440760a
   */
  #if defined(GALAXYS_SGX_DDK)
  #include "img_defs.h"
-@@ -143,12 +146,282 @@ int galaxys_sgx_fill_test(void)
+@@ -144,12 +147,282 @@ int galaxys_sgx_fill_test(void)
  	return (int) ui32Bad;
  }
  
@@ -623,7 +770,7 @@ index ed4a7bb015edee0e823a83bc7e2cee90f09727e0..e59ca7f575b25b31a403ed0df440760a
  }
  
  static IMG_VOID gsgx_stub_done(IMG_DEV_VIRTADDR sAddr, IMG_UINT32 ui32Value)
-@@ -160,6 +433,7 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+@@ -161,6 +434,7 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
  {
  	static SGXMKIF_HWTRANSFERCONTEXT sCtx;
  	static SGXMKIF_TRANSFERCMD sCmd;
@@ -631,7 +778,7 @@ index ed4a7bb015edee0e823a83bc7e2cee90f09727e0..e59ca7f575b25b31a403ed0df440760a
  	IMG_UINT32 ui32Read, ui32Write, i;
  	unsigned long long t0 = gsgx_k_uptime_us();
  
-@@ -175,9 +449,16 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+@@ -176,9 +450,16 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
  			PVR_DPF((PVR_DBG_ERROR, "stub: bad transfer command at %x, size %u", ui32Read, sCmd.ui32Size));
  			break;
  		}
@@ -648,7 +795,7 @@ index ed4a7bb015edee0e823a83bc7e2cee90f09727e0..e59ca7f575b25b31a403ed0df440760a
  		for (i = 0; i < psS->ui32NumSrcSyncs; i++)
  			gsgx_stub_done(psS->asSrcSyncs[i].sReadOpsCompleteDevVAddr, psS->asSrcSyncs[i].ui32ReadOpsPendingVal + 1);
  		for (i = 0; i < psS->ui32NumDstSyncs; i++)
-@@ -190,6 +471,9 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+@@ -191,6 +472,9 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
  		galaxys_sgx_stub_mem_write(sCtx.sCCBCtlDevAddr.uiAddr + offsetof(PVRSRV_SGX_CCB_CTL, ui32ReadOffset), ui32Read);
  	}
  	galaxys_sgx_stub_set_pd(0);
@@ -719,10 +866,10 @@ index 8601b657125efa6dbd6885fda6c1d4906a7dc0f8..2a347b6a500e5f4406e215179a704205
  #ifdef __cplusplus
  }
 diff --git a/pexpert/arm/galaxys_gpu_present.h b/pexpert/arm/galaxys_gpu_present.h
-index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..df1015f3a40dec324e5601d52f3bd99466bd2613 100644
+index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..47773c4e7feedb8300ef12c7e75cff7b36960fa4 100644
 --- a/pexpert/arm/galaxys_gpu_present.h
 +++ b/pexpert/arm/galaxys_gpu_present.h
-@@ -1,3 +1,210 @@
+@@ -1,3 +1,206 @@
 +/*
 + * Galaxy S (0088, D-041): the iOS frame goes to the panel through the SGX540, with the CPU copy as the fallback.
 + *
@@ -744,8 +891,8 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..df1015f3a40dec324e5601d52f3bd994
 +#define GP_SRC_H 960
 +#define GP_DST_W 480
 +#define GP_DST_H 720
-+#define GP_CPU_WARMUP 5         /* frames still copied by the CPU once the GPU is ready: times to compare with */
-+#define GP_WATCHED 8            /* first GPU frames: exact completion time, picture compared with the source */
++#define GP_WATCHED 2            /* first GPU frames: exact completion time, picture compared with the source */
++#define GP_CHECK_EVERY 3000     /* compared later on too; that holds up a frame for some milliseconds */
 +#define GP_TIMEOUT_US 500000
 +
 +extern uint64_t mach_absolute_time(void);
@@ -757,7 +904,7 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..df1015f3a40dec324e5601d52f3bd994
 +static void (*gpFailed)(void);
 +static volatile uint32_t *gpPanel;      /* CPU view (uncached) of the scan-out buffer's first scaled row */
 +static uint32_t gpPanelRow;             /* in pixels */
-+static uint32_t gpPending, gpFrames, gpWarm, gpCpuFrames;
++static uint32_t gpPending, gpFrames, gpCpuFrames;
 +static const uint32_t *gpPendingSource;
 +static uint64_t gpStart, gpGpuUs, gpCpuUs;
 +
@@ -876,7 +1023,7 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..df1015f3a40dec324e5601d52f3bd994
 +    gpPending = 0;
 +    gpFrames++;
 +    gpGpuUs += us;
-+    if (gpFrames <= GP_WATCHED || (gpFrames % 100U) == 0 || gpWrong) {
++    if (gpFrames <= GP_WATCHED || (gpFrames % GP_CHECK_EVERY) == 0 || gpWrong) {
 +        gp_cpu_reads(gpPendingSource);
 +        bad = gp_check(gpPendingSource, &samples);
 +        kprintf(KPRINTF_PREFIX "GPU present: frame %u from %08x on the panel after %u us (%u us on average), "
@@ -908,10 +1055,6 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..df1015f3a40dec324e5601d52f3bd994
 +
 +    if (!queue || !source || !gpPanel)
 +        return FALSE;
-+    if (gpWarm < GP_CPU_WARMUP) {
-+        gpWarm++;
-+        return FALSE;
-+    }
 +    while (!gp_idle())          /* not expected: present waits for its frame */
 +        delay(100);
 +    if (!gpQueue)
@@ -933,16 +1076,16 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..df1015f3a40dec324e5601d52f3bd994
  
  /*
   * 0095: osfmk/ipc/mach_msg.c shows us the idle timer SpringBoard asks backboardd for: bits of a float, in seconds.
-@@ -10,3 +217,4 @@ uint32_t galaxys_idle_timer(uint32_t seconds)
+@@ -10,3 +213,4 @@ uint32_t galaxys_idle_timer(uint32_t seconds)
      kprintf(KPRINTF_PREFIX "idle timer before the first frame: 45 s instead of 8\n");
      return 0x42340000U; /* 45.0 */
  }
 +#endif /* GALAXYS_GPU_PRESENT_H */
 diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
-index ab21729d4a56e55dfd14ec0089696da051308ff9..2859cab4b15f4ef6c18a89ffda455acd9fb7ac46 100644
+index ab21729d4a56e55dfd14ec0089696da051308ff9..338fcad5cf74ba3dcac81f30dd6c689e0b78ab26 100644
 --- a/pexpert/arm/pe_realview.c
 +++ b/pexpert/arm/pe_realview.c
-@@ -323,6 +323,38 @@ static void _fb_putc(int c)
+@@ -323,6 +323,61 @@ static void _fb_putc(int c)
      RealView_putc(c);
  }
  
@@ -957,6 +1100,29 @@ index ab21729d4a56e55dfd14ec0089696da051308ff9..2859cab4b15f4ef6c18a89ffda455acd
 +#include "galaxys_panel.h"
 +void galaxys_motor(uint32_t permille);
 +void galaxys_motor(uint32_t permille) { (void) permille; }
++/* D-057: a panel that only exists in these numbers, galaxys_panelsim=<pictures in 10 s>; 0 (default): none */
++int galaxys_panel_look(uint64_t *now, uint32_t *con1, uint32_t *tcon0, uint32_t *tcon2);
++int galaxys_panel_look(uint64_t *now, uint32_t *con1, uint32_t *tcon0, uint32_t *tcon2)
++{
++    static int rate = -1, stop;         /* galaxys_panelstop=<s>: from then on the counter stands still */
++    uint64_t ns;
++    uint32_t line;
++    if (rate < 0) {
++        int v = 0;
++        (void) PE_parse_boot_argn("galaxys_panelsim", &v, sizeof(v));
++        rate = v > 0 && v < 2000 ? v : 0;
++        (void) PE_parse_boot_argn("galaxys_panelstop", &stop, sizeof(stop));
++    }
++    if (!rate) return 0;
++    *tcon0 = 27u << 8 | 1u;
++    *tcon2 = 0x0018f9df;
++    *now = mach_absolute_time();
++    absolutetime_to_nanoseconds(*now, &ns);
++    if (stop && ns / 1000000000ULL >= (uint32_t) stop) ns = 0;
++    line = ns == 0 ? 10 : (uint32_t) (ns * (uint32_t) rate / (10000000000ULL / 831) % 831);
++    *con1 = line < 2 ? 0 : line < 3 ? 1u << 13 : line >= 803 ? 3u << 13 : 2u << 13 | (line - 3) << 16;
++    return 1;
++}
 +#define GP_LAB_POOL 0x3e000000U
 +#define GP_LAB_POOL_SIZE (8 * 0x301000U)
 +static vm_offset_t gpLabPoolVa;
@@ -981,7 +1147,7 @@ index ab21729d4a56e55dfd14ec0089696da051308ff9..2859cab4b15f4ef6c18a89ffda455acd
  /* Only the primary allocation and eight reserved full-frame IOSurface slots
   * are legal. The guest display driver holds the selected slot's lifetime. */
  int ios7lab_realview_present_framebuffer(uint32_t physical)
-@@ -347,13 +379,14 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -347,13 +402,14 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
      HARDWARE_REGISTER(gRealviewPl111Base + PL111_UPPER_FB) = physical;
      HARDWARE_REGISTER(gRealviewPl111Base + PL111_LOWER_FB) = physical;
      __sync_synchronize();
@@ -998,10 +1164,34 @@ index ab21729d4a56e55dfd14ec0089696da051308ff9..2859cab4b15f4ef6c18a89ffda455acd
      return (HARDWARE_REGISTER(gRealviewPl111Base + 0x20) & 0x0c) == 0x0c &&
          HARDWARE_REGISTER(gRealviewPl111Base + 0x2c) == physical &&
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index f8f646506dc317eb9a010c56ac78e79b45f2232c..29aade14f267c119c71e2ac725d6e250d6f112a7 100644
+index 7e5236796a705d473c1088c74c70c1c9a42c6345..72debf5260d23d9440f004ab58e90a53460967ff 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -456,9 +456,65 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
+@@ -163,6 +163,23 @@ static void GalaxyS_panel_dark(int on)
+             HwReg(gGalaxySFimdBase + 0x180 + 4 * w) = on ? 1U << 24 : 0;
+ }
+ 
++/* D-057: VIDCON1 (the line being sent) at a moment, and the timing registers. Read only. */
++int galaxys_panel_look(uint64_t *now, uint32_t *con1, uint32_t *tcon0, uint32_t *tcon2);
++int galaxys_panel_look(uint64_t *now, uint32_t *con1, uint32_t *tcon0, uint32_t *tcon2)
++{
++    extern uint64_t mach_absolute_time(void);
++    boolean_t was_enabled;
++    if (!gGalaxySFimdBase || !(HwReg(gGalaxySFimdBase) & 1U))   /* VIDCON0: the controller is on */
++        return 0;
++    *tcon0 = HwReg(gGalaxySFimdBase + 0x10);
++    *tcon2 = HwReg(gGalaxySFimdBase + 0x18);
++    was_enabled = ml_set_interrupts_enabled(FALSE);
++    *con1 = HwReg(gGalaxySFimdBase + 0x04);
++    *now = mach_absolute_time();
++    ml_set_interrupts_enabled(was_enabled);
++    return 1;
++}
++
+ static void GalaxyS_line_flush(void)
+ {
+     uint32_t i, n = gGalaxySLineLen;
+@@ -471,9 +488,65 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
      gGalaxySLabPE.video.v_display = 1;
  }
  
@@ -1067,7 +1257,7 @@ index f8f646506dc317eb9a010c56ac78e79b45f2232c..29aade14f267c119c71e2ac725d6e250
  
      if (!gGalaxySFbVa || !gGalaxySLabPoolVa || PE_state.video.v_depth != 32 ||
          PE_state.video.v_width < LAB_OW || PE_state.video.v_height < LAB_OH ||
-@@ -479,6 +535,7 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -494,6 +567,7 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
              kprintf(KPRINTF_PREFIX "iOS display: keep console until a non-black frame: %s\n",
                      keepcon ? "yes" : "no (galaxys_keepcon=0)");
          }
@@ -1075,7 +1265,7 @@ index f8f646506dc317eb9a010c56ac78e79b45f2232c..29aade14f267c119c71e2ac725d6e250
          /* 0052: every pixel, so sparse content on black is not missed. */
          for (i = 0; keepcon && i < LAB_W * LAB_H && !seen; i++)
              seen = src[i] & 0x00FFFFFFU;
-@@ -500,6 +557,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -515,6 +589,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
          kprintf(KPRINTF_PREFIX "iOS display: first frame from %08x, panel scaled 640x960 -> 480x720"
                  " (after %u black)\n", physical, gGalaxySLabBlackSkipped);
      }
@@ -1086,7 +1276,7 @@ index f8f646506dc317eb9a010c56ac78e79b45f2232c..29aade14f267c119c71e2ac725d6e250
      }
      if (++gGalaxySLabPresents <= 60 || (gGalaxySLabPresents % 100U) == 0) {
          extern uint64_t mach_absolute_time(void);
-@@ -512,10 +573,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -527,10 +605,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
      return 1;
  }
  

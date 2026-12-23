@@ -724,3 +724,21 @@ the next steps, once it is confirmed that iOS accepts the events.
   it asked at 29 s, got "not available" and drew everything with the processor until the phone was switched off (run 0126).
 - **Decision.** The bring-up starts at 5 s, as in the QEMU lab. Opening `/dev/gx` blocks while the bring-up is due or running, 20 s at most, so that the order no longer depends on two clocks. After the bring-up, with or without success, nobody waits.
 - **Way back.** `galaxys_sgx_delay=30`; booter 0125.
+
+## D-056 · 2026-12-23 · The GPU sleeps, wakes us itself, and reads pictures where they are
+- **Context.** Since D-038 the GPU has been on all the time, and a thread asked it every millisecond whether it had finished. Pictures that iOS keeps in memory of its own (IOSurface around the memory of a process) were refused when the
+  memory could only be read, for example a wallpaper mapped from a file; iOS then copied them, and each refusal cost time in the kernel (425 of 829 ms of backboardd in 5 s, run 0127).
+- **Sleep.** The driver's own power management is used: after 100 ms without work the microkernel reports idle, the driver switches the clocks off, the next command switches them on again. A command that comes too early is put off, not lost.
+- **Interrupt.** Interrupt 74 of the chip instead of asking; a look every 100 ms remains as a net.
+- **Ways out, by themselves.** Before iOS may use the GPU the kernel lets it fall asleep and wake up three times and draws after each. If that fails, sleep stays off for this boot. If interrupts are missed, or come for nothing, asking comes back.
+  A failure while waking later switches sleep off as well.
+- **Pictures.** Memory that can only be read is wired and mapped for reading. The driver never writes there. No copy, no kernel mapping, and it does not count against the display heap.
+- **Way back.** `galaxys_sgx_pm=0`, `galaxys_sgx_irq=0`; booter 0127.
+
+## D-057 · 2026-12-23 · iOS draws to the pictures of the panel
+- **Context.** iOS is told 60 times a second to draw. That tick was a clock of our own, multiples of 16.667 ms. The panel has its own clock. When the two drift apart, one frame is shown twice or never, however fast we are.
+- **Decision.** The display controller says in VIDCON1 which line it sends. One look at each tick, together with the time, gives the start of the picture; looks far apart give the exact length. The tick and its number follow that.
+  The registers are only read. Interrupts of the controller are not used: a tick is a timer anyway, and iOS switches it off when nothing moves.
+- **Checked without the phone** by `tools/tests/panel-clock-test.sh`: panels of 48 to 72 Hz, counting up and down, pauses of a minute, a panel that starts anew.
+- **Not known.** The real rate of the panel; the next log says it ("galaxys panel: ... Hz").
+- **Ways out.** No answer from the controller, or a counter that stands still: the clock of 60 Hz for the rest of the boot. `galaxys_panelsync=0`.

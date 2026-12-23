@@ -47,6 +47,9 @@ itself; a value that is not given is the default.
 | --- | --- | --- |
 | `galaxys_sgx=N` | see right | 0: GPU left alone; 1: probe only; 2: probe and leave it on; 3: start the driver. Default 3 with the driver built in, 1 without it, 0 in QEMU |
 | `galaxys_sgx_delay=N` | 5 | seconds from the start of the kernel to the start of the GPU driver |
+| `galaxys_sgx_pm=N` | 100 | the GPU is switched off after N ms without work; 0: never (D-056) |
+| `galaxys_sgx_irq=0` | 1 | ask the GPU every millisecond whether it has finished, as before 0128, instead of waiting for its interrupt |
+| `galaxys_panelsync=0` | 1 | iOS draws to a clock of 60 Hz of our own, not to the panel's pictures (D-057) |
 | `galaxys_gpu_present=0` | 1 | the processor scales the frames of iOS, not the GPU |
 | `galaxys_async_present=0` | 1 | iOS waits until a frame has been copied |
 | `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 21 |
@@ -76,6 +79,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `galaxys_diag=1` | 0 | all costly diagnostics: processor time per process, a profile of the kernel, amounts read from the card, memory, jerks of the picture, iOS's own debug messages, the trace ring. Slows the system down |
+| `galaxys_diag=2` | 0 | the light part: a line for every gesture (how far apart the frames were, what they cost), a profile of the two that draw, processor time every 10 s |
 | `galaxys_bootprof=N` | off | what the first N seconds of a start (120 at most) are spent on (D-053). Printed at the end of that time; read it with `tools/bootprof.py`. Does not need `galaxys_diag` |
 | `galaxys_livelog=0` | 1 | do not write the log to `galaxys-xnulog.bin` every 5 s |
 | `galaxys_crumbflush=1` | 0 | write the trace ring together with the log |
@@ -92,6 +96,8 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 
 | Argument | Meaning |
 | --- | --- |
+| `galaxys_panelsim=N` | a panel with N pictures in 10 s, to test `galaxys_panelsync`; 0: none |
+| `galaxys_panelstop=N` | it stands still from second N on |
 | `galaxys_battery_sim=N` | a simulated battery: 1 normal, 2 almost empty, 3 the cable comes and goes |
 | `galaxys_jacktest=N` | headphones go in and out every N seconds; negative: always in |
 | `galaxys_bothtest=N` | sound on the headphones and the speaker, switching every N seconds |

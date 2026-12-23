@@ -317,7 +317,7 @@ index 0000000000000000000000000000000000000000..d25d641df77c104abcae7595a24361d3
 +    }
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 480b2d6b86e58a10f9c5b28a6e969e682934088a..13f3c5aa97eff724028faa2918b28f234cb4164d 100644
+index 480b2d6b86e58a10f9c5b28a6e969e682934088a..354d5df580f0d136afcafbb93631904baf5cf5b2 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -16,6 +16,8 @@ extern void task_reference(task_t);
@@ -1208,6 +1208,30 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..13f3c5aa97eff724028faa2918b28f23
      IOSurfaceRoot *surfaces = new IOCoreSurfaceRoot;
      if (surfaces) {
          bool initialized = surfaces->init();
+@@ -1232,6 +1712,23 @@ void ios7lab_register_display(IOService *platform)
+     }
+     display->setName("IOS7LabPL111");
+     display->setProperty("IOS7LabBackend", "QEMU RealView PL111");
++    /*
++     * The panel shows one picture (layer 0). Without limits CoreAnimation gives the GL window of an application a layer of its
++     * own and leaves layer 0 empty. No source fits these limits, so it draws everything into one picture (D-062).
++     */
++    OSDictionary *limits = OSDictionary::withCapacity(4);
++    if (limits) {
++        static const char *const names[] = { "MaxSrcBufferWidth", "MaxSrcBufferHeight", "MaxSrcRectWidth", "MaxSrcRectTotal" };
++        for (unsigned i = 0; i < 4; ++i) {
++            OSNumber *one = OSNumber::withNumber(1ULL, 32);
++            if (one) {
++                limits->setObject(names[i], one);
++                one->release();
++            }
++        }
++        display->setProperty("IOMFBMaxSrcPixels", limits);
++        limits->release();
++    }
+     if (!display->attach(platform)) {
+         display->release();
+         return;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_panel_clock.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_panel_clock.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..02dcb5022cd5d7f333b493968090834d797079bd

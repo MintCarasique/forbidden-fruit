@@ -2518,3 +2518,18 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   for it is raised to 0xbadd: above every real-time thread, until it lets go. If no processor is idle at that moment, the kernel stops.
 - **Fixed** in 0002-arm-kernel-fixes: both set it to 0. The test for "no processor" from ef3ed72 stays, its comment is corrected.
 - **Checked**: three runs in QEMU without a panic; that is too few to prove it by itself, the fault is seldom (twice today), but the code leaves no doubt. No log of the phone shows such a priority, but the fault is in the common code and can happen there too.
+
+## 2026-12-23 — Applications draw to their windows with OpenGL ES 2.0 (booter 0132)
+- **Done** (D-062): `gliBindViewES` and `gliPresentViewES`. The window of an application (`CAEAGLLayer`) hands out IOSurfaces, the GPU draws into them, backboardd puts the finished one into its frame. Bit 2048 of `galaxys_gl`.
+- **Also**: `glProgramUniform*`, and the numbers 8 to 15 for vertex attributes, which this chip does not have, are taken as long as the program does not use them. Maps does not.
+- **The first run in QEMU** drew the frames, but they would not have been seen: CoreAnimation gave the window a layer of its own in the display controller and left the one we show empty. The display service now says that nothing fits into an overlay.
+  After that no frame asks for one any more, and backboardd takes the surface of Maps into its picture.
+- **Ran in QEMU** (`docs/logs/qemu-maps-gl-window.log` and two runs before the last change of the log): Maps opens its window, two surfaces, two frames, no error of the driver, no crash of Maps, no panic; 27 swipes in a run
+  without an application. Maps stops after two frames, there is no network and nothing moves. The GPU of QEMU draws nothing, all pixels are 0: whether the picture is right and the right way up, only the phone can show.
+- **100 ms for each new surface** in QEMU are the making of the surface, not a time-out: iOS asks again every millisecond. It happens up to three times for a window.
+- **Log**: frames 1, 2, 3, 10, 50 and every 200th of a window with nine of their pixels. All 0 with a black window: the application's drawing fails; a picture there and black on the screen: it is lost on the way.
+- **Host tests**: all seven, 0 failed.
+- **Built for the phone**, not run there yet, the same kernel twice:
+  - 0132, `galaxys_gl=6165`: `b9799f64e159e2d710aaa9b6a5fbd8907ebeb92b3833c80e15e50d046fdc5429`
+  - 0132-noapps, `galaxys_gl=4117`, to compare: `ecf00718315175df9495ba1d96b7f4df0842bfe09bcf523f154580e9f347ab01`
+- Next: phone run 0132. Maps: picture there, upright, moves with the finger; back to the home screen and in again; other applications as before.

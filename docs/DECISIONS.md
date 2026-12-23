@@ -782,3 +782,17 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Checked without the phone** by `tools/tests/small-test.sh`: all regions, neighbours without gap or overlap, scaling in place. What the GPU draws can only be seen on the phone.
 - **Phone run 0131**: a frame is ready 2 ms earlier, no faults seen in the picture. The phone keeps it.
 - **Switch**: bit 4096 of `galaxys_gl`, off by default. Way back: leave it out, `galaxys_gl=21`.
+
+## D-062 · 2026-12-23 · Windows of applications
+- **Context.** With D-058 an application could draw with OpenGL ES 2.0, but not to its window (`CAEAGLLayer`).
+- **How iOS does it** (read from the code of OpenGLES.framework, GLEngine and QuartzCore): the layer hands the GL library a small table of functions, its "native window": begin, end, give me a surface, show it, layout. Behind it is a queue of up to three
+  IOSurfaces to backboardd, which draws the newest one into the frame like any other picture. GLEngine only connects this table with a renderbuffer.
+- **Decision.** `gliBindViewES` and `gliPresentViewES` in `gx_eagl.c` do the same. Each surface of the window has a texture of ours, and the framebuffer object of the application gets the one whose turn it is when something is drawn. The driver would
+  also take the surface as the memory of the renderbuffer itself, but then sets up its render targets anew for each frame and waits for the GPU, and it does not take the byte order of these surfaces there.
+- **First row at the top**: the driver draws framebuffer objects with the first row at the bottom and windows with the first row at the top. It knows both, `patches/sgx/gl-0001` lets it ask our plugin which one is wanted.
+- **No overlays.** CoreAnimation gave the window a layer of its own in the display controller and left the one we show empty. Our display service now says that no picture fits into an overlay (property `IOMFBMaxSrcPixels`), and everything is drawn into one
+  picture. The S5PV210 has overlays, but for our panel they would have to be scaled as well.
+- **Finished frames only**: the application waits for the GPU before it shows a frame (D-058).
+- **Eight attributes** for a vertex and not sixteen as on Apple's chip: a limit of this revision of the SGX540. Numbers from 8 on are accepted as long as the program does not use the name; if it does, the log says so.
+- **Also added**: `glProgramUniform*`, which Maps uses.
+- **Way back.** Leave bit 2048 out of `galaxys_gl`: `galaxys_gl=4117`.

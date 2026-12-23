@@ -113,6 +113,8 @@ IMG_EXPORT IMG_VOID IMG_CALLCONV KEGLUnbindImage(IMG_VOID *hImage)
 	if (__sync_sub_and_fetch(&i->refs, 1) == 0 && i->release) i->release(i);
 }
 
+int gx_image_upright(const EGLImage *image) { return ((const GX_IMAGE *) image)->upright; }	/* called by the driver, patches/sgx/gl-0001 */
+
 /* ---------------------------------------------------------------- "libraries": the shader compiler */
 static const struct { const char *name; void *f; } compiler[] = {
 	{ "GLSLInitCompiler", GLSLInitCompiler },

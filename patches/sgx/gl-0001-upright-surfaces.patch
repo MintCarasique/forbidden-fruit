@@ -1,0 +1,9 @@
+Framebuffer objects are drawn with the first row at the bottom, windows with the first row at the top. An iOS application draws
+to its window through a framebuffer object: GLENGINE says for each image which way it wants it (userland/gleng/gx_gl.c).
+--- a/eurasiacon/opengles2/fbo.c
++++ b/eurasiacon/opengles2/fbo.c
+@@ -1832,0 +1833,4 @@
++			{
++				extern int gx_image_upright(const EGLImage *psImage);
++				if(gx_image_upright(psEGLImageTarget)) psFrameBuffer->sDrawParams.eRotationAngle = PVRSRV_ROTATE_0;
++			}

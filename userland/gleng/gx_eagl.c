@@ -28,7 +28,7 @@
 extern const IMG_OGLES2EGL_Interface sGLES2FunctionTable;
 
 typedef struct GX_SHARE { struct GX_CONTEXT *first; } GX_SHARE;		/* contexts that share their objects */
-#define FBOS 8
+#define FBOS 24
 typedef struct GX_CONTEXT {		/* the "GLI context". Never freed: another thread may still have it as its last one */
 	EGLContextHandle gc;
 	GX_DRAWABLE *d;
@@ -39,7 +39,9 @@ typedef struct GX_CONTEXT {		/* the "GLI context". Never freed: another thread m
 	int number;
 	unsigned row_bytes;		/* GL_UNPACK_ROW_BYTES_APPLE; 0 = as the alignment says */
 	GLuint fbo;			/* D-061: bound now */
-	struct GX_FBO { GLuint fbo, name, small; } fbos[FBOS];	/* those with a surface as large as the screen: iOS's texture; ours, if it is in use */
+	/* those with a surface as large as the screen (name: iOS's texture), or with a renderbuffer (name), which may be a window */
+	struct GX_FBO { GLuint fbo, name, small; int rb; } fbos[FBOS];	/* small: our texture, if it is in use */
+	int want;			/* the bound one is a window that may need its next buffer */
 	int small;			/* the bound one has a small picture */
 	int view[4], cut[4], view_set, cut_set;	/* viewport and scissor as iOS asked for them */
 } GX_CONTEXT;
@@ -164,6 +166,9 @@ static void x_glPixelStorei(void *ctx, GLenum name, GLint value)
 	else if (name != 0x85B2 /* UNPACK_CLIENT_STORAGE_APPLE: only a hint */) d_glPixelStorei(ctx, name, value);
 }
 
+static void window_ready(GX_CONTEXT *c);
+#define GX_WINDOW_IN(ctx) do { if (((GX_CONTEXT *) (ctx))->want) window_ready(ctx); } while (0)	/* before anything that draws or reads */
+
 static int drawn;		/* something was drawn since the last frame */
 static int loaded;		/* textures since the last frame: the driver writes them to device memory in the next draws */
 static void loaded_more(IMG_UINT32 t0, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *data)
@@ -179,6 +184,7 @@ static void x_glDrawArrays(void *ctx, GLenum mode, GLint first, GLsizei n)
 {
 	IMG_UINT32 t0 = loaded ? PVRSRVClockus() : 0;
 	drawn = 1;
+	GX_WINDOW_IN(ctx);
 	d_glDrawArrays(ctx, mode, first, n);
 	if (loaded) gx_stats.draw_us += PVRSRVClockus() - t0;
 }
@@ -187,6 +193,7 @@ static void x_glDrawElements(void *ctx, GLenum mode, GLsizei n, GLenum type, con
 {
 	IMG_UINT32 t0 = loaded ? PVRSRVClockus() : 0;
 	drawn = 1;
+	GX_WINDOW_IN(ctx);
 	d_glDrawElements(ctx, mode, n, type, at);
 	if (loaded) gx_stats.draw_us += PVRSRVClockus() - t0;
 }
@@ -391,7 +398,7 @@ static void x_glDeleteTextures(void *ctx, GLsizei n, const GLuint *list)
 	GLsizei i;
 	int k;
 	for (i = 0; i < n; i++) {
-		for (k = 0; list[i] && k < FBOS; k++) if (c->fbos[k].name == list[i]) c->fbos[k].fbo = c->fbos[k].name = 0;
+		for (k = 0; list[i] && k < FBOS; k++) if (c->fbos[k].name == list[i] && !c->fbos[k].rb) c->fbos[k].fbo = c->fbos[k].name = 0;
 		if (list[i]) large_forget(ctx, list[i]);
 		GX_NAME *t = &names[list[i] % NAMES];
 		if (t->name == list[i] && (!t->own || t->own->share == ((GX_CONTEXT *) ctx)->share)) { t->own = 0; t->name = t->w = 0; }
@@ -532,6 +539,40 @@ static void x_glCompileShader(void *ctx, GLuint shader)
 	(void) glGetError();
 }
 
+/*
+ * The chip takes 8 attributes for a vertex, Apple's 16. A program that gives names numbers from 8 on is fine as long as it does not
+ * use those names: Maps gives all its numbers to each of its programs. The log says if one is used.
+ */
+static struct { GLuint program, at; char name[40]; } highs[64];
+static void x_glBindAttribLocation(void *ctx, GLuint program, GLuint at, const GLchar *name)
+{
+	int i;
+	if (at < 8 || at > 15) {
+		d_glBindAttribLocation(ctx, program, at, name);
+		return;
+	}
+	pthread_mutex_lock(&lock);
+	for (i = 0; i < 64 && highs[i].program; i++) ;
+	if (i < 64) {
+		highs[i].program = program;
+		highs[i].at = at;
+		strncpy(highs[i].name, name, sizeof(highs[i].name) - 1);
+	}
+	pthread_mutex_unlock(&lock);
+}
+
+static void highs_report(void *ctx, GLuint program)
+{
+	static int logs;
+	int i;
+	for (i = 0; i < 64; i++) if (highs[i].program == program) {
+		int at = d_glGetAttribLocation(ctx, program, highs[i].name);
+		if (at >= 0 && logs++ < 20) gx_log("gl: program %u uses attribute %s as number %u, which the chip does not have (it is %d)", (unsigned) program,
+										   highs[i].name, (unsigned) highs[i].at, at);
+		highs[i].program = 0;
+	}
+}
+
 static void x_glLinkProgram(void *ctx, GLuint program)
 {
 	static int logs, good;
@@ -540,6 +581,7 @@ static void x_glLinkProgram(void *ctx, GLuint program)
 	IMG_UINT32 t0 = PVRSRVClockus();
 	d_glLinkProgram(ctx, program);
 	glGetProgramiv(program, GL_LINK_STATUS, &ok);
+	highs_report(ctx, program);
 	if (ok) {
 		if (good++ < 40) gx_log("gl: program %u linked in %u us (%d so far)", (unsigned) program, (unsigned) (PVRSRVClockus() - t0), good);
 		return;
@@ -590,7 +632,7 @@ static void frame_done(void *ctx)
  * D-061: the panel shows 480x720 of iOS's 640x960. Its frame buffers hold the small picture (surface_small), and while one of
  * them is drawn to, viewport and scissor are converted here. iOS knows nothing of it. Everything else keeps its size.
  */
-int gx_small;
+int gx_small, gx_windows;
 static void x_glViewport(void *ctx, GLint x, GLint y, GLsizei w, GLsizei h)
 {
 	static int logs;
@@ -641,10 +683,20 @@ static struct GX_FBO *fbo_find(GX_CONTEXT *c, GLuint fbo)	/* 0: the place of a f
  * surface has been on the panel by now, and takes our texture with the small picture instead from then on.
  */
 static GLuint surface_small(GX_CONTEXT *c, GLuint name);
+static struct GX_WINDOW *window_find(const GX_CONTEXT *c, GLuint name);
 static void fbo_used(GX_CONTEXT *c)
 {
 	struct GX_FBO *f = c->fbo ? fbo_find(c, c->fbo) : 0;
 	GLuint small;
+	c->want = 0;
+	if (f && f->rb) {
+		if (window_find(c, f->name)) c->want = 1;	/* its buffer comes when something is drawn */
+		else if (f->small) {				/* no window any more */
+			d_glFramebufferRenderbuffer(c, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, f->name);
+			f->small = 0;
+		}
+		return;
+	}
 	if (f) {
 		small = surface_small(c, f->name);
 		if (small != f->small) d_glFramebufferTexture2D(c, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, small ? small : f->name, 0);
@@ -682,13 +734,14 @@ static void x_glFramebufferTexture2D(void *ctx, GLenum target, GLenum at, GLenum
 	GX_CONTEXT *c = ctx;
 	struct GX_FBO *f;
 	d_glFramebufferTexture2D(ctx, target, at, kind, name, level);
-	if (!gx_small || at != GL_COLOR_ATTACHMENT0 || !c->fbo) return;
+	if ((!gx_small && !gx_windows) || at != GL_COLOR_ATTACHMENT0 || !c->fbo) return;
 	if ((f = fbo_find(c, c->fbo))) f->fbo = 0;
-	if (name && !level && large_find(c, name) >= 0) {
+	if (gx_small && name && !level && large_find(c, name) >= 0) {
 		if ((f = fbo_find(c, 0))) {
 			f->fbo = c->fbo;
 			f->name = name;
 			f->small = 0;
+			f->rb = 0;
 		} else if (logs++ < 5) gx_log("gl: small picture: too many framebuffer objects");
 	}
 	fbo_used(c);
@@ -705,13 +758,88 @@ static GLint small_filter(GLenum name, GLint value)
 static void x_glTexParameteri(void *ctx, GLenum target, GLenum name, GLint value) { d_glTexParameteri(ctx, target, name, small_filter(name, value)); }
 static void x_glTexParameterf(void *ctx, GLenum target, GLenum name, GLfloat value) { d_glTexParameterf(ctx, target, name, (GLfloat) small_filter(name, (GLint) value)); }
 
+static void x_glFramebufferRenderbuffer(void *ctx, GLenum target, GLenum at, GLenum kind, GLuint name)
+{
+	static int logs;
+	GX_CONTEXT *c = ctx;
+	struct GX_FBO *f;
+	d_glFramebufferRenderbuffer(ctx, target, at, kind, name);
+	if (!gx_windows || at != GL_COLOR_ATTACHMENT0 || !c->fbo) return;
+	if ((f = fbo_find(c, c->fbo))) f->fbo = 0;
+	if (name) {
+		if ((f = fbo_find(c, 0))) {
+			f->fbo = c->fbo;
+			f->name = name;
+			f->small = 0;
+			f->rb = 1;
+		} else if (logs++ < 5) gx_log("gl: window: too many framebuffer objects");
+	}
+	fbo_used(c);
+}
+
+static void x_glClear(void *ctx, GLbitfield what) { GX_WINDOW_IN(ctx); d_glClear(ctx, what); }
+static GLenum x_glCheckFramebufferStatus(void *ctx, GLenum target) { GX_WINDOW_IN(ctx); return d_glCheckFramebufferStatus(ctx, target); }
+static void x_glReadPixels(void *ctx, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, GLvoid *to)
+{
+	GX_WINDOW_IN(ctx);
+	d_glReadPixels(ctx, x, y, w, h, format, type, to);
+}
+static void x_glCopyTexImage2D(void *ctx, GLenum target, GLint level, GLenum internal, GLint x, GLint y, GLsizei w, GLsizei h, GLint border)
+{
+	GX_WINDOW_IN(ctx);
+	d_glCopyTexImage2D(ctx, target, level, internal, x, y, w, h, border);
+}
+static void x_glCopyTexSubImage2D(void *ctx, GLenum target, GLint level, GLint tx, GLint ty, GLint x, GLint y, GLsizei w, GLsizei h)
+{
+	GX_WINDOW_IN(ctx);
+	d_glCopyTexSubImage2D(ctx, target, level, tx, ty, x, y, w, h);
+}
+static void x_glDiscardFramebufferEXT(void *ctx, GLenum target, GLsizei n, const GLenum *what)
+{
+	if (((GX_CONTEXT *) ctx)->want) return;		/* after the frame was shown: nothing has been drawn since */
+	d_glDiscardFramebufferEXT(ctx, target, n, what);
+}
+
+/* EXT_separate_shader_objects: a uniform of a program that is not the one in use. */
+#define PROGRAM_UNIFORM(f, params, args) \
+static void x_glProgram##f params \
+{ \
+	GLint now = 0; \
+	GX_IN(ctx); \
+	glGetIntegerv(GL_CURRENT_PROGRAM, &now); \
+	if ((GLuint) now != program) d_glUseProgram(ctx, program); \
+	d_gl##f args; \
+	if ((GLuint) now != program) d_glUseProgram(ctx, now); \
+}
+PROGRAM_UNIFORM(Uniform1i, (void *ctx, GLuint program, GLint at, GLint a), (ctx, at, a))
+PROGRAM_UNIFORM(Uniform2i, (void *ctx, GLuint program, GLint at, GLint a, GLint b), (ctx, at, a, b))
+PROGRAM_UNIFORM(Uniform3i, (void *ctx, GLuint program, GLint at, GLint a, GLint b, GLint c), (ctx, at, a, b, c))
+PROGRAM_UNIFORM(Uniform4i, (void *ctx, GLuint program, GLint at, GLint a, GLint b, GLint c, GLint d), (ctx, at, a, b, c, d))
+PROGRAM_UNIFORM(Uniform1f, (void *ctx, GLuint program, GLint at, GLfloat a), (ctx, at, a))
+PROGRAM_UNIFORM(Uniform2f, (void *ctx, GLuint program, GLint at, GLfloat a, GLfloat b), (ctx, at, a, b))
+PROGRAM_UNIFORM(Uniform3f, (void *ctx, GLuint program, GLint at, GLfloat a, GLfloat b, GLfloat c), (ctx, at, a, b, c))
+PROGRAM_UNIFORM(Uniform4f, (void *ctx, GLuint program, GLint at, GLfloat a, GLfloat b, GLfloat c, GLfloat d), (ctx, at, a, b, c, d))
+#define PROGRAM_VECTOR(f, type) PROGRAM_UNIFORM(f, (void *ctx, GLuint program, GLint at, GLsizei n, const type *v), (ctx, at, n, v))
+PROGRAM_VECTOR(Uniform1iv, GLint) PROGRAM_VECTOR(Uniform2iv, GLint) PROGRAM_VECTOR(Uniform3iv, GLint) PROGRAM_VECTOR(Uniform4iv, GLint)
+PROGRAM_VECTOR(Uniform1fv, GLfloat) PROGRAM_VECTOR(Uniform2fv, GLfloat) PROGRAM_VECTOR(Uniform3fv, GLfloat) PROGRAM_VECTOR(Uniform4fv, GLfloat)
+#define PROGRAM_MATRIX(f) PROGRAM_UNIFORM(f, (void *ctx, GLuint program, GLint at, GLsizei n, GLboolean t, const GLfloat *v), (ctx, at, n, t, v))
+PROGRAM_MATRIX(UniformMatrix2fv) PROGRAM_MATRIX(UniformMatrix3fv) PROGRAM_MATRIX(UniformMatrix4fv)
+
 static void x_glFinish(void *ctx) { d_glFinish(ctx); surfaces_finish(); }
 static void x_glFinishObjectAPPLE(void *ctx, GLenum object, GLint name) { x_glFinish(ctx); }
 
 static const struct { short slot; void *f; } dispatch[] = {
 	GX_DISPATCH
 	{ 470, x_glFinishObjectAPPLE },
+	{ 821, x_glProgramUniform1i }, { 822, x_glProgramUniform2i }, { 823, x_glProgramUniform3i }, { 824, x_glProgramUniform4i },
+	{ 825, x_glProgramUniform1f }, { 826, x_glProgramUniform2f }, { 827, x_glProgramUniform3f }, { 828, x_glProgramUniform4f },
+	{ 829, x_glProgramUniform1iv }, { 830, x_glProgramUniform2iv }, { 831, x_glProgramUniform3iv }, { 832, x_glProgramUniform4iv },
+	{ 833, x_glProgramUniform1fv }, { 834, x_glProgramUniform2fv }, { 835, x_glProgramUniform3fv }, { 836, x_glProgramUniform4fv },
+	{ 837, x_glProgramUniformMatrix2fv }, { 838, x_glProgramUniformMatrix3fv }, { 839, x_glProgramUniformMatrix4fv },
 };
+static void x_glGetRenderbufferParameteriv(void *ctx, GLenum target, GLenum name, GLint *v);
+static void x_glGetFramebufferAttachmentParameteriv(void *ctx, GLenum target, GLenum at, GLenum name, GLint *v);
+static void x_glDeleteRenderbuffers(void *ctx, GLsizei n, const GLuint *list);
 static const struct { void *of, *f; } instead[] = {
 	{ d_glGetError, x_glGetError }, { d_glGetString, x_glGetString }, { d_glGetIntegerv, x_glGetIntegerv }, { d_glTexImage2D, x_glTexImage2D },
 	{ d_glTexSubImage2D, x_glTexSubImage2D }, { d_glPixelStorei, x_glPixelStorei }, { d_glShaderSource, x_glShaderSource }, { d_glCompileShader, x_glCompileShader }, { d_glLinkProgram, x_glLinkProgram },
@@ -719,6 +847,11 @@ static const struct { void *of, *f; } instead[] = {
 	{ d_glFlush, frame_done }, { d_glFinish, x_glFinish }, { d_glViewport, x_glViewport }, { d_glScissor, x_glScissor },
 	{ d_glBindFramebuffer, x_glBindFramebuffer }, { d_glDeleteFramebuffers, x_glDeleteFramebuffers },
 	{ d_glFramebufferTexture2D, x_glFramebufferTexture2D }, { d_glTexParameteri, x_glTexParameteri }, { d_glTexParameterf, x_glTexParameterf },
+	{ d_glFramebufferRenderbuffer, x_glFramebufferRenderbuffer }, { d_glClear, x_glClear }, { d_glCheckFramebufferStatus, x_glCheckFramebufferStatus },
+	{ d_glReadPixels, x_glReadPixels }, { d_glCopyTexImage2D, x_glCopyTexImage2D }, { d_glCopyTexSubImage2D, x_glCopyTexSubImage2D },
+	{ d_glDiscardFramebufferEXT, x_glDiscardFramebufferEXT }, { d_glGetRenderbufferParameteriv, x_glGetRenderbufferParameteriv },
+	{ d_glGetFramebufferAttachmentParameteriv, x_glGetFramebufferAttachmentParameteriv }, { d_glDeleteRenderbuffers, x_glDeleteRenderbuffers },
+	{ d_glBindAttribLocation, x_glBindAttribLocation },
 };
 
 /* A slot without a function: eight bytes of code each that know their number. The answer is 0. */
@@ -764,7 +897,8 @@ static struct {
 	void *(*lookup)(unsigned id);
 	void *(*base)(void *);
 	void *(*plane_base)(void *, unsigned long);
-	unsigned long (*row)(void *), (*plane_row)(void *, unsigned long), (*planes)(void *);
+	unsigned long (*row)(void *), (*plane_row)(void *, unsigned long), (*planes)(void *), (*width)(void *), (*height)(void *);
+	unsigned (*id)(void *);
 	void (*release)(const void *);
 } ios;
 
@@ -780,8 +914,11 @@ static int ios_ready(void)
 		ios.row = h ? dlsym(h, "IOSurfaceGetBytesPerRow") : 0;
 		ios.plane_row = h ? dlsym(h, "IOSurfaceGetBytesPerRowOfPlane") : 0;
 		ios.planes = h ? dlsym(h, "IOSurfaceGetPlaneCount") : 0;
+		ios.width = h ? dlsym(h, "IOSurfaceGetWidth") : 0;
+		ios.height = h ? dlsym(h, "IOSurfaceGetHeight") : 0;
+		ios.id = h ? dlsym(h, "IOSurfaceGetID") : 0;
 		ios.release = cf ? dlsym(cf, "CFRelease") : 0;
-		state = ios.lookup && ios.base && ios.plane_base && ios.row && ios.plane_row && ios.planes && ios.release ? 1 : -1;
+		state = ios.lookup && ios.base && ios.plane_base && ios.row && ios.plane_row && ios.planes && ios.width && ios.height && ios.id && ios.release ? 1 : -1;
 		if (state < 0) gx_log("gl: IOSurface functions are missing");
 	}
 	return state > 0;
@@ -1089,20 +1226,34 @@ static GLuint surface_small(GX_CONTEXT *c, GLuint name)
 	return s->small;
 }
 
-/* v: surface id, target, internal format, width, height, format, type, plane, 0 */
-static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
+static void *surface_look(unsigned id, unsigned plane, void **base, unsigned *row)	/* the caller releases it */
 {
-	static int logs, copies, failures, odd;
+	void *surface = ios.lookup(id);
+	if (!surface) return 0;
+	if (ios.planes(surface)) {
+		*base = ios.plane_base(surface, plane);
+		*row = ios.plane_row(surface, plane);
+	} else {
+		*base = ios.base(surface);
+		*row = ios.row(surface);
+	}
+	if (*base && *row) return surface;
+	ios.release(surface);
+	return 0;
+}
+
+static int surface_odd(const void *base, unsigned row) { return ((unsigned) base & 127) || (row & 31); }	/* fine as a texture, not to be drawn to */
+
+/* The memory of an IOSurface for the GPU, with a reference for the caller. 0: failed */
+static GX_SURFACE *surface_get(unsigned id, unsigned plane, unsigned w, unsigned h, unsigned format, unsigned type)
+{
+	static int logs, odd;
 	SrvSysContext *sys = gx_gl_sys();
 	PVRSRV_CLIENT_MEM_INFO *mem = IMG_NULL;
-	unsigned id = v[0], target = v[1], w = v[3], h = v[4], format = v[5], type = v[6], plane = v[7], row;
 	PVRSRV_PIXEL_FORMAT pf = pixel_format(format, type);
 	GX_SURFACE *s;
 	void *surface, *base;
-	GLenum e;
-	if (!ios_ready() || (target != GL_TEXTURE_2D && target != GL_RENDERBUFFER) || !w || !h) goto bad;
-	GX_IN(ctx);
-	watch(ctx, "before a surface");
+	unsigned row;
 	pthread_mutex_lock(&lock);
 	for (s = surfaces; s; s = s->next)
 		if (s->id == id && s->plane == plane && s->format == format && s->type == type && s->i.image.ui32Width == w && s->i.image.ui32Height == h) {
@@ -1110,53 +1261,61 @@ static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
 			break;
 		}
 	pthread_mutex_unlock(&lock);
-	if (!s) {
-		surface = ios.lookup(id);
-		if (!surface) goto bad;
-		if (ios.planes(surface)) {
-			base = ios.plane_base(surface, plane);
-			row = ios.plane_row(surface, plane);
-		} else {
-			base = ios.base(surface);
-			row = ios.row(surface);
-		}
-		if (!base || !row) { ios.release(surface); goto bad; }
-		if (pf == PVRSRV_PIXEL_FORMAT_UNKNOWN || ((unsigned) base & 3) || (row & 3)) {	/* textures start and advance in 32-bit words */
-			int r = target == GL_TEXTURE_2D ? surface_copy(ctx, target, w, h, format, type, base, row) : GLI_BAD_VALUE;
-			if (copies++ < 12) gx_log("gl: surface %u, %ux%u, format %#x type %#x: copied, result %d", id, w, h, format, type, r);
-			ios.release(surface);
-			return r;
-		}
-		if (PVRSRVWrapExtMemory(&sys->s3D, sys->hDevMemContext, row * h, (unsigned) base & 4095, IMG_FALSE, IMG_NULL, base,
-								PVRSRV_MEM_READ | PVRSRV_MEM_WRITE, &mem) != PVRSRV_OK || !(s = calloc(1, sizeof(*s)))) {
-			if (mem) PVRSRVUnwrapExtMemory(&sys->s3D, mem);
-			ios.release(surface);
-			goto bad;
-		}
-		s->surface = surface;
-		s->id = id;
-		s->plane = plane;
-		s->format = format;
-		s->type = type;
-		s->i.refs = 1;
-		s->i.release = surface_release;
-		s->i.image.ui32Width = w;
-		s->i.image.ui32Height = h;
-		s->i.image.ePixelFormat = pf;
-		s->i.image.ui32Stride = row;
-		s->i.image.pvLinSurfaceAddress = base;
-		s->i.image.ui32HWSurfaceAddress = mem->sDevVAddr.uiAddr;
-		s->i.image.psMemInfo = mem;
-		s->i.image.hImage = &s->i;
-		pthread_mutex_lock(&lock);
-		s->next = surfaces;
-		surfaces = s;
-		pthread_mutex_unlock(&lock);
-		if ((((unsigned) base & 127) || (row & 31)) && odd++ < 10)	/* fine as a texture; as a render target it would not be */
-			gx_log("gl: surface %u at %08x, %u bytes a row: only good as a texture", id, (unsigned) base, row);
-		if (logs++ < 30) gx_log("gl: surface %u, %ux%u, %u bytes a row, format %#x type %#x, target %#x: %08x here, %08x for the GPU", id, w, h, row,
-								format, type, target, (unsigned) base, (unsigned) mem->sDevVAddr.uiAddr);
+	if (s) return s;
+	surface = surface_look(id, plane, &base, &row);
+	if (!surface) return 0;
+	if (PVRSRVWrapExtMemory(&sys->s3D, sys->hDevMemContext, row * h, (unsigned) base & 4095, IMG_FALSE, IMG_NULL, base,
+							PVRSRV_MEM_READ | PVRSRV_MEM_WRITE, &mem) != PVRSRV_OK || !(s = calloc(1, sizeof(*s)))) {
+		if (mem) PVRSRVUnwrapExtMemory(&sys->s3D, mem);
+		ios.release(surface);
+		return 0;
 	}
+	s->surface = surface;
+	s->id = id;
+	s->plane = plane;
+	s->format = format;
+	s->type = type;
+	s->i.refs = 1;
+	s->i.release = surface_release;
+	s->i.image.ui32Width = w;
+	s->i.image.ui32Height = h;
+	s->i.image.ePixelFormat = pf;
+	s->i.image.ui32Stride = row;
+	s->i.image.pvLinSurfaceAddress = base;
+	s->i.image.ui32HWSurfaceAddress = mem->sDevVAddr.uiAddr;
+	s->i.image.psMemInfo = mem;
+	s->i.image.hImage = &s->i;
+	pthread_mutex_lock(&lock);
+	s->next = surfaces;
+	surfaces = s;
+	pthread_mutex_unlock(&lock);
+	if (surface_odd(base, row) && odd++ < 10) gx_log("gl: surface %u at %08x, %u bytes a row: only good as a texture", id, (unsigned) base, row);
+	if (logs++ < 30 || w * h >= 640 * 480) gx_log("gl: surface %u, %ux%u, %u bytes a row, format %#x type %#x: %08x here, %08x for the GPU", id, w, h, row, format, type,
+							(unsigned) base, (unsigned) mem->sDevVAddr.uiAddr);
+	return s;
+}
+
+/* v: surface id, target, internal format, width, height, format, type, plane, 0 */
+static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
+{
+	static int copies, failures;
+	unsigned id = v[0], target = v[1], w = v[3], h = v[4], format = v[5], type = v[6], plane = v[7], row;
+	GX_SURFACE *s;
+	void *surface, *base;
+	GLenum e;
+	if (!ios_ready() || (target != GL_TEXTURE_2D && target != GL_RENDERBUFFER) || !w || !h) goto bad;
+	GX_IN(ctx);
+	watch(ctx, "before a surface");
+	if (!(surface = surface_look(id, plane, &base, &row))) goto bad;
+	if (pixel_format(format, type) == PVRSRV_PIXEL_FORMAT_UNKNOWN || ((unsigned) base & 3) || (row & 3)) {	/* textures start and advance in 32-bit words */
+		int r = target == GL_TEXTURE_2D ? surface_copy(ctx, target, w, h, format, type, base, row) : GLI_BAD_VALUE;
+		if (copies++ < 12) gx_log("gl: surface %u, %ux%u, format %#x type %#x: copied, result %d", id, w, h, format, type, r);
+		ios.release(surface);
+		return r;
+	}
+	s = surface_get(id, plane, w, h, format, type);
+	ios.release(surface);
+	if (!s) goto bad;
 	if (target == GL_RENDERBUFFER) glEGLImageTargetRenderbufferStorageOES(target, &s->i);
 	else {
 		GX_NAME *t = bound_name(ctx);
@@ -1175,6 +1334,299 @@ static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
 bad:
 	if (failures++ < 20) gx_log("gl: surface %u, target %#x, %ux%u, format %#x type %#x plane %u: failed", id, target, w, h, format, type, plane);
 	return GLI_BAD_VALUE;
+}
+
+/* ---------------------------------------------------------------- windows of applications (D-062) */
+/*
+ * CAEAGLLayer gives us its "native window": a queue of up to three IOSurfaces between the application and backboardd. For the
+ * application the window is a renderbuffer. The driver would set up its render targets anew for every surface that such a
+ * renderbuffer gets, so each surface has a texture of ours instead, and the framebuffer object gets the one whose turn it is.
+ */
+typedef struct GX_NATIVE {
+	int version;				/* 3 */
+	int (*begin)(struct GX_NATIVE *, unsigned pixels, const void *calls);	/* 1: good. pixels: 'BGRA' or 'L565' */
+	void (*end)(struct GX_NATIVE *);
+	void *(*buffer)(struct GX_NATIVE *);	/* the IOSurface to draw into; waits until one is free */
+	int (*present)(struct GX_NATIVE *, int);	/* 1: shown, and the next one is another */
+	void (*collect)(struct GX_NATIVE *);
+	int (*layout)(struct GX_NATIVE *);	/* bits: 1, 2, 4 turned, 8 tiled */
+} GX_NATIVE;
+
+typedef struct GX_WINDOW {
+	GX_NATIVE *n;				/* 0: this place is free */
+	struct { void *w; int (*good)(void *, void *); void (*gone)(void *, void *); int (*layout)(void *, unsigned, unsigned, int); } calls;
+	GX_SHARE *share;
+	GLuint name;				/* the application's renderbuffer */
+	int keep;				/* the next frame starts with the picture of the last one */
+	unsigned w, h, format, type, frames;
+	struct { GX_SURFACE *s; GLuint texture; int gone; } b[6];
+	int now, last;				/* drawn to; shown last. -1: none */
+} GX_WINDOW;
+static GX_WINDOW windows[8];
+
+static int window_good(void *w, void *surface) { return 1; }
+static int window_layout(void *w, unsigned width, unsigned height, int wanted) { return 0; }	/* row after row, not turned */
+static void window_gone(void *p, void *surface)		/* the layer gives the surface up; it holds a lock, and this may be any thread */
+{
+	GX_WINDOW *w = p;
+	unsigned id = ios.id(surface), i;
+	for (i = 0; i < 6; i++) if (w->b[i].s && w->b[i].s->id == id) w->b[i].gone = 1;
+}
+
+static GX_WINDOW *window_find(const GX_CONTEXT *c, GLuint name)
+{
+	int i;
+	if (!gx_windows || !name) return 0;
+	for (i = 0; i < 8; i++) if (windows[i].n && windows[i].name == name && windows[i].share == c->share) return &windows[i];
+	return 0;
+}
+
+static GLuint window_bound(GX_CONTEXT *c)	/* the renderbuffer that is bound */
+{
+	GLint name = 0;
+	GX_IN(c);
+	glGetIntegerv(GL_RENDERBUFFER_BINDING, &name);
+	return name;
+}
+
+static void window_drop(GX_WINDOW *w, int i)
+{
+	if (!w->b[i].s) return;
+	glDeleteTextures(1, &w->b[i].texture);		/* the driver gives the surface back when the GPU is done with it */
+	w->b[i].s = 0;
+	w->b[i].gone = 0;
+	if (w->last == i) w->last = -1;
+}
+
+/* The picture of the last frame for the next one. The memory is slow to read; hardly anybody asks for this. */
+static void window_keep(GX_WINDOW *w)
+{
+	static int logs;
+	GX_SURFACE *from = w->b[w->last].s, *to = w->b[w->now].s;
+	IMG_UINT32 t0 = PVRSRVClockus();
+	memcpy(to->i.image.pvLinSurfaceAddress, from->i.image.pvLinSurfaceAddress, from->i.image.ui32Stride * w->h);
+	if (logs++ < 5) gx_log("gl: window %u: the last picture kept, %u us", (unsigned) w->name, (unsigned) (PVRSRVClockus() - t0));
+}
+
+static int window_next(GX_CONTEXT *c, GX_WINDOW *w)	/* takes the surface for the next frame; 0: there is none */
+{
+	static int logs, slow;
+	IMG_UINT32 t0 = PVRSRVClockus(), us;
+	void *surface = w->n->buffer(w->n);
+	GX_SURFACE *s;
+	GLint bound = 0;
+	GLenum e;
+	unsigned id;
+	int i;
+	if ((us = PVRSRVClockus() - t0) > 100000 && slow++ < 20) gx_log("gl: window %u: waited %u us for a surface", (unsigned) w->name, (unsigned) us);
+	if (!surface) {
+		if (logs++ < 20) gx_log("gl: window %u: no surface to draw into", (unsigned) w->name);
+		return 0;
+	}
+	GX_IN(c);
+	id = ios.id(surface);
+	w->w = ios.width(surface);
+	w->h = ios.height(surface);
+	for (i = 0; i < 6; i++) if (w->b[i].gone) window_drop(w, i);
+	for (i = 0; i < 6 && !(w->b[i].s && w->b[i].s->id == id); i++) ;
+	if (i == 6) {
+		for (i = 0; i < 6 && w->b[i].s; i++) ;
+		if (i == 6) window_drop(w, i = 0);
+		watch(c, "before a window");
+		if (!(s = surface_get(id, 0, w->w, w->h, w->format, w->type))) return 0;
+		if (surface_odd(s->i.image.pvLinSurfaceAddress, s->i.image.ui32Stride)) {
+			KEGLUnbindImage(&s->i);
+			return 0;
+		}
+		s->i.upright = 1;
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+		glGenTextures(1, &w->b[i].texture);
+		glBindTexture(GL_TEXTURE_2D, w->b[i].texture);
+		glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, &s->i);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		e = glGetError();
+		glBindTexture(GL_TEXTURE_2D, bound);
+		KEGLUnbindImage(&s->i);			/* the driver holds its own reference */
+		if (logs++ < 20) gx_log("gl: window %u: surface %u, %ux%u, is its picture %d (error %#x)", (unsigned) w->name, id, w->w, w->h, i, (unsigned) e);
+		if (e != GL_NO_ERROR) {
+			glDeleteTextures(1, &w->b[i].texture);
+			return 0;
+		}
+		w->b[i].s = s;
+	}
+	w->now = i;
+	if (w->keep && w->last >= 0 && w->last != i) window_keep(w);
+	return 1;
+}
+
+static void window_ready(GX_CONTEXT *c)		/* something is drawn to the bound framebuffer object, which is a window */
+{
+	struct GX_FBO *f = c->fbo ? fbo_find(c, c->fbo) : 0;
+	GX_WINDOW *w = f && f->rb ? window_find(c, f->name) : 0;
+	int i;
+	c->want = 0;
+	if (!w || (w->now < 0 && !window_next(c, w) && w->last < 0)) return;
+	i = w->now >= 0 ? w->now : w->last;		/* better the picture on the screen than none */
+	if (w->b[i].texture == f->small) return;
+	d_glFramebufferTexture2D(c, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, w->b[i].texture, 0);
+	f->small = w->b[i].texture;
+}
+
+static void window_end(GX_CONTEXT *c, GX_WINDOW *w)
+{
+	GX_NATIVE *n = w->n;
+	int i, k;
+	gx_log("gl: window %u: closed after %u frames", (unsigned) w->name, w->frames);
+	GX_IN(c);
+	for (i = 0; i < 6; i++) {
+		for (k = 0; w->b[i].s && k < FBOS; k++) if (c->fbos[k].rb && c->fbos[k].small == w->b[i].texture) c->fbos[k].small = ~0u;	/* another one next time */
+		window_drop(w, i);
+	}
+	n->end(n);
+	w->n = 0;
+}
+
+/* renderbufferStorage:fromDrawable:, first always without a window. keep: kEAGLDrawablePropertyRetainedBacking */
+EXPORT int gliBindViewES(GX_CONTEXT *c, GX_NATIVE *n, int keep, unsigned format)
+{
+	GX_WINDOW *w;
+	GLuint name;
+	int i, layout;
+	if (!c || !c->gc || !ios_ready()) return 0;
+	if (!(name = window_bound(c))) {
+		c->error = GL_INVALID_OPERATION;
+		return 0;
+	}
+	if ((w = window_find(c, name))) window_end(c, w);
+	if (n) {
+		for (i = 0; i < 8 && windows[i].n; i++) ;
+		if (i == 8 || !gx_windows || n->version < 2) {
+			gx_log("gl: window %u: no room, or version %d", (unsigned) name, n->version);
+			return 0;
+		}
+		w = &windows[i];
+		memset(w, 0, sizeof(*w));
+		w->share = c->share;
+		w->name = name;
+		w->keep = keep & 1;
+		w->now = w->last = -1;
+		w->format = format == GL_RGB565 ? GL_RGB : GL_BGRA_EXT;
+		w->type = format == GL_RGB565 ? GL_UNSIGNED_SHORT_5_6_5 : 0x8367;
+		w->calls.w = w;
+		w->calls.good = window_good;
+		w->calls.gone = window_gone;
+		w->calls.layout = window_layout;
+		if (n->begin(n, format == GL_RGB565 ? 0x4C353635 : 0x42475241, &w->calls) != 1) {
+			gx_log("gl: window %u: its layer has no size, or another window", (unsigned) name);
+			return 0;
+		}
+		layout = n->layout(n);
+		w->n = n;
+		gx_log("gl: window %u: opened, format %#x, layout %d%s", (unsigned) name, format, layout, w->keep ? ", keeps its picture" : "");
+		if (!window_next(c, w)) {
+			window_end(c, w);
+			return 0;
+		}
+	}
+	fbo_used(c);
+	return 1;
+}
+
+/* presentRenderbuffer: */
+/* Says that a frame is shown, with nine of its pixels: rows near the top, the middle and near the bottom, each left, middle, right. */
+static void window_look(GX_WINDOW *w)
+{
+	GX_SURFACE *s = w->b[w->last].s;
+	unsigned v[9], i, size = w->format == GL_RGB ? 2 : 4;
+	for (i = 0; i < 9; i++) {
+		const unsigned char *at = (const unsigned char *) s->i.image.pvLinSurfaceAddress + w->h * (1 + 4 * (i / 3)) / 10 * s->i.image.ui32Stride + w->w * (1 + 2 * (i % 3)) / 6 * size;
+		v[i] = size == 2 ? *(const unsigned short *) at : *(const unsigned *) at;
+	}
+	gx_log("gl: window %u: frame %u shown: %x %x %x, %x %x %x, %x %x %x", (unsigned) w->name, w->frames, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]);
+}
+
+EXPORT int gliPresentViewES(GX_CONTEXT *c)
+{
+	static int logs;
+	GX_CONTEXT *o;
+	GX_WINDOW *w;
+	GLuint bound;
+	int i;
+	if (!c || !c->gc) return 0;
+	if (!(w = window_find(c, window_bound(c)))) {
+		c->error = GL_INVALID_OPERATION;
+		return 0;
+	}
+	if (w->now < 0) return 1;			/* nothing has been drawn since the last time */
+	/* The driver starts and waits for the render of the framebuffer object that is bound. */
+	bound = c->fbo;
+	for (i = 0; i < FBOS && !(c->fbos[i].fbo && c->fbos[i].rb && c->fbos[i].name == w->name); i++) ;
+	if (i < FBOS && c->fbos[i].fbo != bound) {
+		glBindFramebuffer(GL_FRAMEBUFFER, c->fbos[i].fbo);
+		frame_done(c);
+		glBindFramebuffer(GL_FRAMEBUFFER, bound);
+	} else frame_done(c);
+	if (w->n->present(w->n, 1) != 1) {
+		if (logs++ < 20) gx_log("gl: window %u: the layer does not take the frame", (unsigned) w->name);
+		return 1;
+	}
+	w->last = w->now;
+	w->now = -1;
+	if (++w->frames <= 3 || w->frames == 10 || w->frames == 50 || w->frames % 200 == 0) window_look(w);
+	pthread_mutex_lock(&lock);
+	for (o = c->share->first; o; o = o->next) {
+		struct GX_FBO *f = o->fbo ? fbo_find(o, o->fbo) : 0;
+		if (f && f->rb && f->name == w->name) o->want = 1;
+	}
+	pthread_mutex_unlock(&lock);
+	return 1;
+}
+
+static void x_glGetRenderbufferParameteriv(void *ctx, GLenum target, GLenum name, GLint *v)
+{
+	GX_WINDOW *w = gx_windows ? window_find(ctx, window_bound(ctx)) : 0;
+	int small;
+	if (!w || !v) {
+		d_glGetRenderbufferParameteriv(ctx, target, name, v);
+		return;
+	}
+	small = w->format == GL_RGB;
+	switch (name) {
+	case GL_RENDERBUFFER_WIDTH: *v = w->w; break;
+	case GL_RENDERBUFFER_HEIGHT: *v = w->h; break;
+	case GL_RENDERBUFFER_INTERNAL_FORMAT: *v = small ? GL_RGB565 : 0x8058; break;
+	case GL_RENDERBUFFER_RED_SIZE: case GL_RENDERBUFFER_BLUE_SIZE: *v = small ? 5 : 8; break;
+	case GL_RENDERBUFFER_GREEN_SIZE: *v = small ? 6 : 8; break;
+	case GL_RENDERBUFFER_ALPHA_SIZE: *v = small ? 0 : 8; break;
+	default: *v = 0;
+	}
+}
+
+static void x_glGetFramebufferAttachmentParameteriv(void *ctx, GLenum target, GLenum at, GLenum name, GLint *v)
+{
+	GX_CONTEXT *c = ctx;
+	struct GX_FBO *f = c->fbo && at == GL_COLOR_ATTACHMENT0 ? fbo_find(c, c->fbo) : 0;
+	if (v && f && f->rb && window_find(c, f->name) && (name == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE || name == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME))
+		*v = name == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE ? GL_RENDERBUFFER : f->name;
+	else d_glGetFramebufferAttachmentParameteriv(ctx, target, at, name, v);
+}
+
+static void x_glDeleteRenderbuffers(void *ctx, GLsizei n, const GLuint *list)
+{
+	GX_CONTEXT *c = ctx;
+	GX_WINDOW *w;
+	GLsizei i;
+	int k;
+	for (i = 0; gx_windows && i < n; i++) {
+		if (!list[i]) continue;
+		if ((w = window_find(c, list[i]))) window_end(c, w);
+		for (k = 0; k < FBOS; k++) if (c->fbos[k].rb && c->fbos[k].name == list[i]) c->fbos[k].fbo = c->fbos[k].rb = 0;
+	}
+	d_glDeleteRenderbuffers(ctx, n, list);
+	fbo_used(c);
 }
 
 /* ---------------------------------------------------------------- libGFXShared: our driver and our device */
@@ -1262,6 +1714,10 @@ EXPORT int gliDestroyContext(GX_CONTEXT *c)
 	EGLContextHandle gc;
 	if (!c || !c->gc) return 0;
 	gx_log("gl: context %d destroyed", c->number);
+	if (c->share->first == c && !c->next) {		/* the last one of its group: its windows go with it */
+		int i;
+		for (i = 0; i < 8; i++) if (windows[i].n && windows[i].share == c->share) window_end(c, &windows[i]);
+	}
 	if (pthread_getspecific(key) == c) make_current(IMG_NULL);
 	pthread_mutex_lock(&lock);
 	for (p = &c->share->first; *p; p = &(*p)->next)

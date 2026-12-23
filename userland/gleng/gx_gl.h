@@ -11,6 +11,7 @@ typedef struct GX_DRAWABLE {        /* where a context draws when no framebuffer
 typedef struct GX_IMAGE {           /* memory of others that becomes a texture or a render target */
 	EGLImage image;
 	int refs;
+	int upright;                    /* a window: the first row is the top one */
 	void (*release)(struct GX_IMAGE *);
 } GX_IMAGE;
 

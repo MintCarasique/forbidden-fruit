@@ -4,7 +4,7 @@
  *
  * The plugin loads and says so in the kernel log. When the DDK is there (GX_DDK, see tools/build-gleng.sh), the first
  * process runs a self-test against the GPU. With boot-arg galaxys_gl bit 16 backboardd gets OpenGL ES 2.0 (gx_eagl.c) and
- * draws the UI with it. With bit 2048 applications get it too (D-058). Everybody else is offered no pixel format: eagl_init
+ * draws the UI with it. With bit 2048 applications get it too (D-058, D-062). Everybody else is offered no pixel format: eagl_init
  * then fails as it does with Apple's GLEngine on this hardware, no EAGLContext can be created and the software renderer stays.
  */
 #include <stdio.h>
@@ -93,6 +93,7 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     gx_pool = !(level & 256);
     gx_direct = !(level & 512);
     gx_small = gl_role() == 1 && (level & 4096);
+    gx_windows = gl_role() == 2;
     if (gl_role() != 1) gx_pool_bytes = 4u << 20;
     gx_lag = level & 1024 || gl_role() != 1 ? 1 : 2;    /* only the display knows of renders that are not finished */
     if (info.test) {
@@ -139,11 +140,11 @@ STUB(gliCreateContextWithShared)
 STUB(gliDestroyContext)
 STUB(gliSetInteger)
 STUB(gliGetInteger)
+STUB(gliBindViewES)
+STUB(gliPresentViewES)
 #endif
 STUB(gliAttachDrawable)
 STUB(gliAttachDrawableWithOptions)
 STUB(gliGetAttribute)
 STUB(gliSetAttribute)
 STUB(gliCopyAttributes)
-STUB(gliBindViewES)
-STUB(gliPresentViewES)

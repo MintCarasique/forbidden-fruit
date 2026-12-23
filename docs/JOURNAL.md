@@ -2554,4 +2554,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   32 KiB window) got a check of its own. The model knows only what the driver knows, so it finds slips, not wrong facts. The other seven host tests: 0 failed.
 - **Not run in QEMU**: it has no such chip, and the driver is only in the kernel for the phone. Built for the phone, not run there yet:
   - 0133, `galaxys_gl=6165 galaxys_wifi=7`: `12ced95e14026ee35b5a324faabad92b04c2851bd9ee86f9b05517d233387515`
+- **The rest still works**: the QEMU kernel with this patch builds and starts iOS up to SpringBoard, 0 panics (150 s; none of the Wi-Fi code is in it). The phone kernel also builds without the firmware, in a fresh tree; in a tree that was built with it, the build
+  stops when the generated header is deleted, because of the old dependency files: use `FRESH=1`.
+- 0133 is on the card (hash read back and compared).
 - Next: phone run 0133. Leave the phone on for at least a minute, then look for "galaxys-wifi" in the log.

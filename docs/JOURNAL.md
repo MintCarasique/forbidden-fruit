@@ -2313,3 +2313,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built for the phone**: booter 0123, `15b9a7dfcd6f9884c53266811c02fe8d083cf937562f4c5ee86f832b7aeabd46`. **Not run on the phone.**
 - To look at on the phone: the picture starts at 95 cd/m2, the middle of the slider, not at 300 as before; the slider; colours when dark; the screen off and on; vibration (charger, Settings, Sounds); two fingers.
 - Next: phone run 0123.
+
+## 2026-12-23 — Phone run 0123: brightness works; motor and two fingers still to be tried
+- **Ran on the phone** (booter 0123, `15b9a7dfcd6f9884c53266811c02fe8d083cf937562f4c5ee86f832b7aeabd46`, `docs/hw/logs/phone-ios6-0123.log`, 85 minutes, no panic, ended by a clean power off).
+- **Brightness**: iOS starts with 87 cd/m2. The slider took it up to 255 and down to 34 and was left at about 115. Left alone, the screen dims in steps to 35 or less, is dark 15 s later, and comes back with 115; three times in this run,
+  the last time after 78 minutes in the dark. The log shows what iOS asked for, not what the panel showed.
+- **Vibration: not tried.** iOS sent only "stop" (once at the start, once at the shutdown). Nothing was asked for when the charger was connected at 285 s, although its sound was played.
+- **Correction** to the entry above: the repeated 400/100 ms pattern was called "the charger's vibration". The QEMU logs do not show that: it comes some time after the start with the cable already in, and not when the cable is connected again. What asks for it is not known.
+- **Two fingers: not tried, or not seen.** The driver logs the first time that more than one finger is down; there is no such line. Notes was open for five seconds only. The volume buttons were not pressed.
+- **Charging**: 14 % to 87 % by the gauge in about 80 minutes with the wall charger, at most 32.2 C.
+- **Seen**: five small "arbitrator" daemons fault at 17 s, each after its own exit with status 0. Not new: QEMU logs of 0114 and 0122 have such faults too. backupd and fud crash as before. First frame at 47.5 s (45.6 in run 0122).
+- Next: Settings, Sounds, "Vibrate on Ring"; two fingers; the look of the dark levels.

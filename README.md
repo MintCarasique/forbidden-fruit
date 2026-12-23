@@ -11,7 +11,7 @@ Inspired by [xnu-hd2](https://github.com/Garysss123/xnu-hd2) (iOS 7 on the HTC H
 > **There is no ready image here, and there will not be one.** The repository holds only our own patches, code, scripts and
 > notes. Apple's files and the PowerVR driver sources are not included; see [What is not included](#what-is-not-included).
 
-## Status (2026-12-22)
+## Status (2026-12-23)
 
 The phone boots from a microSD card to the lock screen and the Home screen, reacts to touch and buttons, draws its UI with
 the GPU, plays sound through the speaker or headphones, and shuts down properly. It is an experiment, not something for
@@ -22,7 +22,8 @@ daily use.
 | Boot: U-Boot → our booter → XNU, root on microSD | works |
 | Display 480×800 (iOS draws 640×960, the GPU scales it) | works; not locked to the panel's refresh |
 | Touchscreen (MXT224) | works; up to five fingers, more than one not yet tried on the phone |
-| Brightness (S6E63M0 panel), vibration | written, iOS uses them in QEMU; not yet tried on the phone |
+| Brightness (S6E63M0 panel) | iOS sets it on the phone: slider, dimming, screen off and on; how true the dark levels look is not confirmed yet |
+| Vibration | written, iOS uses it in QEMU; the motor has not been tried on the phone yet |
 | Buttons: Home, Power, volume | Home and Power work, a short Power press reacts slowly; volume keys bring up iOS's volume display, a change of the sound itself is not confirmed yet |
 | GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
 | Battery gauge and charging (MAX17040, MAX8998) | work |

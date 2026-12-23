@@ -254,8 +254,8 @@ static void finish(const char *what)
 
 /*
  * Which row lengths of a surface does the chip read right? A picture 10 pixels wide with rows of 10, 12, 14 and 16. 16 is what the
- * chip works out from the width itself; the others have to be told to it, and by the photos of the phone runs 0134 and 0136 only
- * those of a multiple of 16 bytes (12) are right. The rest is copied (surface_bind). This only reports; it changes nothing.
+ * chip works out from the width itself; the others have to be told to it. Phone run 0137: only 10 is read wrong, as if it were 9.
+ * Rows that are no multiple of 16 bytes are copied (surface_bind). This only reports; it changes nothing.
  * The program and its attributes are set, and the texture fills the picture.
  */
 #define SW 10

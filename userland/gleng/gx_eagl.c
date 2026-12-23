@@ -132,13 +132,37 @@ static unsigned pixel_bytes(unsigned format, unsigned type)
  * QuartzCore gives the distance between the rows of an image as GL_UNPACK_ROW_BYTES_APPLE, without asking for an extension.
  * The driver only knows rows that follow each other. If these do not, the answer is a copy with tight rows, for which the
  * unpack alignment is 1 until rows_done.
+ * Opaque pictures of 16 bits (the thumbnails of photos and wallpapers) come as BGRA with 5_5_5_1. The words are x1R5G5B5, with x = 0 (found
+ * in the memory of iOS in QEMU, compared with what it showed); QuartzCore ignores alpha for them. ES knows 5_5_5_1 for RGBA only: R5G5B5A1.
  */
-static char *rows_begin(GX_CONTEXT *c, GLsizei w, GLsizei h, GLenum format, GLenum type, const void **data, GLint *align)
+#define BGRA_555(format, type) ((format) == GL_BGRA_EXT && (type) == GL_UNSIGNED_SHORT_5_5_5_1)
+static char *rows_begin(GX_CONTEXT *c, GLsizei w, GLsizei h, GLenum *form, GLenum type, const void **data, GLint *align)
 {
 	static int logs;
-	unsigned line = w * pixel_bytes(format, type), y;
+	GLenum format = *form;
+	unsigned line = w * pixel_bytes(format, type), y, x, from;
 	char *copy;
 	*align = 4;
+	if (BGRA_555(format, type)) {
+		*form = GL_RGBA;
+		if (!*data || w <= 0 || h <= 0) return 0;
+		GX_IN(c);
+		glGetIntegerv(GL_UNPACK_ALIGNMENT, align);
+		from = c->row_bytes ? c->row_bytes : (line + *align - 1) & ~(unsigned) (*align - 1);
+		if (from < line || !(copy = malloc(line * h))) {
+			if (logs++ < 10) gx_log("gl: image %dx%d of 16 bits with rows of %u bytes: cannot be read", (int) w, (int) h, from);
+			*form = format;
+			return 0;
+		}
+		for (y = 0; y < (unsigned) h; y++) {
+			const unsigned short *a = (const void *) ((const char *) *data + y * from);
+			unsigned short *b = (void *) (copy + y * line);
+			for (x = 0; x < (unsigned) w; x++) b[x] = (unsigned short) (a[x] << 1 | 1);
+		}
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+		*data = copy;
+		return copy;
+	}
 	if (!c->row_bytes || !*data || w <= 0 || h <= 0) return 0;
 	GX_IN(c);
 	glGetIntegerv(GL_UNPACK_ALIGNMENT, align);
@@ -429,7 +453,7 @@ static void x_glTexImage2D(void *ctx, GLenum target, GLint level, GLint internal
 	if (gx_direct && logs < 24 && logs++ >= 0)
 		gx_log("gl: texture %u, %dx%d level %d, internal %#x format %#x type %#x%s: the driver's way", t->name, (int) w, (int) h, (int) level,
 			   (unsigned) internal, format, type, data ? "" : ", no picture yet");
-	copy = rows_begin(ctx, w, h, format, type, &data, &align);
+	copy = rows_begin(ctx, w, h, &format, type, &data, &align);
 	if (format == GL_BGRA_EXT && internal == GL_RGBA) internal = GL_BGRA_EXT;
 	if (internal == 0x8058 /* RGBA8 */) internal = format;
 	d_glTexImage2D(ctx, target, level, internal, w, h, border, format, plain_type(type), data);
@@ -468,7 +492,7 @@ static void x_glTexSubImage2D(void *ctx, GLenum target, GLint level, GLint x, GL
 	}
 	if (o) quiet(ctx);
 	t->w = 0;				/* the driver has a part of the picture now */
-	copy = rows_begin(ctx, w, h, format, type, &data, &align);
+	copy = rows_begin(ctx, w, h, &format, type, &data, &align);
 	d_glTexSubImage2D(ctx, target, level, x, y, w, h, format, plain_type(type), data);
 	rows_done(copy, align);
 	loaded_more(t0, w, h, format, type, data);
@@ -1063,7 +1087,7 @@ static PVRSRV_PIXEL_FORMAT pixel_format(unsigned format, unsigned type)
 	if (format == GL_RGBA && bytes) return PVRSRV_PIXEL_FORMAT_ABGR8888;
 	if (format == GL_RGB && type == GL_UNSIGNED_SHORT_5_6_5) return PVRSRV_PIXEL_FORMAT_RGB565;
 	if (format == GL_BGRA_EXT && type == 0x8365) return PVRSRV_PIXEL_FORMAT_ARGB4444;
-	if (format == GL_BGRA_EXT && type == 0x8366) return PVRSRV_PIXEL_FORMAT_ARGB1555;
+	if (format == GL_BGRA_EXT && (type == 0x8366 || type == GL_UNSIGNED_SHORT_5_5_5_1 /* see BGRA_555 */)) return PVRSRV_PIXEL_FORMAT_ARGB1555;
 	return PVRSRV_PIXEL_FORMAT_UNKNOWN;
 }
 
@@ -1307,8 +1331,9 @@ static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
 	GX_IN(ctx);
 	watch(ctx, "before a surface");
 	if (!(surface = surface_look(id, plane, &base, &row))) goto bad;
-	/* Textures start at a 32-bit word. The chip reads rows right only if they advance by a multiple of 16 bytes: the "+" of Messages (58
-	 * pixels) and the scroll bars (14) came out slanted (phone run 0134). Only pictures have such rows, layers advance by 32 bytes */
+	/* Textures start at a 32-bit word. Rows of 10 pixels are read one pixel short by the chip, those of 12, 14 and 16 are right (measured
+	 * at the start, phone run 0137); the "+" of Messages, 58 pixels, came out slanted too. Whatever is no multiple of 16 bytes is copied, to be
+	 * on the safe side. Only pictures have such rows, layers advance by 32 bytes */
 	if (pixel_format(format, type) == PVRSRV_PIXEL_FORMAT_UNKNOWN || ((unsigned) base & 3) || (row & (target == GL_TEXTURE_2D ? 15 : 3))) {
 		int r = target == GL_TEXTURE_2D ? surface_copy(ctx, target, w, h, format, type, base, row) : GLI_BAD_VALUE;
 		if (copies++ < 12) gx_log("gl: surface %u, %ux%u, format %#x type %#x: copied, result %d", id, w, h, format, type, r);

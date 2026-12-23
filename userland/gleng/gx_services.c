@@ -245,13 +245,13 @@ IMG_EXPORT IMG_VOID PVRSRVMemSet(IMG_VOID *pvDest, IMG_UINT8 ui8Value, IMG_SIZE_
  * driver gives back is kept for the next texture. Only build-gleng.sh's group "gles2" comes here. galaxys_gl bit 256: off.
  */
 int gx_pool = 1, gx_direct = 1;
+unsigned gx_pool_bytes = 12u << 20;	/* device memory kept at most, and half as much malloc memory; less in applications */
 unsigned gx_frame, gx_lag = 1;
 struct gx_stats gx_stats;
 static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
 extern size_t malloc_size(const void *);
 
 #define DEV_SLOTS 160
-#define DEV_BYTES (12u << 20)
 #define DEV_LARGEST (3u << 20)
 static struct dev_slot {
 	PVRSRV_CLIENT_MEM_INFO *mem;
@@ -334,7 +334,7 @@ PVRSRV_ERROR IMG_CALLCONV gx_free_device_mem(const PVRSRV_DEV_DATA *dev, PVRSRV_
 		break;
 	}
 	if (gx_pool && s.mem) {
-		while ((dev_bytes + s.size > DEV_BYTES) && (i = dev_oldest()) >= 0) dev_release(&dev_kept[i]);
+		while ((dev_bytes + s.size > gx_pool_bytes) && (i = dev_oldest()) >= 0) dev_release(&dev_kept[i]);
 		for (i = 0; i < DEV_SLOTS && k < 0; i++) if (!dev_kept[i].mem) k = i;
 		if (k < 0) dev_release(&dev_kept[k = dev_oldest()]);
 		s.frame = gx_frame;
@@ -352,7 +352,6 @@ PVRSRV_ERROR IMG_CALLCONV gx_free_device_mem(const PVRSRV_DEV_DATA *dev, PVRSRV_
 #define RAM_SLOTS 24
 #define RAM_SMALLEST (16u << 10)
 #define RAM_LARGEST (3u << 20)
-#define RAM_BYTES (6u << 20)
 static struct { void *p; unsigned size; } ram_kept[RAM_SLOTS];
 static unsigned ram_bytes, ram_next;
 
@@ -386,7 +385,7 @@ void gx_free(void *p)
 	ram_kept[i].p = p;
 	ram_kept[i].size = size;
 	ram_bytes += size;
-	for (unsigned k = i + 1; ram_bytes > RAM_BYTES && k < i + RAM_SLOTS; k++) if (ram_kept[k % RAM_SLOTS].p) {
+	for (unsigned k = i + 1; ram_bytes > gx_pool_bytes / 2 && k < i + RAM_SLOTS; k++) if (ram_kept[k % RAM_SLOTS].p) {
 		ram_bytes -= ram_kept[k % RAM_SLOTS].size;
 		old[n++] = ram_kept[k % RAM_SLOTS].p;
 		ram_kept[k % RAM_SLOTS].p = 0;

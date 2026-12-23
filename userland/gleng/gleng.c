@@ -4,8 +4,8 @@
  *
  * The plugin loads and says so in the kernel log. When the DDK is there (GX_DDK, see tools/build-gleng.sh), the first
  * process runs a self-test against the GPU. With boot-arg galaxys_gl bit 16 backboardd gets OpenGL ES 2.0 (gx_eagl.c) and
- * draws the UI with it. Everybody else is offered no pixel format: eagl_init then fails as it does with Apple's GLEngine on
- * this hardware, no EAGLContext can be created and the software renderer stays.
+ * draws the UI with it. With bit 2048 applications get it too (D-058). Everybody else is offered no pixel format: eagl_init
+ * then fails as it does with Apple's GLEngine on this hardware, no EAGLContext can be created and the software renderer stays.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +39,20 @@ void gx_log(const char *fmt, ...)
 #endif
 
 static int talk, tries, level;
+
+/* 1: backboardd, which draws the screen. 2: an application. 0: anybody else, daemons for example. */
+static int gl_role(void)
+{
+    static int role = -1;
+    if (role < 0) {
+        char path[1024];
+        unsigned size = sizeof(path);
+        int (*get)(char *, unsigned *) = (int (*)(char *, unsigned *)) dlsym(RTLD_DEFAULT, "_NSGetExecutablePath");
+        role = !strcmp(getprogname(), "backboardd") ? 1 :
+               get && !get(path, &size) && strstr(path, "/Applications/") ? 2 : 0;
+    }
+    return role;
+}
 
 /* Boot-arg galaxys_gl bit 128, for QEMU: backboardd plays system sounds, to test mediaserverd and the audio driver (0103). */
 static void *sound_test(void *unused)
@@ -78,7 +92,8 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     gx_cpu_upload = !(level & 64);
     gx_pool = !(level & 256);
     gx_direct = !(level & 512);
-    gx_lag = level & 1024 ? 1 : 2;
+    if (gl_role() != 1) gx_pool_bytes = 4u << 20;
+    gx_lag = level & 1024 || gl_role() != 1 ? 1 : 2;    /* only the display knows of renders that are not finished */
     if (info.test) {
         int bad = gx_self_test(info.level);
         gx_log("self-test %s", bad ? "FAILED" : "passed");
@@ -102,8 +117,9 @@ EXPORT int gliChoosePixelFormat(void **pf, const int *attribs)
 {
     *pf = 0;
 #if defined(GX_DDK)
-    if ((level & 16) && !strcmp(getprogname(), "backboardd") && gx_eagl_pixel_format(pf)) {
-        gx_log("OpenGL ES 2.0 offered to iOS");
+    int role = gl_role();
+    if (((role == 1 && (level & 16)) || (role == 2 && (level & 2048))) && gx_eagl_pixel_format(pf)) {
+        gx_log("OpenGL ES 2.0 offered to %s", role == 1 ? "iOS" : "the application");
         return 0;
     }
 #endif

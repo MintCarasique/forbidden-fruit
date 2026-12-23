@@ -2423,3 +2423,23 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   The real GPU, its interrupt and the real panel do not exist in QEMU, so these three are only built.
 - **Built for the phone**: booter 0128, `23ddfc6cc54a0b972c15310feea7b4d734b64af7a2bb64e2038db33aa0e75a2b`, with `galaxys_gl=21 galaxys_diag=2`. Not run on the phone yet.
 - Next: phone run 0128: "GPU power: asleep ... right" three times, "interrupts:", "galaxys panel: ... Hz", the lines "galaxys gesture".
+
+## 2026-12-23 — Phone run 0128: GPU sleep, interrupt and panel tick work; the picture tears
+- **Ran on the phone** (booter 0128, `docs/hw/logs/phone-ios6-0128.log`, 86 s, no panic, clean power off).
+- **GPU**: asleep and awake again three times in the test, both fills right each time; switched off for 38 of the first 62 s. Its interrupt is in use, none came for nothing, none was missed. Frames 1 and 2 already went through the GPU.
+- **Panel**: 62.462 Hz, as computed (62.46); the counter was never lost.
+- **Pictures**: no more refused surfaces (`result=e00002be`: 0).
+- **Smoothness**: 1195 frames in 38 gestures: 81 % of the distances up to 20 ms, 14 % up to 37 ms, 5 % longer. Run 0112: 64, 33 and 4 %. Per frame SpringBoard 3.8 ms, backboardd 6.8 ms, others 6.0 ms.
+- **Tearing**, reported by the owner. The GPU scales each frame into the only panel buffer while the panel is sending it. It has done so since 0088; until 0127 the tick and the panel drifted against each other and the break moved over the
+  screen, now both run in step and it stays in one place. My comments called the frame "on the panel" when the GPU had finished; nobody had asked what the panel was doing at that moment.
+- Next: more than one buffer (D-059).
+
+## 2026-12-23 — Three buffers for the panel (booter 0129); OpenGL ES 2.0 for applications begun
+- **Tearing** (D-059): the GPU draws into a buffer that the panel is not sending, the panel changes over between two pictures.
+- **Applications** (D-058), not finished: bit 2048 of `galaxys_gl`. In QEMU Apple's Maps loads the plugin, gets OpenGL ES 2.0, makes two contexts beside those of backboardd, links four programs and draws. Its picture cannot appear yet:
+  `gliBindViewES` and `gliPresentViewES`, which give an application's frame to QuartzCore, are still stubs. Also seen: `glBindAttribLocation` with numbers the driver does not have (error 0x501), and slots 834, 836 and 839. The bit is off in this booter.
+- **Host tests**: new `tools/tests/flip-test.sh`, 16000640 checks, no tear; the other five as before, 0 failed.
+- **Ran in QEMU** (`docs/logs/qemu-three-buffers-swipes.log`): unlock and 59 swipes with a panel of 62.4 Hz, no panic; 64 frames given to the panel, none replaced before it was shown. The simulated panel does not send a picture, so this only
+  tests the order of the steps, not the registers.
+- **Built for the phone**: booter 0129, `7e2ff0ff3c7785be8958abd5eb235ff6ec48c382b8f551c1eca0abd500988bfa`, with `galaxys_gl=21 galaxys_diag=2`. Not run on the phone yet.
+- Next: phone run 0129: is the break gone. Then the two functions for applications.

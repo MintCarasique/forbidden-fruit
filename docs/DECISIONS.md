@@ -743,3 +743,20 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **The rate of the panel**, computed from the registers that U-Boot saved to the card in an early session (`galaxys-fimd.bin`, `galaxys-clock.bin`): 831 lines of 514 dots at 667 MHz / 5 / 5 = 62.46 Hz. A tick of 60 Hz therefore had one frame shown
   twice about 2.5 times a second. The same dump shows the line counter at work (line 704, active). Not measured on the phone yet; the next log says it ("galaxys panel: ... Hz").
 - **Ways out.** No answer from the controller, or a counter that stands still: the clock of 60 Hz for the rest of the boot. `galaxys_panelsync=0`.
+
+## D-058 · 2026-12-23 · OpenGL ES 2.0 for applications, without ES 1.1
+- **Context.** Until now only backboardd got the GPU. Maps, Safari's canvas and everything built on GLKit or Core Image found no GL context.
+- **Decision.** Programs whose path contains `/Applications/` are offered OpenGL ES 2.0 with bit 2048 of `galaxys_gl`. Daemons are not. An application waits for the GPU at the end of each frame: that costs it some time, but no other process
+  can see a picture that is not finished.
+- **ES 1.1 is not built.** In the shared cache only one library uses it. It becomes useful with old applications from outside, which cannot be installed today.
+- **Test.** Apple's Maps draws with GL by itself, also without a network, so nothing has to be added to the system image.
+- **Way back.** Leave the bit out: `galaxys_gl=21`.
+
+## D-059 · 2026-12-23 · Three buffers for the panel
+- **Context.** Run 0128: the picture tears, because the GPU draws into the buffer that the panel is sending.
+- **Decision.** Two more buffers of 480x800 (1.5 MB each, allocated by the kernel when the GPU starts). The GPU draws into one that is neither on the panel nor waiting for it; then the display controller gets its address, which it takes when it
+  begins the next picture. Which buffer is on the panel follows from the line it was sending at the last change and the line it sends now (`galaxys_flip.h`). Three and not two, because with two the GPU would have to wait for the panel.
+- **The first buffer** stays the one of the console and of the copy by the processor: a panic and every failure of the GPU switch back to it. The blinking square of the kernel's tick is gone once iOS is on the screen, it would only be in one of three buffers.
+- **Cost.** 3 MB of memory; a frame appears with the next picture instead of in the middle of the current one.
+- **Checked without the phone** by `tools/tests/flip-test.sh`: panels of 55 to 65 Hz, five ways of pacing, 1.6 million frames, no tear; the old way gives millions of tears in the same test.
+- **Way back.** `galaxys_flip=0`.

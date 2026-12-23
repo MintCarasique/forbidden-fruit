@@ -182,7 +182,7 @@ index b599aa8c2ef65c2b3616f059c9b66e81c8dc0a0c..515f12d2d2e68ff56c9b2e26d7d7589f
  void GalaxySSDHCI::flushLog(void)
  {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..b1a81a8ee0943c285b70491a722f16fcae072632 100644
+index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c43aea7257 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 @@ -57,6 +57,7 @@ public:
@@ -198,7 +198,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..b1a81a8ee0943c285b70491a722f16fc
      unsigned emitted,queueErrors,observedHead,readerProgress;
      uint64_t keyTestNext;unsigned keyTestPeriod,keyTestCount;bool keyTestDown;  /* 0082 */
 +    uint64_t offTestAt;unsigned offTest;  /* 0099 */
-+    uint64_t appAt;unsigned appTest,appTap,appStep,appRound;bool appDown;  /* 0122 */
++    uint64_t appAt;unsigned appTest,appTap,appStep,appRound,appSlow;bool appDown;  /* 0122 */
      uint64_t swipeAt,swipeLast;unsigned swipeTest,swipeCount;bool swipeDown;  /* 0102 */
      GalaxySFinger hand[GALAXYS_FINGERS];uint64_t handAt;unsigned handTest;  /* 0123 */
      void application(void);void swipe(void);void hands(void);
@@ -208,12 +208,12 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..b1a81a8ee0943c285b70491a722f16fc
      device=queueMemory=0;mapping=0;lock=0;registers=0;loop=0;timer=0;queue=0;consumer=0;
 +    opened=pending=previousDown=false;emitted=queueErrors=observedHead=readerProgress=0;
 +    keyTestNext=0;keyTestPeriod=0;keyTestCount=0;keyTestDown=false;offTestAt=0;offTest=0;
-+    appAt=0;appTest=appStep=appRound=0;appTap=91U*1000U+482U;appDown=false;
++    appSlow=1;appAt=0;appTest=appStep=appRound=0;appTap=91U*1000U+482U;appDown=false;
 +    bzero(hand,sizeof(hand));handAt=0;handTest=0;
      swipeAt=swipeLast=0;swipeTest=swipeCount=0;swipeDown=false;
      bzero(&state,sizeof(state));bzero(&pollState,sizeof(pollState));packetLogs=0;
      bzero(&pendingPacket,sizeof(pendingPacket));
-@@ -179,6 +186,7 @@ bool IOHIDEventService::start(IOService *provider)
+@@ -179,10 +186,12 @@ bool IOHIDEventService::start(IOService *provider)
      setProperty("IOCFPlugInTypes",plugins);path->release();plugins->release();
      PE_parse_boot_argn("galaxys_keytest",&keyTestPeriod,sizeof(keyTestPeriod));  /* 0082 */
      PE_parse_boot_argn("galaxys_keyusage",&keyTestUsage,sizeof(keyTestUsage));  /* 0103: 0x40 home, 0x30 power */
@@ -221,7 +221,39 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..b1a81a8ee0943c285b70491a722f16fc
      PE_parse_boot_argn("galaxys_swipetest",&swipeTest,sizeof(swipeTest));  /* 0102 */
      PE_parse_boot_argn("galaxys_handtest",&handTest,sizeof(handTest));  /* 0123 */
      PE_parse_boot_argn("galaxys_apptest",&appTest,sizeof(appTest));  /* 0122 */
-@@ -323,6 +331,12 @@ void IOHIDEventService::poll(void)
+     PE_parse_boot_argn("galaxys_apptap",&appTap,sizeof(appTap));
++    if(PE_parse_boot_argn("galaxys_appslow",&appSlow,sizeof(appSlow))&&(appSlow<1||appSlow>20))appSlow=1;
+     timer->setTimeoutMS(8);
+     IOLog("IOS7LAB native HID event service ready: physical PL050, usage13/4, queue4096\n");
+     return true;
+@@ -233,7 +242,7 @@ void IOHIDEventService::swipe(void)
+     galaxys_mark('Q',swipeDown,0);
+ }
+ /* 0122: QEMU test, from appTest s after iOS opened the service: unlock, then twelve times: open the application whose icon is at
+- * galaxys_apptap (x * 1000 + y), leave it with Home after 12 s. Called with the lock held. */
++ * galaxys_apptap (x * 1000 + y), leave it with Home after 12 s, or galaxys_appslow times as long. Called with the lock held. */
+ void IOHIDEventService::application(void)
+ {
+     static const struct { unsigned at,length;char what; } step[]={
+@@ -243,13 +252,14 @@ void IOHIDEventService::application(void)
+     if(now<appAt)return;
+     span=now-appAt;absolutetime_to_nanoseconds(*(AbsoluteTime *)&span,&ns);
+     unsigned ms=(unsigned)(ns/1000000ULL);
+-    if(ms<step[appStep].at)return;
++    unsigned at=step[appStep].at;if(at>=8000)at=8000+(at-8000)*appSlow+(appSlow>1?15000:0);
++    if(ms<at)return;
+     if(!step[appStep].what){
+-        if(++appRound<4){appStep=3;nanoseconds_to_absolutetime(54000000000ULL,(AbsoluteTime *)&ns);appAt+=ns;}
++        if(++appRound<4){appStep=3;nanoseconds_to_absolutetime(54000000000ULL*appSlow,(AbsoluteTime *)&ns);appAt+=ns;}
+         else{IOLog("galaxys apptest: done\n");appTest=0;}
+         return;
+     }
+-    unsigned part=ms-step[appStep].at,length=step[appStep].length;char what=step[appStep].what;
++    unsigned part=ms-at,length=step[appStep].length;char what=step[appStep].what;
+     bool down=part<length;
+     if(!queue->sane())return;
+     if(what=='H'){
+@@ -323,6 +333,12 @@ void IOHIDEventService::poll(void)
              IOLog("IOS7LAB native HID reader advanced head=%u tail=%u\n",(unsigned)currentHead,(unsigned)queue->writerTail());
          observedHead=currentHead;
      }
@@ -235,7 +267,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..b1a81a8ee0943c285b70491a722f16fc
          /* 0082: QEMU key test: Home (Consumer 0x40) down, 150 ms later up, every keyTestPeriod s */
          uint64_t now=mach_absolute_time(),span;
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index 72debf5260d23d9440f004ab58e90a53460967ff..7d05b70910b3deb2a477954652565a7d76b7fb6a 100644
+index 1442d75dc79f73ffe3453bbefe52a96195206a51..278ea8c894f5bf9fb297bf48daa237684ae27c00 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
 @@ -38,6 +38,8 @@ vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
@@ -247,7 +279,7 @@ index 72debf5260d23d9440f004ab58e90a53460967ff..7d05b70910b3deb2a477954652565a7d
  
  static boolean_t uart_ready = FALSE;
  static int uart_tx = 1;                 /* 0089: until the boot-args are read; then galaxys_uart (default 0) */
-@@ -260,6 +262,7 @@ void GalaxyS_uart_init(void)
+@@ -282,6 +284,7 @@ void GalaxyS_uart_init(void)
      /* "UART init" is also the core mapping routine, as on S5L8930X. */
      gGalaxySClockBase = ml_io_map(S5PV210_CLOCK_BASE, PAGE_SIZE);
      gGalaxySSwResetBase = ml_io_map(S5PV210_CLOCK_BASE + 0x2000, PAGE_SIZE);
@@ -255,7 +287,7 @@ index 72debf5260d23d9440f004ab58e90a53460967ff..7d05b70910b3deb2a477954652565a7d
      page = ml_io_map(S5PV210_UART_BASE, PAGE_SIZE);
      if (!gGalaxySClockBase || !gGalaxySSwResetBase || !page)
          panic("GalaxyS: core IO mapping failed");
-@@ -615,7 +618,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
+@@ -638,7 +641,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
  
  /* ---------------------------------------------------------------- Restart */
  

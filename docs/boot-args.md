@@ -50,6 +50,7 @@ itself; a value that is not given is the default.
 | `galaxys_sgx_pm=N` | 100 | the GPU is switched off after N ms without work; 0: never (D-056) |
 | `galaxys_sgx_irq=0` | 1 | ask the GPU every millisecond whether it has finished, as before 0128, instead of waiting for its interrupt |
 | `galaxys_panelsync=0` | 1 | iOS draws to a clock of 60 Hz of our own, not to the panel's pictures (D-057) |
+| `galaxys_flip=0` | 1 | one panel buffer instead of three; the picture tears (D-059) |
 | `galaxys_gpu_present=0` | 1 | the processor scales the frames of iOS, not the GPU |
 | `galaxys_async_present=0` | 1 | iOS waits until a frame has been copied |
 | `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 21 |
@@ -73,6 +74,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | 256 | do not reuse freed texture memory |
 | 512 | do not draw straight into the surface |
 | 1024 | flush always waits for the frame before |
+| 2048 | applications get OpenGL ES 2.0 (D-058) |
 
 ## Log
 
@@ -104,6 +106,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | `galaxys_keytest=N`, `galaxys_keyusage=N` | press a button every N seconds; which one (0x40 home, 0x30 power) |
 | `galaxys_swipetest=N` | after N seconds: unlock, then swipe over the home screen |
 | `galaxys_apptest=N`, `galaxys_apptap=X*1000+Y` | after N seconds: unlock, then twelve times: open the application whose icon is at X, Y (Notes: 91482) and leave it with Home |
+| `galaxys_appslow=N` | the application stays open N times as long, 12 s each |
 | `galaxys_handtest=N` | after N seconds: unlock, open Notes, new note, hold Shift with one finger and type three letters with another; then two fingers that move apart |
 | `galaxys_offtest=N` | after N seconds: shut down |
 | `galaxys_faulttest=N` | a process that faults for ever; bits: 1 make backupd do it, 2 without the first remedy, 4 without the second |

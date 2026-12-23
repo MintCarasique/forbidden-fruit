@@ -1326,7 +1326,7 @@ index 0c283e8ea08990bfaa7ea6536d11c2af30c4795e..86d789753cafd6fdaab7a104d777d746
  		ui32Len += OSSNPrintf(acLine + ui32Len, sizeof(acLine) - ui32Len, " %04x=%08x", ui32Reg, ui32Val);
  		if (++n == 6) {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
-index 6fe0da0c066f5358b5b15db15214ace36fa95ba1..d25c4eac11b52c11511b4157fb5f46c48fd3745b 100644
+index 6e73d398ebc84f4fe99b64103ed3a4ce3b1ef4ca..ef5a72b796fb690e889ba433b8b02f3d5e74f64c 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 @@ -79,6 +79,8 @@ static IMG_VOID gsgx_tq_regs(const IMG_CHAR *pszWhen)
@@ -1338,7 +1338,7 @@ index 6fe0da0c066f5358b5b15db15214ace36fa95ba1..d25c4eac11b52c11511b4157fb5f46c4
  /* one solid rectangle; waits until the GPU has completed the surface's write operation */
  static PVRSRV_ERROR gsgx_tq_fill(IMG_INT32 x0, IMG_INT32 y0, IMG_INT32 x1, IMG_INT32 y1, IMG_UINT32 ui32Colour)
  {
-@@ -474,7 +476,81 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+@@ -488,7 +490,81 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
  	galaxys_sgx_stub_set_pd(0);
  	if (ui32Seen++ < 8) PVR_DPF((PVR_DBG_WARNING, "stub: transfer kick served in %u us", (IMG_UINT32) (gsgx_k_uptime_us() - t0)));
  }

@@ -62,7 +62,8 @@ usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 r
 4. **EAGL.** (0096, ran in QEMU, pictures not checked there) Dispatch table, contexts and share groups, IOSurface textures and render targets.
 5. **The UI on the GPU.** backboardd gets a context; compare frame time and CPU share with log 0089. Then the G3D clock,
    200 MHz since 0100, as in the vendor kernel.
-6. **Apps**: GL in other processes, then OpenGL ES 1.1.
+6. **Apps**: GL in other processes (bit 2048 of `galaxys_gl`, D-058). OpenGL ES 1.1 is left out: of the libraries in the shared cache only FaceCoreLight
+   (faces in photos) imports its functions, GLKit, VectorKit, WebCore and the video ones use ES 2.0.
 
 ## Interfaces for step 4 (static analysis)
 **Dispatch table.** 914 slots; slot = (offset - 20) / 4 in the private struct of EAGLContext. All 213 ES 2.0 slots agree between GLEngine's
@@ -87,7 +88,8 @@ entry (296 and 764 bytes). We call them by their distance from `gfxGetPlugins`, 
 ABGR8888, XRGB8888, XBGR8888; the 8-bit ones (alpha, luminance, video planes) are missing.
 
 ### Our side (`userland/gleng/gx_eagl.c`, patch 0096)
-- Only backboardd is offered a pixel format, and only with bit 16 of `galaxys_gl`. All others keep the software renderer.
+- backboardd is offered a pixel format with bit 16 of `galaxys_gl`, applications (path with `/Applications/`) with bit 2048. All others, daemons for example, are refused.
+- In an application every flush waits until the GPU has finished: the display takes its picture through backboardd, which knows nothing of renders under way. It keeps 4 MiB of GPU memory for reuse, backboardd 12.
 - `gx_dispatch.h` (generated) maps 149 slots to IMG's functions. IMG's driver knows only the current context of the thread, the table's functions get
   theirs as an argument: every entry compares the two and switches when they differ, as `eglMakeCurrent` would. The other slots lead to a few bytes of code that log their
   number once and return 0.

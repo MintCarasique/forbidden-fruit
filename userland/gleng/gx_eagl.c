@@ -93,6 +93,20 @@ static const GLubyte *x_glGetString(void *ctx, GLenum name)
 	return s ? s : (const GLubyte *) "";
 }
 
+/* Applications ask for limits of extensions that only Apple's driver has. The answer is 0, and no error, as for "none". */
+static void x_glGetIntegerv(void *ctx, GLenum name, GLint *v)
+{
+	static int logs;
+	GX_CONTEXT *c = ctx;
+	GLenum e;
+	GX_IN(ctx);
+	watch(c, "before glGetIntegerv");
+	glGetIntegerv(name, v);
+	if ((e = glGetError()) == GL_NO_ERROR) return;
+	if (v) *v = 0;
+	if (logs++ < 20) gx_log("gl: glGetIntegerv %#x: error %#x, not known to the driver, answer 0", (unsigned) name, (unsigned) e);
+}
+
 /* APPLE_texture_format_BGRA8888: internal format RGBA for BGRA data. The driver wants BGRA for both. */
 static GLenum plain_type(GLenum type) { return type == 0x8367 /* UNSIGNED_INT_8_8_8_8_REV */ ? GL_UNSIGNED_BYTE : type; }
 
@@ -564,7 +578,7 @@ static const struct { short slot; void *f; } dispatch[] = {
 	{ 470, x_glFinishObjectAPPLE },
 };
 static const struct { void *of, *f; } instead[] = {
-	{ d_glGetError, x_glGetError }, { d_glGetString, x_glGetString }, { d_glTexImage2D, x_glTexImage2D },
+	{ d_glGetError, x_glGetError }, { d_glGetString, x_glGetString }, { d_glGetIntegerv, x_glGetIntegerv }, { d_glTexImage2D, x_glTexImage2D },
 	{ d_glTexSubImage2D, x_glTexSubImage2D }, { d_glPixelStorei, x_glPixelStorei }, { d_glShaderSource, x_glShaderSource }, { d_glCompileShader, x_glCompileShader }, { d_glLinkProgram, x_glLinkProgram },
 	{ d_glDeleteTextures, x_glDeleteTextures }, { d_glDrawArrays, x_glDrawArrays }, { d_glDrawElements, x_glDrawElements },
 	{ d_glFlush, frame_done }, { d_glFinish, x_glFinish },

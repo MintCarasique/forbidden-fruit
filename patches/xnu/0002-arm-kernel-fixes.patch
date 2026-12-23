@@ -640,6 +640,18 @@ index af8b48b7a686a1e4db6dddb225a891eb31f3fa24..24041c253d2b55ac70802fad7072518b
  				return fd_processor;
  
  			processor = PROCESSOR_NULL;
+diff --git a/osfmk/kern/task_policy.c b/osfmk/kern/task_policy.c
+index f4ea6b27a2992833efb10bf1521d288f5ef0d93c..aac2e11851c424f0377d46cad8ab14a27dfd467d 100644
+--- a/osfmk/kern/task_policy.c
++++ b/osfmk/kern/task_policy.c
+@@ -1922,6 +1922,7 @@ proc_lf_pidbind(task_t curtask, uint64_t tid, task_t target_task, int bind)
+ 		if (target_thread != NULL)
+ 			thread_reference(target_thread);
+ 		else {
++			task_unlock(curtask);	/* galaxys: was left locked, for good */
+ 			ret = ESRCH;
+ 			goto out;
+ 		}
 diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
 index aa12240210cd31167c2c43410c98fc2b217c6dc1..564ef9b48e95cea28a68021119438467b9b45eb7 100644
 --- a/pexpert/arm/pe_realview.c

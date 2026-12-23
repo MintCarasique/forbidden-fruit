@@ -182,10 +182,18 @@ index b599aa8c2ef65c2b3616f059c9b66e81c8dc0a0c..515f12d2d2e68ff56c9b2e26d7d7589f
  void GalaxySSDHCI::flushLog(void)
  {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c43aea7257 100644
+index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..9f1fe84ca38fd74d24e7ac04068a362823c60d19 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-@@ -57,6 +57,7 @@ public:
+@@ -19,6 +19,7 @@
+ #include <libkern/c++/OSString.h>
+ #include "IOS7LabPS2.h"
+ #include "IOS7LabPS2StreamPoll.h"
++extern "C" void galaxys_stuck(void);     /* osfmk/arm/galaxys_diag.c */
+ extern "C" {
+ #include <pexpert/pexpert.h>
+ #include <mach/mach_time.h>
+@@ -57,6 +58,7 @@ public:
      }
  };
  class IOS7LabHIDTouchClient;
@@ -193,7 +201,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c4
  extern "C" { void galaxys_mark(int kind, uint32_t arg, const char *name); void galaxys_perf_touch(int down); int galaxys_perf_stalled(void); void galaxys_sample_now(unsigned n); }  /* 0102 */
  class IOHIDEventService : public IOService {
      OSDeclareDefaultStructors(IOHIDEventService)
-@@ -75,6 +76,8 @@ class IOHIDEventService : public IOService {
+@@ -75,6 +77,8 @@ class IOHIDEventService : public IOService {
      bool opened,pending,previousDown;
      unsigned emitted,queueErrors,observedHead,readerProgress;
      uint64_t keyTestNext;unsigned keyTestPeriod,keyTestCount;bool keyTestDown;  /* 0082 */
@@ -202,7 +210,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c4
      uint64_t swipeAt,swipeLast;unsigned swipeTest,swipeCount;bool swipeDown;  /* 0102 */
      GalaxySFinger hand[GALAXYS_FINGERS];uint64_t handAt;unsigned handTest;  /* 0123 */
      void application(void);void swipe(void);void hands(void);
-@@ -117,6 +120,10 @@ bool IOHIDEventService::init(OSDictionary *dictionary)
+@@ -117,6 +121,10 @@ bool IOHIDEventService::init(OSDictionary *dictionary)
  {
      if(!IOService::init(dictionary))return false;
      device=queueMemory=0;mapping=0;lock=0;registers=0;loop=0;timer=0;queue=0;consumer=0;
@@ -213,7 +221,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c4
      swipeAt=swipeLast=0;swipeTest=swipeCount=0;swipeDown=false;
      bzero(&state,sizeof(state));bzero(&pollState,sizeof(pollState));packetLogs=0;
      bzero(&pendingPacket,sizeof(pendingPacket));
-@@ -179,10 +186,12 @@ bool IOHIDEventService::start(IOService *provider)
+@@ -179,10 +187,12 @@ bool IOHIDEventService::start(IOService *provider)
      setProperty("IOCFPlugInTypes",plugins);path->release();plugins->release();
      PE_parse_boot_argn("galaxys_keytest",&keyTestPeriod,sizeof(keyTestPeriod));  /* 0082 */
      PE_parse_boot_argn("galaxys_keyusage",&keyTestUsage,sizeof(keyTestUsage));  /* 0103: 0x40 home, 0x30 power */
@@ -226,7 +234,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c4
      timer->setTimeoutMS(8);
      IOLog("IOS7LAB native HID event service ready: physical PL050, usage13/4, queue4096\n");
      return true;
-@@ -233,7 +242,7 @@ void IOHIDEventService::swipe(void)
+@@ -233,7 +243,7 @@ void IOHIDEventService::swipe(void)
      galaxys_mark('Q',swipeDown,0);
  }
  /* 0122: QEMU test, from appTest s after iOS opened the service: unlock, then twelve times: open the application whose icon is at
@@ -235,7 +243,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c4
  void IOHIDEventService::application(void)
  {
      static const struct { unsigned at,length;char what; } step[]={
-@@ -243,13 +252,14 @@ void IOHIDEventService::application(void)
+@@ -243,13 +253,14 @@ void IOHIDEventService::application(void)
      if(now<appAt)return;
      span=now-appAt;absolutetime_to_nanoseconds(*(AbsoluteTime *)&span,&ns);
      unsigned ms=(unsigned)(ns/1000000ULL);
@@ -253,7 +261,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c4
      bool down=part<length;
      if(!queue->sane())return;
      if(what=='H'){
-@@ -323,6 +333,12 @@ void IOHIDEventService::poll(void)
+@@ -323,6 +334,12 @@ void IOHIDEventService::poll(void)
              IOLog("IOS7LAB native HID reader advanced head=%u tail=%u\n",(unsigned)currentHead,(unsigned)queue->writerTail());
          observedHead=currentHead;
      }
@@ -266,6 +274,14 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c4
      if(keyTestPeriod && opened && keyTestCount<12){
          /* 0082: QEMU key test: Home (Consumer 0x40) down, 150 ms later up, every keyTestPeriod s */
          uint64_t now=mach_absolute_time(),span;
+@@ -331,6 +348,7 @@ void IOHIDEventService::poll(void)
+             GalaxySKeyPacket key;bool down=!keyTestDown;
+             galaxys_make_key_packet(&key,now,keyTestUsage,down);
+             bool queued=queue->sane() && queue->enqueue(&key,sizeof(key));
++            if(!queued)galaxys_stuck();
+             IOLog("galaxys keytest: %x %s -> %s\n",(unsigned)keyTestUsage,down?"down":"up",queued?"queued":"queue full");
+             if(queued){keyTestDown=down;++keyTestCount;}
+             nanoseconds_to_absolutetime(down?150000000ULL:(uint64_t)keyTestPeriod*1000000000ULL,(AbsoluteTime *)&span);
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
 index 5a5433e37694bc833431e025ea0cb9d2fe456aeb..c475426d17bf5d3f5246ef9dcbb1d8a7f7e602ef 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c

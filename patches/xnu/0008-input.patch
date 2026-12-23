@@ -26,10 +26,10 @@ index e07437ae664f27a51595983ef79b9c457c966377..99d3be5688514e5fe30ac6f01afd4804
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..1e57f67b7c69052cf1d436e3c1e44086844af888
+index 0000000000000000000000000000000000000000..db8e21fb52806729b05cdd93f8dce809ab7916f5
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,706 @@
+@@ -0,0 +1,709 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -69,6 +69,7 @@ index 0000000000000000000000000000000000000000..1e57f67b7c69052cf1d436e3c1e44086
 +#include <mach/mach_time.h>
 +extern int proc_selfpid(void);
 +extern void galaxys_sample_now(unsigned n);   /* osfmk/arm/galaxys_diag.c */
++extern void galaxys_stuck(void);              /* osfmk/arm/galaxys_diag.c */
 +extern void galaxys_perf_touch(int down);     /* osfmk/arm/galaxys_diag.c */
 +extern int galaxys_perf_stalled(void);
 +extern void galaxys_mark(int kind, uint32_t arg, const char *name);  /* 0106 */
@@ -338,6 +339,7 @@ index 0000000000000000000000000000000000000000..1e57f67b7c69052cf1d436e3c1e44086
 +    IOLockLock(lock);
 +    bool queued = opened && queue->sane() && queue->enqueue(&p, sizeof(p));
 +    IOLockUnlock(lock);
++    if (opened && !queued) galaxys_stuck();
 +    if (keyLogs++ < 32)
 +        IOLog("[galaxys-keys] %s %s (0x0C/0x%02x) -> %s\n", gts_keys[index].name, isDown ? "down" : "up",
 +              gts_keys[index].usage, queued ? "queued" : (opened ? "queue full" : "no reader"));
@@ -488,6 +490,7 @@ index 0000000000000000000000000000000000000000..1e57f67b7c69052cf1d436e3c1e44086
 +        }
 +    }
 +    if (!queue->enqueue(&packet, size)) {
++        galaxys_stuck();
 +        if (queueErrors++ < 8) IOLog("[galaxys-touch] HID queue full, packet delayed (head %u tail %u)\n",
 +                                     (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
 +        IOLockUnlock(lock);

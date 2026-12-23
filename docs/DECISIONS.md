@@ -700,3 +700,12 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Later on**: the first failed transfer brings the old clock back until the next start, and the transfer is repeated there. Data is covered by the CRC of the SD bus in both directions. After a panic in the middle of a transfer the log goes at the old clock.
 - **Way back.** `galaxys_sd_hs=0`; booter 0123.
 - **Checked** with the driver's own code on QEMU's Samsung controller. It says nothing about signals at 48 MHz: that is what the try-out on the phone is for.
+
+## D-053 · 2026-12-23 · A profile of the start that does not change the start
+- **Context.** iOS shows its first picture 44 s after the kernel starts. `galaxys_diag=1` slows the system down and gives sums for ten seconds at a time; neither says what SpringBoard waits for.
+- **Decision.** A separate argument, `galaxys_bootprof=<seconds>`. Every clock tick (1 ms on the phone) charges its time to a process, to the place in the code and, in the kernel, to all functions on the stack, for phases of 5 s. Idle time
+  is split into "the card is at work" and "nothing to do". The main threads of SpringBoard and backboardd are followed: running, ready while somebody else has the processor (and who), waiting for the card, waiting for something else. Their
+  stacks are kept ten times a second, those of their other threads once a second; a stack that stays the same is stored once.
+- **Nothing is printed before the time is over**, because printing costs time too: up to 700 KB of the 960 KB log come at the end. `tools/bootprof.py` turns them into names with `mach_kernel.sys` and the shared cache, neither of which is in git.
+- **Limits.** Ticks do not come while interrupts are off; that time goes to the place that turns them on. A place needs 2 ms in a phase to be listed.
+- **Way back.** Leave the argument out; what remains is one test per tick.

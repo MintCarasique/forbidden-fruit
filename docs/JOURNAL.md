@@ -2355,3 +2355,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Start**: launchctl at 3.6 s (4.4 in both runs of 0123), backboardd at 7.5 (8.6), first picture of iOS at 44.0 (46.6 and 47.5). The gain is about 3 s: most of the 44 s is not the transfer from the card.
 - **Seen**: backupd crashes twice as before; CommCenterClassic crashed once during the shutdown, as in run 0121.
 - Next: find out what the rest of the start is spent on.
+
+## 2026-12-23 — A profile of the start (D-053)
+- **Why**: 44 s to the first picture of iOS, and the logs do not tell what they are spent on. Nothing is made faster yet.
+- **New**: `galaxys_bootprof=<seconds>` in `galaxys_diag.c`, and `tools/bootprof.py`, which turns the log into a report: for each 5 s who had the processor, what the kernel did, what the main threads of SpringBoard and backboardd waited for, and their stacks.
+- **Ran in QEMU** (`docs/logs/qemu-bootprof.log`, 120 s profiled, no panic): every tick was placed (0 ms lost), 185 KB of text, functions of the kernel and the shared cache come out by name. The numbers themselves say nothing about the phone:
+  the lab's card is so slow that the kernel copies from it most of the time.
+- **Built for the phone**: booter 0125, `d219fa3f7fc4e877d4bec7534e73ed6f85286979211d44cf4a6e61b1ed12e76c`, with `galaxys_gl=21 galaxys_bootprof=60`. Host tests: sound 41500, charge 3989, touch panel 446819, card 1013 checks, 0 failed.
+- **Not run on the phone yet.** The phone has to stay on for about 1.5 min: the profile is printed after 60 s and must reach the card.
+- Next: phone run 0125, then decide what to change.

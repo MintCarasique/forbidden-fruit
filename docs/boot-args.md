@@ -74,6 +74,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `galaxys_diag=1` | 0 | all costly diagnostics: processor time per process, a profile of the kernel, amounts read from the card, memory, jerks of the picture, iOS's own debug messages, the trace ring. Slows the system down |
+| `galaxys_bootprof=N` | off | what the first N seconds of a start (120 at most) are spent on (D-053). Printed at the end of that time; read it with `tools/bootprof.py`. Does not need `galaxys_diag` |
 | `galaxys_livelog=0` | 1 | do not write the log to `galaxys-xnulog.bin` every 5 s |
 | `galaxys_crumbflush=1` | 0 | write the trace ring together with the log |
 | `galaxys_logall=1` | 0 | keep every message; by default a list of chatty ones is dropped |

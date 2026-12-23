@@ -101,17 +101,47 @@ index 396013469b73d4fc59dfc7d9cb17d980728dd844..c6066f9f7d91cadd3c5f5594eaf3a50e
          if (results6 < 24 || (displayed != kIOReturnSuccess && results6 < 64)) {
              ++results6;
              IOLog("galaxys swap6: transaction=%u layer0 surface=%u masks=%x,%x -> %x\n",
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
+index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942e1546cf5 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
+@@ -13,6 +13,7 @@ extern "C" {
+ }
+ 
+ extern "C" void galaxys_io_note(int writing, uint64_t block, uint32_t count);     /* osfmk/arm/galaxys_diag.c */
++extern "C" void galaxys_perf_sd(unsigned kind, uint64_t since);
+ 
+ class IOS7LabPL181 : public IOBlockStorageDevice {
+     OSDeclareDefaultStructors(IOS7LabPL181)
+@@ -216,6 +217,7 @@ IOReturn IOS7LabPL181::doAsyncReadWrite(IOMemoryDescriptor *buffer, UInt64 block
+     /* A queued caller may have validated before an earlier controller fault.
+      * PL181 has no FIFO reset register: do not reuse retained FIFO/card state. */
+     if (faulted) { IOLockUnlock(mutex); return kIOReturnNotReady; }
++    uint64_t since = mach_absolute_time();
+     galaxys_io_note(writing, block, (uint32_t) count);
+     for (UInt64 index=0;index<count;++index) {
+         if (writing && buffer->readBytes((IOByteCount)completed,data,512)!=512) { result=kIOReturnUnderrun; break; }
+@@ -227,6 +229,7 @@ IOReturn IOS7LabPL181::doAsyncReadWrite(IOMemoryDescriptor *buffer, UInt64 block
+         if (!writing && buffer->writeBytes((IOByteCount)completed,data,512)!=512) { result=kIOReturnUnderrun; break; }
+         completed+=512;
+     }
++    galaxys_perf_sd(writing ? 1 : 0, since);
+     IOLockUnlock(mutex);
+     IOStorage::complete(&copied,result,completed);
+     return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..08002d01de6f36c8d93bcf1954fbf41b4057a6ca
+index 0000000000000000000000000000000000000000..d21c4c31142d0c94adc7c81c5145e6a5be1b08ec
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,1230 @@
+@@ -0,0 +1,1592 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
 + * Always there, limited in number: what a process did when it crashed (galaxys_user_fault, galaxys_user_trap,
 + * galaxys_user_backtrace_self), kernel faults, the text of syslog messages.
++ *
++ * With galaxys_bootprof=<seconds>: a profile of the start, light enough not to change it (galaxys_bootprof_tick).
 + *
 + * Only with the boot-arg galaxys_diag=1: CPU use per process, a watchdog for a quiet log, thread samples, timing of
 + * frames, gestures and SD accesses, the crumb ring of the platform expert. They cost time on every clock tick and thread switch.
@@ -642,10 +672,14 @@ index 0000000000000000000000000000000000000000..08002d01de6f36c8d93bcf1954fbf41b
 +    }
 +}
 +
++extern int galaxys_bootprof;            /* below */
++static volatile int galaxys_bp_card;    /* a request is with the card */
++static void galaxys_bp_begin(int writing, uint32_t blocks);
 +void galaxys_perf_sd(unsigned kind, uint64_t since);
 +void
 +galaxys_perf_sd(unsigned kind, uint64_t since)          /* since: mach_absolute_time() at the start */
 +{
++    if (kind != GALAXYS_SD_LOG) galaxys_bp_card = 0;
 +    if (!galaxys_diag) return;
 +    uint64_t ns;
 +    uint32_t us;
@@ -672,7 +706,8 @@ index 0000000000000000000000000000000000000000..08002d01de6f36c8d93bcf1954fbf41b
 +void
 +galaxys_io_note(int writing, uint64_t block, uint32_t count)        /* the caller holds the card's lock */
 +{
-+    if (!galaxys_diag || !count) return;
++    if ((!galaxys_diag && !galaxys_bootprof) || !count) return;
++    galaxys_bp_begin(writing, count);
 +    uint32_t kb = (count + 1) / 2, i, size = count <= 8 ? 0 : count <= 32 ? 1 : count <= 64 ? 2 : count <= 256 ? 3 : 4;
 +    struct proc *p = (struct proc *) current_task()->bsd_info;
 +    const char *name = p ? proc_name_address(p) : "kernel";
@@ -1314,6 +1349,360 @@ index 0000000000000000000000000000000000000000..08002d01de6f36c8d93bcf1954fbf41b
 +	thread_terminate(current_thread());
 +}
 +
++/* ---------------------------------------------------------------- galaxys_bootprof=<seconds>: what a start is spent on */
++
++/*
++ * From the start of the kernel for <seconds> (at most 120), whatever galaxys_diag says. Each clock tick charges the time since
++ * the last one: to a process, user or kernel; to the place in the code; or to "idle", with or without the card at work. The main
++ * threads of SpringBoard and backboardd are followed: running, ready (somebody else has the processor), or waiting; ten times a
++ * second their stacks are kept, once a second those of their other threads. Nothing is printed before the time is over, then everything at once ("galaxys bp ..."). Read it
++ * with tools/bootprof.py.
++ */
++#define GALAXYS_BP_PHASE    5           /* seconds */
++#define GALAXYS_BP_PHASES   24
++#define GALAXYS_BP_PROCS    128
++#define GALAXYS_BP_SLOTS    32768u
++#define GALAXYS_BP_STACKS   2400
++#define GALAXYS_BP_DEPTH    20
++#define GALAXYS_BP_ALL      255
++enum { BP_USER, BP_USER_CALLER, BP_KERNEL, BP_KERNEL_UNDER, BP_KERNEL_UNDER_MAIN };     /* UNDER: with all it calls */
++enum { BP_RUN_USER, BP_RUN_KERNEL, BP_READY, BP_WAIT_UNINT, BP_WAIT, BP_WAIT_CARD, BP_STATES };
++int galaxys_bootprof;                   /* 1: ticks are counted */
++static struct galaxys_bp {
++    struct { uint32_t at, us; uint16_t kind_phase, proc; } slot[GALAXYS_BP_SLOTS];
++    struct { task_t task; int pid; char name[17]; } proc[GALAXYS_BP_PROCS];
++    uint32_t cpu[GALAXYS_BP_PHASES][GALAXYS_BP_PROCS][2];
++    struct { uint32_t user, kernel, idle, card, kb, n; } sec[GALAXYS_BP_PHASES * GALAXYS_BP_PHASE];
++    struct { uint32_t state[GALAXYS_BP_PHASES][BP_STATES], ahead[GALAXYS_BP_PROCS]; } track[2];
++    struct { uint32_t ms, until, tid; uint16_t n; uint8_t who, state, pri, depth; uint32_t pc[GALAXYS_BP_DEPTH]; } stack[GALAXYS_BP_STACKS];
++} *galaxys_bp;
++static thread_t galaxys_bp_thread[2];
++static const char * const galaxys_bp_name[2] = { "SpringBoard", "backboardd" };
++static uint32_t galaxys_bp_secs, galaxys_bp_procs, galaxys_bp_used, galaxys_bp_lost, galaxys_bp_stacks, galaxys_bp_out;
++static uint64_t galaxys_bp_last;
++
++static void
++galaxys_bp_begin(int writing, uint32_t blocks)          /* from the card driver, under its lock; galaxys_perf_sd ends it */
++{
++    unsigned second = (unsigned) (galaxys_us() / 1000000);
++    if (!galaxys_bootprof || second >= galaxys_bp_secs) return;
++    galaxys_bp_card = 1;
++    if (!writing) { galaxys_bp->sec[second].kb += (blocks + 1) / 2; galaxys_bp->sec[second].n++; }
++}
++
++static void
++galaxys_bp_add(uint32_t at, unsigned kind, unsigned phase, unsigned proc, uint32_t us)
++{
++    uint16_t kp = (uint16_t) (kind << 8 | phase);
++    uint32_t h = (at ^ at >> 11 ^ (uint32_t) proc << 9 ^ (uint32_t) kp << 4) * 2654435761u >> 17, i;
++    for (i = 0; i < 64; ++i, h = (h + 1) % GALAXYS_BP_SLOTS) {
++        __typeof__(galaxys_bp->slot[0]) *s = &galaxys_bp->slot[h];
++        if (!s->us) {
++            if (galaxys_bp_used >= GALAXYS_BP_SLOTS * 9 / 10) break;
++            ++galaxys_bp_used;
++            s->at = at; s->kind_phase = kp; s->proc = (uint16_t) proc;
++        } else if (s->at != at || s->kind_phase != kp || s->proc != proc)
++            continue;
++        s->us += us;
++        return;
++    }
++    galaxys_bp_lost += us;
++}
++
++static unsigned
++galaxys_bp_proc(task_t task)            /* by a tick, so nobody else changes the table */
++{
++    static unsigned last;
++    void *p = task->bsd_info;
++    int pid = task == kernel_task || !p ? 0 : proc_pid(p);
++    unsigned i = last;
++    if (i >= galaxys_bp_procs || galaxys_bp->proc[i].task != task || galaxys_bp->proc[i].pid != pid)
++        for (i = 0; i < galaxys_bp_procs; ++i) if (galaxys_bp->proc[i].task == task && galaxys_bp->proc[i].pid == pid) break;
++    if (i == galaxys_bp_procs) {
++        if (i == GALAXYS_BP_PROCS - 1) return i;            /* "others" */
++        galaxys_bp->proc[i].task = task; galaxys_bp->proc[i].pid = pid;
++        ++galaxys_bp_procs;
++    }
++    /* again each time: a new process has the name of its parent until exec */
++    strlcpy(galaxys_bp->proc[i].name, task == kernel_task ? "kernel" : p ? proc_name_address(p) : "?", sizeof(galaxys_bp->proc[0].name));
++    return last = i;
++}
++
++void galaxys_bootprof_tick(arm_saved_state_t *regs);
++void
++galaxys_bootprof_tick(arm_saved_state_t *regs)          /* interrupts are off */
++{
++    uint64_t now = galaxys_us();
++    uint32_t us = galaxys_bp_last ? (uint32_t) (now - galaxys_bp_last) : 0;
++    unsigned second = (unsigned) (now / 1000000), phase = second / GALAXYS_BP_PHASE, i, j, me = 0;
++    thread_t th = current_thread();
++    processor_t pr = current_processor();
++    int idle = th == pr->idle_thread || PROCESSOR_DATA(pr, current_state) == &PROCESSOR_DATA(pr, idle_state);
++    int user = regs && (regs->cpsr & 0x1f) == 0x10;
++
++    galaxys_bp_last = now;
++    if (second >= galaxys_bp_secs) { galaxys_bootprof = 0; return; }
++    if (!us || !th || !th->task) return;
++    if (idle) {
++        if (galaxys_bp_card) galaxys_bp->sec[second].card += us; else galaxys_bp->sec[second].idle += us;
++    } else {
++        me = galaxys_bp_proc(th->task);
++        galaxys_bp->cpu[phase][me][!user] += us;
++        if (user) galaxys_bp->sec[second].user += us; else galaxys_bp->sec[second].kernel += us;
++    }
++    for (i = 0; i < 2; ++i) {
++        thread_t t = galaxys_bp_thread[i];
++        if (!t) continue;
++        j = t == th ? (user ? BP_RUN_USER : BP_RUN_KERNEL) : (t->state & TH_RUN) ? BP_READY :
++            galaxys_bp_card && (t->state & TH_UNINT) ? BP_WAIT_CARD : (t->state & TH_UNINT) ? BP_WAIT_UNINT : BP_WAIT;
++        galaxys_bp->track[i].state[phase][j] += us;
++        if (j == BP_READY && !idle) galaxys_bp->track[i].ahead[me] += us;
++    }
++    if (idle || !regs) return;
++    if (user) {
++        galaxys_bp_add(regs->pc & ~15u, BP_USER, phase, me, us);
++        galaxys_bp_add(regs->lr & ~1u, BP_USER_CALLER, phase, me, us);
++        return;
++    }
++    uint32_t pc = regs->pc, low = (uint32_t) th->kernel_stack, high = low + KERNEL_STACK_SIZE, fp = regs->r[7], seen[16], n = 0;
++    if (pc - (uint32_t) ml_set_interrupts_enabled < 0x70) pc = regs->lr;    /* they just went on: the caller had them off */
++    galaxys_bp_add(pc & ~3u, BP_KERNEL, phase, GALAXYS_BP_ALL, us);
++    int main_of = th == galaxys_bp_thread[0] || th == galaxys_bp_thread[1];
++    seen[n++] = pc & ~1u;
++    while (n < 16) {
++        if (n > 1 || seen[0]) for (j = 0; j + 1 < n; ++j) if (seen[j] == seen[n - 1]) break;
++        if (n == 1 || j + 1 >= n) {     /* a function that calls itself counts once */
++            galaxys_bp_add(seen[n - 1], BP_KERNEL_UNDER, phase, GALAXYS_BP_ALL, us);
++            if (main_of) galaxys_bp_add(seen[n - 1], BP_KERNEL_UNDER_MAIN, phase, me, us);
++        }
++        if (!low || (fp & 3) || fp < low || fp >= high - 8) break;
++        uint32_t *frame = (uint32_t *) fp;
++        if (frame[0] <= fp && frame[0]) break;
++        seen[n++] = frame[1] & ~1u;
++        fp = frame[0];
++    }
++}
++
++static int
++galaxys_bp_dead(thread_t th)
++{
++    return (th->state & (TH_TERMINATE | TH_TERMINATE2)) != 0 || !th->active;
++}
++
++static void
++galaxys_bp_find(void)                   /* the two main threads */
++{
++    unsigned i;
++    task_t t;
++    for (i = 0; i < 2; ++i) if (galaxys_bp_thread[i] && galaxys_bp_dead(galaxys_bp_thread[i])) {
++        thread_t old = galaxys_bp_thread[i];
++        galaxys_bp_thread[i] = NULL;    /* a tick may not see it any more; the tick itself runs with interrupts off */
++        thread_deallocate(old);
++    }
++    if (galaxys_bp_thread[0] && galaxys_bp_thread[1]) return;
++    lck_mtx_lock(&tasks_threads_lock);
++    queue_iterate(&tasks, t, task_t, tasks) {
++        if (t == kernel_task || !t->bsd_info || !t->active || queue_empty(&t->threads)) continue;
++        for (i = 0; i < 2; ++i)
++            if (!galaxys_bp_thread[i] && !strncmp(proc_name_address(t->bsd_info), galaxys_bp_name[i], 16)) {
++                thread_t th = (thread_t) queue_first(&t->threads);
++                if (galaxys_bp_dead(th)) continue;
++                thread_reference(th);
++                galaxys_bp_thread[i] = th;
++            }
++    }
++    lck_mtx_unlock(&tasks_threads_lock);
++}
++
++static void
++galaxys_bp_stack(unsigned who, thread_t th)
++{
++    __typeof__(galaxys_bp->stack[0]) *s = &galaxys_bp->stack[galaxys_bp_stacks], *o;
++    uint32_t fp, frame[2];
++    vm_map_t map = th && th->task ? th->task->map : VM_MAP_NULL;
++    if (map == VM_MAP_NULL || galaxys_bp_stacks >= GALAXYS_BP_STACKS) return;
++    vm_map_reference(map);
++    s->ms = s->until = (uint32_t) (galaxys_us() / 1000); s->tid = (uint32_t) th->thread_id; s->n = 1;
++    s->who = (uint8_t) who; s->state = (uint8_t) th->state; s->pri = (uint8_t) th->sched_pri;
++    s->pc[0] = th->machine.user_regs.pc; s->pc[1] = th->machine.user_regs.lr; s->depth = 2;
++    for (fp = th->machine.user_regs.r[7]; s->depth < GALAXYS_BP_DEPTH && fp && !(fp & 3) && fp < VM_MAX_ADDRESS - 8; fp = frame[0]) {
++        if (copyinmap(map, fp, frame, sizeof(frame)) != KERN_SUCCESS) break;
++        s->pc[s->depth++] = frame[1];
++        if (frame[0] <= fp) break;
++    }
++    vm_map_deallocate(map);
++    for (o = s; o-- > galaxys_bp->stack; ) if (o->tid == s->tid) {     /* where it was the last time? */
++        if (o->state != s->state || o->depth != s->depth || bcmp(o->pc, s->pc, s->depth * 4)) break;
++        o->until = s->ms; ++o->n;
++        return;
++    }
++    ++galaxys_bp_stacks;
++}
++
++static void
++galaxys_bp_stacks_all(unsigned who)     /* the other threads of the process */
++{
++    thread_t first = galaxys_bp_thread[who], list[32], th;
++    task_t task = first ? first->task : TASK_NULL;
++    unsigned n = 0, i;
++    if (task == TASK_NULL) return;
++    task_lock(task);
++    queue_iterate(&task->threads, th, thread_t, task_threads) {
++        if (th == first || n >= 32 || galaxys_bp_dead(th)) continue;
++        thread_reference(th);
++        list[n++] = th;
++    }
++    task_unlock(task);
++    for (i = 0; i < n; ++i) {
++        galaxys_bp_stack(who, list[i]);
++        thread_deallocate(list[i]);
++    }
++}
++
++/* One line, and after every 40 a pause: half a megabyte of text must not stop the system. */
++static void
++galaxys_bp_line(const char *line)
++{
++    static unsigned lines;
++    if (galaxys_bp_out > 700 * 1024) return;
++    galaxys_bp_out += (uint32_t) strlen(line) + 18;
++    printf("galaxys bp %s\n", line);
++    if (++lines % 40) return;
++    assert_wait_timeout((event_t) &galaxys_bp_out, THREAD_UNINT, 20, 1000 * NSEC_PER_USEC);
++    thread_block(THREAD_CONTINUE_NULL);
++}
++
++static void
++galaxys_bp_images(unsigned who)         /* what lies outside the shared cache: the program itself, plugins */
++{
++    thread_t th = galaxys_bp_thread[who];
++    uint32_t hdr[3], ent[3], k;
++    char line[200], path[128];
++    if (!th || !th->task || !th->task->map || !th->task->all_image_info_addr) return;
++    vm_map_t map = th->task->map;
++    if (copyinmap(map, (vm_map_offset_t) th->task->all_image_info_addr, hdr, sizeof(hdr)) != KERN_SUCCESS) return;
++    for (k = 0; k < hdr[1] && k < 500; ++k) {
++        if (copyinmap(map, hdr[2] + 12 * k, ent, sizeof(ent)) != KERN_SUCCESS) return;
++        if (ent[0] >= 0x30000000 && ent[0] < 0x40000000) continue;
++        vm_size_t part = PAGE_SIZE - (ent[1] & PAGE_MASK);          /* the end of a page may be the end of the memory */
++        if (part > sizeof(path)) part = sizeof(path);
++        bzero(path, sizeof(path));
++        if (copyinmap(map, ent[1], path, part) != KERN_SUCCESS) path[0] = 0;
++        path[sizeof(path) - 1] = 0;
++        snprintf(line, sizeof(line), "image %s %08x %s", galaxys_bp_name[who], ent[0], path);
++        galaxys_bp_line(line);
++    }
++}
++
++static int
++galaxys_bp_before(const __typeof__(((struct galaxys_bp *) 0)->slot[0]) *a, const __typeof__(((struct galaxys_bp *) 0)->slot[0]) *b)
++{
++    if (a->kind_phase != b->kind_phase) return a->kind_phase < b->kind_phase;
++    if (a->proc != b->proc) return a->proc < b->proc;
++    return a->us > b->us;
++}
++
++static void
++galaxys_bp_print(void)
++{
++    struct galaxys_bp *b = galaxys_bp;
++    unsigned i, j, k, n, gap, len;
++    char line[330];
++
++    snprintf(line, sizeof(line), "start: %u s, phases of %u s, shared cache slide %08x, %u places, %u ms lost, %u stacks", galaxys_bp_secs,
++             GALAXYS_BP_PHASE, (unsigned) slide_info.slide, galaxys_bp_used, galaxys_bp_lost / 1000, galaxys_bp_stacks);
++    galaxys_bp_line(line);
++    for (i = 0; i < galaxys_bp_secs; ++i) {
++        snprintf(line, sizeof(line), "sec %u user %u kernel %u idle %u card %u read %u KB in %u", i, b->sec[i].user / 1000, b->sec[i].kernel / 1000,
++                 b->sec[i].idle / 1000, b->sec[i].card / 1000, b->sec[i].kb, b->sec[i].n);
++        galaxys_bp_line(line);
++    }
++    for (i = 0; i < galaxys_bp_procs; ++i)
++        for (len = 0, j = 0; j < GALAXYS_BP_PHASES; ++j) {
++            if (!len) len = snprintf(line, sizeof(line), "proc %u %s[%d]", i, b->proc[i].name, b->proc[i].pid);
++            if (b->cpu[j][i][0] + b->cpu[j][i][1] >= 1000)
++                len += snprintf(line + len, sizeof(line) - len, " %u:%u+%u", j, b->cpu[j][i][0] / 1000, b->cpu[j][i][1] / 1000);
++            if (j + 1 == GALAXYS_BP_PHASES || len > 300) galaxys_bp_line(line), len = 0;
++        }
++    for (i = 0; i < 2; ++i) {
++        for (j = 0; j < GALAXYS_BP_PHASES; ++j) {
++            uint32_t *t = b->track[i].state[j];
++            if (!(t[0] | t[1] | t[2] | t[3] | t[4] | t[5])) continue;
++            snprintf(line, sizeof(line), "main %s %u user %u kernel %u ready %u unint %u wait %u card %u", galaxys_bp_name[i], j, t[BP_RUN_USER] / 1000,
++                     t[BP_RUN_KERNEL] / 1000, t[BP_READY] / 1000, t[BP_WAIT_UNINT] / 1000, t[BP_WAIT] / 1000, t[BP_WAIT_CARD] / 1000);
++            galaxys_bp_line(line);
++        }
++        for (len = 0, j = 0; j < galaxys_bp_procs; ++j) {
++            if (!len) len = snprintf(line, sizeof(line), "ahead %s", galaxys_bp_name[i]);
++            if (b->track[i].ahead[j] >= 10000) len += snprintf(line + len, sizeof(line) - len, " %s:%u", b->proc[j].name, b->track[i].ahead[j] / 1000);
++            if (len > 290 || j + 1 == galaxys_bp_procs) galaxys_bp_line(line), len = 0;
++        }
++        galaxys_bp_images(i);
++        if (galaxys_bp_thread[i]) {
++            snprintf(line, sizeof(line), "thread %s %x", galaxys_bp_name[i], (unsigned) galaxys_bp_thread[i]->thread_id);
++            galaxys_bp_line(line);
++        }
++    }
++    /* the places: together, sorted by kind, phase, process, time */
++    for (n = 0, i = 0; i < GALAXYS_BP_SLOTS; ++i) if (b->slot[i].us >= 2000) b->slot[n++] = b->slot[i];
++    for (gap = 1; gap < n / 3; gap = gap * 3 + 1) ;
++    for (; gap; gap /= 3)
++        for (i = gap; i < n; ++i) {
++            __typeof__(b->slot[0]) x = b->slot[i];
++            for (j = i; j >= gap && galaxys_bp_before(&x, &b->slot[j - gap]); j -= gap) b->slot[j] = b->slot[j - gap];
++            b->slot[j] = x;
++        }
++    static const uint16_t most[5] = { 60, 40, 150, 220, 60 };
++    for (i = 0; i < n; i = j) {
++        unsigned kind = b->slot[i].kind_phase >> 8;
++        for (len = 0, k = 0, j = i; j < n && b->slot[j].kind_phase == b->slot[i].kind_phase && b->slot[j].proc == b->slot[i].proc; ++j) {
++            if (k++ >= most[kind]) continue;
++            if (!len) len = snprintf(line, sizeof(line), "at %c %u %u", "UCKIM"[kind], b->slot[i].kind_phase & 255, b->slot[i].proc);
++            len += snprintf(line + len, sizeof(line) - len, " %x*%u", b->slot[j].at, b->slot[j].us / 1000);
++            if (len > 300) galaxys_bp_line(line), len = 0;
++        }
++        if (len) galaxys_bp_line(line);
++    }
++    for (i = 0; i < galaxys_bp_stacks; ++i) {
++        len = snprintf(line, sizeof(line), "st %c %x %u-%u %u %x %u", b->stack[i].who ? 'B' : 'S', b->stack[i].tid, b->stack[i].ms, b->stack[i].until,
++                       b->stack[i].n, b->stack[i].state, b->stack[i].pri);
++        for (j = 0; j < b->stack[i].depth; ++j) len += snprintf(line + len, sizeof(line) - len, " %x", b->stack[i].pc[j]);
++        galaxys_bp_line(line);
++    }
++    galaxys_io_report();
++    printf("galaxys bp end: %u KB of text%s\n", galaxys_bp_out / 1024, galaxys_bp_out > 700 * 1024 ? ", the rest left out" : "");
++}
++
++static void
++galaxys_bootprof_thread(__unused void *arg, __unused wait_result_t wr)
++{
++    unsigned pass = 0;
++    while (galaxys_bootprof) {
++        galaxys_bp_find();
++        galaxys_bp_stack(0, galaxys_bp_thread[0]);
++        galaxys_bp_stack(1, galaxys_bp_thread[1]);
++        if (++pass % 10 == 0) { galaxys_bp_stacks_all(0); galaxys_bp_stacks_all(1); }
++        assert_wait_timeout((event_t) &galaxys_bootprof_thread, THREAD_UNINT, 100, 1000 * NSEC_PER_USEC);
++        thread_block(THREAD_CONTINUE_NULL);
++    }
++    galaxys_bp_print();
++    thread_terminate(current_thread());
++}
++
++static void
++galaxys_bootprof_start(void)
++{
++    thread_t th;
++    if (!PE_parse_boot_argn("galaxys_bootprof", &galaxys_bp_secs, sizeof(galaxys_bp_secs)) || !galaxys_bp_secs) return;
++    if (galaxys_bp_secs > GALAXYS_BP_PHASES * GALAXYS_BP_PHASE) galaxys_bp_secs = GALAXYS_BP_PHASES * GALAXYS_BP_PHASE;
++    galaxys_bp = (struct galaxys_bp *) kalloc(sizeof(*galaxys_bp));
++    if (!galaxys_bp) { printf("galaxys bp: no memory\n"); return; }
++    bzero(galaxys_bp, sizeof(*galaxys_bp));
++    galaxys_bootprof = 1;
++    printf("galaxys bp: %u KB, %u s\n", (unsigned) sizeof(*galaxys_bp) / 1024, galaxys_bp_secs);
++    if (kernel_thread_start_priority(galaxys_bootprof_thread, NULL, BASEPRI_KERNEL, &th) == KERN_SUCCESS) thread_deallocate(th);
++}
++
 +/* From kernel_bootstrap_thread. */
 +void galaxys_diag_start(void);
 +void
@@ -1321,6 +1710,7 @@ index 0000000000000000000000000000000000000000..08002d01de6f36c8d93bcf1954fbf41b
 +{
 +	thread_t th;
 +
++	galaxys_bootprof_start();
 +	(void) PE_parse_boot_argn("galaxys_diag", &galaxys_diag, sizeof(galaxys_diag));
 +	if (!galaxys_diag)
 +		return;
@@ -1391,26 +1781,29 @@ index 85f8d06a19383d693e365f74b3eb4f3f7b74b17b..6ce2bc64e00d0313f0fc95f0b4c59539
      return;
  }
 diff --git a/osfmk/arm/rtclock.c b/osfmk/arm/rtclock.c
-index 28d4cc99afabd75bcbdb0e8966c71fc426f97ff5..501edca7e1ff5c62f5fb5ac742dafd03183b2bbb 100644
+index 28d4cc99afabd75bcbdb0e8966c71fc426f97ff5..cd40bd6c99fc43f570d29f753d9491c6fcf8f8c8 100644
 --- a/osfmk/arm/rtclock.c
 +++ b/osfmk/arm/rtclock.c
-@@ -180,6 +180,10 @@ int setPop(uint64_t time)
+@@ -180,6 +180,12 @@ int setPop(uint64_t time)
      return (pop - now);
  }
  
 +#if BOARD_CONFIG_ARMPBA8
 +extern int galaxys_diag;                /* galaxys_diag.c */
 +extern void galaxys_tick_sample(arm_saved_state_t *regs);
++extern int galaxys_bootprof;
++extern void galaxys_bootprof_tick(arm_saved_state_t *regs);
 +#endif
  void rtclock_intr(arm_saved_state_t * regs)
  {
      /*
-@@ -187,6 +191,9 @@ void rtclock_intr(arm_saved_state_t * regs)
+@@ -187,6 +193,10 @@ void rtclock_intr(arm_saved_state_t * regs)
       */
  
      spl_t x = splclock();
 +#if BOARD_CONFIG_ARMPBA8
 +    if (galaxys_diag) galaxys_tick_sample(regs);
++    if (galaxys_bootprof) galaxys_bootprof_tick(regs);
 +#endif
      etimer_intr(0, 0);
      splx(x);

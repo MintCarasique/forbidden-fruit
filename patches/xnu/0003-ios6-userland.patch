@@ -4,10 +4,46 @@ HFS+ compression, address layout and commpage, the system calls 440 to 444, mach
 workqueue behaviour of xnu-2107, a process limit that iOS fits into, slid pages of the shared cache.
 ---
 diff --git a/bsd/dev/arm/unix_syscalls.c b/bsd/dev/arm/unix_syscalls.c
-index 49fd972f822130d9ff2772527eb416ddd9732297..f16b1c132c6426851177f604558747560609fdda 100644
+index 49fd972f822130d9ff2772527eb416ddd9732297..950857c6e2cddce054d5bb32be2021e814b0015e 100644
 --- a/bsd/dev/arm/unix_syscalls.c
 +++ b/bsd/dev/arm/unix_syscalls.c
-@@ -273,6 +273,48 @@ ios7lab_guarded_kqueue(struct proc *p, user_addr_t guard_addr,
+@@ -210,22 +210,23 @@ ios7lab_syslogd_io_enter(struct proc *p, unsigned int code, void *arguments)
+ #endif
+ 
+ #if IOS7_COMPAT_PLATFORM
+-/* Original iOS7 ARM psynch stubs save16bytes and expose r0..r6 only.
+- * Their remaining4 argument words stay at the caller stack+12, hence
+- * saved userSP+28. Native register layout and generated structs already
+- * agree: do not reorder sequence words or alter synchronization semantics. */
++/* The stubs of libsystem_kernel for system calls with more than four argument words push 16 bytes and load r4..r6 only:
++ * words 7 and up stay on the caller's stack, at the saved user SP + 28. r7 is the frame pointer, not an argument.
++ * Until 0138 this was done for the three psynch calls alone; getdirentriesattr took r7 for its options and failed with
++ * EINVAL, so folders read through CFURLEnumerator looked empty (the list of wallpapers in Settings). */
+ static int
+-ios7lab_psynch_stack_tail(uint32_t code, uint32_t userSP,
+-                         uint32_t *arguments, unsigned argumentWords)
++ios7lab_stack_tail(uint32_t userSP, uint32_t *arguments, unsigned argumentWords)
+ {
+-    uint32_t tail[4];
++    uint32_t tail[5];
++    unsigned size;
+     int error;
+-    if (code != 303 && code != 304 && code != 305) return 0;
+-    if (argumentWords != 11) return EINVAL;
+-    if ((userSP & 3U) || userSP > 0xffffffffU - 44U) return EFAULT;
+-    error = copyin((user_addr_t)(userSP + 28U), tail, sizeof(tail));
++    if (argumentWords <= 7) return 0;
++    if (argumentWords > 7 + sizeof(tail) / sizeof(tail[0])) return EINVAL;
++    size = (argumentWords - 7) * sizeof(tail[0]);
++    if ((userSP & 3U) || userSP > 0xffffffffU - 28U - size) return EFAULT;
++    error = copyin((user_addr_t)(userSP + 28U), tail, size);
+     if (error) return error;
+-    memcpy(arguments + 7, tail, sizeof(tail));
++    memcpy(arguments + 7, tail, size);
+     return 0;
+ }
+ 
+@@ -273,6 +274,48 @@ ios7lab_guarded_kqueue(struct proc *p, user_addr_t guard_addr,
  }
  #endif
  
@@ -56,7 +92,7 @@ index 49fd972f822130d9ff2772527eb416ddd9732297..f16b1c132c6426851177f60455874756
  /*
   * Function:	unix_syscall
   *
-@@ -342,6 +384,8 @@ void unix_syscall(arm_saved_state_t * state)
+@@ -342,6 +385,8 @@ void unix_syscall(arm_saved_state_t * state)
          callp = (code >= NUM_SYSENT) ? &sysent[63] : &sysent[code];
          shift_args = TRUE;
      }
@@ -65,7 +101,23 @@ index 49fd972f822130d9ff2772527eb416ddd9732297..f16b1c132c6426851177f60455874756
  
  #if defined(BOARD_CONFIG_QSD8250_LEO)
      ios7leo_frontier_bsd_entry(state,code);
-@@ -431,6 +475,11 @@ void unix_syscall(arm_saved_state_t * state)
+@@ -370,12 +415,9 @@ void unix_syscall(arm_saved_state_t * state)
+     }
+ 
+ #if IOS7_COMPAT_PLATFORM
+-    int lab_psynch_argument_error = 0;
+-    if (!shift_args && (code == 303 || code == 304 || code == 305) &&
+-        ios7_compat_vmabi_enabled()) {
+-        lab_psynch_argument_error = ios7lab_psynch_stack_tail((uint32_t)code,
+-            state->sp, (uint32_t *)uthread->uu_arg, (unsigned)callp->sy_narg);
+-    }
++    int lab_argument_error = 0;
++    if (callp->sy_narg > 7 && !shift_args && ios7_compat_vmabi_enabled())
++        lab_argument_error = ios7lab_stack_tail(state->sp, (uint32_t *)uthread->uu_arg, (unsigned)callp->sy_narg);
+ #endif
+ 
+     /*
+@@ -431,9 +473,14 @@ void unix_syscall(arm_saved_state_t * state)
          }
      }
  #endif
@@ -75,8 +127,13 @@ index 49fd972f822130d9ff2772527eb416ddd9732297..f16b1c132c6426851177f60455874756
 +    } else
 +#endif
  #if IOS7_COMPAT_PLATFORM
-     if (lab_psynch_argument_error) {
-         error = lab_psynch_argument_error;
+-    if (lab_psynch_argument_error) {
+-        error = lab_psynch_argument_error;
++    if (lab_argument_error) {
++        error = lab_argument_error;
+     } else if (lab_guarded_queue) {
+         unsigned int first = shift_args ? 1 : 0;
+         error = ios7lab_guarded_kqueue(p, (user_addr_t)state->r[first],
 diff --git a/bsd/dev/unix_startup.c b/bsd/dev/unix_startup.c
 index cef4a211e9b97b286717eb7b47722b519dc7ea0f..8e9886b464cf60c3e82996ea76f1b5fbf4633ca3 100644
 --- a/bsd/dev/unix_startup.c

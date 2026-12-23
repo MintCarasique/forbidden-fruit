@@ -4,10 +4,10 @@ Traces, samples and statistics in the kernel log; nothing here is meant to chang
 and GPU code call into it.
 ---
 diff --git a/bsd/dev/arm/unix_syscalls.c b/bsd/dev/arm/unix_syscalls.c
-index f16b1c132c6426851177f604558747560609fdda..4c38bbc13dae878378826aa112aa945ae9221fa6 100644
+index 950857c6e2cddce054d5bb32be2021e814b0015e..1ba08771c94d023f8ea7c6cb6a226fbc071199b1 100644
 --- a/bsd/dev/arm/unix_syscalls.c
 +++ b/bsd/dev/arm/unix_syscalls.c
-@@ -322,6 +322,9 @@ galaxys_ios6_syscall(struct proc *p, unsigned int code, arm_saved_state_t *state
+@@ -323,6 +323,9 @@ galaxys_ios6_syscall(struct proc *p, unsigned int code, arm_saved_state_t *state
   *
   * Outputs:	none
   */
@@ -17,7 +17,7 @@ index f16b1c132c6426851177f604558747560609fdda..4c38bbc13dae878378826aa112aa945a
  void unix_syscall(arm_saved_state_t * state)
  {
      thread_t thread;
-@@ -384,8 +387,20 @@ void unix_syscall(arm_saved_state_t * state)
+@@ -385,8 +388,20 @@ void unix_syscall(arm_saved_state_t * state)
          callp = (code >= NUM_SYSENT) ? &sysent[63] : &sysent[code];
          shift_args = TRUE;
      }

@@ -719,7 +719,7 @@ index 8601b657125efa6dbd6885fda6c1d4906a7dc0f8..2a347b6a500e5f4406e215179a704205
  #ifdef __cplusplus
  }
 diff --git a/pexpert/arm/galaxys_gpu_present.h b/pexpert/arm/galaxys_gpu_present.h
-index f32b633e9fc6529b620e1a7efe23fc9d6e826b83..5d8a0c40681ff45b689b67e9a8d82ffdd77696f8 100644
+index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..df1015f3a40dec324e5601d52f3bd99466bd2613 100644
 --- a/pexpert/arm/galaxys_gpu_present.h
 +++ b/pexpert/arm/galaxys_gpu_present.h
 @@ -1,3 +1,210 @@
@@ -932,17 +932,17 @@ index f32b633e9fc6529b620e1a7efe23fc9d6e826b83..5d8a0c40681ff45b689b67e9a8d82ffd
 +}
  
  /*
-  * 0095: osfmk/ipc/mach_msg.c shows us SpringBoard's requests to backboardd. All arguments are bits of a float.
-@@ -37,3 +244,4 @@ uint32_t galaxys_idle_timer(uint32_t seconds)
+  * 0095: osfmk/ipc/mach_msg.c shows us the idle timer SpringBoard asks backboardd for: bits of a float, in seconds.
+@@ -10,3 +217,4 @@ uint32_t galaxys_idle_timer(uint32_t seconds)
      kprintf(KPRINTF_PREFIX "idle timer before the first frame: 45 s instead of 8\n");
      return 0x42340000U; /* 45.0 */
  }
 +#endif /* GALAXYS_GPU_PRESENT_H */
 diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
-index c755478ff48bf7564cd33b9b9bf9dd436081bfb2..f3126a2632cbc19e0a72d4533594e8eb061a8265 100644
+index ab21729d4a56e55dfd14ec0089696da051308ff9..2859cab4b15f4ef6c18a89ffda455acd9fb7ac46 100644
 --- a/pexpert/arm/pe_realview.c
 +++ b/pexpert/arm/pe_realview.c
-@@ -323,7 +323,34 @@ static void _fb_putc(int c)
+@@ -323,6 +323,38 @@ static void _fb_putc(int c)
      RealView_putc(c);
  }
  
@@ -951,8 +951,12 @@ index c755478ff48bf7564cd33b9b9bf9dd436081bfb2..f3126a2632cbc19e0a72d4533594e8eb
 + * stand-in) into an offscreen buffer, through the same code as on the phone.
 + */
 +#define GP_CPU_COPY(physical) ((void) (physical))
- #define GP_PANEL_DARK(on) ((void) (on))
 +#include "galaxys_gpu_present.h"
++/* 0123: no such panel and no motor here; the services log what iOS wants */
++#define GP_PANEL_DARK(on) ((void) (on))
++#include "galaxys_panel.h"
++void galaxys_motor(uint32_t permille);
++void galaxys_motor(uint32_t permille) { (void) permille; }
 +#define GP_LAB_POOL 0x3e000000U
 +#define GP_LAB_POOL_SIZE (8 * 0x301000U)
 +static vm_offset_t gpLabPoolVa;
@@ -977,7 +981,7 @@ index c755478ff48bf7564cd33b9b9bf9dd436081bfb2..f3126a2632cbc19e0a72d4533594e8eb
  /* Only the primary allocation and eight reserved full-frame IOSurface slots
   * are legal. The guest display driver holds the selected slot's lifetime. */
  int ios7lab_realview_present_framebuffer(uint32_t physical)
-@@ -348,13 +375,14 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -347,13 +379,14 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
      HARDWARE_REGISTER(gRealviewPl111Base + PL111_UPPER_FB) = physical;
      HARDWARE_REGISTER(gRealviewPl111Base + PL111_LOWER_FB) = physical;
      __sync_synchronize();
@@ -994,10 +998,10 @@ index c755478ff48bf7564cd33b9b9bf9dd436081bfb2..f3126a2632cbc19e0a72d4533594e8eb
      return (HARDWARE_REGISTER(gRealviewPl111Base + 0x20) & 0x0c) == 0x0c &&
          HARDWARE_REGISTER(gRealviewPl111Base + 0x2c) == physical &&
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index 81437fe7a7cd2cb27c0270b1739c6b4921bd6f69..738049155518988b6ddd88c7450e9b35e02477c6 100644
+index 138f3f75548dd2ade437c3483508c0528df1000c..7b529a1ee447c5f9fc53955f35db1c7ed1f29900 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -428,10 +428,48 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
+@@ -442,9 +442,65 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
      gGalaxySLabPE.video.v_display = 1;
  }
  
@@ -1018,8 +1022,25 @@ index 81437fe7a7cd2cb27c0270b1739c6b4921bd6f69..738049155518988b6ddd88c7450e9b35
 +}
 +
 +#define GP_CPU_COPY(physical) galaxys_cpu_present(physical)
- #define GP_PANEL_DARK(on) GalaxyS_panel_dark(on)
 +#include "galaxys_gpu_present.h"
++
++/* 0123: the panel's serial bus: chip select MP01-1, clock MP04-1, data MP04-3 */
++static void GalaxyS_panel_pin(uint32_t bank, uint32_t pin, uint32_t high)
++{
++    vm_offset_t r = gGalaxySGpioBase + bank;
++
++    HwReg(r + 4) = (HwReg(r + 4) & ~(1U << pin)) | (high << pin);
++    if (((HwReg(r) >> (4 * pin)) & 0xFU) != 1)
++        HwReg(r) = (HwReg(r) & ~(0xFU << (4 * pin))) | (1U << (4 * pin));       /* output */
++}
++#define GP_PANEL_DARK(on) GalaxyS_panel_dark(on)
++#define GPN_CS          0x2E0, 1
++#define GPN_CLOCK       0x340, 1
++#define GPN_DATA        0x340, 3
++#define GPN_PIN_(bank, pin, high) GalaxyS_panel_pin(bank, pin, high)
++#define GPN_PIN(...)    GPN_PIN_(__VA_ARGS__)
++#define GPN_DELAY()     delay(1)
++#include "galaxys_panel.h"
 +
 +/* for sgx/GalaxySSGXTQ.c: pool address, size, panel address, row bytes, width, height, first row of the picture */
 +int galaxys_present_target(uint32_t *t);
@@ -1046,7 +1067,7 @@ index 81437fe7a7cd2cb27c0270b1739c6b4921bd6f69..738049155518988b6ddd88c7450e9b35
  
      if (!gGalaxySFbVa || !gGalaxySLabPoolVa || PE_state.video.v_depth != 32 ||
          PE_state.video.v_width < LAB_OW || PE_state.video.v_height < LAB_OH ||
-@@ -452,6 +490,7 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -465,6 +521,7 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
              kprintf(KPRINTF_PREFIX "iOS display: keep console until a non-black frame: %s\n",
                      keepcon ? "yes" : "no (galaxys_keepcon=0)");
          }
@@ -1054,7 +1075,7 @@ index 81437fe7a7cd2cb27c0270b1739c6b4921bd6f69..738049155518988b6ddd88c7450e9b35
          /* 0052: every pixel, so sparse content on black is not missed. */
          for (i = 0; keepcon && i < LAB_W * LAB_H && !seen; i++)
              seen = src[i] & 0x00FFFFFFU;
-@@ -473,6 +512,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -486,6 +543,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
          kprintf(KPRINTF_PREFIX "iOS display: first frame from %08x, panel scaled 640x960 -> 480x720"
                  " (after %u black)\n", physical, gGalaxySLabBlackSkipped);
      }
@@ -1065,7 +1086,7 @@ index 81437fe7a7cd2cb27c0270b1739c6b4921bd6f69..738049155518988b6ddd88c7450e9b35
      }
      if (++gGalaxySLabPresents <= 60 || (gGalaxySLabPresents % 100U) == 0) {
          extern uint64_t mach_absolute_time(void);
-@@ -485,10 +528,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -498,10 +559,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
      return 1;
  }
  

@@ -1,6 +1,10 @@
 Subject: galaxys: display: SwapEnd of iOS 6, surfaces, vsync
 
 Presents return before the copy to the panel has ended; vsync ticks come on one even grid.
+
+Brightness and vibration: two services that iOS 6 looks for itself, "backlight-control" (backboardd) and "vibrator"
+(mediaserverd). The panel's brightness lies in its gamma registers (galaxys_panel.h). Boot arguments: galaxys_backlight,
+galaxys_vibrator.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
 new file mode 100644
@@ -121,8 +125,199 @@ index 0000000000000000000000000000000000000000..1e7d3fb781fded44051156723ab01950
 +    return ok;
 +}
 +#endif /* GALAXYS_LAB_DISPLAY_H */
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySPanel.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySPanel.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d25d641df77c104abcae7595a24361d3899dfce6
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySPanel.cpp
+@@ -0,0 +1,185 @@
++/*
++ * Brightness and vibration for iOS 6.1.3 on the Galaxy S. Included at the end of IOS7LabDisplay.cpp (phone and QEMU lab).
++ *
++ * Brightness. The HID event system of IOKit (in backboardd) takes any service with "backlight-control" for the display. It
++ * reads "IODisplayParameters" and, because of "new-backlight-architecture", "backlight-marketing-table". Then it does the
++ * slider, the fades and the dimming itself and sets "brightness-nits" (16.16, 0 = screen off) for every step.
++ * The panel: pexpert/arm/galaxys_panel.h. galaxys_backlight=0: no service.
++ *
++ * Vibration. CoreMedia (in mediaserverd) looks for a service named "vibrator" and sets its properties: the dictionary
++ * { "hertz_millisecs" = ({ "intensity" = 16.16 }, ms on, false, ms off), "repeat" = boolean } starts it, the number 0 stops
++ * it. The motor: galaxys_motor() in pexpert/arm/galaxys_s5pv210_timer.c. galaxys_vibrator=0: no service.
++ */
++extern "C" {
++void galaxys_panel_nits(uint32_t nits);
++void galaxys_motor(uint32_t permille);          /* 0 = off, 1000 = full strength */
++}
++
++class GalaxySBacklight : public IOService {
++    OSDeclareDefaultStructors(GalaxySBacklight);
++    IOLock *lock;
++    uint32_t last, shown, writes, logs;
++public:
++    virtual bool start(IOService *provider);
++    virtual void free(void);
++    virtual IOReturn setProperties(OSObject *properties);
++};
++OSDefineMetaClassAndStructors(GalaxySBacklight, IOService);
++
++static bool galaxys_set_number(OSDictionary *d, const char *key, uint32_t value)
++{
++    OSNumber *n = OSNumber::withNumber(value, 32);
++    bool ok = n && d->setObject(key, n);
++    if (n) n->release();
++    return ok;
++}
++
++bool GalaxySBacklight::start(IOService *provider)
++{
++    if (!IOService::start(provider)) return false;
++    last = ~0U; shown = writes = logs = 0;
++    lock = IOLockAlloc();
++    /* the slider from left to right, in nits (16.16): equal steps for the eye, between the limits of the panel */
++    static const uint32_t slider[] = {
++        30 << 16, 35 << 16, 40 << 16, 46 << 16, 53 << 16, 62 << 16, 71 << 16, 82 << 16, 95 << 16,
++        110 << 16, 127 << 16, 146 << 16, 169 << 16, 195 << 16, 225 << 16, 260 << 16, 300 << 16 };
++    OSData *table = OSData::withBytes(slider, sizeof(slider));
++    OSDictionary *range = OSDictionary::withCapacity(3), *display = OSDictionary::withCapacity(1);
++    bool ok = lock && table && range && display && galaxys_set_number(range, "min", 0) && galaxys_set_number(range, "max", 65536) &&
++              galaxys_set_number(range, "value", 32768) && display->setObject("brightness", range) &&
++              setProperty("IODisplayParameters", display) && setProperty("new-backlight-architecture", true) &&
++              setProperty("backlight-marketing-table", table) && setProperty("backlight-control", true);
++    if (table) table->release();
++    if (range) range->release();
++    if (display) display->release();
++    return ok;
++}
++
++void GalaxySBacklight::free(void)
++{
++    if (lock) IOLockFree(lock);
++    IOService::free();
++}
++
++IOReturn GalaxySBacklight::setProperties(OSObject *properties)
++{
++    OSDictionary *d = OSDynamicCast(OSDictionary, properties);
++    OSNumber *n = d ? OSDynamicCast(OSNumber, d->getObject("brightness-nits")) : 0;
++    if (!n) return kIOReturnSuccess;            /* DisplayBrightnessSliderPosition and others: nothing to do */
++    uint32_t nits = n->unsigned32BitValue();
++    IOLockLock(lock);
++    ++writes;
++    if (nits != last) galaxys_panel_nits(nits);
++    /* not every step of a fade: on, off, and when it has changed by a quarter */
++    if (logs < 100 && (last == ~0U || !nits != !shown || nits > shown / 4 * 5 || nits < shown / 5 * 4)) {
++        ++logs; shown = nits;
++        IOLog("[galaxys-panel] brightness %u nits (write %u)\n", nits >> 16, writes);
++    }
++    last = nits;
++    IOLockUnlock(lock);
++    return kIOReturnSuccess;
++}
++
++class GalaxySVibrator : public IOService {
++    OSDeclareDefaultStructors(GalaxySVibrator);
++    IOWorkLoop *loop;
++    IOTimerEventSource *timer;
++    uint32_t strength, on, off, cycles, logs;   /* ms; cycles: how many are left */
++    bool running;
++    static void tick(OSObject *owner, IOTimerEventSource *source);
++    static IOReturn change(OSObject *owner, void *request, void *, void *, void *);
++public:
++    virtual bool start(IOService *provider);
++    virtual void free(void);
++    virtual IOReturn setProperties(OSObject *properties);
++};
++OSDefineMetaClassAndStructors(GalaxySVibrator, IOService);
++
++bool GalaxySVibrator::start(IOService *provider)
++{
++    if (!IOService::start(provider)) return false;
++    strength = on = off = cycles = logs = 0; running = false;
++    loop = IOWorkLoop::workLoop();
++    timer = IOTimerEventSource::timerEventSource(this, tick);
++    return loop && timer && loop->addEventSource(timer) == kIOReturnSuccess;
++}
++
++void GalaxySVibrator::free(void)
++{
++    if (timer) { timer->cancelTimeout(); if (loop) loop->removeEventSource(timer); timer->release(); }
++    if (loop) loop->release();
++    IOService::free();
++}
++
++void GalaxySVibrator::tick(OSObject *owner, IOTimerEventSource *)
++{
++    GalaxySVibrator *v = OSDynamicCast(GalaxySVibrator, owner);
++    if (!v) return;
++    if (v->running) {
++        v->running = false;
++        galaxys_motor(0);
++        if (v->cycles) v->timer->setTimeoutMS(v->off);
++    } else if (v->cycles) {
++        --v->cycles;
++        v->running = true;
++        galaxys_motor(v->strength);
++        v->timer->setTimeoutMS(v->on);
++    }
++}
++
++IOReturn GalaxySVibrator::setProperties(OSObject *properties)
++{
++    OSDictionary *d = OSDynamicCast(OSDictionary, properties);
++    OSArray *a = d ? OSDynamicCast(OSArray, d->getObject("hertz_millisecs")) : 0;
++    OSDictionary *wave = a ? OSDynamicCast(OSDictionary, a->getObject(0)) : 0;
++    OSNumber *power = wave ? OSDynamicCast(OSNumber, wave->getObject("intensity")) : 0;
++    OSNumber *onTime = a ? OSDynamicCast(OSNumber, a->getObject(1)) : 0, *offTime = a ? OSDynamicCast(OSNumber, a->getObject(3)) : 0;
++    bool repeat = d && d->getObject("repeat") == kOSBooleanTrue;
++    if (d && !onTime) return kIOReturnBadArgument;
++    /* strength, ms on, ms off, repeat; ms on = 0: stop */
++    uint32_t power32 = power ? power->unsigned32BitValue() : 65536;
++    uint32_t request[4] = { power32 >= 65536 ? 1000 : power32 * 1000 / 65536, onTime ? onTime->unsigned32BitValue() : 0,
++                            offTime ? offTime->unsigned32BitValue() : 0, repeat };
++    if (onTime && !request[1]) request[1] = 1;
++    return loop->runAction(change, this, request);
++}
++
++/* On the work loop, so that it cannot run at the same time as tick(). */
++IOReturn GalaxySVibrator::change(OSObject *owner, void *request, void *, void *, void *)
++{
++    GalaxySVibrator *v = (GalaxySVibrator *) owner;
++    const uint32_t *r = (const uint32_t *) request;
++
++    v->timer->cancelTimeout();
++    v->strength = r[0]; v->cycles = 0; v->running = r[1] && r[0];
++    v->on = r[1] > 10000 ? 10000 : r[1];
++    v->off = r[2] < 1 ? 1 : r[2] > 10000 ? 10000 : r[2];
++    if (v->running) {
++        if (r[3]) v->cycles = 300000 / (v->on + v->off);    /* not for ever, should the one who has to stop it die */
++        v->timer->setTimeoutMS(v->on);
++    }
++    galaxys_motor(v->running ? v->strength : 0);
++    if (v->logs < 40) {
++        ++v->logs;
++        if (r[1]) IOLog("[galaxys-vibrator] %u permille, %u ms on, %u ms off%s\n", r[0], v->on, v->off, r[3] ? ", repeated" : "");
++        else IOLog("[galaxys-vibrator] stop\n");
++    }
++    return kIOReturnSuccess;
++}
++
++static void galaxys_register_panel(IOService *platform)
++{
++    int light = 1, motor = 1;
++    PE_parse_boot_argn("galaxys_backlight", &light, sizeof(light));
++    PE_parse_boot_argn("galaxys_vibrator", &motor, sizeof(motor));
++    if (light) {
++        GalaxySBacklight *b = new GalaxySBacklight;
++        if (b && !b->init()) { b->release(); b = 0; }
++        galaxys_publish_stub(platform, b, "backlight");
++    }
++    if (motor) {
++        GalaxySVibrator *v = new GalaxySVibrator;
++        if (v && !v->init()) { v->release(); v = 0; }
++        galaxys_publish_stub(platform, v, "vibrator");
++    }
++}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 8c513195e99d349c16a5e784b221a1ccf9f1d874..0dd26b5efac123d1c1e62f0b77aab4b41ed7442f 100644
+index 480b2d6b86e58a10f9c5b28a6e969e682934088a..e9504fce7878f024bab63ea87febaa35cfcf50cf 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -33,6 +33,8 @@ struct IOS7LabOffscreenSurface {
@@ -743,89 +938,150 @@ index 8c513195e99d349c16a5e784b221a1ccf9f1d874..0dd26b5efac123d1c1e62f0b77aab4b4
      if (selector == 18 && args->scalarOutput && args->scalarOutputCount == 1) {
          args->scalarOutput[0] = 1;
 diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c
-index f2f34aabb79eb729e800f024efc3aa0ad59de48f..0172decac8720836abc56ae9a3404a38ee6ae973 100644
+index f2f34aabb79eb729e800f024efc3aa0ad59de48f..e392f398fc3e3ba6a1e392cdffa90a422a640e46 100644
 --- a/osfmk/ipc/mach_msg.c
 +++ b/osfmk/ipc/mach_msg.c
-@@ -681,6 +681,17 @@ mach_msg_overwrite_trap(
+@@ -681,6 +681,12 @@ mach_msg_overwrite_trap(
              printf("IOS7LAB checkin ROUTE id=%d receiver-task=%p receiver-name=%x\n",
                     lab_send_id, receiver_task, receiver_name);
          }
-+            /* 0095: 6000001 = backlight factor with fade, 6000020 = idle timer; NDR, then the float (40 bytes in all) */
-+            if (kmsg->ikm_header->msgh_size == 40 && current_task()->bsd_info &&
++            if (kmsg->ikm_header->msgh_id == 6000020 && kmsg->ikm_header->msgh_size == 40 && current_task()->bsd_info &&
 +                !strncmp(proc_name_address(current_task()->bsd_info), "SpringBoard", 12)) {
-+                extern void galaxys_backlight_factor(uint32_t factor);
 +                extern uint32_t galaxys_idle_timer(uint32_t seconds);
 +                uint32_t *value = (uint32_t *)(kmsg->ikm_header + 1) + 2;
-+                if (kmsg->ikm_header->msgh_id == 6000001)
-+                    galaxys_backlight_factor(*value);
-+                else if (kmsg->ikm_header->msgh_id == 6000020)
-+                    *value = galaxys_idle_timer(*value);
++                *value = galaxys_idle_timer(*value);
 +            }
  #endif
  		mr = ipc_kmsg_send(kmsg, option & MACH_SEND_TIMEOUT, msg_timeout);
  #if BOARD_CONFIG_QSD8250_LEO
 diff --git a/pexpert/arm/galaxys_gpu_present.h b/pexpert/arm/galaxys_gpu_present.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..f32b633e9fc6529b620e1a7efe23fc9d6e826b83
+index 0000000000000000000000000000000000000000..0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3
 --- /dev/null
 +++ b/pexpert/arm/galaxys_gpu_present.h
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,12 @@
 +
 +/*
-+ * 0095: osfmk/ipc/mach_msg.c shows us SpringBoard's requests to backboardd. All arguments are bits of a float.
-+ * The includer defines GP_PANEL_DARK(on).
++ * 0095: osfmk/ipc/mach_msg.c shows us the idle timer SpringBoard asks backboardd for: bits of a float, in seconds.
 + */
-+static int gpDarkOn = -1, gpDark;
-+
-+static int gp_dark_on(void)
-+{
-+    if (gpDarkOn < 0) {
-+        int on = 1;
-+        (void) PE_parse_boot_argn("galaxys_dark", &on, sizeof(on));
-+        gpDarkOn = on != 0;
-+    }
-+    return gpDarkOn;
-+}
-+
-+void galaxys_backlight_factor(uint32_t factor);
-+void galaxys_backlight_factor(uint32_t factor)
-+{
-+    static uint32_t changes;
-+    int dark = !(factor & 0x7FFFFFFFU);
-+
-+    if (dark == gpDark || !gp_dark_on())
-+        return;
-+    gpDark = dark;
-+    GP_PANEL_DARK(dark);
-+    if (changes++ < 40)
-+        kprintf(KPRINTF_PREFIX "backlight factor %08x: panel %s\n", factor, dark ? "dark" : "lit");
-+}
-+
 +uint32_t galaxys_idle_timer(uint32_t seconds);
 +uint32_t galaxys_idle_timer(uint32_t seconds)
 +{
-+    if (seconds != 0x41000000U /* 8.0 */ || gpFrames || gpCpuFrames || !gp_dark_on())
++    if (seconds != 0x41000000U /* 8.0 */ || gpFrames || gpCpuFrames)
 +        return seconds;
 +    kprintf(KPRINTF_PREFIX "idle timer before the first frame: 45 s instead of 8\n");
 +    return 0x42340000U; /* 45.0 */
 +}
-diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
-index ab21729d4a56e55dfd14ec0089696da051308ff9..c755478ff48bf7564cd33b9b9bf9dd436081bfb2 100644
---- a/pexpert/arm/pe_realview.c
-+++ b/pexpert/arm/pe_realview.c
-@@ -323,6 +323,7 @@ static void _fb_putc(int c)
-     RealView_putc(c);
- }
- 
-+#define GP_PANEL_DARK(on) ((void) (on))
- /* Only the primary allocation and eight reserved full-frame IOSurface slots
-  * are legal. The guest display driver holds the selected slot's lifetime. */
- int ios7lab_realview_present_framebuffer(uint32_t physical)
+diff --git a/pexpert/arm/galaxys_panel.h b/pexpert/arm/galaxys_panel.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7b6af53689105cc69de8b0f4f2504678fc25a31
+--- /dev/null
++++ b/pexpert/arm/galaxys_panel.h
+@@ -0,0 +1,99 @@
++/*
++ * Brightness of the Galaxy S panel (Samsung S6E63M0, AMOLED). There is no backlight: the brightness is set by the voltages
++ * of the grey levels, 21 bytes of the panel's "gamma" register, written over a 3-wire serial bus made of GPIO pins.
++ *
++ * Used by pe_s5pv210_galaxys.c (phone), pe_realview.c (QEMU lab: no panel, only the log) and tools/tests/touch-panel-test.cpp.
++ * The includer defines
++ *   GPN_PIN(pin, high)   sets a pin of the bus, GPN_CS, GPN_CLOCK or GPN_DATA
++ *   GPN_DELAY()          half a period of the clock, about 1 us
++ *   GP_PANEL_DARK(on)    all black
++ */
++#ifndef GALAXYS_PANEL_H
++#define GALAXYS_PANEL_H
++
++#define GPN_GAMMA       21
++#define GPN_CD_MIN      30U
++#define GPN_CD_MAX      300U
++
++/* What U-Boot sets on this phone (300 cd/m2): one byte per colour for 5 grey levels, then two per colour for white. */
++static const uint8_t gpnFull[GPN_GAMMA] = {
++    0x18, 0x08, 0x24, 0x61, 0x5F, 0x39, 0xBA, 0xBD, 0xAD, 0xB1, 0xB6, 0xA5, 0xC4, 0xC5, 0xBC,
++    0x00, 0xA0, 0x00, 0xA4, 0x00, 0xDB
++};
++/*
++ * How far the registers are from those of 300 cd/m2 at 130 and at 30: differences between rows of the table in Linux'
++ * panel-samsung-s6e63m0.c, which is for another set of voltages. The ones of white are multiplied by 0.85, the ratio of the
++ * voltage ranges of the two sets.
++ */
++static const int8_t gpnAt130[GPN_GAMMA] = { 0, 0, 0, 28, -2, 18, 7, 7, 10, 9, 9, 10, 9, 11, 8, 0, -42, 0, -43, 0, -58 };
++static const int8_t gpnAt30[GPN_GAMMA] = { 0, 0, 0, 49, -29, 45, 18, 11, 19, 20, 19, 23, 21, 22, 24, 0, -87, 0, -87, 0, -120 };
++
++static void gpn_gamma(uint32_t cd, uint8_t *gamma)
++{
++    int i, at = (int) (cd < GPN_CD_MIN ? GPN_CD_MIN : cd > GPN_CD_MAX ? GPN_CD_MAX : cd);
++
++    for (i = 0; i < GPN_GAMMA; i++) {
++        int a = gpnAt130[i], b = gpnAt30[i];
++        gamma[i] = (uint8_t) (gpnFull[i] + (at >= 130 ? a * (300 - at) / 170 : a + (b - a) * (130 - at) / 100));
++    }
++}
++
++#ifdef GPN_PIN
++/* 9 bits, the first tells data from commands; the panel reads a bit when the clock rises. */
++static void gpn_send(uint32_t data, uint32_t value)
++{
++    int bit;
++
++    value |= data << 8;
++    for (bit = 8; bit >= 0; bit--) {
++        GPN_PIN(GPN_CLOCK, 0);
++        GPN_PIN(GPN_DATA, (value >> bit) & 1);
++        GPN_DELAY();
++        GPN_PIN(GPN_CLOCK, 1);
++        GPN_DELAY();
++    }
++}
++
++static void gpn_write(const uint8_t *gamma)
++{
++    int i;
++
++    GPN_PIN(GPN_CS, 1);
++    GPN_DELAY();
++    GPN_PIN(GPN_CS, 0);
++    GPN_DELAY();
++    gpn_send(0, 0xFA);
++    gpn_send(1, 0x00);                      /* the new values are not used yet */
++    for (i = 0; i < GPN_GAMMA; i++)
++        gpn_send(1, gamma[i]);
++    gpn_send(0, 0xFA);
++    gpn_send(1, 0x01);                      /* now they are, all at once */
++    GPN_PIN(GPN_CS, 1);
++}
++#else
++static void gpn_write(const uint8_t *gamma) { (void) gamma; }
++#endif
++
++/* From the backlight service (GalaxySPanel.cpp), one call at a time. Nits in 16.16; 0: the screen is off. */
++void galaxys_panel_nits(uint32_t nits);
++void galaxys_panel_nits(uint32_t nits)
++{
++    static uint32_t current = GPN_CD_MAX, dark;
++    uint32_t cd = nits >> 16;
++    uint8_t gamma[GPN_GAMMA];
++
++    if (cd < GPN_CD_MIN)
++        cd = GPN_CD_MIN;
++    if (cd > GPN_CD_MAX)
++        cd = GPN_CD_MAX;
++    if (nits && cd != current) {
++        gpn_gamma(cd, gamma);
++        gpn_write(gamma);
++        current = cd;
++    }
++    if (dark != !nits) {
++        dark = !nits;
++        GP_PANEL_DARK(dark);
++    }
++}
++#endif /* GALAXYS_PANEL_H */
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index ac6611fed64511e0e4ae9450158b1dd50aa9ee0d..81437fe7a7cd2cb27c0270b1739c6b4921bd6f69 100644
+index e23156c1cc19cf4b6f0120aeefcfd6523e0d9403..138f3f75548dd2ade437c3483508c0528df1000c 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -132,10 +132,32 @@ static void GalaxyS_ramlog_putc(char c)
+@@ -132,6 +132,35 @@ static void GalaxyS_ramlog_putc(char c)
          gGalaxySRamLog->text[gGalaxySRamLog->length++] = c;
  }
  
@@ -835,11 +1091,20 @@ index ac6611fed64511e0e4ae9450158b1dd50aa9ee0d..81437fe7a7cd2cb27c0270b1739c6b49
 + */
 +extern unsigned int debug_mode;
 +static vm_offset_t gGalaxySFimdBase;
++vm_offset_t gGalaxySGpioBase;
 +static int gGalaxySPanelDark;
 +
 +static void GalaxyS_panel_dark(int on)
 +{
++    static int allowed = -1;
 +    uint32_t w;
++
++    if (allowed < 0) {
++        allowed = 1;
++        (void) PE_parse_boot_argn("galaxys_dark", &allowed, sizeof(allowed));
++    }
++    if (on && !allowed)
++        return;
 +
 +    gGalaxySPanelDark = on;
 +    if (!gGalaxySFimdBase)
@@ -852,25 +1117,12 @@ index ac6611fed64511e0e4ae9450158b1dd50aa9ee0d..81437fe7a7cd2cb27c0270b1739c6b49
  static void GalaxyS_line_flush(void)
  {
      uint32_t i, n = gGalaxySLineLen;
-     gGalaxySLineLen = 0;
-+    if (gGalaxySPanelDark && debug_mode)
-+        GalaxyS_panel_dark(0);          /* a panic must be seen */
-     if (!n)
-         return;
-     if (!gGalaxySLogAll) {
-@@ -339,6 +361,7 @@ void GalaxyS_framebuffer_init(void)
+@@ -345,6 +374,8 @@ void GalaxyS_framebuffer_init(void)
          if (va)
              gGalaxySFbVa = va + (pa & PAGE_MASK);
      }
 +    gGalaxySFimdBase = ml_io_map(0xF8000000U, PAGE_SIZE);   /* 0095 */
++    gGalaxySGpioBase = ml_io_map(S5PV210_GPIO_BASE, PAGE_SIZE);
  
      if (PE_parse_boot_argn("-graphics-mode", tempbuf, sizeof(tempbuf)))
          initialize_screen((void *) &PE_state.video, kPEGraphicsMode);
-@@ -405,6 +428,7 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
-     gGalaxySLabPE.video.v_display = 1;
- }
- 
-+#define GP_PANEL_DARK(on) GalaxyS_panel_dark(on)
- int ios7lab_realview_present_framebuffer(uint32_t physical)
- {
-     const uint32_t *src;

@@ -88,7 +88,7 @@ index 52814640dd0f899b03340f76d5bc5b41c6a6d889..4da1bb217a226992272da4c8a788983a
  		if (uap->signum == SIGTERM && cp->p_pid == 1 && p != cp)
  			galaxys_note_term(p);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index b6b28a74d6688a734f334e67a5c4d5bd1f50b8e0..3109bc3ea70140d755ecb29fa444e640bbd10517 100644
+index 396013469b73d4fc59dfc7d9cb17d980728dd844..c6066f9f7d91cadd3c5f5594eaf3a50e512c36ed 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -1306,7 +1306,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
@@ -1493,7 +1493,7 @@ index cbec3553158a78be4d04b986ad21a42635cd54e2..11ec3bd936210998cb51fe169fd14961
              if (kr == KERN_RESOURCE_SHORTAGE)
                  *mr |= MACH_MSG_VM_KERNEL;
 diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c
-index 0172decac8720836abc56ae9a3404a38ee6ae973..96c306c1aa5f4233b4867ccab02b0838884b9a84 100644
+index e392f398fc3e3ba6a1e392cdffa90a422a640e46..70be13e8e96ae58b537eade387516dda839e2724 100644
 --- a/osfmk/ipc/mach_msg.c
 +++ b/osfmk/ipc/mach_msg.c
 @@ -587,6 +587,9 @@ mach_msg_receive_continue(void)
@@ -1516,7 +1516,7 @@ index 0172decac8720836abc56ae9a3404a38ee6ae973..96c306c1aa5f4233b4867ccab02b0838
      
  	mach_msg_return_t  mr = MACH_MSG_SUCCESS;
  	vm_map_t map = current_map();
-@@ -681,6 +687,10 @@ mach_msg_overwrite_trap(
+@@ -681,12 +687,18 @@ mach_msg_overwrite_trap(
              printf("IOS7LAB checkin ROUTE id=%d receiver-task=%p receiver-name=%x\n",
                     lab_send_id, receiver_task, receiver_name);
          }
@@ -1524,12 +1524,12 @@ index 0172decac8720836abc56ae9a3404a38ee6ae973..96c306c1aa5f4233b4867ccab02b0838
 +#if BOARD_CONFIG_ARMPBA8
 +        /* galaxys: requests to backboardd (BKHIDXX) */
 +        if (kmsg->ikm_header->msgh_id >= 6000000 && kmsg->ikm_header->msgh_id < 6000040) {
-             /* 0095: 6000001 = backlight factor with fade, 6000020 = idle timer; NDR, then the float (40 bytes in all) */
-             if (kmsg->ikm_header->msgh_size == 40 && current_task()->bsd_info &&
++            /* 6000020 = SpringBoard sets the idle timer; NDR, then a float (40 bytes in all) */
+             if (kmsg->ikm_header->msgh_id == 6000020 && kmsg->ikm_header->msgh_size == 40 && current_task()->bsd_info &&
                  !strncmp(proc_name_address(current_task()->bsd_info), "SpringBoard", 12)) {
-@@ -692,6 +702,7 @@ mach_msg_overwrite_trap(
-                 else if (kmsg->ikm_header->msgh_id == 6000020)
-                     *value = galaxys_idle_timer(*value);
+                 extern uint32_t galaxys_idle_timer(uint32_t seconds);
+                 uint32_t *value = (uint32_t *)(kmsg->ikm_header + 1) + 2;
+                 *value = galaxys_idle_timer(*value);
              }
 +        }
  #endif

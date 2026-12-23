@@ -677,3 +677,15 @@ the next steps, once it is confirmed that iOS accepts the events.
   time-out and then the driver polls. The log gives the three times and the clock registers of the controller.
 - **Way back.** `galaxys_sd_dma=0`.
 - **Checked** with the driver's own code on QEMU's Samsung controller (`tools/tests/sd-test.sh`), because the QEMU lab has another controller. Whether it works in the S5PV210 only the phone can tell.
+
+## D-051 · 2026-12-23 · Several fingers, brightness and vibration through the services iOS looks for itself
+- **Context.** One finger only (D-025), full brightness always, no vibration. iOS 6 drives brightness and vibration through IOKit services of the iPhone's drivers, which are not here.
+- **Fingers.** A touch packet is a "hand" event with one event for each finger that is down or has just been lifted, five at most. One header makes it for the phone, the QEMU lab and the host test. The driver keeps for each finger what
+  iOS has been told; a packet that finds no room is made again at the next poll, so that a lift cannot get lost. The rest of D-025 stays: polling, no interrupt.
+- **Brightness.** A service with `backlight-control`, `new-backlight-architecture` and a table for the slider. IOKit in backboardd then does the slider, the fades and the dimming and sets `brightness-nits` for each step. Without the
+  second property it sets `brightness` and `FadePeriod` and leaves the fades to the driver. The table goes from 30 to 300 cd/m2, the limits of the panel's own tables.
+- **Panel.** An AMOLED panel has no backlight; the brightness lies in the voltages of its grey levels (21 bytes, sent over GPIO pins). 300 cd/m2 stays exactly what U-Boot sets on this phone. For lower values the differences between the rows of
+  Linux' table are added; that table is for another set of voltages, so colours in the dark range may be a little off. Only the eye can tell.
+- **Screen off.** 0 nits now darkens the panel. The hook in `mach_msg` that listened to SpringBoard's requests for it is gone.
+- **Vibration.** CoreMedia in mediaserverd looks for a service named `vibrator` and hands it strength, times and "repeat". A work loop timer switches the motor; a repeated pattern ends after five minutes should nobody stop it.
+- **Way back.** `galaxys_backlight=0`, `galaxys_vibrator=0`; booter 0122.

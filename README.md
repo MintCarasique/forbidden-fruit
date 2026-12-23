@@ -21,13 +21,14 @@ daily use.
 | --- | --- |
 | Boot: U-Boot → our booter → XNU, root on microSD | works |
 | Display 480×800 (iOS draws 640×960, the GPU scales it) | works; not locked to the panel's refresh |
-| Touchscreen (MXT224) | works, one finger only |
+| Touchscreen (MXT224) | works; up to five fingers, more than one not yet tried on the phone |
+| Brightness (S6E63M0 panel), vibration | written, iOS uses them in QEMU; not yet tried on the phone |
 | Buttons: Home, Power, volume | Home and Power work, a short Power press reacts slowly; volume keys bring up iOS's volume display, a change of the sound itself is not confirmed yet |
 | GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
 | Battery gauge and charging (MAX17040, MAX8998) | work |
 | Power off | works |
 | Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (iOS follows the jack and sets the level of each output) and the volume slider; ringtones play in both at once |
-| Microphone, OpenGL ES in applications, multitouch, brightness, vibration, accelerometer | not yet |
+| Microphone, OpenGL ES in applications, accelerometer | not yet |
 | Sleep, USB, Wi-Fi | not yet |
 | Phone calls, Bluetooth, cameras | not planned |
 

@@ -1143,33 +1143,35 @@ index 0000000000000000000000000000000000000000..19f8196e050ff32d3154ddcba8ef9a26
 +    galaxys_publish_stub(platform, dev, "IOAudio2Device");
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-index 928b3509666ba22c7a47eae9bd9a111a40d1b1c0..833dcfcfe91485a8a27dfdd7781172a10eb25766 100644
+index 928b3509666ba22c7a47eae9bd9a111a40d1b1c0..4cd0be502459ed990d08dfe9e2a9f4989b77e7bf 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-@@ -95,6 +95,8 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
+@@ -95,6 +95,9 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
      return kIOReturnSuccess;
  }
  
 +void galaxys_register_audio(IOService *platform);  /* 0080: GalaxySAudio.cpp */
++static void galaxys_register_panel(IOService *platform);  /* 0123: GalaxySPanel.cpp */
 +
  void galaxys_register_stubs(IOService *platform)
  {
      int enabled = 1;
-@@ -135,4 +137,6 @@ void galaxys_register_stubs(IOService *platform)
+@@ -135,4 +138,7 @@ void galaxys_register_stubs(IOService *platform)
      AppleKeyStore *aks = new AppleKeyStore;
      if (aks && !aks->init()) { aks->release(); aks = 0; }
      galaxys_publish_stub(platform, aks, "AppleKeyStore");
 +
 +    galaxys_register_audio(platform);
++    galaxys_register_panel(platform);
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 0dd26b5efac123d1c1e62f0b77aab4b41ed7442f..b6b28a74d6688a734f334e67a5c4d5bd1f50b8e0 100644
+index e9504fce7878f024bab63ea87febaa35cfcf50cf..396013469b73d4fc59dfc7d9cb17d980728dd844 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-@@ -1598,6 +1598,7 @@ void ios7lab_register_display(IOService *platform)
- #if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab: iOS 6 entitlement lookup (D-033) */
+@@ -1599,6 +1599,7 @@ void ios7lab_register_display(IOService *platform)
  #include "GalaxySAMFI.cpp"
  #include "GalaxySStubs.cpp"  /* 0062: empty services iOS 6 daemons wait for */
+ #include "GalaxySPanel.cpp"  /* 0123: brightness and vibration */
 +#include "GalaxySAudio.cpp"  /* 0080: silent IOAudio2Device codec (D-035) */
  #endif
  

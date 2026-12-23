@@ -94,7 +94,7 @@ index db056d8ea0626358b591249fd0603065e6476a14..9b33074de353b331860e187ff04bb198
  };
  
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 8d56e0d1a76ba1ab93253971fcdac3f328c32357..8c513195e99d349c16a5e784b221a1ccf9f1d874 100644
+index 30b04a0a5a41488e195e658cabfa242573edceb8..480b2d6b86e58a10f9c5b28a6e969e682934088a 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -17,8 +17,9 @@ extern void task_deallocate(task_t);
@@ -370,10 +370,10 @@ index dbf42f000806bc3e7e4e226be54822eaf0a7e86b..1ae7ee90ed3ce32095c20602ae0d38d3
  			}
 diff --git a/pexpert/arm/galaxys_s5pv210_timer.c b/pexpert/arm/galaxys_s5pv210_timer.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..4ec90fba892a45fafe29a7fa653b0f25ec6a64bd
+index 0000000000000000000000000000000000000000..802d3e8559fde84a48c59015ac862543e22dd4a5
 --- /dev/null
 +++ b/pexpert/arm/galaxys_s5pv210_timer.c
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,289 @@
 +/*
 + * S5PV210 (Galaxy S) kernel timebase and tick.
 + *
@@ -623,6 +623,45 @@ index 0000000000000000000000000000000000000000..4ec90fba892a45fafe29a7fa653b0f25
 +    return 1;
 +}
 +
++/*
++ * 0123: the vibrator. GPJ1-1 switches its driver on, PWM timer 1 (22.4 kHz on GPD0-1) sets the strength: iOS asks for
++ * 0..1000, the motor gets a duty cycle of 50..95 %.
++ */
++int gGalaxySMotorOn;
++
++void galaxys_motor(uint32_t permille)
++{
++    vm_offset_t enable = gGalaxySGpioBase + 0x260, output = gGalaxySGpioBase + 0x0A0;
++    uint32_t period = timer_hz / 11200;             /* timer 1 runs at twice the speed of the timebase */
++    boolean_t was_enabled;
++
++    if (!timebase_ready || !gGalaxySGpioBase)
++        return;
++    was_enabled = ml_set_interrupts_enabled(FALSE); /* TCON is shared with the tick, GPJ1 with the touchscreen */
++    if (permille) {
++        uint32_t duty = period * (500 + (permille > 1000 ? 1000 : permille) * 45 / 100) / 1000;
++
++        wr(pwm, PWM_TCFG0, rd(pwm, PWM_TCFG0) & ~0xFFU);
++        wr(pwm, PWM_TCFG1, rd(pwm, PWM_TCFG1) & ~(0xFU << 4));
++        wr(pwm, PWM_TCNTB(1), period - 1);
++        wr(pwm, PWM_TCMPB(1), period - duty);
++        tcon_update(1, PWM_TCON_MANUAL_UPDATE | PWM_TCON_INVERT | PWM_TCON_AUTORELOAD(1), 0xF);
++        tcon_update(1, PWM_TCON_START, PWM_TCON_MANUAL_UPDATE);
++        wr(output, 0, (rd(output, 0) & ~(0xFU << 4)) | (2U << 4));
++        wr(enable, 4, rd(enable, 4) | (1U << 1));
++        wr(enable, 0, (rd(enable, 0) & ~(0xFU << 4)) | (1U << 4));
++        gGalaxySMotorOn = 1;
++    } else {
++        wr(enable, 4, rd(enable, 4) & ~(1U << 1));
++        wr(output, 4, rd(output, 4) & ~(1U << 1));
++        wr(output, 0, (rd(output, 0) & ~(0xFU << 4)) | (1U << 4));  /* low, not whatever level the timer stops at */
++        tcon_update(1, 0, PWM_TCON_START);
++        gGalaxySMotorOn = 0;
++    }
++    drain();
++    ml_set_interrupts_enabled(was_enabled);
++}
++
 +#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
 diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
 index 564ef9b48e95cea28a68021119438467b9b45eb7..ab21729d4a56e55dfd14ec0089696da051308ff9 100644
@@ -639,10 +678,10 @@ index 564ef9b48e95cea28a68021119438467b9b45eb7..ab21729d4a56e55dfd14ec0089696da0
  
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..ac6611fed64511e0e4ae9450158b1dd50aa9ee0d
+index 0000000000000000000000000000000000000000..e23156c1cc19cf4b6f0120aeefcfd6523e0d9403
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -0,0 +1,519 @@
+@@ -0,0 +1,525 @@
 +/*
 + * Platform Expert for the Samsung Galaxy S (GT-I9000, S5PV210 "aries").
 + *
@@ -781,6 +820,12 @@ index 0000000000000000000000000000000000000000..ac6611fed64511e0e4ae9450158b1dd5
 +{
 +    uint32_t i, n = gGalaxySLineLen;
 +    gGalaxySLineLen = 0;
++    if (debug_mode) {
++        if (gGalaxySPanelDark)
++            GalaxyS_panel_dark(0);      /* a panic must be seen */
++        if (gGalaxySMotorOn)
++            galaxys_motor(0);
++    }
 +    if (!n)
 +        return;
 +    if (!gGalaxySLogAll) {
@@ -1164,10 +1209,10 @@ index 0000000000000000000000000000000000000000..ac6611fed64511e0e4ae9450158b1dd5
 +#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.h b/pexpert/arm/pe_s5pv210_galaxys.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a4745188aa84751256815f896fcc24a392ed121d
+index 0000000000000000000000000000000000000000..554eec3427553a5b5b7420b78278e7db4e0f9361
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.h
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,114 @@
 +/*
 + * Samsung S5PV210 (Galaxy S GT-I9000) platform definitions.
 + *
@@ -1181,6 +1226,7 @@ index 0000000000000000000000000000000000000000..a4745188aa84751256815f896fcc24a3
 +/* ---- Physical blocks (table 0.4 of docs/PLAN.md) ---- */
 +#define S5PV210_CHIPID_BASE     0xE0000000U
 +#define S5PV210_CLOCK_BASE      0xE0100000U
++#define S5PV210_GPIO_BASE       0xE0200000U
 +#define S5PV210_PWM_BASE        0xE2500000U
 +#define S5PV210_WDT_BASE        0xE2700000U
 +#define S5PV210_UART_BASE       0xE2900000U     /* UART0..3 at +0x400*n */
@@ -1248,6 +1294,7 @@ index 0000000000000000000000000000000000000000..a4745188aa84751256815f896fcc24a3
 +#define PWM_TCON_SHIFT(n)       ((n) == 0 ? 0 : (4 + 4 * (n)))
 +#define PWM_TCON_START          0x1
 +#define PWM_TCON_MANUAL_UPDATE  0x2
++#define PWM_TCON_INVERT         0x4             /* timers 0 to 3 */
 +#define PWM_TCON_AUTORELOAD(n)  ((n) == 4 ? 0x4 : 0x8)
 +
 +#define GALAXYS_TIMEBASE_TIMER  3       /* free-running 32-bit down counter -> timebase */
@@ -1258,6 +1305,9 @@ index 0000000000000000000000000000000000000000..a4745188aa84751256815f896fcc24a3
 +/* Exported by galaxys_s5pv210_timer.c */
 +extern vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
 +extern vm_offset_t gGalaxySClockBase;
++extern vm_offset_t gGalaxySGpioBase;
++extern int gGalaxySMotorOn;
++void galaxys_motor(uint32_t permille);
 +void GalaxyS_timer_map(void);
 +void GalaxyS_timebase_init(void);
 +uint64_t GalaxyS_get_timebase(void);

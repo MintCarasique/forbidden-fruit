@@ -377,16 +377,17 @@ index 0000000000000000000000000000000000000000..928b3509666ba22c7a47eae9bd9a111a
 +    galaxys_publish_stub(platform, aks, "AppleKeyStore");
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 8c540559d823f0b6e619c8a5ea7ee18cdb574327..8d56e0d1a76ba1ab93253971fcdac3f328c32357 100644
+index 8c540559d823f0b6e619c8a5ea7ee18cdb574327..30b04a0a5a41488e195e658cabfa242573edceb8 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-@@ -1233,4 +1233,9 @@ void ios7lab_register_display(IOService *platform)
+@@ -1233,4 +1233,10 @@ void ios7lab_register_display(IOService *platform)
  }
  #endif
  
 +#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab: iOS 6 entitlement lookup (D-033) */
 +#include "GalaxySAMFI.cpp"
 +#include "GalaxySStubs.cpp"  /* 0062: empty services iOS 6 daemons wait for */
++#include "GalaxySPanel.cpp"  /* 0123: brightness and vibration */
 +#endif
 +
  #endif /* RealView transport is not active in Leo entry-only image. */

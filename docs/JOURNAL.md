@@ -2294,3 +2294,22 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Start** as in run 0121: GL context at 44.9 s (44.7); backboardd at 8.5 s (9.2), SpringBoard at 19.0 s (17.2). Card: 11.8 ms for 128 KB.
 - **Seen**: the first Home press came 1.6 s after Notes was started; its picture was taken only 2.6 s after the press, the later ones after 0.4 s. backupd crashes as before (no OTA key bag). The volume buttons were not pressed in this run.
 - Next: section 5 of the plan.
+
+## 2026-12-23 — Several fingers, brightness, vibration (D-051)
+- **Fingers**: the touch driver follows five contacts of the mXT224 and sends one packet with all of them (`galaxys_touch_packet.h`, used by the phone, the QEMU lab and the host test). With one finger the packet is byte for byte the old one.
+- **Brightness**: iOS had no service to set it. The first try, `backlight-control` with `IODisplayParameters`, was found by backboardd, but it sent `brightness` and `FadePeriod` instead of nits; with `new-backlight-architecture` and a
+  table for the slider it sends `brightness-nits` for every step of a fade, and 0 when the screen goes off. The panel gets new gamma values over its serial bus (`galaxys_panel.h`). The hook in `mach_msg` for the dark screen is gone.
+- **Vibration**: a service named `vibrator`, found by mediaserverd. GPJ1-1 and PWM timer 1 drive the motor.
+- **Host tests**: `tools/tests/touch-panel-test.sh` (new) 446819 checks, sound 41500, battery 3989, card 721; 0 failed.
+- **Ran in QEMU**:
+  - `galaxys_handtest`: Shift held by one finger, three letters typed by another give "QWE", the next letter after Shift is released is a small "r"; a tap with two fingers selects the text (`docs/logs/qemu-hands-0123.log`).
+  - Power button: 95 nits, 0, 95, again and again (`docs/logs/qemu-power-0123.log`). The slider in Settings takes it from 95 to 283,
+    down to 30 and up to 185, in many steps (`docs/logs/qemu-brightness-0123.log`).
+  - The charger's vibration arrives as 400 ms on, 100 ms off, repeated, and is stopped by iOS; the switch "Vibrate on Ring" gives one pulse of 400 ms.
+  - Swipes, sound with the headphone switch, and a shutdown: no panic. Notes opened and left twelve times: no panic, no `serialization error`.
+- **About QEMU**: its clock runs about twice as fast as the drawing of iOS deserves; taps by the clock can come before the screen they are meant for. `-icount`, or waiting for the picture to change, helps. The same with and without the new services.
+- After these runs only the log of the brightness was changed (every change by a quarter instead of every 32nd write); the slider, the swipes and the host tests were run again with it.
+- QEMU has neither the panel nor the motor: the serial bus is checked by a model of the panel, the motor not at all.
+- **Built for the phone**: booter 0123, `15b9a7dfcd6f9884c53266811c02fe8d083cf937562f4c5ee86f832b7aeabd46`. **Not run on the phone.**
+- To look at on the phone: the picture starts at 95 cd/m2, the middle of the slider, not at 300 as before; the slider; colours when dark; the screen off and on; vibration (charger, Settings, Sounds); two fingers.
+- Next: phone run 0123.

@@ -2324,3 +2324,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Charging**: 14 % to 87 % by the gauge in about 80 minutes with the wall charger, at most 32.2 C.
 - **Seen**: five small "arbitrator" daemons fault at 17 s, each after its own exit with status 0. Not new: QEMU logs of 0114 and 0122 have such faults too. backupd and fud crash as before. First frame at 47.5 s (45.6 in run 0122).
 - Next: Settings, Sounds, "Vibrate on Ring"; two fingers; the look of the dark levels.
+
+## 2026-12-23 — Phone run 0123b: multitouch, vibration, volume buttons
+- **Ran on the phone** (booter 0123 again, `docs/hw/logs/phone-ios6-0123b.log`, 130 s, no panic, clean power off). The owner: multitouch works; vibration and the volume buttons were tried.
+- **Multitouch** rests on the owner's word. The driver writes a line the first time that two fingers are down, the line is in this booter, and it is in neither log of 0123. Notes was not opened in this run either. Perhaps it was another start, whose log was not saved.
+- **Vibration**: with Settings open, iOS asked for a pulse of 400 ms twice (112.0 and 114.4 s) and sent "stop" 0.5 s after each. That is the driver's side; whether the motor was felt is not in the log.
+- **Volume buttons in this run**: one press down, one up, both reached iOS, no control changed. No sound was playing at that moment, so this decides nothing.
+- **Volume buttons do work**: the answer was already in the log of run 0121 and had been overlooked. With a ringtone playing, control 314 follows the presses within 10 ms: 49, 47, 45 for two presses down, 47 for the next one up, which is -13, -15, -17, -15 dB.
+  A fourth press, up, changed nothing. README and plan corrected.
+- **Power button**: held for 2 s, then the screen was dark 12 ms after the release; the next press lit it after 5 ms.
+- **Charger** connected for 4 s: its sound, no vibration, as in the run before.
+- **Seen**: fud and backupd (twice) crash as before.
+- Next: whether the motor can be felt; the look of the dark levels; then section 5 of the plan.

@@ -75,6 +75,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | 512 | do not draw straight into the surface |
 | 1024 | flush always waits for the frame before |
 | 2048 | applications get OpenGL ES 2.0 (D-058) |
+| 4096 | the frame buffers of iOS hold 480x720, the size of the panel, instead of 640x960 (D-061); needs 16 |
 
 ## Log
 

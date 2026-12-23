@@ -14,10 +14,10 @@ index 118244ccc87f3901a47f8a30b0eaa45fa2775c1d..0fb196dc9da2165038fd90411c9e6d31
  bsd/kern/kern_fork.c			standard
 diff --git a/bsd/kern/galaxys_gx.c b/bsd/kern/galaxys_gx.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..9e3986b5ee6e432e3590c9d74c81106b9d438072
+index 0000000000000000000000000000000000000000..441d5a2d965ddb2e9fdd1df0ee5d7ffc186bf2c5
 --- /dev/null
 +++ b/bsd/kern/galaxys_gx.c
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,314 @@
 +/*
 + * galaxys_gx.c: our GL plugin for iOS (D-043): install it on the data partition, point OpenGLES.framework at it, /dev/gx.
 + * 0093: /dev/gx also carries the calls to the GPU driver (galaxys_gx_abi.h; the driver sets galaxys_gx_gpu when it runs).
@@ -190,6 +190,11 @@ index 0000000000000000000000000000000000000000..9e3986b5ee6e432e3590c9d74c81106b
 +	case GXIOC_MAP: {
 +		struct gx_map *a = (struct gx_map *)(void *)data;
 +		return gpu->map(pid, a->services, a->handle, &a->addr, &a->size, &a->refs);
++	}
++	case GXIOC_SHRINK: {			/* D-061 */
++		extern int galaxys_surface_shrink(unsigned int id, int now);
++		struct gx_shrink *a = (struct gx_shrink *)(void *)data;
++		return (gl_level & 4096) ? galaxys_surface_shrink(a->surface, a->now != 0) : EINVAL;
 +	}
 +	case GXIOC_FENCE: {			/* 0109 */
 +		struct gx_fence *a = (struct gx_fence *)(void *)data;
@@ -1326,7 +1331,7 @@ index 0c283e8ea08990bfaa7ea6536d11c2af30c4795e..86d789753cafd6fdaab7a104d777d746
  		ui32Len += OSSNPrintf(acLine + ui32Len, sizeof(acLine) - ui32Len, " %04x=%08x", ui32Reg, ui32Val);
  		if (++n == 6) {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
-index 56df5509ed0f8b5c58a4220209b2c0890209851a..a1b201b0cfb6b5dbeea7bd1e224793717eeadbcf 100644
+index 163c85b0b1209e4cfe278c9f6c4458e6624c2c90..78a85fe974ca18e12a367b002117fb69671490ac 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 @@ -79,6 +79,8 @@ static IMG_VOID gsgx_tq_regs(const IMG_CHAR *pszWhen)
@@ -1338,7 +1343,7 @@ index 56df5509ed0f8b5c58a4220209b2c0890209851a..a1b201b0cfb6b5dbeea7bd1e22479371
  /* one solid rectangle; waits until the GPU has completed the surface's write operation */
  static PVRSRV_ERROR gsgx_tq_fill(IMG_INT32 x0, IMG_INT32 y0, IMG_INT32 x1, IMG_INT32 y1, IMG_UINT32 ui32Colour)
  {
-@@ -488,7 +490,81 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+@@ -492,7 +494,81 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
  	galaxys_sgx_stub_set_pd(0);
  	if (ui32Seen++ < 8) PVR_DPF((PVR_DBG_WARNING, "stub: transfer kick served in %u us", (IMG_UINT32) (gsgx_k_uptime_us() - t0)));
  }

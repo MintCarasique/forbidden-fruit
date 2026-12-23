@@ -10,6 +10,7 @@ void gx_upload_test(void);                                                   /* 
 extern int gx_cpu_upload;                                                   /* new contexts: 1 = the CPU writes textures, 0 = the GPU copies them */
 extern int gx_pool;                                                         /* 1 = memory that the GL driver gives back is kept and used again */
 extern int gx_direct;                                                       /* 1 = textures are copied once, straight to where the GPU reads them */
+extern int gx_small;                                                        /* 1 = the frame buffers of iOS hold 480x720, the size of the panel (D-061) */
 extern unsigned gx_pool_bytes;                                               /* how much of it at most */
 extern unsigned gx_lag;                                                      /* what one frame gives back is free this many frames later: 1, or 2 if the next one is prepared while the GPU draws */
 extern unsigned gx_frame;                                                    /* frames so far; the GPU has finished all but the last gx_lag - 1 */

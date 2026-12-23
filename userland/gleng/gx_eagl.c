@@ -28,6 +28,7 @@
 extern const IMG_OGLES2EGL_Interface sGLES2FunctionTable;
 
 typedef struct GX_SHARE { struct GX_CONTEXT *first; } GX_SHARE;		/* contexts that share their objects */
+#define FBOS 8
 typedef struct GX_CONTEXT {		/* the "GLI context". Never freed: another thread may still have it as its last one */
 	EGLContextHandle gc;
 	GX_DRAWABLE *d;
@@ -37,6 +38,10 @@ typedef struct GX_CONTEXT {		/* the "GLI context". Never freed: another thread m
 	GLenum error;			/* seen by the watch below, not yet by the caller */
 	int number;
 	unsigned row_bytes;		/* GL_UNPACK_ROW_BYTES_APPLE; 0 = as the alignment says */
+	GLuint fbo;			/* D-061: bound now */
+	struct GX_FBO { GLuint fbo, name, small; } fbos[FBOS];	/* those with a surface as large as the screen: iOS's texture; ours, if it is in use */
+	int small;			/* the bound one has a small picture */
+	int view[4], cut[4], view_set, cut_set;	/* viewport and scissor as iOS asked for them */
 } GX_CONTEXT;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -72,6 +77,7 @@ static void watch(GX_CONTEXT *c, const char *name)
 
 #define GX_IN(ctx) do { if (pthread_getspecific(key) != (ctx)) make_current(ctx); } while (0)
 #define GX_OUT(name) watch(ctx, name)
+#include "gx_small.h"
 #include "gx_dispatch.h"
 
 /* ---------------------------------------------------------------- entries that need more than the driver's function */
@@ -100,6 +106,10 @@ static void x_glGetIntegerv(void *ctx, GLenum name, GLint *v)
 	GX_CONTEXT *c = ctx;
 	GLenum e;
 	GX_IN(ctx);
+	if (c->small && v && ((name == GL_VIEWPORT && c->view_set) || (name == GL_SCISSOR_BOX && c->cut_set))) {
+		memcpy(v, name == GL_VIEWPORT ? c->view : c->cut, 4 * sizeof(*v));
+		return;
+	}
 	watch(c, "before glGetIntegerv");
 	glGetIntegerv(name, v);
 	if ((e = glGetError()) == GL_NO_ERROR) return;
@@ -374,10 +384,15 @@ static int load_direct(GX_CONTEXT *c, GLenum target, GLint level, GLint internal
 	return 1;
 }
 
+static void large_forget(GX_CONTEXT *c, GLuint name);
 static void x_glDeleteTextures(void *ctx, GLsizei n, const GLuint *list)
 {
+	GX_CONTEXT *c = ctx;
 	GLsizei i;
+	int k;
 	for (i = 0; i < n; i++) {
+		for (k = 0; list[i] && k < FBOS; k++) if (c->fbos[k].name == list[i]) c->fbos[k].fbo = c->fbos[k].name = 0;
+		if (list[i]) large_forget(ctx, list[i]);
 		GX_NAME *t = &names[list[i] % NAMES];
 		if (t->name == list[i] && (!t->own || t->own->share == ((GX_CONTEXT *) ctx)->share)) { t->own = 0; t->name = t->w = 0; }
 	}
@@ -392,6 +407,7 @@ static void x_glTexImage2D(void *ctx, GLenum target, GLint level, GLint internal
 	char *copy;
 	GX_NAME *t = target == GL_TEXTURE_2D && !level ? bound_name(ctx) : &no_name;
 	static int logs;
+	if (target == GL_TEXTURE_2D && !level) large_forget(ctx, 0);
 	t->own = 0;				/* the driver keeps the old picture for as long as the GPU needs it */
 	t->w = 0;
 	if (!data && !border && w > 0 && h > 0 && w <= 2048 && h <= 2048) {
@@ -570,6 +586,125 @@ static void frame_done(void *ctx)
 	}
 }
 
+/*
+ * D-061: the panel shows 480x720 of iOS's 640x960. Its frame buffers hold the small picture (surface_small), and while one of
+ * them is drawn to, viewport and scissor are converted here. iOS knows nothing of it. Everything else keeps its size.
+ */
+int gx_small;
+static void x_glViewport(void *ctx, GLint x, GLint y, GLsizei w, GLsizei h)
+{
+	static int logs;
+	GX_CONTEXT *c = ctx;
+	int v[4] = { x, y, w, h };
+	memcpy(c->view, v, sizeof(v));
+	c->view_set = 1;
+	if (c->small) {
+		if (w && logs < 20 && (logs < 2 || small_inexact(v)) && logs++ >= 0)
+			gx_log("gl: small picture: viewport %d,%d %dx%d%s", v[0], v[1], v[2], v[3], small_inexact(v) ? ", not a multiple of 4" : "");
+		small_region(c->view, v);
+	}
+	d_glViewport(ctx, v[0], v[1], v[2], v[3]);
+}
+
+static void x_glScissor(void *ctx, GLint x, GLint y, GLsizei w, GLsizei h)
+{
+	static int logs;
+	GX_CONTEXT *c = ctx;
+	int v[4] = { x, y, w, h };
+	memcpy(c->cut, v, sizeof(v));
+	c->cut_set = 1;
+	if (c->small && w >= 0 && h >= 0) {
+		small_region(c->cut, v);
+		if (w && (w != GX_LARGE_W || h != GX_LARGE_H) && logs < 20 && logs++ >= 0)
+			gx_log("gl: small picture: scissor %d,%d %dx%d -> %d,%d %dx%d", (int) x, (int) y, (int) w, (int) h, v[0], v[1], v[2], v[3]);
+	}
+	d_glScissor(ctx, v[0], v[1], v[2], v[3]);
+}
+
+static void target_small(GX_CONTEXT *c, int small)
+{
+	if (c->small == small) return;
+	c->small = small;
+	if (c->view_set) x_glViewport(c, c->view[0], c->view[1], c->view[2], c->view[3]);
+	if (c->cut_set) x_glScissor(c, c->cut[0], c->cut[1], c->cut[2], c->cut[3]);
+}
+
+static struct GX_FBO *fbo_find(GX_CONTEXT *c, GLuint fbo)	/* 0: the place of a free one; NULL: not there */
+{
+	int i;
+	for (i = 0; i < FBOS; i++) if (c->fbos[i].fbo == fbo) return &c->fbos[i];
+	return 0;
+}
+
+/*
+ * iOS puts its texture into a framebuffer object once and then only binds the object. So this looks at every use whether the
+ * surface has been on the panel by now, and takes our texture with the small picture instead from then on.
+ */
+static GLuint surface_small(GX_CONTEXT *c, GLuint name);
+static void fbo_used(GX_CONTEXT *c)
+{
+	struct GX_FBO *f = c->fbo ? fbo_find(c, c->fbo) : 0;
+	GLuint small;
+	if (f) {
+		small = surface_small(c, f->name);
+		if (small != f->small) d_glFramebufferTexture2D(c, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, small ? small : f->name, 0);
+		f->small = small;
+	}
+	target_small(c, f && f->small);
+}
+
+static void x_glBindFramebuffer(void *ctx, GLenum target, GLuint fbo)
+{
+	GX_CONTEXT *c = ctx;
+	d_glBindFramebuffer(ctx, target, fbo);
+	c->fbo = fbo;
+	fbo_used(c);
+}
+
+static void x_glDeleteFramebuffers(void *ctx, GLsizei n, const GLuint *list)
+{
+	GX_CONTEXT *c = ctx;
+	struct GX_FBO *f;
+	GLsizei i;
+	for (i = 0; i < n; i++) {
+		if (!list[i]) continue;
+		if ((f = fbo_find(c, list[i]))) f->fbo = 0;
+		if (c->fbo == list[i]) c->fbo = 0;
+	}
+	d_glDeleteFramebuffers(ctx, n, list);
+	fbo_used(c);
+}
+
+static int large_find(const GX_CONTEXT *c, GLuint name);
+static void x_glFramebufferTexture2D(void *ctx, GLenum target, GLenum at, GLenum kind, GLuint name, GLint level)
+{
+	static int logs;
+	GX_CONTEXT *c = ctx;
+	struct GX_FBO *f;
+	d_glFramebufferTexture2D(ctx, target, at, kind, name, level);
+	if (!gx_small || at != GL_COLOR_ATTACHMENT0 || !c->fbo) return;
+	if ((f = fbo_find(c, c->fbo))) f->fbo = 0;
+	if (name && !level && large_find(c, name) >= 0) {
+		if ((f = fbo_find(c, 0))) {
+			f->fbo = c->fbo;
+			f->name = name;
+			f->small = 0;
+		} else if (logs++ < 5) gx_log("gl: small picture: too many framebuffer objects");
+	}
+	fbo_used(c);
+}
+
+/*
+ * iOS turns the filter off for pictures that lie exactly on its pixels. Those of the small picture are elsewhere; and where they
+ * do coincide, in pictures that keep their size, the filter changes nothing.
+ */
+static GLint small_filter(GLenum name, GLint value)
+{
+	return gx_small && value == GL_NEAREST && (name == GL_TEXTURE_MIN_FILTER || name == GL_TEXTURE_MAG_FILTER) ? GL_LINEAR : value;
+}
+static void x_glTexParameteri(void *ctx, GLenum target, GLenum name, GLint value) { d_glTexParameteri(ctx, target, name, small_filter(name, value)); }
+static void x_glTexParameterf(void *ctx, GLenum target, GLenum name, GLfloat value) { d_glTexParameterf(ctx, target, name, (GLfloat) small_filter(name, (GLint) value)); }
+
 static void x_glFinish(void *ctx) { d_glFinish(ctx); surfaces_finish(); }
 static void x_glFinishObjectAPPLE(void *ctx, GLenum object, GLint name) { x_glFinish(ctx); }
 
@@ -581,7 +716,9 @@ static const struct { void *of, *f; } instead[] = {
 	{ d_glGetError, x_glGetError }, { d_glGetString, x_glGetString }, { d_glGetIntegerv, x_glGetIntegerv }, { d_glTexImage2D, x_glTexImage2D },
 	{ d_glTexSubImage2D, x_glTexSubImage2D }, { d_glPixelStorei, x_glPixelStorei }, { d_glShaderSource, x_glShaderSource }, { d_glCompileShader, x_glCompileShader }, { d_glLinkProgram, x_glLinkProgram },
 	{ d_glDeleteTextures, x_glDeleteTextures }, { d_glDrawArrays, x_glDrawArrays }, { d_glDrawElements, x_glDrawElements },
-	{ d_glFlush, frame_done }, { d_glFinish, x_glFinish },
+	{ d_glFlush, frame_done }, { d_glFinish, x_glFinish }, { d_glViewport, x_glViewport }, { d_glScissor, x_glScissor },
+	{ d_glBindFramebuffer, x_glBindFramebuffer }, { d_glDeleteFramebuffers, x_glDeleteFramebuffers },
+	{ d_glFramebufferTexture2D, x_glFramebufferTexture2D }, { d_glTexParameteri, x_glTexParameteri }, { d_glTexParameterf, x_glTexParameterf },
 };
 
 /* A slot without a function: eight bytes of code each that know their number. The answer is 0. */
@@ -617,6 +754,9 @@ typedef struct GX_SURFACE {
 	struct GX_SURFACE *next;
 	void *surface;			/* IOSurfaceRef, retained: neither the memory nor the id is used again meanwhile */
 	unsigned id, plane, format, type;
+	struct GX_SURFACE *whole;	/* D-061: this is the small picture in the memory of that one; not in the list */
+	GLuint small;			/* our texture with the small picture, 0: none now */
+	int shrunk;			/* the memory holds the small picture, for good */
 } GX_SURFACE;
 static GX_SURFACE *surfaces;
 
@@ -800,6 +940,155 @@ static int surface_copy(GX_CONTEXT *ctx, unsigned target, unsigned w, unsigned h
 	return 0;
 }
 
+/* ---------------------------------------------------------------- frame buffers of the panel's size (D-061) */
+static struct { GX_SHARE *share; GLuint name; GX_SURFACE *s; } larges[16];	/* textures of iOS with a surface as large as its screen */
+
+static int large_find(const GX_CONTEXT *c, GLuint name)
+{
+	int i;
+	for (i = 0; i < 16; i++) if (larges[i].s && larges[i].name == name && larges[i].share == c->share) return i;
+	return -1;
+}
+
+static int surface_there(const GX_SURFACE *s)
+{
+	const GX_SURFACE *p;
+	pthread_mutex_lock(&lock);
+	for (p = surfaces; p && p != s; p = p->next) ;
+	pthread_mutex_unlock(&lock);
+	return p != 0;
+}
+
+static void large_forget(GX_CONTEXT *c, GLuint name)	/* 0: the bound one; its texture gets another picture, or goes */
+{
+	GX_SURFACE *s;
+	GLuint small;
+	GLint bound = 0;
+	int i;
+	if (!gx_small) return;
+	GX_IN(c);
+	if (!name) {
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+		name = bound;
+	}
+	if ((i = large_find(c, name)) < 0) return;
+	s = larges[i].s;
+	larges[i].s = 0;
+	if (!surface_there(s) || !(small = s->small)) return;
+	s->small = 0;
+	for (i = 0; i < FBOS; i++) if (c->fbos[i].small == small) c->fbos[i].small = ~0u;	/* to be put in anew */
+	glDeleteTextures(1, &small);		/* holds the last reference to the small picture, and that one to the surface */
+}
+
+static void large_add(GX_CONTEXT *c, GX_SURFACE *s)	/* the bound texture shows it now */
+{
+	GLint name = 0;
+	int i;
+	if (!gx_small || s->i.image.ui32Width != GX_LARGE_W || s->i.image.ui32Height != GX_LARGE_H || s->i.image.ui32Stride != GX_LARGE_W * 4 ||
+		s->format != GL_BGRA_EXT || s->plane) return;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);
+	for (i = 0; i < 16 && larges[i].s && surface_there(larges[i].s); i++) ;
+	if (i == 16) {
+		gx_log("gl: small picture: no room for surface %u", s->id);
+		return;
+	}
+	larges[i].share = c->share;
+	larges[i].name = name;
+	larges[i].s = s;
+}
+
+static int large_same(GX_CONTEXT *c, const GX_SURFACE *s)	/* the bound texture has shown it before */
+{
+	GLint name = 0;
+	int i;
+	if (!gx_small) return 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);
+	return (i = large_find(c, name)) >= 0 && larges[i].s == s;
+}
+
+static int surface_shrunk(unsigned id)
+{
+	const GX_SURFACE *p;
+	pthread_mutex_lock(&lock);
+	for (p = surfaces; p && !(p->id == id && p->shrunk); p = p->next) ;
+	pthread_mutex_unlock(&lock);
+	return p != 0;
+}
+
+static void small_release(GX_IMAGE *i)
+{
+	GX_SURFACE *k = (GX_SURFACE *) i, *whole = k->whole;
+	free(k);
+	KEGLUnbindImage(&whole->i);
+}
+
+static GX_SURFACE *small_view(GX_SURFACE *s)	/* the caller's reference to it */
+{
+	GX_SURFACE *k = calloc(1, sizeof(*k));
+	if (!k) return 0;
+	__sync_fetch_and_add(&s->i.refs, 1);
+	k->whole = s;
+	k->id = s->id;
+	k->i.refs = 1;
+	k->i.release = small_release;
+	k->i.image = s->i.image;		/* the same memory, and the same record of the renders into it */
+	k->i.image.ui32Width = GX_SMALL_W;
+	k->i.image.ui32Height = GX_SMALL_H;
+	k->i.image.ui32Stride = GX_SMALL_W * 4;
+	k->i.image.hImage = &k->i;
+	return k;
+}
+
+/*
+ * iOS is about to draw into its texture "name". If that is a surface which has been on the panel, its memory gets the small
+ * picture, once, and the answer is the texture to draw into instead. A texture of our own, because the driver keeps what it
+ * prepared for drawing into the old one at its old size. 0: draw into it as it is, for example into a picture of the screen
+ * that iOS takes for itself.
+ */
+static GLuint surface_small(GX_CONTEXT *c, GLuint name)
+{
+	static int logs;
+	int i = large_find(c, name);
+	GX_SURFACE *s = i >= 0 ? larges[i].s : 0, *k;
+	struct gx_shrink a;
+	GLint bound = 0;
+	GLuint small = 0;
+	GLenum e;
+	if (!s || !surface_there(s)) return 0;
+	if (s->small) return s->small;
+	a.surface = s->id;
+	a.now = 0;
+	if (ioctl(gx_fd(), GXIOC_SHRINK, &a) || !(k = small_view(s))) return 0;
+	GX_IN(c);
+	watch(c, "before a small picture");
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+	glGenTextures(1, &small);
+	glBindTexture(GL_TEXTURE_2D, small);
+	glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, &k->i);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	e = glGetError();
+	if (e == GL_NO_ERROR) {
+		surface_wait(s);
+		a.now = 1;
+		if (!ioctl(gx_fd(), GXIOC_SHRINK, &a)) {
+			s->shrunk = 1;
+			s->small = small;
+			glBindTexture(GL_TEXTURE_2D, name);	/* in case iOS reads it */
+			glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, &k->i);
+		}
+	}
+	glBindTexture(GL_TEXTURE_2D, bound);
+	if (!s->small) glDeleteTextures(1, &small);
+	KEGLUnbindImage(&k->i);			/* the driver holds its own references */
+	watch(c, "a small picture");
+	if (logs++ < 12) gx_log("gl: surface %u: %s (texture %u for %u, error %#x)", s->id, s->small ? "480x720 from now on" : "stays as it is",
+							(unsigned) small, (unsigned) name, (unsigned) e);
+	return s->small;
+}
+
 /* v: surface id, target, internal format, width, height, format, type, plane, 0 */
 static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
 {
@@ -871,9 +1160,13 @@ static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
 	if (target == GL_RENDERBUFFER) glEGLImageTargetRenderbufferStorageOES(target, &s->i);
 	else {
 		GX_NAME *t = bound_name(ctx);
+		GX_SURFACE *k = gx_small && w == GX_LARGE_W && h == GX_LARGE_H && surface_shrunk(id) ? small_view(s) : 0;
+		if (!large_same(ctx, s)) large_forget(ctx, 0);
 		t->own = 0;
 		t->w = 0;
-		glEGLImageTargetTexture2DOES(target, &s->i);
+		glEGLImageTargetTexture2DOES(target, k ? &k->i : &s->i);
+		if (k) KEGLUnbindImage(&k->i);
+		if (!large_same(ctx, s)) large_add(ctx, s);
 	}
 	e = glGetError();
 	KEGLUnbindImage(&s->i);				/* the driver holds its own reference */

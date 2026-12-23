@@ -2473,3 +2473,20 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   run beside the gestures.
 - **Not explained**: nearly every swipe has one gap of 43 to 54 ms after the finger is lifted. The log does not say at which frame.
 - Next, for the owner to decide: let the GPU draw at the size of the panel (480x720) instead of 640x960 and a scaled copy. That is 44 % fewer pixels and no copy.
+
+## 2026-12-23 — iOS draws its frame buffers at the size of the panel (booter 0131, two variants)
+- **Changed** (D-061): with bit 4096 of `galaxys_gl` the two frame buffers of iOS hold 480x720 instead of 640x960; our GL plugin converts viewport and scissor while one of them is drawn to. iOS keeps its 640x960. The copy to the panel stays,
+  because iOS redraws only what has changed, but it no longer scales.
+- **Looked up in QuartzCore first**: it sets the region in four places, has no stencil or depth buffer on these surfaces and never reads the finished picture back with `glReadPixels` or `glCopyTexSubImage2D`.
+- **Found in QEMU, fixed**: iOS puts a surface into its framebuffer object once, before it has been on the panel. The first version only looked at that moment and would hardly ever have switched. Now every use of the object looks.
+- **A fault of xnu, found in QEMU, fixed**: one run ended early in the start with a panic in `thread_setrun`. `choose_processor` answers "none" for a thread that a lock has raised to a real-time priority, because its deadline 0 is less than the
+  start value 1. The two lines are in 0002-arm-kernel-fixes. Seen once; it can happen on the phone as well, no log of the phone shows it.
+- **Log**: a line "galaxys gap" for each distance of more than 37 ms in a gesture (four at most): when, how far from the release, when the frame was presented and drawn, and who had the processor from when to when. For the unexplained 43 to 54 ms after the release.
+- **Host tests**: new `tools/tests/small-test.sh`, 5773918 checks; the other six as before; 0 failed.
+- **Ran in QEMU** (`docs/logs/qemu-small-frame-buffers.log`): both surfaces change at their second use, 61 swipes, no panic, all checked samples right. The GPU of QEMU draws nothing, so this says nothing about how the picture looks.
+  With a GPU failure at the tenth frame (`docs/logs/qemu-small-frame-buffers-gpu-failure.log`): off, 61 swipes, no panic. The copy by the processor does nothing in QEMU, so its way through a small picture is only built.
+  With the bit off: 39 swipes, no panic.
+- **Built for the phone**, not run there yet, the same kernel twice:
+  - 0131, `galaxys_gl=4117`: `3a45e5c8f9a44c6dfea18e917cf1da2aeb847bf5c22ac6530be5fc94653a393d`
+  - 0131-large, `galaxys_gl=21`, to compare: `9ec7819f136effa4707ff7323c9c59da2fbe0e2239071999f1d5ca7c4b2e4b6e`
+- Next: phone run 0131. To look at: thin lines, text, borders of partial redraws, the animation when an application closes. In the log: the time to the end of the render on full pages (10.9 ms in run 0130).

@@ -474,7 +474,7 @@ index db3b2abc5f3d265270b30e35fa5128324d57ce71..7ffaccf11c0c88ca14cb391814eecdd4
  static IMG_VOID gsgx_stub_miscinfo(PVRSRV_SGXDEV_INFO *psDevInfo, IMG_UINT32 ui32DevVAddr)
  {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
-index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c0890209851a 100644
+index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..163c85b0b1209e4cfe278c9f6c4458e6624c2c90 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
 @@ -2,6 +2,9 @@
@@ -487,7 +487,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c089
   */
  #if defined(GALAXYS_SGX_DDK)
  #include "img_defs.h"
-@@ -144,12 +147,296 @@ int galaxys_sgx_fill_test(void)
+@@ -144,12 +147,300 @@ int galaxys_sgx_fill_test(void)
  	return (int) ui32Bad;
  }
  
@@ -510,7 +510,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c089
 +#if defined(GALAXYS_SGX_STUB)
 +static struct { GSGX_PICTURE sSrc, sDst; IMG_RECT sRect; IMG_BOOL bValid; } gsgx_stub_job;
 +static IMG_UINT32 gsgx_stub_blits;
-+static int gsgx_stub_fault; /* galaxys_gpu_fault: 1 = wrong pixels, 2 = never completes, from the 4th frame on */
++static int gsgx_stub_fault; /* galaxys_gpu_fault: 1 = wrong pixels, 2 = never completes, from the 4th frame on, N >= 10 = from frame N on */
 +#endif
 +
 +/* physically contiguous memory that already exists (iOS surfaces, panel buffer) becomes visible to the GPU */
@@ -654,6 +654,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c089
 +	return (int) (ui32Bad + ui32Outside);
 +}
 +
++int galaxys_present_small(unsigned int physical);	/* platform expert, D-061 */
 +static int gsgx_present_queue(unsigned int uiPhys, const void *pvSource, unsigned int uiTarget)
 +{
 +	GSGX_PICTURE sSrc = gsgx_pool;
@@ -664,6 +665,9 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c089
 +	if (uiTarget >= GSGX_PANELS || !gsgx_panels[uiTarget].psMem) return -1;
 +	gsgx_target = uiTarget;
 +	sSrc.ui32Offset = uiPhys - gsgx_pool_phys;
++	if (galaxys_present_small(uiPhys)) {
++		sSrc.ui32Width = GSGX_PANEL_W; sSrc.ui32Height = GSGX_PANEL_H; sSrc.ui32Stride = GSGX_PANEL_W * 4;
++	}
 +	sRect.x0 = 0; sRect.y0 = (IMG_INT32) gsgx_panel_top;
 +	sRect.x1 = GSGX_PANEL_W; sRect.y1 = sRect.y0 + GSGX_PANEL_H;
 +	if (gsgx_flush_needed) gsgx_k_flush((void *) (IMG_UINTPTR_T) pvSource, sSrc.ui32Stride * sSrc.ui32Height);
@@ -784,7 +788,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c089
  }
  
  static IMG_VOID gsgx_stub_done(IMG_DEV_VIRTADDR sAddr, IMG_UINT32 ui32Value)
-@@ -161,6 +448,7 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+@@ -161,6 +452,7 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
  {
  	static SGXMKIF_HWTRANSFERCONTEXT sCtx;
  	static SGXMKIF_TRANSFERCMD sCmd;
@@ -792,7 +796,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c089
  	IMG_UINT32 ui32Read, ui32Write, i;
  	unsigned long long t0 = gsgx_k_uptime_us();
  
-@@ -176,9 +464,16 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+@@ -176,9 +468,16 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
  			PVR_DPF((PVR_DBG_ERROR, "stub: bad transfer command at %x, size %u", ui32Read, sCmd.ui32Size));
  			break;
  		}
@@ -801,7 +805,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c089
  		         sCmd.sHWRegs.ui32ISPRgnBase, sCmd.sHWRegs.ui32ISPRenderBox1, sCmd.sHWRegs.ui32ISPRenderBox2,
  		         sCmd.sHWRegs.ui32EDMPixelPDSExec, sCmd.sHWRegs.ui32EDMPixelPDSData, sCmd.sHWRegs.ui32EDMPixelPDSInfo));
 +		if (gsgx_stub_job.bValid) {
-+			if (gsgx_stub_fault == 2 && gsgx_stub_blits >= 3) break;
++			if ((gsgx_stub_fault == 2 && gsgx_stub_blits >= 3) || (gsgx_stub_fault >= 10 && gsgx_stub_blits >= (IMG_UINT32) gsgx_stub_fault)) break;
 +			gsgx_stub_draw();
 +			gsgx_stub_job.bValid = IMG_FALSE;
 +			gsgx_stub_blits++;
@@ -809,7 +813,7 @@ index 9b7859f5ed2d8c85caf71c70b1e9bd38ce4d15f9..56df5509ed0f8b5c58a4220209b2c089
  		for (i = 0; i < psS->ui32NumSrcSyncs; i++)
  			gsgx_stub_done(psS->asSrcSyncs[i].sReadOpsCompleteDevVAddr, psS->asSrcSyncs[i].ui32ReadOpsPendingVal + 1);
  		for (i = 0; i < psS->ui32NumDstSyncs; i++)
-@@ -191,6 +486,9 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+@@ -191,6 +490,9 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
  		galaxys_sgx_stub_mem_write(sCtx.sCCBCtlDevAddr.uiAddr + offsetof(PVRSRV_SGX_CCB_CTL, ui32ReadOffset), ui32Read);
  	}
  	galaxys_sgx_stub_set_pd(0);
@@ -973,10 +977,10 @@ index 0000000000000000000000000000000000000000..14143e6fde2d63a0daa353226fe3880a
 +}
 +#endif /* GALAXYS_FLIP_H */
 diff --git a/pexpert/arm/galaxys_gpu_present.h b/pexpert/arm/galaxys_gpu_present.h
-index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015c9ceb4fa 100644
+index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..56be476c9ab83da515aa9ac559ad40242ff9984d 100644
 --- a/pexpert/arm/galaxys_gpu_present.h
 +++ b/pexpert/arm/galaxys_gpu_present.h
-@@ -1,3 +1,320 @@
+@@ -1,3 +1,371 @@
 +/*
 + * Galaxy S (0088, D-041): the iOS frame goes to the panel through the SGX540, with the CPU copy as the fallback.
 + *
@@ -998,6 +1002,7 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015
 +#define GP_SRC_H 960
 +#define GP_DST_W 480
 +#define GP_DST_H 720
++#define GP_SMALL_W GP_DST_W     /* D-061: a frame buffer that already has the panel's size: rows of 1920 bytes */
 +#define GP_WATCHED 2            /* first GPU frames: exact completion time, picture compared with the source */
 +#define GP_CHECK_EVERY 3000     /* compared later on too; that holds up a frame for some milliseconds */
 +#define GP_TIMEOUT_US 500000
@@ -1008,6 +1013,7 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015
 +extern void delay(int usec);
 +
 +#include "galaxys_flip.h"
++#include "galaxys_shrink.h"
 +#ifndef GP_PICTURE_NS
 +#define GP_PICTURE_NS 16010000ULL       /* 62.46 Hz, D-057 */
 +#endif
@@ -1043,6 +1049,52 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015
 +    }
 +    if (level & 16)
 +        flush_dcache((vm_offset_t) source, GP_SRC_W * GP_SRC_H * 4, FALSE);
++}
++
++/*
++ * D-061: frame buffers that hold 480x720 instead of 640x960, by address. The GL plugin (surface_small) asks for it once the
++ * surface has been on the panel; from then on its picture is copied to the panel as it is. Under primaryLock.
++ */
++static uint32_t gpSmall[8], gpSmallFrames;
++int galaxys_present_small(uint32_t physical);
++int galaxys_present_small(uint32_t physical)
++{
++    uint32_t i;
++    for (i = 0; i < 8; i++)
++        if (gpSmall[i] == physical)
++            return physical != 0;
++    return 0;
++}
++
++int galaxys_present_shrink(uint32_t physical, void *picture);
++int galaxys_present_shrink(uint32_t physical, void *picture)    /* picture NULL: only whether it can be done */
++{
++    extern void flush_dcache(vm_offset_t va, unsigned length, boolean_t phys);
++    uint32_t i;
++    uint64_t start = gp_us();
++    for (i = 0; i < 8 && gpSmall[i]; i++)
++        ;
++    if (!gpQueue || gpPending == physical || i == 8)
++        return 0;
++    if (!picture)
++        return 1;
++    gp_cpu_reads(picture);
++    gs_shrink((uint32_t *) picture, (const uint32_t *) picture, GP_SRC_W, GP_SRC_H);
++    flush_dcache((vm_offset_t) picture, GP_DST_W * GP_DST_H * 4, FALSE);
++    gpSmall[i] = physical;
++    gpSmallFrames = 0;
++    kprintf(KPRINTF_PREFIX "GPU present: frame buffer %08x holds 480x720 from now on, its picture was scaled in %u us\n",
++            physical, (uint32_t) (gp_us() - start));
++    return 1;
++}
++
++void galaxys_present_large(uint32_t physical);
++void galaxys_present_large(uint32_t physical)   /* the memory belongs to a new surface */
++{
++    uint32_t i;
++    for (i = 0; i < 8; i++)
++        if (gpSmall[i] == physical)
++            gpSmall[i] = 0;
 +}
 +
 +/* from the GPU driver; row: bytes */
@@ -1183,23 +1235,24 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015
 + * Every 10th pixel both ways: each channel must lie between the smallest and the largest value of the 4x4 source
 + * pixels around it. True for nearest and bilinear filtering alike, false for a stale, shifted or torn picture.
 + */
-+static uint32_t gp_check(const uint32_t *src, uint32_t *samples)
++static uint32_t gp_check(const uint32_t *src, int small, uint32_t *samples)
 +{
++    const int width = small ? GP_SMALL_W : GP_SRC_W, height = small ? GP_DST_H : GP_SRC_H;
 +    uint32_t x, y, c, bad = 0, n = 0;
 +    int i, j;
 +
 +    for (y = 5; y < GP_DST_H; y += 10)
 +        for (x = 5; x < GP_DST_W; x += 10, n++) {
 +            uint32_t p = gpPanel[gpTarget][y * gpPanelRow + x], wrong = 0;
-+            int sx = (int) (x * 4 / 3), sy = (int) (y * 4 / 3);
++            int sx = (int) (small ? x : x * 4 / 3), sy = (int) (small ? y : y * 4 / 3);
 +            for (c = 0; c < 24 && !wrong; c += 8) {
 +                int v = (int) ((p >> c) & 0xFF), lo = 255, hi = 0;
 +                for (j = sy - 1; j <= sy + 2; j++)
 +                    for (i = sx - 1; i <= sx + 2; i++) {
 +                        int s;
-+                        if (i < 0 || j < 0 || i >= GP_SRC_W || j >= GP_SRC_H)
++                        if (i < 0 || j < 0 || i >= width || j >= height)
 +                            continue;
-+                        s = (int) ((src[j * GP_SRC_W + i] >> c) & 0xFF);
++                        s = (int) ((src[j * width + i] >> c) & 0xFF);
 +                        if (s < lo) lo = s;
 +                        if (s > hi) hi = s;
 +                    }
@@ -1207,7 +1260,7 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015
 +            }
 +            if (wrong && bad++ < 3)
 +                kprintf(KPRINTF_PREFIX "GPU present: pixel (%u,%u) is %08x, source (%d,%d) %08x\n", x, y, p, sx, sy,
-+                        src[sy * GP_SRC_W + sx]);
++                        src[sy * width + sx]);
 +        }
 +    *samples = n;
 +    return bad;
@@ -1219,6 +1272,7 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015
 +static int gp_idle(void)
 +{
 +    uint32_t physical = gpPending, samples = 0, bad = 0, us;
++    int small = galaxys_present_small(physical);
 +
 +    if (gpFlip.queued)
 +        (void) galaxys_present_advance();       /* the present thread may be waiting for the lock */
@@ -1236,11 +1290,12 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015
 +    gpPending = 0;
 +    gpFrames++;
 +    gpGpuUs += us;
-+    if (gpFrames <= GP_WATCHED || (gpFrames % GP_CHECK_EVERY) == 0 || gpWrong) {
++    if (gpFrames <= GP_WATCHED || (gpFrames % GP_CHECK_EVERY) == 0 || gpWrong ||
++        (small && gpSmallFrames++ < GP_WATCHED)) {
 +        gp_cpu_reads(gpPendingSource);
-+        bad = gp_check(gpPendingSource, &samples);
-+        kprintf(KPRINTF_PREFIX "GPU present: frame %u from %08x on the panel after %u us (%u us on average), "
-+                "%u of %u samples right\n", gpFrames, physical, us, (uint32_t) (gpGpuUs / gpFrames),
++        bad = gp_check(gpPendingSource, small, &samples);
++        kprintf(KPRINTF_PREFIX "GPU present: frame %u from %08x%s on the panel after %u us (%u us on average), "
++                "%u of %u samples right\n", gpFrames, physical, small ? " (480x720)" : "", us, (uint32_t) (gpGpuUs / gpFrames),
 +                samples - bad, samples);
 +        if (bad * 100U <= samples) {
 +            gpWrong = 0;
@@ -1297,11 +1352,48 @@ index 0b5f8fcf6f67eaf219b62f8e68c6f1044e9c50c3..aa5eb60834918da3f025f34245d9b015
  
  /*
   * 0095: osfmk/ipc/mach_msg.c shows us the idle timer SpringBoard asks backboardd for: bits of a float, in seconds.
-@@ -10,3 +327,4 @@ uint32_t galaxys_idle_timer(uint32_t seconds)
+@@ -10,3 +378,4 @@ uint32_t galaxys_idle_timer(uint32_t seconds)
      kprintf(KPRINTF_PREFIX "idle timer before the first frame: 45 s instead of 8\n");
      return 0x42340000U; /* 45.0 */
  }
 +#endif /* GALAXYS_GPU_PRESENT_H */
+diff --git a/pexpert/arm/galaxys_shrink.h b/pexpert/arm/galaxys_shrink.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..30796bd419bbedc74ed5cc67c582ad4da74a081f
+--- /dev/null
++++ b/pexpert/arm/galaxys_shrink.h
+@@ -0,0 +1,31 @@
++/*
++ * D-061: the picture of a frame buffer, 640x960 with rows of 2560 bytes, becomes 480x720 with rows of 1920 bytes at the
++ * start of the same memory. Bilinear, as the GPU scales a frame. Every pixel is written at or before the first one that
++ * is still to be read, so no second buffer is needed. Host test: tools/tests/small-test.sh.
++ */
++#ifndef GALAXYS_SHRINK_H
++#define GALAXYS_SHRINK_H
++#include <stdint.h>
++
++/* a + (b - a) * f / 256 for all four channels, two at a time */
++static inline uint32_t gs_mix(uint32_t a, uint32_t b, uint32_t f)
++{
++    return (((a & 0xFF00FFu) * (256 - f) + (b & 0xFF00FFu) * f + 0x800080u) >> 8 & 0xFF00FFu) |
++           (((a >> 8 & 0xFF00FFu) * (256 - f) + (b >> 8 & 0xFF00FFu) * f + 0x800080u) & 0xFF00FF00u);
++}
++
++/* w and h: of the large picture, multiples of 4; from and to may be the same memory */
++static void gs_shrink(uint32_t *to, const uint32_t *from, uint32_t w, uint32_t h)
++{
++    uint32_t x, y, dw = w * 3 / 4, dh = h * 3 / 4;
++
++    for (y = 0; y < dh; y++) {
++        uint32_t sy = ((2 * y + 1) * 512 / 3 - 128), fy = sy & 255;     /* (y + 1/2) * 4/3 - 1/2, in 1/256 rows */
++        const uint32_t *a = from + (sy >> 8) * w, *b = a + w;           /* sy >> 8 <= h - 2 */
++        for (x = 0; x < dw; x++) {
++            uint32_t sx = (2 * x + 1) * 512 / 3 - 128, i = sx >> 8, fx = sx & 255;
++            to[y * dw + x] = gs_mix(gs_mix(a[i], a[i + 1], fx), gs_mix(b[i], b[i + 1], fx), fy);
++        }
++    }
++}
++#endif /* GALAXYS_SHRINK_H */
 diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
 index ab21729d4a56e55dfd14ec0089696da051308ff9..30129c98e5d6c522785999133d2e2e69ddd7fd6f 100644
 --- a/pexpert/arm/pe_realview.c
@@ -1394,7 +1486,7 @@ index ab21729d4a56e55dfd14ec0089696da051308ff9..30129c98e5d6c522785999133d2e2e69
      return (HARDWARE_REGISTER(gRealviewPl111Base + 0x20) & 0x0c) == 0x0c &&
          HARDWARE_REGISTER(gRealviewPl111Base + 0x2c) == physical &&
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index 7e5236796a705d473c1088c74c70c1c9a42c6345..1442d75dc79f73ffe3453bbefe52a96195206a51 100644
+index 7e5236796a705d473c1088c74c70c1c9a42c6345..5a5433e37694bc833431e025ea0cb9d2fe456aeb 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
 @@ -163,6 +163,43 @@ static void GalaxyS_panel_dark(int on)
@@ -1461,23 +1553,25 @@ index 7e5236796a705d473c1088c74c70c1c9a42c6345..1442d75dc79f73ffe3453bbefe52a961
      c = colors[(ticks / 250U) & 3];
      x0 = PE_state.video.v_width - 20;
      for (y = 4; y < 20; y++)
-@@ -471,9 +510,66 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
+@@ -471,9 +510,68 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
      gGalaxySLabPE.video.v_display = 1;
  }
  
 +/* The CPU's way: nearest pixel. Also the fallback of the GPU's (0088). */
 +static void gp_cpu_reads(const void *source);
++int galaxys_present_small(uint32_t physical);
 +static void galaxys_cpu_present(uint32_t physical)
 +{
 +    const uint32_t *src = (const uint32_t *) (gGalaxySLabPoolVa + (physical - gGalaxySLabPoolBase));
 +    uint32_t y, x, top = (PE_state.video.v_height - LAB_OH) / 2;
++    int small = galaxys_present_small(physical);        /* D-061 */
 +
 +    gp_cpu_reads(src);
 +    for (y = 0; y < LAB_OH; y++) {
-+        const uint32_t *s = src + ((y * LAB_H) / LAB_OH) * LAB_W;
++        const uint32_t *s = small ? src + y * LAB_OW : src + ((y * LAB_H) / LAB_OH) * LAB_W;
 +        volatile uint32_t *d = (volatile uint32_t *) (gGalaxySFbVa + (y + top) * PE_state.video.v_rowBytes);
 +        for (x = 0; x < LAB_OW; x++)
-+            d[x] = s[gGalaxySLabXMap[x]] & 0x00FFFFFFU;
++            d[x] = s[small ? x : gGalaxySLabXMap[x]] & 0x00FFFFFFU;
 +    }
 +}
 +
@@ -1528,15 +1622,29 @@ index 7e5236796a705d473c1088c74c70c1c9a42c6345..1442d75dc79f73ffe3453bbefe52a961
  
      if (!gGalaxySFbVa || !gGalaxySLabPoolVa || PE_state.video.v_depth != 32 ||
          PE_state.video.v_width < LAB_OW || PE_state.video.v_height < LAB_OH ||
-@@ -494,6 +590,7 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -488,17 +586,19 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+          */
+         static int keepcon = -1;
+         uint32_t seen = 0, all = 0, i;
++        const uint32_t pixels = galaxys_present_small(physical) ? LAB_OW * LAB_OH : LAB_W * LAB_H;
+         if (keepcon < 0) {
+             keepcon = 1;
+             (void) PE_parse_boot_argn("galaxys_keepcon", &keepcon, sizeof(keepcon));
              kprintf(KPRINTF_PREFIX "iOS display: keep console until a non-black frame: %s\n",
                      keepcon ? "yes" : "no (galaxys_keepcon=0)");
          }
 +        gp_cpu_reads(src);
          /* 0052: every pixel, so sparse content on black is not missed. */
-         for (i = 0; keepcon && i < LAB_W * LAB_H && !seen; i++)
+-        for (i = 0; keepcon && i < LAB_W * LAB_H && !seen; i++)
++        for (i = 0; keepcon && i < pixels && !seen; i++)
              seen = src[i] & 0x00FFFFFFU;
-@@ -515,6 +612,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+         if (keepcon && !seen) {
+-            for (i = 0; i < LAB_W * LAB_H; i++)
++            for (i = 0; i < pixels; i++)
+                 all |= src[i];
+             gGalaxySLabBlackSkipped++;
+             if (gGalaxySLabBlackSkipped <= 10 || (gGalaxySLabBlackSkipped % 50U) == 0)
+@@ -515,6 +615,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
          kprintf(KPRINTF_PREFIX "iOS display: first frame from %08x, panel scaled 640x960 -> 480x720"
                  " (after %u black)\n", physical, gGalaxySLabBlackSkipped);
      }
@@ -1547,7 +1655,7 @@ index 7e5236796a705d473c1088c74c70c1c9a42c6345..1442d75dc79f73ffe3453bbefe52a961
      }
      if (++gGalaxySLabPresents <= 60 || (gGalaxySLabPresents % 100U) == 0) {
          extern uint64_t mach_absolute_time(void);
-@@ -527,10 +628,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -527,10 +631,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
      return 1;
  }
  

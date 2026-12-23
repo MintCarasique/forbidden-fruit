@@ -768,3 +768,16 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Checked without the phone** (`tools/tests/flip-test.sh`): frames finished 12 to 16 ms after a picture began, give or take 4 ms: 8 to 23 % are never shown without the queue, none with it.
 - **Cost.** After a late frame the picture is 16 ms further behind the finger until the movement pauses. A steady movement matters more to the eye than that.
 - **Way back.** `galaxys_flip=3`: as in D-059.
+
+## D-061 · 2026-12-23 · iOS draws its frame buffers at the size of the panel
+- **Context.** Run 0130: on full pages the GPU needs 10.9 ms for a frame of 640x960 and 2 ms more to scale it to the 480x720 of the panel, of 16.0 ms.
+- **Decision.** The two frame buffers of iOS hold 480x720 in the memory they have anyway. iOS keeps its 640x960: layout, touch, everything it asks for. Only while one of its frame buffers is drawn to, our GL plugin converts the viewport and the
+  scissor (`gx_small.h`). 44 % fewer pixels in the last and largest step of a frame; pictures that iOS prepares beforehand keep their size.
+- **The copy to the panel stays**, now without scaling. iOS redraws only what has changed and relies on the rest of its buffer, so it cannot draw into the panel's buffers.
+- **Which surfaces**: those that have been on the panel. A picture of the screen that iOS takes for itself has the same size and format and must keep it. When a frame buffer is drawn to again after its first time on the panel, the kernel scales what
+  it holds once, in place (`galaxys_shrink.h`), and remembers it by address: the copy by the GPU, the copy by the processor and the check of the picture all take it as it is.
+- **Regions** follow the rule by which the GPU decides which pixels a rectangle covers: a pixel belongs to a region if its centre does. Rounding outward would redraw pixels for which iOS leaves out layers that only touch them.
+- **Filter.** iOS switches the filter off for pictures that lie exactly on its pixels. In backboardd it stays on, or text would lose pixels.
+- **What may look different**: a line one pixel of iOS high is three quarters of a pixel of the panel. Scaling a finished frame blurs such a line; drawing it at this size shows it or leaves it out, depending on where it lies.
+- **Checked without the phone** by `tools/tests/small-test.sh`: all regions, neighbours without gap or overlap, scaling in place. What the GPU draws can only be seen on the phone.
+- **Switch**: bit 4096 of `galaxys_gl`, off by default. Way back: leave it out, `galaxys_gl=21`.

@@ -267,7 +267,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..f85972c3cd32c6be4c67971e874ed4c4
          /* 0082: QEMU key test: Home (Consumer 0x40) down, 150 ms later up, every keyTestPeriod s */
          uint64_t now=mach_absolute_time(),span;
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index 1442d75dc79f73ffe3453bbefe52a96195206a51..278ea8c894f5bf9fb297bf48daa237684ae27c00 100644
+index 5a5433e37694bc833431e025ea0cb9d2fe456aeb..c475426d17bf5d3f5246ef9dcbb1d8a7f7e602ef 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
 @@ -38,6 +38,8 @@ vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
@@ -287,7 +287,7 @@ index 1442d75dc79f73ffe3453bbefe52a96195206a51..278ea8c894f5bf9fb297bf48daa23768
      page = ml_io_map(S5PV210_UART_BASE, PAGE_SIZE);
      if (!gGalaxySClockBase || !gGalaxySSwResetBase || !page)
          panic("GalaxyS: core IO mapping failed");
-@@ -638,7 +641,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
+@@ -641,7 +644,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
  
  /* ---------------------------------------------------------------- Restart */
  

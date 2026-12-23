@@ -718,3 +718,9 @@ the next steps, once it is confirmed that iOS accepts the events.
   is still missing: iOS gets the same answer, only at once.
 - **Screen.** The log is drawn until the kernel has started launchd, then one line says that it goes on in the file. A panic before the first picture of iOS is still drawn.
 - **Way back.** `galaxys_screenlog=1` draws everything again; `galaxys_stubs=0` leaves out all stand-ins; booter 0125.
+
+## D-055 · 2026-12-23 · The GPU starts at 5 s, and who asks for it earlier waits
+- **Context.** The GPU driver started 30 s after the kernel, a value left from the first probes. backboardd asks for the GPU once, when it begins to draw. With the start 16 s faster (D-054)
+  it asked at 29 s, got "not available" and drew everything with the processor until the phone was switched off (run 0126).
+- **Decision.** The bring-up starts at 5 s, as in the QEMU lab. Opening `/dev/gx` blocks while the bring-up is due or running, 20 s at most, so that the order no longer depends on two clocks. After the bring-up, with or without success, nobody waits.
+- **Way back.** `galaxys_sgx_delay=30`; booter 0125.

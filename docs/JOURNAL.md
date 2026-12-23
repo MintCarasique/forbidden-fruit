@@ -2386,3 +2386,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   The change of the screen is in the phone's own file and does not run in QEMU.
 - **Built for the phone**: booter 0126, `c5ca91172777416bf6bc20ff4f4222e08ba76784f0946b4e583e22cba98bfb16`, with `galaxys_gl=21 galaxys_bootprof=60`. Host tests: sound 41500, charge 3989, touch panel 446819, card 1013 checks, 0 failed. On the card, not run yet.
 - Next: phone run 0126; compare the time of the first picture with 45.3 s.
+
+## 2026-12-23 — Phone run 0126: 16 s faster to the first picture, but drawn by the processor
+- **Ran on the phone** (booter 0126, `docs/hw/logs/phone-ios6-0126.log`, 67 s, no panic, clean power off). The owner: the system became very slow.
+- **Start**: first picture at 29.3 s instead of 45.3. No idle gap any more: lockdownd gets both answers within 10 ms, nobody gives up waiting. The drawing of text is down to 0.8 s, all of it before launchd.
+- **Slow, and why**: the GPU driver started at 31 s by a fixed timer of 30 s. backboardd had asked at 29.05 s: "GPU not available … no GL yet: the software renderer stays". From then on it composed every picture with the processor, about half of all
+  the time from 35 to 60 s, and until the GPU was up each frame also took 52 ms to be copied to the panel. A fault of ours, hidden as long as iOS was slower than the timer.
+- **Change** (D-055): `GalaxySSGX.cpp` starts the bring-up at 5 s (`galaxys_sgx_delay=N`); `gx_open()` in `galaxys_gx.c` lets a process wait, 20 s at most, while the bring-up is due or running, and logs how long it took.
+- **Ran in QEMU** (`docs/logs/qemu-gpu-wait.log`), five runs, no panic. GPU at 5 s: "GPU ready", unlock and 59 swipes. GPU started while backboardd waited: waited 6.6 s and 17.9 s, then "GPU ready" and `gl: services ready`.
+  GPU later than the limit, two runs: went on after 21.9 s with the software renderer, no hang. The stand-in for the GPU in QEMU draws nothing, so its pixel self-test fails there as in earlier runs.
+- **Built for the phone**: booter 0127, `8f43f77a216f95e9523148fd388c2c07be9989623ae25e8324eb1b9cde3882f0`, with `galaxys_gl=21 galaxys_bootprof=60`. Host tests: sound 41500, charge 3989, touch panel 446819, card 1013 checks, 0 failed. On the card, not run yet.
+- Not known yet: whether the real GPU comes up as well at 5 s, beside the busiest part of the start, as it did at 30 s.
+- Next: phone run 0127; look for "GPU ready", "frames go through the GPU" and the time of the first picture.

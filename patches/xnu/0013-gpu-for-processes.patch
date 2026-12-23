@@ -14,10 +14,10 @@ index 118244ccc87f3901a47f8a30b0eaa45fa2775c1d..0fb196dc9da2165038fd90411c9e6d31
  bsd/kern/kern_fork.c			standard
 diff --git a/bsd/kern/galaxys_gx.c b/bsd/kern/galaxys_gx.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..f1e0b320f6e4f1d724a8791b2b06f1b3b134b9ce
+index 0000000000000000000000000000000000000000..9e3986b5ee6e432e3590c9d74c81106b9d438072
 --- /dev/null
 +++ b/bsd/kern/galaxys_gx.c
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,309 @@
 +/*
 + * galaxys_gx.c: our GL plugin for iOS (D-043): install it on the data partition, point OpenGLES.framework at it, /dev/gx.
 + * 0093: /dev/gx also carries the calls to the GPU driver (galaxys_gx_abi.h; the driver sets galaxys_gx_gpu when it runs).
@@ -76,9 +76,38 @@ index 0000000000000000000000000000000000000000..f1e0b320f6e4f1d724a8791b2b06f1b3
 +}
 +
 +/* ---- /dev/gx ---- */
++/*
++ * A process that opens the device while the GPU is still being started waits for it: whoever gets no GPU at its first
++ * question draws with the processor for the rest of its life (backboardd in run 0126).
++ */
++#define GX_WAIT_S 20
++volatile int galaxys_gx_coming;		/* set by GalaxySSGX.cpp */
++void galaxys_gx_settled(void);
++void
++galaxys_gx_settled(void)
++{
++	galaxys_gx_coming = 0;
++	wakeup((void *)&galaxys_gx_coming);
++}
++
 +static int
 +gx_open(__unused dev_t dev, __unused int flags, __unused int type, __unused struct proc *p)
 +{
++	struct timeval from, now;
++	char name[MAXCOMLEN + 1];
++	int i;
++
++	if (!galaxys_gx_coming)
++		return 0;
++	microuptime(&from);
++	for (i = 0; i < GX_WAIT_S * 10 && galaxys_gx_coming; i++)
++		if (tsleep((void *)&galaxys_gx_coming, PZERO | PCATCH, "gx_open", hz / 10) == EINTR)
++			break;
++	microuptime(&now);
++	proc_selfname(name, sizeof(name));
++	printf("[gx] %s[%d]: waited %d ms for the GPU, from %d s on: %s\n", name, proc_selfpid(),
++	    (int)((now.tv_sec - from.tv_sec) * 1000 + (now.tv_usec - from.tv_usec) / 1000), (int)from.tv_sec,
++	    galaxys_gx_gpu != NULL ? "it is there" : "none");
 +	return 0;
 +}
 +
@@ -355,10 +384,50 @@ index 70ba0bfd8dd91c218fba487cd5d7a7113225f6f4..5136b4686107f236fd9b91e6e4bd98ff
  		return kr;
  	}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-index 02efc92bda6dd437eb064e808c7d3a473376f5ed..34bbc71cdd13877509d9a0b9c6020a6930c21306 100644
+index 02efc92bda6dd437eb064e808c7d3a473376f5ed..07cae683b5be94734200890b4a07dfe2008db023 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-@@ -195,6 +195,7 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
+@@ -58,6 +58,8 @@ void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
+ #define GSGX_REGS_PHYS     0xF3000000u
+ #define GSGX_REGS_SIZE     0x4000
+ static void gsgx_cache_bench(void);   /* 0103 */
++extern "C" volatile int galaxys_gx_coming;    /* bsd/kern/galaxys_gx.c: 1 while the bring-up is due or running */
++extern "C" void galaxys_gx_settled(void);
+ #define GSGX_VIC2_PHYS     0xF2200000u
+ #define GSGX_IRQ_BIT       (1u << 10)
+ 
+@@ -123,11 +125,14 @@ bool GalaxySSGX::start(IOService *provider)
+         IOLog("[galaxys-sgx] no work loop or timer, probe skipped\n");
+         return true;
+     }
+-#if defined(GALAXYS_SGX_STUB)
++    /*
++     * iOS asks for the GPU once, when backboardd starts to draw, and stays with the processor if it gets none. With
++     * 30 s, the first value, the GPU came 2 s too late in run 0126. The end of the bring-up is waited for in gx_open().
++     */
+     int delay = 5;
+-#else
+-    int delay = 30;
+-#endif
++    (void) PE_parse_boot_argn("galaxys_sgx_delay", &delay, sizeof(delay));
++    if (delay < 1) delay = 1;
++    if (gsgx_mode() == 3) galaxys_gx_coming = 1;
+     timer->setTimeoutMS(delay * 1000);
+     IOLog("[galaxys-sgx] %s in %d s\n", gsgx_mode() == 3 ? "DDK bring-up" : "probe", delay);
+     return true;
+@@ -142,7 +147,10 @@ void GalaxySSGX::timerFired(OSObject *owner, IOTimerEventSource *sender)
+ #endif
+     thread_t th;
+     if (kernel_thread_start(&GalaxySSGX::bringupThread, me, &th) == KERN_SUCCESS) thread_deallocate(th);
+-    else IOLog("[galaxys-sgx] cannot start the bring-up thread\n");
++    else {
++        IOLog("[galaxys-sgx] cannot start the bring-up thread\n");
++        galaxys_gx_settled();
++    }
+ }
+ 
+ #if defined(GALAXYS_SGX_DDK)
+@@ -195,6 +203,7 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
                  if (!bad) {
                      int s = galaxys_sgx_present_start();
                      IOLog("[galaxys-sgx] bring-up: iOS frames %s (%d)\n", s ? "stay on the CPU" : "go through the GPU", s);
@@ -366,7 +435,15 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..34bbc71cdd13877509d9a0b9c6020a69
                  }
              }
          }
-@@ -400,6 +401,23 @@ extern "C" void gsgx_k_unwire_user(void *cookie)
+@@ -206,6 +215,7 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
+ #else
+     IOLog("[galaxys-sgx] bring-up: kernel built without the DDK (local/sgx missing)\n");
+ #endif
++    galaxys_gx_settled();       /* with a GPU or without */
+     thread_terminate(current_thread());
+ }
+ 
+@@ -400,6 +410,23 @@ extern "C" void gsgx_k_unwire_user(void *cookie)
      ((IOMemoryDescriptor *) cookie)->release();
  }
  
@@ -390,7 +467,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..34bbc71cdd13877509d9a0b9c6020a69
  extern "C" void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys)
  {
      void *kva = IOMallocContiguous(size, 4096, 0);
-@@ -443,6 +461,8 @@ static void gsgx_cache_bench(void)
+@@ -443,6 +470,8 @@ static void gsgx_cache_bench(void)
      IOFreeContiguous(m, sizes[1]);
  }
  extern "C" void gsgx_k_flush(void *va, unsigned int size) { flush_dcache((vm_offset_t) va, size, FALSE); }

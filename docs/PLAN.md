@@ -431,7 +431,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 
 ## 5. Next tasks
 
-1. **Start time**: the card reads twice as fast since run 0124 (48 MHz, D-052), yet iOS's first picture still takes 44 s. Measured in run 0125 (D-053): 10 s are two time-outs of lockdownd, which waits for the address of the missing Wi-Fi; 5 s of processor time go into drawing the log on the screen; 2 s into `cc_fips_test`; about 2 s into unpacking compressed files. Take them in this order. The first two are dealt with in booter 0126 (D-054), which has to run on the phone.
+1. **Start time**: the first picture came at 29.3 s in run 0126 (45.3 s before), with the time-outs and the drawing of the log gone (D-054); that run drew with the processor because the GPU started too late, mended in booter 0127 (D-055), not run on the phone yet. Measured in run 0125 (D-053): 10 s are two time-outs of lockdownd, which waits for the address of the missing Wi-Fi; 5 s of processor time go into drawing the log on the screen; 2 s into `cc_fips_test`; about 2 s into unpacking compressed files. Take them in this order. The first two are dealt with in booter 0126 (D-054), which has to run on the phone.
 2. **Still open from phone run 0123** (D-051): how the dark levels of the panel look. Brightness, vibration and multitouch work.
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 1.1 (D-043 step 6).

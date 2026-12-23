@@ -46,6 +46,7 @@ itself; a value that is not given is the default.
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `galaxys_sgx=N` | see right | 0: GPU left alone; 1: probe only; 2: probe and leave it on; 3: start the driver. Default 3 with the driver built in, 1 without it, 0 in QEMU |
+| `galaxys_sgx_delay=N` | 5 | seconds from the start of the kernel to the start of the GPU driver |
 | `galaxys_gpu_present=0` | 1 | the processor scales the frames of iOS, not the GPU |
 | `galaxys_async_present=0` | 1 | iOS waits until a frame has been copied |
 | `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 21 |

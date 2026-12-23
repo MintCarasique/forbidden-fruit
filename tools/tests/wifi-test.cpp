@@ -22,7 +22,7 @@ struct Model {
     std::vector<uint8_t> ram = std::vector<uint8_t>(0x48000); uint32_t low[3], ini[3]; bool runs = false; unsigned long long ran = 0;
     uint32_t intstatus = 0; std::vector<std::vector<uint8_t>> out; std::vector<uint8_t> frame; size_t taken = 0; uint8_t rxseq = 0;
     std::vector<uint8_t> firmware, settings; bool radio = false, searched = false; unsigned long long search_at = 0;
-    long commands = 0, spoil = -1; int breach = 0, kind = 0; bool absent = false, dead = false; uint32_t number = 0x00034329;
+    long commands = 0, spoil = -1; int breach = 0, kind = 0; bool absent = false, dead = false; int deaf = 0; uint32_t number = 0x00034329;
 
     Model() { memset(r, 0, sizeof r); memset(cccr, 0, sizeof cccr); memset(f1, 0, sizeof f1); cccr[0] = 0x11; cccr[1] = 1; cccr[8] = 0x1F; cccr[9] = 0x00; cccr[10] = 0x10; cccr[19] = 1;
         for (int i = 0; i < 3; i++) low[i] = 0x10000, ini[i] = 0; low[1] = 1; }
@@ -85,7 +85,8 @@ struct Model {
         if (!(r[11] & 4)) bad("command without a clock");
         if (absent) { ints |= 0x18000; return; }
         if (spoil == commands) { ints |= kind == 0 ? 0x18000 : 0x28000; return; }
-        if (index != 0 && index != 5 && index != 3 && index != 7 && !selected) { bad("not selected"); ints |= 0x18000; return; }
+        if (index != 0 && index != 5 && index != 3 && index != 7 && !selected) { if (arg != 0x80000C08) bad("not selected"); ints |= 0x18000; return; }
+        if (index == 52 && selected && deaf > 0) { deaf--; ints |= 0x18001; return; }        // as the chip did in phone run 0133
         r[4] = 0x1000; ints |= 1;
         switch (index) {
         case 0: break;
@@ -136,11 +137,11 @@ static void gw_us(unsigned us) { clock_us += us; }
 static void gw_log(const char *f, ...) { char b[600]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); text += b; }
 #include "galaxys_wifi_chip.h"
 
-static std::vector<uint8_t> fw, nv;
+static std::vector<uint8_t> fw, nv; static bool again;
 static int all(GW *g, unsigned *found, std::string *version)
 {
     uint8_t d[8000]; int what = 0, r;
-    memset(g, 0, sizeof *g); *found = 0;
+    memset(g, 0, sizeof *g); *found = 0; g->gap = 100; g->reset_first = again; g->busy7 = again;
     if ((r = gw_identify(g)) || (r = gw_start(g, fw.data(), fw.size(), nv.data(), nv.size())) || (r = gw_ask_name(g, "ver", d, 256, &what))) return r;
     d[255] = 0; *version = (char *) d;
     if ((r = gw_ask_name(g, "nonsense", d, 32, &what))) return r;
@@ -156,17 +157,23 @@ int main(int argc, char **argv)
       CHECK(r == GW_OK); CHECK(found == 3); CHECK(version == "wl0: model version 4.218.248.18"); CHECK(m.breach == 0); CHECK(g.bad == 0); CHECK(g.events >= 4);
       CHECK(text.find("SECRET") == std::string::npos); CHECK(text.find("channel 11, -60 dBm") != std::string::npos);
       if (argc > 1) printf("%s%d, step %u, %ld commands, %llu ms\n", text.c_str(), r, g.step, m.commands, clock_us / 1000);
-      long n = m.commands;                      // every kind of command failing once: an error or a recovery, never a hang or a breach
+      long healed = 0, stopped = 0, n = m.commands;                      // every kind of command failing once: an error or a recovery, never a hang or a breach
       for (long i = 1; i < n; i += i < 400 || i > n - 700 ? 1 : 97) for (int k = 0; k < 2; k++) {
           Model x; x.firmware = fw; x.settings = nv; x.spoil = i; x.kind = k; M = &x; unsigned long long t = clock_us;
           int q = all(&g, &found, &version);
           CHECK(clock_us - t < 60000000ull); CHECK(x.breach == 0);
           if (i == 1) CHECK(q == GW_OK && found == 3);          // the answer to command 0 does not matter
-          else { CHECK(q == GW_TIMEOUT || q == GW_BUS_ERROR); CHECK(g.step != 0); CHECK(x.commands <= i + 1); }       // stops at once; one more to abort
-      } }
+          else if (q == GW_OK) { CHECK(found == 3); CHECK(g.repeats == 1); healed++; }
+          else { CHECK(q == GW_TIMEOUT || q == GW_BUS_ERROR); CHECK(g.step != 0); CHECK(x.commands <= i + 1); stopped++; }       // at once; one more to abort
+      }
+      printf("one command fails: %ld times repeated and good, %ld times stopped with an error\n", healed, stopped); CHECK(healed > 0 && stopped > 0); }
     { Model m; M = &m; static uint8_t a[5000], b[5000]; memset(&g, 0, sizeof g);      // across the border of a window
       CHECK(gw_identify(&g) == GW_OK); m.low[1] = 0x10000; for (auto &x : a) x = rand();
       CHECK(gw_memory(&g, 1, 0xFF04, a, sizeof a) == GW_OK && !memcmp(&m.ram[0xFF04], a, sizeof a)); CHECK(gw_memory(&g, 0, 0xFF04, b, sizeof b) == GW_OK && !memcmp(a, b, sizeof a)); CHECK(m.breach == 0); }
+    for (int d = 1; d < 6; d++) for (int w = 0; w < 2; w++) {                             // the first questions after command 7 are not answered
+      Model m; m.firmware = fw; m.settings = nv; m.deaf = d; M = &m; again = w; int r = all(&g, &found, &version); again = false; text.clear();
+      if (d < 4) { CHECK(r == GW_OK && found == 3 && g.repeats == (unsigned) d); } else { CHECK(r == GW_TIMEOUT && g.step == 5); gw_history(&g); CHECK(text.find("CMD7 00010000 -> answer") != std::string::npos); }
+      CHECK(m.breach == 0); if (argc > 1 && d == 5 && w) printf("%s", text.c_str()); }
     { Model m; m.absent = true; M = &m; CHECK(all(&g, &found, &version) == GW_TIMEOUT); CHECK(g.step == 2); CHECK(m.breach == 0); }
     { Model m; m.number = 0x00024330; M = &m; CHECK(all(&g, &found, &version) == GW_WRONG); CHECK(g.step == 10); }
     { Model m; m.firmware = fw; m.settings = nv; m.dead = true; M = &m; CHECK(all(&g, &found, &version) == GW_TIMEOUT); CHECK(g.step == 26); }

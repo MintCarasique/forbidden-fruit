@@ -808,3 +808,4 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Privacy**: names and addresses of networks and the lower half of the phone's own address never go into the log. A password will be read from the card and not be logged either.
 - **Off by default**; the chip is switched off when the driver has nothing to do.
 - **Not decided yet**: how Settings gets its list of networks (`wifid` talks to Apple80211, not to an Ethernet interface).
+- **Pins** (after phone run 0133): the device tree of the family is not enough, the one of the GT-I9000 overrides it. GPH3-5 is Home here, so the chip has no wake line from us; it is woken over SDIO if that is ever needed.

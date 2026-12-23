@@ -2558,3 +2558,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   stops when the generated header is deleted, because of the old dependency files: use `FRESH=1`.
 - 0133 is on the card (hash read back and compared).
 - Next: phone run 0133. Leave the phone on for at least a minute, then look for "galaxys-wifi" in the log.
+
+## 2026-12-23 — Phone run 0133: the Wi-Fi chip answers; Home held down by our own driver (booter 0134)
+- **Log**: `docs/hw/logs/phone-ios6-0133.log`, 71 s, no panic, clean power off.
+- **The chip is alive**: it answers command 5 (3 functions, 2.0 to 3.6 V), takes an address and is selected. Then it does not answer the first read of a register (CMD52, step 5, status 00018001). Why is not known; the log did not have the commands themselves.
+- **Fault of 0133, seen by the owner**: Voice Control opened and Home stopped working. At 41.15 s, when the driver switched the chip on, "home down" comes and never "home up". The driver set GPH3-5 to output, low. The device tree of the family (aries) has that pin as
+  "wake the Wi-Fi chip"; the one of the GT-I9000 has it as the Home button, and our own button driver uses it so. The two were not compared. No harm to the hardware (the button itself connects the pin to ground), gone after a restart.
+- **0134**:
+  - does not touch GPH2 and GPH3 at all; `wifi-test.sh` refuses a driver that does, and refuses the one of 0133;
+  - the clock after identification would have been 48 MHz, not 24 (the source is 96 MHz, not 48): right now;
+  - a register that does not answer is asked up to four times, a piece of memory is moved up to four times;
+  - five ways, each from power off, until one works: pauses, a reset first, slower clocks, no feedback clocks, stronger lines;
+  - after a failure the last 16 commands with their answers are in the log, and whether the card still answers;
+  - lines of the bus go back to what they were when the chip is off.
+- **Checked**: `wifi-test.sh` 9105 checks, 0 failed; the model can now be silent after command 7 as the chip was. The other seven host tests: 0 failed. Not run in QEMU: none of the changed code is in that kernel. Built for the phone, not run there yet:
+  - 0134, `galaxys_gl=6165 galaxys_wifi=7`: `92887bf89b414d91c68df60ada7cd82a3171528b34febb02befc14698393d5c1`
+- Next: phone run 0134, two minutes. Home must keep working; "galaxys-wifi" in the log tells which way worked.

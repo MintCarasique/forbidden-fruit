@@ -23,15 +23,17 @@ index 38f45d1a2dba75d7a822efe2e921e3d4f0cf7cb4..390ddc7912623a4dff2f77d038d5abd5
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..aeccc5265fb95919f809ec9a236c6440805f099d
+index 0000000000000000000000000000000000000000..513e155c0c734a34b49c01fde299de7c9a2024c4
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,187 @@
 +/*
 + * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). First stage: power, identification, firmware, a search for
-+ * networks, everything into the log; then the chip is switched off again. There is no network interface yet.
++ * networks, everything into the log; then the chip is switched off again. There is no network interface yet. If it does not work, it
++ * is tried again in other ways, each from power off, so that one run on the phone tells as much as possible.
 + * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search. The pins are from the device tree of
-+ * the Galaxy S in Linux. The firmware comes from the owner's own Android (tools/wifi-prep.sh) and is not in git; without it the
++ * the Galaxy S in Linux. Not GPH3-5: the device tree of the whole family has it as "wake the Wi-Fi chip", but on the GT-I9000 it is
++ * the Home button (0133 pulled it low: Home was held for ever). The firmware comes from the owner's own Android (tools/wifi-prep.sh) and is not in git; without it the
 + * driver stops after the identification.
 + */
 +#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
@@ -51,7 +53,15 @@ index 0000000000000000000000000000000000000000..aeccc5265fb95919f809ec9a236c6440
 +#define gw_log(...) IOLog("[galaxys-wifi] " __VA_ARGS__)
 +#include "galaxys_wifi_chip.h"
 +
-+enum { GPB = 0x040, GPG1 = 0x1C0, GPG2 = 0x1E0, GPH2 = 0xC40, GPH3 = 0xC60 };      /* CON, DAT, PUD, DRV */
++enum { GPB = 0x040, GPG1 = 0x1C0, GPG2 = 0x1E0 };      /* CON, DAT, PUD, DRV */
++
++static const struct Way { const char *what; uint8_t base, fast, reset_first, busy7, plain; uint32_t gap; unsigned wait; } ways[] = {
++    { "24 MHz",                                          1, 2, 0, 0, 0,  100,  500 },
++    { "24 MHz, reset first, pauses",                     1, 2, 1, 0, 0, 2000,  500 },
++    { "12 MHz, half the clock at the start",             2, 2, 0, 1, 0, 2000, 1000 },
++    { "12 MHz, no feedback clocks, strongest lines",     1, 4, 1, 0, 1, 2000, 1000 },
++    { "3 MHz, everything slow",                          4, 4, 1, 1, 1, 5000, 1500 },
++};
 +
 +static void change(volatile uint8_t *at, uint32_t clear, uint32_t set)      /* other drivers use the same registers */
 +{
@@ -70,36 +80,37 @@ index 0000000000000000000000000000000000000000..aeccc5265fb95919f809ec9a236c6440
 +}
 +static void level(unsigned bank, unsigned n, unsigned v) { change(gw_gpio + bank + 4, 1U << n, v << n); }
 +
-+static void clocks(bool on)
++static void clocks(bool on, unsigned base)
 +{
 +    volatile uint8_t *c = (volatile uint8_t *) gGalaxySClockBase;
 +    if (!on) { change(c + 0x468, 1U << 17, 0); change(c + 0x280, 1U << 9, 0); return; }
-+    /* the same source and divider as the memory card, whose clock is known to be right */
-+    change(c + 0x310, 0xF0, (look(c + 0x310) >> 4) & 0xF0);
++    /* the same source as the memory card, whose clock is known to be right: EPLL, 96 MHz */
++    change(c + 0x310, 0xF0, (base - 1) << 4);
 +    change(c + 0x210, 0xF0, (look(c + 0x210) >> 4) & 0xF0);
 +    change(c + 0x280, 0, 1U << 9);
 +    change(c + 0x468, 0, 1U << 17);
 +    IODelay(10);
 +}
 +
-+static void power(bool on)
++static uint32_t lines_before;
++static void power(bool on, const Way *way)
 +{
 +    if (on) {
 +        level(GPB, 5, 0); pin(GPB, 5, 1, 0);        /* supply of the chip, Wi-Fi and Bluetooth */
 +        level(GPG1, 2, 0); pin(GPG1, 2, 1, 0);      /* reset of the Wi-Fi part, active low */
-+        level(GPH3, 5, 0); pin(GPH3, 5, 1, 0);      /* wakes the chip: not used */
-+        pin(GPH2, 4, 0, 1);                         /* the chip wakes us: not used */
 +        static const unsigned line[6] = { 0, 1, 3, 4, 5, 6 };
 +        for (unsigned i = 0; i < 6; ++i) pin(GPG1, line[i], 2, i ? 2 : 0);
-+        change(gw_gpio + GPG1 + 12, 0x3FCF, look(gw_gpio + GPG2 + 12) & 0x3FCF);        /* as strong as the lines of the memory card */
-+        IOSleep(10);
++        change(gw_gpio + GPG1 + 12, 0x3FCF, way->plain ? 0x3FCF : look(gw_gpio + GPG2 + 12) & 0x3FCF);      /* as strong as the lines of the memory card */
++        IOSleep(100);
 +        level(GPB, 5, 1);
 +        IOSleep(80);
 +        level(GPG1, 2, 1);
-+        IOSleep(500);
++        IOSleep(way->wait);
 +    } else {
 +        level(GPG1, 2, 0);
 +        level(GPB, 5, 0);
++        change(gw_gpio + GPG1, 0x0FFFF0FF, lines_before & 0x0FFFF0FF);      /* no current into a chip without power */
++        change(gw_gpio + GPG1 + 8, 0x3FCF, 0);
 +    }
 +}
 +
@@ -137,16 +148,26 @@ index 0000000000000000000000000000000000000000..aeccc5265fb95919f809ec9a236c6440
 +    if (!g || !data || !va[0] || !va[1] || !va[2] || !gGalaxySClockBase) { IOLog("[galaxys-wifi] no memory\n"); return; }
 +    bzero(g, sizeof(GW));
 +    gw_regs = va[0]; gw_card = va[1]; gw_gpio = va[2];
-+    IOLog("[galaxys-wifi] stages %u; pins before: GPB %08x %02x, GPG1 %08x %02x, GPH3 %08x %02x\n", stages, (unsigned) look(gw_gpio + GPB), (unsigned) look(gw_gpio + GPB + 4),
-+          (unsigned) look(gw_gpio + GPG1), (unsigned) look(gw_gpio + GPG1 + 4), (unsigned) look(gw_gpio + GPH3), (unsigned) look(gw_gpio + GPH3 + 4));
++    IOLog("[galaxys-wifi] stages %u; pins before: GPB %08x %02x, GPG1 %08x %02x\n", stages, (unsigned) look(gw_gpio + GPB), (unsigned) look(gw_gpio + GPB + 4),
++          (unsigned) look(gw_gpio + GPG1), (unsigned) look(gw_gpio + GPG1 + 4));
 +    uint32_t t0 = now_ms();
-+    clocks(true);
-+    power(true);
 +    volatile uint8_t *c = (volatile uint8_t *) gGalaxySClockBase;
++    lines_before = look(gw_gpio + GPG1);
++    unsigned count = sizeof ways / sizeof ways[0], k;
++    for (k = 0; k < count; ++k) {
++    const Way *way = &ways[k];
++    bzero(g, sizeof(GW));
++    g->fast = way->fast; g->reset_first = way->reset_first; g->busy7 = way->busy7; g->gap = way->gap;
++    IOLog("[galaxys-wifi] way %u of %u: %s\n", k + 1, count, way->what);
++    clocks(true, way->base);
++    power(true, way);
 +    IOLog("[galaxys-wifi] powered; clocks: source %08x divider %08x mask %08x gate %08x; controller %08x can %08x\n", (unsigned) look(c + 0x210), (unsigned) look(c + 0x310),
 +          (unsigned) look(c + 0x280), (unsigned) look(c + 0x468), (unsigned) gw_rd32(0xFC), (unsigned) gw_rd32(0x40));
 +    gw_reset_lines(1U << 24);
 +    for (unsigned o = 0x80; o <= 0x8C; o += 4) if (o != 0x88) gw_wr32(o, look(gw_card + o));        /* which clock, as for the memory card */
++    if (way->plain) { gw_wr32(0x80, gw_rd32(0x80) & ~0xC000U); gw_wr32(0x84, 0); }
++    IOLog("[galaxys-wifi] control %08x %08x %08x, strength %04x, pins %08x %02x\n", (unsigned) gw_rd32(0x80), (unsigned) gw_rd32(0x84), (unsigned) gw_rd32(0x8C),
++          (unsigned) look(gw_gpio + GPG1 + 12), (unsigned) look(gw_gpio + GPG1), (unsigned) look(gw_gpio + GPG1 + 4));
 +    bool good = said(g, "identification", gw_identify(g));
 +#if GALAXYS_WIFI_FW
 +    if (good && (stages & 6)) {
@@ -166,15 +187,21 @@ index 0000000000000000000000000000000000000000..aeccc5265fb95919f809ec9a236c6440
 +    }
 +    if (good && (stages & 4)) {
 +        unsigned found = 0;
-+        said(g, "search", gw_scan(g, data, 8000, &found));
++        good = said(g, "search", gw_scan(g, data, 8000, &found));
 +    }
 +#else
 +    if (stages & 6) IOLog("[galaxys-wifi] built without the firmware\n");
 +#endif
-+    IOLog("[galaxys-wifi] %u frames, %u events, %u bad; %u ms in all; off again\n", (unsigned) g->frames, (unsigned) g->events, (unsigned) g->bad, (unsigned) (now_ms() - t0));
++    IOLog("[galaxys-wifi] %u commands, %u repeated, %u frames, %u events, %u bad; %u ms so far; off again\n", (unsigned) g->commands, (unsigned) g->repeats,
++          (unsigned) g->frames, (unsigned) g->events, (unsigned) g->bad, (unsigned) (now_ms() - t0));
++    if (!good) gw_history(g);
 +    gw_wr32(GW_CLKCTL, 0); gw_wr32(GW_HOSTCTL, 0);
-+    power(false);
-+    clocks(false);
++    power(false, way);
++    clocks(false, 1);
++    if (good) break;
++    IOSleep(500);
++    }
++    IOLog("[galaxys-wifi] %s\n", k < count ? "done: it works" : "done: no way worked");
 +    IOFree(data, 8000); IOFree(g, sizeof(GW));
 +    for (unsigned i = 0; i < 3; ++i) { map[i]->release(); m[i]->release(); }
 +}
@@ -199,10 +226,10 @@ index 7389d3aa68cd317d35515b50e200d942e1546cf5..3b88812781f1554eef03081d980c3906
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..ebbeb7c5a57b65181cebdd1601ced8ed4b96b640
+index 0000000000000000000000000000000000000000..c4614f23349071dba792769bc302f15bc0aa9fab
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
-@@ -0,0 +1,537 @@
+@@ -0,0 +1,587 @@
 +/*
 + * BCM4329 (Wi-Fi) behind an SD host controller of the S5PV210: identify the chip, start its firmware, talk to it (D-063).
 + * No kernel in here: whoever includes this gives gw_rd32/gw_wr32 (registers of the controller), gw_us (a pause) and gw_log. The
@@ -243,7 +270,13 @@ index 0000000000000000000000000000000000000000..ebbeb7c5a57b65181cebdd1601ced8ed
 +    uint32_t step;                      /* where it stopped */
 +    uint16_t request;                   /* number of the last question to the firmware */
 +    uint8_t  tx, credit;                /* number of our next frame; the first one the chip does not take yet */
-+    uint32_t frames, events, bad;
++    uint32_t frames, events, bad, repeats;
++    uint8_t  fast;                      /* divider of the clock once the card is known; 0: 2 */
++    uint8_t  reset_first;               /* ask the card for a reset before anything else, as Linux does */
++    uint8_t  busy7;                     /* command 7 with the answer kind "may be busy" */
++    uint32_t gap;                       /* us between commands while the clock is slow */
++    struct { uint8_t index, result; uint32_t arg, answer; } last[16];   /* for the log, should it fail */
++    uint32_t commands;
 +    uint8_t  buffer[8192 + 512] __attribute__((aligned(4)));
 +} GW;
 +
@@ -294,10 +327,10 @@ index 0000000000000000000000000000000000000000..ebbeb7c5a57b65181cebdd1601ced8ed
 +    return GW_TIMEOUT;
 +}
 +
-+/* kind: 0 no answer, 1 an answer without check sum (R4), 2 with. mode: 0 or the transfer mode of a command with data */
-+static int gw_command(GW *g, uint32_t index, uint32_t arg, int kind, uint32_t mode, int data, uint32_t *answer)
++/* kind: 0 no answer, 1 an answer without check sum (R4), 2 with, 3 the same and the card may be busy. mode: 0 or the transfer mode of a command with data */
++static int gw_command_(GW *g, uint32_t index, uint32_t arg, int kind, uint32_t mode, int data, uint32_t *answer)
 +{
-+    uint32_t flags = kind == 0 ? 0 : kind == 1 ? 0x02 : 0x1A;
++    uint32_t flags = kind == 0 ? 0 : kind == 1 ? 0x02 : kind == 2 ? 0x1A : 0x1B;
 +    unsigned n;
 +    int r;
 +    for (n = 0; gw_rd32(GW_PRESENT) & (data ? 3 : 1); n++) {
@@ -309,15 +342,48 @@ index 0000000000000000000000000000000000000000..ebbeb7c5a57b65181cebdd1601ced8ed
 +    gw_wr32(GW_XFER_CMD, index << 24 | (flags | (data ? 0x20 : 0)) << 16 | mode);
 +    if ((r = gw_wait(g, GW_INT_CMD, 100000)) != GW_OK) { gw_reset_lines(6U << 24); return r; }
 +    if (answer) *answer = gw_rd32(GW_RESP0);
++    if (kind == 3) for (n = 0; !(gw_rd32(GW_PRESENT) & (1U << 20)) && n < 100000; n++) gw_us(1);
 +    return GW_OK;
++}
++
++static int gw_command(GW *g, uint32_t index, uint32_t arg, int kind, uint32_t mode, int data, uint32_t *answer)
++{
++    uint32_t a = 0;
++    unsigned at = g->commands++ & 15;
++    int r;
++    if (g->gap) gw_us(g->gap);
++    r = gw_command_(g, index, arg, kind, mode, data, &a);
++    if (answer) *answer = a;
++    g->last[at].index = index; g->last[at].arg = arg; g->last[at].result = r; g->last[at].answer = r == GW_OK ? a : g->status;
++    return r;
++}
++
++/* The last commands, for the log after a failure; and does the card still answer at all? */
++static void gw_history(GW *g)
++{
++    uint32_t a = 0, i = g->commands > 16 ? g->commands - 16 : 0, n = g->commands;
++    int r;
++    for (; i < n; i++)
++        gw_log("command %u: CMD%u %08x -> %s %08x\n", (unsigned) i + 1, g->last[i & 15].index, (unsigned) g->last[i & 15].arg,
++               g->last[i & 15].result == GW_OK ? "answer" : "failed", (unsigned) g->last[i & 15].answer);
++    r = gw_command(g, 52, 0, 2, 0, 0, &a);
++    gw_log("afterwards: CMD52 %s %08x", r == GW_OK ? "answer" : "failed", (unsigned) (r == GW_OK ? a : g->status));
++    r = gw_command(g, 5, 0, 1, 0, 0, &a);
++    gw_log("; CMD5 %s %08x\n", r == GW_OK ? "answer" : "failed", (unsigned) (r == GW_OK ? a : g->status));
 +}
 +
 +/* ---- the card */
 +static int gw_byte(GW *g, int write, unsigned function, uint32_t address, uint8_t *v)       /* CMD52 */
 +{
 +    uint32_t a = 0;
-+    int r = gw_command(g, 52, (uint32_t) (write != 0) << 31 | function << 28 | address << 9 | (write ? *v : 0), 2, 0, 0, &a);
-+    if (r != GW_OK) return r;
++    int r, n;
++    for (n = 0; ; n++) {                        /* no harm in asking again: these registers do not count */
++        r = gw_command(g, 52, (uint32_t) (write != 0) << 31 | function << 28 | address << 9 | (write ? *v : 0), 2, 0, 0, &a);
++        if (r == GW_OK) break;
++        if (n == 3) return r;
++        g->repeats++;
++        gw_us(1000);
++    }
 +    if (a & 0xCB00) { g->status = a; return GW_CARD_ERROR; }
 +    if (!write) *v = a & 0xFF;
 +    return GW_OK;
@@ -384,12 +450,13 @@ index 0000000000000000000000000000000000000000..ebbeb7c5a57b65181cebdd1601ced8ed
 +
 +static int gw_memory(GW *g, int write, uint32_t address, uint8_t *p, unsigned length)
 +{
-+    int r = GW_OK;
++    int r = GW_OK, again = 0;
 +    while (r == GW_OK && length) {
 +        unsigned n = 0x8000 - (address & 0x7FFF);
 +        if (n > length) n = length;
 +        if (n > 2048) n = 2048;
 +        if ((r = gw_window(g, address)) == GW_OK) r = gw_bytes(g, write, 1, (address & 0x7FFF) | 0x8000, 1, p, n);
++        if (r != GW_OK && again++ < 3) { g->repeats++; r = GW_OK; continue; }
 +        address += n; p += n; length -= n;
 +    }
 +    return r;
@@ -486,9 +553,10 @@ index 0000000000000000000000000000000000000000..ebbeb7c5a57b65181cebdd1601ced8ed
 +    gw_wr32(GW_HOSTCTL, 0x00000F00);            /* power on, one data line */
 +    gw_wr32(GW_INTEN, 0xFFFF003FU);
 +    gw_wr32(GW_SIGEN, 0);
-+    GW_TRY(gw_clock(0x80));                     /* about 190 kHz */
++    GW_TRY(gw_clock(0x80));                     /* a 256th: 375 kHz out of 96 MHz */
 +    gw_us(2000);
 +    g->step = 2;
++    if (g->reset_first) { (void) gw_command(g, 52, 0x80000C08U, 2, 0, 0, 0); gw_us(20000); }     /* nobody has to answer */
 +    (void) gw_command(g, 0, 0, 0, 0, 0, 0);
 +    gw_us(2000);
 +    GW_TRY(gw_command(g, 5, 0, 1, 0, 0, &a));
@@ -503,9 +571,17 @@ index 0000000000000000000000000000000000000000..ebbeb7c5a57b65181cebdd1601ced8ed
 +    if (!(a & 0x80000000U)) { g->status = a; return GW_TIMEOUT; }
 +    g->step = 4;
 +    GW_TRY(gw_command(g, 3, 0, 2, 0, 0, &a));
-+    GW_TRY(gw_command(g, 7, a & 0xFFFF0000U, 2, 0, 0, &v));
++    gw_log("card: ready after %u questions, address %04x, state %04x\n", n + 1, (unsigned) (a >> 16), (unsigned) (a & 0xFFFF));
++    GW_TRY(gw_command(g, 7, a & 0xFFFF0000U, g->busy7 ? 3 : 2, 0, 0, &v));
++    gw_us(1000);
 +    g->step = 5;
-+    for (n = 0; n < 20; n++) GW_TRY(gw_get(g, 0, n, &c[n]));
++    for (n = 0; n < 20; n++) {
++        int r = gw_get(g, 0, n, &c[n]);
++        if (r == GW_OK) continue;
++        if (n == 0 || (n >= 7 && n <= 11)) return r;    /* the others are only for the log */
++        gw_log("card: register %u does not answer\n", n);
++        c[n] = 0xEE;
++    }
 +    gw_log("card: revision %02x %02x, can %02x, bus %02x, speed %02x, power %02x\n", c[0], c[1], c[8], c[7], c[19], c[18]);
 +    g->step = 6;                                /* the list of tuples: who made it */
 +    a = c[9] | c[10] << 8 | (uint32_t) c[11] << 16;
@@ -528,7 +604,8 @@ index 0000000000000000000000000000000000000000..ebbeb7c5a57b65181cebdd1601ced8ed
 +    for (n = 0, b = 0; n < 100 && !(b & 2); n++) { GW_TRY(gw_get(g, 0, 3, &b)); if (!(b & 2)) gw_us(1000); }
 +    if (!(b & 2)) { g->status = b; return GW_TIMEOUT; }
 +    g->step = 8;
-+    GW_TRY(gw_clock(1));                        /* half of the base clock: about 24 MHz */
++    GW_TRY(gw_clock(g->fast ? g->fast : 2));    /* base clock by twice this: 24 MHz out of 96, the card may have 25 */
++    g->gap = 0;
 +    g->step = 9;                                /* the slow clock of the chip */
 +    GW_TRY(gw_set(g, 1, GW_CHIPCLK, 0x28));
 +    GW_TRY(gw_get(g, 1, GW_CHIPCLK, &b));

@@ -2533,3 +2533,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   - 0132, `galaxys_gl=6165`: `b9799f64e159e2d710aaa9b6a5fbd8907ebeb92b3833c80e15e50d046fdc5429`
   - 0132-noapps, `galaxys_gl=4117`, to compare: `ecf00718315175df9495ba1d96b7f4df0842bfe09bcf523f154580e9f347ab01`
 - Next: phone run 0132. Maps: picture there, upright, moves with the finger; back to the home screen and in again; other applications as before.
+
+## 2026-12-23 — Phone run 0132: Maps draws with the GPU
+- **Ran on the phone** (booter 0132, `docs/hw/logs/phone-ios6-0132.log`, 95 s, no panic, clean power off). Maps was open from 35 s on, was used from 42 to 69 s, left and opened again.
+- **The window works**: more than 200 frames, the samples have the colours of an empty map (background and lines of the grid), no error of the driver, no lost surface. A new surface takes 10 to 30 ms, not 100 as in QEMU.
+- **How it looks** is not in the log: whether the map is the right way up is for the owner to say.
+- **Speed of Maps**: in eight gestures inside of it (16.5 s) there are 14 long gaps a second, one for each new picture of the map; between them backboardd shows two more frames. So the map moves about 14 times a second. In a gap Maps itself works
+  for 23 to 47 ms, backboardd for about 10, nothing is idle; the GPU needs about 12 ms for a picture. The processor time of Maps is the limit. What it is spent on (Apple's code or our GL library) the log does not say, its profile covers only backboardd and SpringBoard.
+  There is no measurement of Maps without the GPU to compare with.
+- **Everything else as before**: from 70 s on 83 % of the distances are up to 20 ms (0131: 83 %), a frame is on the panel after 10.6 ms (9.9; not the same movements).
+- **The corrected mutex** shows no side effect.
+- Next: if Maps is to be faster, sample its processor time like that of backboardd first.

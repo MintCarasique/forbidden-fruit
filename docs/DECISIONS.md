@@ -795,4 +795,5 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Finished frames only**: the application waits for the GPU before it shows a frame (D-058).
 - **Eight attributes** for a vertex and not sixteen as on Apple's chip: a limit of this revision of the SGX540. Numbers from 8 on are accepted as long as the program does not use the name; if it does, the log says so.
 - **Also added**: `glProgramUniform*`, which Maps uses.
+- **Phone run 0132**: Maps draws its map this way, no error.
 - **Way back.** Leave bit 2048 out of `galaxys_gl`: `galaxys_gl=4117`.

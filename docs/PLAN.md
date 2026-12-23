@@ -434,6 +434,6 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 1. **Start time**: the first picture comes at 31.0 s in run 0127 (45.3 s in 0125), with the time-outs and the drawing of the log gone (D-054) and the GPU started at 5 s (D-055); the processor has nothing left to do from about 54 s on. Left: `cc_fips_test` and the compressed files. Measured in run 0125 (D-053): 10 s are two time-outs of lockdownd, which waits for the address of the missing Wi-Fi; 5 s of processor time go into drawing the log on the screen; 2 s into `cc_fips_test`; about 2 s into unpacking compressed files. Take them in this order. The first two are dealt with in booter 0126 (D-054), which has to run on the phone.
 2. **Still open from phone run 0123** (D-051): how the dark levels of the panel look. Brightness, vibration and multitouch work.
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
-4. **GPU for applications**, OpenGL ES 2.0 (D-058, D-062): built, the frames of Maps reach the screen in QEMU; to be tried on the phone (booter 0132).
+4. **GPU for applications**, OpenGL ES 2.0 (D-058, D-062): Maps draws with the GPU on the phone (run 0132), about 14 new pictures a second while it is moved; its own processor time is the limit.
 5. BMA023 accelerometer; USB gadget; Wi-Fi (BCM4329).
 6. Known faults: a short Power press reacts slowly; backupd and fud crash; one mediaserverd ends itself early in every boot.

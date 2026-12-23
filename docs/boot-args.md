@@ -51,7 +51,8 @@ itself; a value that is not given is the default.
 | `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 21 |
 | `galaxys_keepcon=0` | 1 | hand the screen to iOS at once; by default the text stays until the first frame that is not black |
 | `galaxys_dark=0` | 1 | do not darken the panel when iOS turns the backlight off |
-| `-galaxys-kprintf-fb` | off | kernel messages on the screen |
+| `-galaxys-kprintf-fb` | off | kernel messages on the screen, until launchd starts; a panic is drawn too, until iOS has the screen |
+| `galaxys_screenlog=1` | 0 | with it: messages on the screen until the first picture of iOS. Costs about 4 s of the start (D-054) |
 
 Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 

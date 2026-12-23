@@ -1143,10 +1143,10 @@ index 0000000000000000000000000000000000000000..19f8196e050ff32d3154ddcba8ef9a26
 +    galaxys_publish_stub(platform, dev, "IOAudio2Device");
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-index 928b3509666ba22c7a47eae9bd9a111a40d1b1c0..4cd0be502459ed990d08dfe9e2a9f4989b77e7bf 100644
+index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..cbba9cecb8d438d7bf2d0b7fdd587a4946ee8a8b 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-@@ -95,6 +95,9 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
+@@ -100,6 +100,9 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
      return kIOReturnSuccess;
  }
  
@@ -1156,7 +1156,7 @@ index 928b3509666ba22c7a47eae9bd9a111a40d1b1c0..4cd0be502459ed990d08dfe9e2a9f498
  void galaxys_register_stubs(IOService *platform)
  {
      int enabled = 1;
-@@ -135,4 +138,7 @@ void galaxys_register_stubs(IOService *platform)
+@@ -148,4 +151,7 @@ void galaxys_register_stubs(IOService *platform)
      AppleKeyStore *aks = new AppleKeyStore;
      if (aks && !aks->init()) { aks->release(); aks = 0; }
      galaxys_publish_stub(platform, aks, "AppleKeyStore");

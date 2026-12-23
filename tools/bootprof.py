@@ -104,8 +104,7 @@ if not ended: print('!! the profile has no end line: the log is cut off')
 
 def by_function(items, name):
     c = collections.Counter()
-    for a, n in items:
-        if a >= 0x1000: c[name(a)] += n         # the link register may hold a plain number
+    for a, n in items: c[name(a)] += n
     return c.most_common(top)
 def show(title, items):
     print('  %s: %s' % (title, ', '.join('%s %d' % x for x in items)))
@@ -124,7 +123,6 @@ for p in range(max(sec) // step + 1 if sec else 0):
     for i, v in sorted(cpu[p].items(), key=lambda x: -x[1][0])[:6]:
         who = procs[i].split('[')[0]
         if ('U', p, i) in places: show('in %s' % procs[i], by_function(places['U', p, i], lambda a: uname(a, who)))
-        if ('C', p, i) in places: show('  called from', by_function(places['C', p, i], lambda a: uname(a, who))[:top // 2])
         if ('M', p, i) in places: show('kernel for its main thread', [(kname(a), n) for a, n in places['M', p, i][:top]])
 print()
 for who, v in ahead.items():

@@ -678,10 +678,10 @@ index 564ef9b48e95cea28a68021119438467b9b45eb7..ab21729d4a56e55dfd14ec0089696da0
  
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..e23156c1cc19cf4b6f0120aeefcfd6523e0d9403
+index 0000000000000000000000000000000000000000..f453c7f94f5cf3a3d85846513527cc98ad5f6d94
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -0,0 +1,525 @@
+@@ -0,0 +1,540 @@
 +/*
 + * Platform Expert for the Samsung Galaxy S (GT-I9000, S5PV210 "aries").
 + *
@@ -802,6 +802,8 @@ index 0000000000000000000000000000000000000000..e23156c1cc19cf4b6f0120aeefcfd652
 + * polling it costs 87 us per character, mostly with interrupts off.
 + */
 +static int gGalaxySLogAll;
++static int gGalaxySScreenLog;            /* galaxys_screenlog=1: draw the log until iOS has the screen */
++extern struct proc *initproc;
 +static char gGalaxySLine[256];
 +static uint32_t gGalaxySLineLen;
 +static const char *const gGalaxySQuiet[] = {
@@ -853,9 +855,21 @@ index 0000000000000000000000000000000000000000..e23156c1cc19cf4b6f0120aeefcfd652
 +        for (i = (uint32_t) j; stamp[i]; i++)
 +            GalaxyS_ramlog_putc(stamp[i]);
 +    }
++    /*
++     * Drawing the text takes the processor 4 s while the daemons start (run 0125). So the screen gets the kernel's own
++     * start and a panic; what comes once launchd exists goes to the log only.
++     */
++    int draw = kprintf_to_fb && fb_ready;
++    if (draw && initproc && !debug_mode && !gGalaxySScreenLog) {
++        static int said;
++        const char *c = said++ ? "" : "\r\nThe kernel is up, iOS is starting. The log goes on in galaxys-xnulog.bin.\r\n";
++        for (; *c; c++)
++            vcputc(0, 0, *c);
++        draw = 0;
++    }
 +    for (i = 0; i < n; i++) {
 +        GalaxyS_ramlog_putc(gGalaxySLine[i]);
-+        if (kprintf_to_fb && fb_ready) {
++        if (draw) {
 +            if (gGalaxySLine[i] == '\n')
 +                vcputc(0, 0, '\r');
 +            vcputc(0, 0, gGalaxySLine[i]);
@@ -1190,6 +1204,7 @@ index 0000000000000000000000000000000000000000..e23156c1cc19cf4b6f0120aeefcfd652
 +    if (PE_parse_boot_argn("-galaxys-kprintf-fb", tempbuf, sizeof(tempbuf)))
 +        kprintf_to_fb = TRUE;
 +    (void) PE_parse_boot_argn("galaxys_logall", &gGalaxySLogAll, sizeof(gGalaxySLogAll));
++    (void) PE_parse_boot_argn("galaxys_screenlog", &gGalaxySScreenLog, sizeof(gGalaxySScreenLog));
 +
 +    GalaxyS_uart_init();
 +    uart_tx = 0;

@@ -131,10 +131,10 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..d21c4c31142d0c94adc7c81c5145e6a5be1b08ec
+index 0000000000000000000000000000000000000000..e61cc4c9b136363b8176b058f320d25d97fd0924
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,1592 @@
+@@ -0,0 +1,1588 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
@@ -1361,11 +1361,11 @@ index 0000000000000000000000000000000000000000..d21c4c31142d0c94adc7c81c5145e6a5
 +#define GALAXYS_BP_PHASE    5           /* seconds */
 +#define GALAXYS_BP_PHASES   24
 +#define GALAXYS_BP_PROCS    128
-+#define GALAXYS_BP_SLOTS    32768u
++#define GALAXYS_BP_SLOTS    65536u
 +#define GALAXYS_BP_STACKS   2400
 +#define GALAXYS_BP_DEPTH    20
 +#define GALAXYS_BP_ALL      255
-+enum { BP_USER, BP_USER_CALLER, BP_KERNEL, BP_KERNEL_UNDER, BP_KERNEL_UNDER_MAIN };     /* UNDER: with all it calls */
++enum { BP_USER, BP_KERNEL, BP_KERNEL_UNDER, BP_KERNEL_UNDER_MAIN };     /* UNDER: with all it calls */
 +enum { BP_RUN_USER, BP_RUN_KERNEL, BP_READY, BP_WAIT_UNINT, BP_WAIT, BP_WAIT_CARD, BP_STATES };
 +int galaxys_bootprof;                   /* 1: ticks are counted */
 +static struct galaxys_bp {
@@ -1394,7 +1394,7 @@ index 0000000000000000000000000000000000000000..d21c4c31142d0c94adc7c81c5145e6a5
 +galaxys_bp_add(uint32_t at, unsigned kind, unsigned phase, unsigned proc, uint32_t us)
 +{
 +    uint16_t kp = (uint16_t) (kind << 8 | phase);
-+    uint32_t h = (at ^ at >> 11 ^ (uint32_t) proc << 9 ^ (uint32_t) kp << 4) * 2654435761u >> 17, i;
++    uint32_t h = (at ^ at >> 11 ^ (uint32_t) proc << 9 ^ (uint32_t) kp << 4) * 2654435761u >> 16, i;
 +    for (i = 0; i < 64; ++i, h = (h + 1) % GALAXYS_BP_SLOTS) {
 +        __typeof__(galaxys_bp->slot[0]) *s = &galaxys_bp->slot[h];
 +        if (!s->us) {
@@ -1459,11 +1459,7 @@ index 0000000000000000000000000000000000000000..d21c4c31142d0c94adc7c81c5145e6a5
 +        if (j == BP_READY && !idle) galaxys_bp->track[i].ahead[me] += us;
 +    }
 +    if (idle || !regs) return;
-+    if (user) {
-+        galaxys_bp_add(regs->pc & ~15u, BP_USER, phase, me, us);
-+        galaxys_bp_add(regs->lr & ~1u, BP_USER_CALLER, phase, me, us);
-+        return;
-+    }
++    if (user) { galaxys_bp_add(regs->pc & ~31u, BP_USER, phase, me, us); return; }
 +    uint32_t pc = regs->pc, low = (uint32_t) th->kernel_stack, high = low + KERNEL_STACK_SIZE, fp = regs->r[7], seen[16], n = 0;
 +    if (pc - (uint32_t) ml_set_interrupts_enabled < 0x70) pc = regs->lr;    /* they just went on: the caller had them off */
 +    galaxys_bp_add(pc & ~3u, BP_KERNEL, phase, GALAXYS_BP_ALL, us);
@@ -1652,12 +1648,12 @@ index 0000000000000000000000000000000000000000..d21c4c31142d0c94adc7c81c5145e6a5
 +            for (j = i; j >= gap && galaxys_bp_before(&x, &b->slot[j - gap]); j -= gap) b->slot[j] = b->slot[j - gap];
 +            b->slot[j] = x;
 +        }
-+    static const uint16_t most[5] = { 60, 40, 150, 220, 60 };
++    static const uint16_t most[4] = { 60, 150, 220, 60 };
 +    for (i = 0; i < n; i = j) {
 +        unsigned kind = b->slot[i].kind_phase >> 8;
 +        for (len = 0, k = 0, j = i; j < n && b->slot[j].kind_phase == b->slot[i].kind_phase && b->slot[j].proc == b->slot[i].proc; ++j) {
 +            if (k++ >= most[kind]) continue;
-+            if (!len) len = snprintf(line, sizeof(line), "at %c %u %u", "UCKIM"[kind], b->slot[i].kind_phase & 255, b->slot[i].proc);
++            if (!len) len = snprintf(line, sizeof(line), "at %c %u %u", "UKIM"[kind], b->slot[i].kind_phase & 255, b->slot[i].proc);
 +            len += snprintf(line + len, sizeof(line) - len, " %x*%u", b->slot[j].at, b->slot[j].us / 1000);
 +            if (len > 300) galaxys_bp_line(line), len = 0;
 +        }

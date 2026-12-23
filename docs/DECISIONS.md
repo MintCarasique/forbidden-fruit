@@ -709,3 +709,12 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Nothing is printed before the time is over**, because printing costs time too: up to 700 KB of the 960 KB log come at the end. `tools/bootprof.py` turns them into names with `mach_kernel.sys` and the shared cache, neither of which is in git.
 - **Limits.** Ticks do not come while interrupts are off; that time goes to the place that turns them on. A place needs 2 ms in a phase to be listed.
 - **Way back.** Leave the argument out; what remains is one test per tick.
+
+## D-054 · 2026-12-23 · A Wi-Fi address that is nobody's, and no log on the screen once launchd runs
+- **Context.** Run 0125: 10 s of the start are two time-outs in lockdownd, about 4 s of processor time after the start of launchd go into drawing the log.
+- **The wait.** libMobileGestalt makes the unique device ID from the serial number, the ECID, the Wi-Fi and the Bluetooth address. It looks for `local-mac-address` in a service called `sdio`, then in one called `wlan`, and only if both are
+  missing it waits 5 s for an `IONetworkController`. `no-sdio-devices`, which we already set, is not asked there. The result, no ID, is not remembered, so every question costs 5 s again.
+- **Decision.** An empty service `wlan` with the address 02:00:00:00:00:00: marked as locally administered, so it cannot be anybody's. No network controller is pretended to exist. The ID stays unknown as before, because `udid-version`
+  is still missing: iOS gets the same answer, only at once.
+- **Screen.** The log is drawn until the kernel has started launchd, then one line says that it goes on in the file. A panic before the first picture of iOS is still drawn.
+- **Way back.** `galaxys_screenlog=1` draws everything again; `galaxys_stubs=0` leaves out all stand-ins; booter 0125.

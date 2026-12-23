@@ -2377,3 +2377,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - The rest is a full processor: some 50 daemons start between 7 and 21 s together with backboardd and SpringBoard; the main thread of backboardd was ready to run, but had no turn, for 2.1 s before it asked lockdownd.
 - **Shortcomings of the profile**: the table of places was full at about 40 s, so places later than that are missing (the sums for processes, seconds and stacks are complete). Lines of other threads can cut a profile line in two; `tools/bootprof.py` copes with it now.
 - Next: a stand-in that gives the Wi-Fi address, and no log text on the screen while iOS starts.
+
+## 2026-12-23 — No waiting for Wi-Fi, no log on the screen after the start of launchd (D-054)
+- **Correction to run 0125**: what lockdownd waits for is right, the way out is simpler than thought. libMobileGestalt first looks for `local-mac-address` in a service called `sdio` or `wlan`; it waits for an `IONetworkController` only without them.
+- **New**: an empty service `wlan` with the address 02:00:00:00:00:00 (`GalaxySStubs.cpp`); the log is drawn only until launchd starts, `galaxys_screenlog=1` brings it back (`pe_s5pv210_galaxys.c`).
+- **Profile**: twice as many places, callers of user code dropped, so that the table should last for the whole time.
+- **Ran in QEMU** (`docs/logs/qemu-wifi-address-swipes.log`, unlock and 59 swipes, no panic): "giving up waiting for match" 0 times, 2 in `qemu-cleanup-swipes.log`; the ID is still unknown, as intended. The processes that crash are ones that crashed in older runs too.
+  The change of the screen is in the phone's own file and does not run in QEMU.
+- **Built for the phone**: booter 0126, `c5ca91172777416bf6bc20ff4f4222e08ba76784f0946b4e583e22cba98bfb16`, with `galaxys_gl=21 galaxys_bootprof=60`. Host tests: sound 41500, charge 3989, touch panel 446819, card 1013 checks, 0 failed. On the card, not run yet.
+- Next: phone run 0126; compare the time of the first picture with 45.3 s.

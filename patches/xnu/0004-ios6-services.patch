@@ -234,10 +234,10 @@ index 0000000000000000000000000000000000000000..bd946536257b180b04cc770d20fd8792
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..928b3509666ba22c7a47eae9bd9a111a40d1b1c0
+index 0000000000000000000000000000000000000000..dca101b0e051c2cbdd83294cbe1a3ad70efcf386
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,151 @@
 +/*
 + * galaxys (0062): services that iOS 6 daemons look up and wait for, published empty.
 + *
@@ -249,6 +249,11 @@ index 0000000000000000000000000000000000000000..928b3509666ba22c7a47eae9bd9a111a
 + * no-sdio-devices (on the platform expert device): MobileWiFi and MobileGestalt look for it below
 + * IOPlatformExpertDevice; nonzero means the board has no SDIO Wi-Fi. Without it they assume Wi-Fi exists
 + * and wait for an IONetworkController. There is no Wi-Fi driver (BCM4329 unsupported).
++ *
++ * wlan: libMobileGestalt does not ask no-sdio-devices when it needs the Wi-Fi address for the unique device ID. It
++ * looks for local-mac-address in a service called "sdio" or "wlan", and only if there is none it waits 5 s for an
++ * IONetworkController, each time it is asked: twice in lockdownd, for which backboardd and SpringBoard wait. The
++ * address here is nobody's (locally administered, all zero). The ID stays unknown as before, for want of udid-version.
 + *
 + * Included at the end of IOS7LabDisplay.cpp; registered from galaxys_register_amfi (phone and QEMU lab).
 + */
@@ -359,6 +364,14 @@ index 0000000000000000000000000000000000000000..928b3509666ba22c7a47eae9bd9a111a
 +        nosdio->release();
 +        IOLog("galaxys stubs: no-sdio-devices = 1 (no Wi-Fi driver)\n");
 +    }
++
++    static const uint8_t nobody[6] = { 0x02, 0, 0, 0, 0, 0 };
++    IOService *wlan = new IOService;
++    if (wlan && !wlan->init()) { wlan->release(); wlan = 0; }
++    OSData *address = OSData::withBytes(nobody, sizeof(nobody));
++    if (wlan && address) wlan->setProperty("local-mac-address", address);
++    if (address) address->release();
++    galaxys_publish_stub(platform, wlan, "wlan");
 +
 +    /* 0076: libMobileGestalt reads main-screen-scale from IODeviceTree:/chosen "display-scale". iOS is
 +     * shown a 640x960 screen (scaled 3/4 onto the panel), which is a scale 2 screen. */

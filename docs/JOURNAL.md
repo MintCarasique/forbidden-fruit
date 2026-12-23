@@ -2441,5 +2441,6 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Host tests**: new `tools/tests/flip-test.sh`, 16000640 checks, no tear; the other five as before, 0 failed.
 - **Ran in QEMU** (`docs/logs/qemu-three-buffers-swipes.log`): unlock and 59 swipes with a panel of 62.4 Hz, no panic; 64 frames given to the panel, none replaced before it was shown. The simulated panel does not send a picture, so this only
   tests the order of the steps, not the registers.
+- **GPU failure, ran in QEMU** (`galaxys_gpu_fault=2`): the third frame is not finished in time, the kernel goes back to the copy by the processor and the first buffer; the swipes went on, no panic.
 - **Built for the phone**: booter 0129, `7e2ff0ff3c7785be8958abd5eb235ff6ec48c382b8f551c1eca0abd500988bfa`, with `galaxys_gl=21 galaxys_diag=2`. Not run on the phone yet.
 - Next: phone run 0129: is the break gone. Then the two functions for applications.

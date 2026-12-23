@@ -207,6 +207,27 @@ index 1ad87dbf4ffba2d8a6f6135e5899ba0978c01417..451d7b8fd8ade57db91f2b8043a35675
  LOAD_ADDR_GEN_DEF(lck_rw_lock_shared_gen)
 +LOAD_ADDR_GEN_DEF(lck_rw_lock_shared_to_exclusive_gen)
  LOAD_ADDR_GEN_DEF(lck_rw_lock_exclusive_gen)
+diff --git a/osfmk/arm/locks_arm.c b/osfmk/arm/locks_arm.c
+index 6633e3b497619e291c5aa6d56448fa9669fac764..f36d98d5f5284e0d884314fd2054e7f4d02526d3 100644
+--- a/osfmk/arm/locks_arm.c
++++ b/osfmk/arm/locks_arm.c
+@@ -154,6 +154,8 @@ void lck_mtx_init(lck_mtx_t * lck, lck_grp_t * grp, lck_attr_t * attr)
+ 
+     lck->lck_mtx_data = 0;
+     lck->lck_mtx_waiters = 0;
++    /* galaxys: left out, it kept half of the mark of zalloc for freed memory (0xbadd), and whoever waited got that priority */
++    lck->lck_mtx_pri = 0;
+     lck->lck_mtx_state = 0;
+ 
+     lck_grp_reference(grp);
+@@ -191,6 +193,7 @@ void lck_mtx_init_ext(lck_mtx_t * lck, lck_mtx_ext_t * lck_ext, lck_grp_t * grp,
+ 
+     lck->lck_mtx_data = 0;
+     lck->lck_mtx_waiters = 0;
++    lck->lck_mtx_pri = 0;
+     lck->lck_mtx_state = 0;
+ 
+     lck_grp_reference(grp);
 diff --git a/osfmk/arm/loose_ends.c b/osfmk/arm/loose_ends.c
 index ab13d1c28719892724449a4907c03e6ef379575c..8030fbc438ba61d588ae1abaddd219217ea3cb64 100644
 --- a/osfmk/arm/loose_ends.c
@@ -606,7 +627,7 @@ index a26efe82dc844c498590ea5418546f1a82f171c2..ab58728fc34669fcb410e5864140f65b
  
  irq_preempt:
 diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
-index af8b48b7a686a1e4db6dddb225a891eb31f3fa24..9350155102ad85151e6400309f354bdaa89789a4 100644
+index af8b48b7a686a1e4db6dddb225a891eb31f3fa24..24041c253d2b55ac70802fad7072518b35d10fc0 100644
 --- a/osfmk/kern/sched_prim.c
 +++ b/osfmk/kern/sched_prim.c
 @@ -3433,7 +3433,8 @@ choose_processor(
@@ -614,7 +635,7 @@ index af8b48b7a686a1e4db6dddb225a891eb31f3fa24..9350155102ad85151e6400309f354bda
  			if (thread->sched_pri > lowest_priority)
  				return lp_processor;
 -			if (thread->realtime.deadline < furthest_deadline)
-+			/* galaxys: a thread that a lock has raised to this priority has the deadline 0, and there may be no such processor */
++			/* galaxys: there may be no processor with such a thread */
 +			if (fd_processor != PROCESSOR_NULL && thread->realtime.deadline < furthest_deadline)
  				return fd_processor;
  

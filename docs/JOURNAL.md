@@ -2511,3 +2511,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **What is left over**: in the first minute other processes have 7.6 ms of each frame (the application itself included), and nothing is idle. Single long waits (126 to 526 ms) are starts of applications.
 - `galaxys_gl=4117` is now what the phone runs with.
 - Next: OpenGL ES 2.0 for applications (D-058): `gliBindViewES` and `gliPresentViewES`.
+
+## 2026-12-23 — Kernel: a mutex in reused memory gave its waiters a random priority
+- **The panic in `thread_setrun`** that ef3ed72 was meant to fix came back in QEMU, with the same registers. The explanation given then was wrong. The priority of the thread was 47837 = 0xbadd, more than there is, so `choose_processor` found no answer.
+- **Cause**: `lck_mtx_init` and `lck_mtx_init_ext` of the ARM port set every field of a mutex but its priority. Memory that has been used before holds the mark 0xbaddecaf of zalloc there, and its upper half is the priority. A thread that gets such a mutex while others wait
+  for it is raised to 0xbadd: above every real-time thread, until it lets go. If no processor is idle at that moment, the kernel stops.
+- **Fixed** in 0002-arm-kernel-fixes: both set it to 0. The test for "no processor" from ef3ed72 stays, its comment is corrected.
+- **Checked**: three runs in QEMU without a panic; that is too few to prove it by itself, the fault is seldom (twice today), but the code leaves no doubt. No log of the phone shows such a priority, but the fault is in the common code and can happen there too.

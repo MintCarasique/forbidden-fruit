@@ -2614,7 +2614,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Cause**: the call has eight arguments. The library of iOS passes seven in registers and leaves the eighth on the stack. The kernel took it from the next register, which is the frame pointer, and refused these "options". The reference port reads the stack for three calls of the threads only.
 - **Fix** (0003-ios6-userland): one rule for every call with more than seven argument words. In the table these are `getdirentriesattr`, `process_policy`, `chud` and the three that were right already; the six stubs in the library of iOS were looked at, all have the same form.
 - **What else it may change**: everything that reads folders through `CFURLEnumerator` / `NSDirectoryEnumerator` with URLs got nothing until now.
-- **Checked in QEMU**: Settings, Brightness & Wallpaper shows the grid with all its pictures; before, a white page. Eight host tests: 0 failed.
+- **Checked in QEMU**: Settings, Brightness & Wallpaper shows the grid with all its pictures; before, a white page. Choosing one, the preview and "Set" work; the home screen shows it. Eight host tests: 0 failed.
 - **Booter 0138**, `galaxys_gl=6165 galaxys_diag=2 galaxys_wifi=7`: `629b0cfd0871869c81e3420c370327ac32f35e9d41e3a5d612ed08aeedab5892`
 
 ## 2026-12-23 — Phone run 0138: the grid is there, but black (booter 0139)

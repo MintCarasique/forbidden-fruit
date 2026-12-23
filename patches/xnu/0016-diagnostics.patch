@@ -88,10 +88,10 @@ index 52814640dd0f899b03340f76d5bc5b41c6a6d889..4da1bb217a226992272da4c8a788983a
  		if (uap->signum == SIGTERM && cp->p_pid == 1 && p != cp)
  			galaxys_note_term(p);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index b9cf660c907bb6070e84f2695430191975afdcb9..db2781af75aba776aa297f2138c952c1d9ef17aa 100644
+index c714a1e85591b79040adb3ba988ca433802e5b05..fea86be919b2a6676f97985392037dfc9ff14945 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-@@ -1412,7 +1412,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1439,7 +1439,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          if (!valid)
              return kIOReturnBadArgument;
          IOReturn displayed = kIOReturnNotFound;
@@ -131,10 +131,10 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..f0ba24c30922bd20d9a9663d3cc6bd21a8fb8445
+index 0000000000000000000000000000000000000000..e6eb6761f5333e2709f33f2e30e29fb84a68d3ed
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,1627 @@
+@@ -0,0 +1,1663 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
@@ -468,7 +468,10 @@ index 0000000000000000000000000000000000000000..f0ba24c30922bd20d9a9663d3cc6bd21
 +    uint32_t start, first, last, frames, max, spread[5], idle, sb, bb, other, show, shows;      /* microseconds */
 +    uint32_t up, after, afterfirst, aftermax;   /* 0110: the release; frames after it, the first of them, the longest wait */
 +    uint32_t render, renders, lost, waited;     /* 0130: from the present to the end of the render; frames never shown, in the queue */
++    uint32_t gapn;                              /* 0131: the waits of more than two pictures */
++    struct { uint32_t from, us, present, render, run[2][3], other, idle, otherus; char name[12]; } gaps[4];
 +} galaxys_gestures[32];
++static struct { uint32_t from, to, us; } galaxys_runs[2];       /* 0131: backboardd, SpringBoard since the last frame */
 +static uint32_t galaxys_gesture_n, galaxys_gesture_said, galaxys_presented, galaxys_rendered;
 +extern void galaxys_present_counts(uint32_t *c);        /* platform expert */
 +static struct { char name[17]; int pri; uint32_t us; } galaxys_gesture_who[32]; /* 0130: who else had the processor in gestures */
@@ -533,6 +536,16 @@ index 0000000000000000000000000000000000000000..f0ba24c30922bd20d9a9663d3cc6bd21
 +               g->idle / (g->frames - 1), g->shows ? g->show / g->shows : 0,
 +               (g->up - g->start) / 1000, g->after, g->afterfirst / 1000, g->after ? (g->last - g->up) / 1000 : 0, g->aftermax / 1000,
 +               g->renders ? g->render / g->renders : 0, g->lost, g->waited);
++        for (i = 0; i < g->gapn && i < 4; ++i) {        /* 0131 */
++            __typeof__(&g->gaps[0]) p = &g->gaps[i];
++            int up = (int) (p->from - g->up) / 1000;
++            printf("galaxys gap: gesture %u, %u ms after its start, release %s%d ms: %u.%u ms; presented after %d, drawn after %d | "
++                   "backboardd %u ms (%u to %u), SpringBoard %u (%u to %u), others %u (%s %u), idle %u\n",
++                   galaxys_gesture_said + 1, (p->from - g->start) / 1000, !g->up ? "none " : up < 0 ? "in " : "before ", !g->up ? 0 : up < 0 ? -up : up,
++                   p->us / 1000, p->us % 1000 / 100, p->present == ~0U ? -1 : (int) p->present / 1000, p->render == ~0U ? -1 : (int) p->render / 1000,
++                   p->run[0][2] / 1000, p->run[0][0] / 1000, p->run[0][1] / 1000, p->run[1][2] / 1000, p->run[1][0] / 1000, p->run[1][1] / 1000,
++                   p->other / 1000, p->name[0] ? p->name : "-", p->otherus / 1000, p->idle / 1000);
++        }
 +    }
 +#if BOARD_CONFIG_S5PV210_GALAXYS
 +    if (total < said + 4000 || reports >= 6) return;
@@ -655,6 +668,12 @@ index 0000000000000000000000000000000000000000..f0ba24c30922bd20d9a9663d3cc6bd21
 +            continue;
 +        galaxys_perf_who[i].us += us + !us;
 +        break;
++    }
++    if (!idle && (!strncmp(name, "backboardd", 10) || !strncmp(name, "SpringBoard", 11))) {     /* 0131 */
++        __typeof__(&galaxys_runs[0]) r = &galaxys_runs[name[0] == 'S'];
++        if (!r->us) r->from = (uint32_t) now - us;
++        r->to = (uint32_t) now;
++        r->us += us + !us;
 +    }
 +    if (us >= GALAXYS_PERF_GAP_MS * 1000) {
 +        uint32_t lr = regs ? ((regs->cpsr & 0x1f) == 0x10 ? 0 : regs->lr) : 1;
@@ -815,6 +834,7 @@ index 0000000000000000000000000000000000000000..f0ba24c30922bd20d9a9663d3cc6bd21
 +    __typeof__(galaxys_perf_sds[0]) sd[GALAXYS_SD_KINDS];
 +    __typeof__(galaxys_user_tab[0]) at[64];
 +    uint32_t idle, off, offmax, offlr;
++    __typeof__(galaxys_runs[0]) runs[2];
 +    uint64_t now = galaxys_us(), before = galaxys_perf_shown;
 +    char line[400];
 +    unsigned i, j;
@@ -823,6 +843,7 @@ index 0000000000000000000000000000000000000000..f0ba24c30922bd20d9a9663d3cc6bd21
 +    bcopy(galaxys_perf_who, who, sizeof(who)); bzero(galaxys_perf_who, sizeof(galaxys_perf_who));
 +    bcopy(galaxys_perf_sds, sd, sizeof(sd)); bzero(galaxys_perf_sds, sizeof(galaxys_perf_sds));
 +    bcopy(galaxys_user_tab, at, sizeof(at)); bzero(galaxys_user_tab, sizeof(galaxys_user_tab));
++    bcopy(galaxys_runs, runs, sizeof(runs)); bzero(galaxys_runs, sizeof(galaxys_runs));
 +    idle = galaxys_perf_idle; off = galaxys_perf_off; offmax = galaxys_perf_offmax; offlr = galaxys_perf_offlr;
 +    galaxys_perf_idle = galaxys_perf_off = galaxys_perf_offmax = galaxys_perf_offlr = 0;
 +    galaxys_perf_shown = now; galaxys_perf_sampled = 0;
@@ -854,6 +875,21 @@ index 0000000000000000000000000000000000000000..f0ba24c30922bd20d9a9663d3cc6bd21
 +            uint32_t d = us - g->last;
 +            g->spread[d <= 20000 ? 0 : d <= 37000 ? 1 : d <= 54000 ? 2 : d <= 100000 ? 3 : 4]++;
 +            if (d > g->max) g->max = d;
++            if (d > 37000 && g->gapn++ < 4) {   /* 0131 */
++                __typeof__(&g->gaps[0]) p = &g->gaps[g->gapn - 1];
++                p->from = g->last; p->us = d; p->idle = idle;
++                p->present = galaxys_presented - g->last < d ? galaxys_presented - g->last : ~0U;
++                p->render = galaxys_rendered && galaxys_rendered - g->last < d ? galaxys_rendered - g->last : ~0U;
++                for (i = 0; i < 2; ++i) if (runs[i].us) {
++                    p->run[i][0] = runs[i].from - g->last < d ? runs[i].from - g->last : 0;
++                    p->run[i][1] = runs[i].to - g->last; p->run[i][2] = runs[i].us;
++                }
++                for (i = 0; i < GALAXYS_PERF_WHO; ++i) {
++                    if (!who[i].us || !strncmp(who[i].name, "SpringBoard", 11) || !strncmp(who[i].name, "backboardd", 10)) continue;
++                    p->other += who[i].us;
++                    if (who[i].us > p->otherus) { p->otherus = who[i].us; strlcpy(p->name, who[i].name, sizeof(p->name)); }
++                }
++            }
 +            g->idle += idle;
 +            for (i = 0; i < GALAXYS_PERF_WHO; ++i)
 +                *(!strncmp(who[i].name, "SpringBoard", 11) ? &g->sb : !strncmp(who[i].name, "backboardd", 10) ? &g->bb : &g->other) += who[i].us;

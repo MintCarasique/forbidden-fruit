@@ -2347,3 +2347,11 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built for the phone**: booter 0124, `ef2f363dcab18ea5cb144e3be315e68ef6c15409ac6d1f9bd5f93c93866925de`. **Not run on the phone.**
 - To look at in the log: the line `high speed: clk 0107`, its two times, and any `at high speed failed`.
 - Next: phone run 0124.
+
+## 2026-12-23 — Phone run 0124: the card runs at 48 MHz
+- **Ran on the phone** (booter 0124, `ef2f363dcab18ea5cb144e3be315e68ef6c15409ac6d1f9bd5f93c93866925de`, `docs/hw/logs/phone-ios6-0124.log`, 157 s, no panic, clean power off).
+- **Card**: the first set of delays, the one U-Boot leaves, was taken. 128 KB in 6.6 ms instead of 12.5, that is 19.8 MB/s instead of 10.5. All 8 reads and 3 writes of the try-out were right; no transfer failed later, the driver stayed at 48 MHz to the end.
+- **The try-out** costs about 0.15 s of every start.
+- **Start**: launchctl at 3.6 s (4.4 in both runs of 0123), backboardd at 7.5 (8.6), first picture of iOS at 44.0 (46.6 and 47.5). The gain is about 3 s: most of the 44 s is not the transfer from the card.
+- **Seen**: backupd crashes twice as before; CommCenterClassic crashed once during the shutdown, as in run 0121.
+- Next: find out what the rest of the start is spent on.

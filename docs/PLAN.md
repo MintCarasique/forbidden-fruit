@@ -431,7 +431,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 
 ## 5. Next tasks
 
-1. **Phone run 0124**: the card in high speed mode, 48 instead of 24 MHz (D-052); so far only the driver's own test has run.
+1. **Start time**: the card reads twice as fast since run 0124 (48 MHz, D-052), yet iOS's first picture still takes 44 s. Measure what the rest is spent on before changing anything.
 2. **Still open from phone run 0123** (D-051): how the dark levels of the panel look. Brightness, vibration and multitouch work.
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 1.1 (D-043 step 6).

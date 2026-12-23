@@ -97,7 +97,7 @@ for line in open(args[0], encoding='latin1'):
     elif k == 'ahead': ahead.setdefault(w[0], []).extend(r.split(' ')[1:])
     elif k == 'image': images[w[0]].append((int(w[1], 16), w[2] if len(w) > 2 else '?'))
     elif k == 'thread': threads[w[0]] = w[1]
-    elif k == 'at': places[w[0], int(w[1]), int(w[2])] += [(int(a, 16), int(n)) for a, n in (x.split('*') for x in w[3:])]
+    elif k == 'at': places[w[0], int(w[1]), int(w[2])] += [(int(a, 16), int(n)) for a, n in re.findall(r' ([0-9a-f]+)\*(\d+)', r)]
     elif k == 'st': stacks.append(w)
     elif k == 'end:': ended = True
 if not ended: print('!! the profile has no end line: the log is cut off')
@@ -128,7 +128,7 @@ for p in range(max(sec) // step + 1 if sec else 0):
         if ('M', p, i) in places: show('kernel for its main thread', [(kname(a), n) for a, n in places['M', p, i][:top]])
 print()
 for who, v in ahead.items():
-    v = [(a.rsplit(':', 1)[0], int(a.rsplit(':', 1)[1])) for a in v if ':' in a]
+    v = [(a, int(n)) for a, n in re.findall(r'(\S+):(\d+)', ' '.join(v))]     # another thread's text may cut a line in two
     print('while %s was ready, the processor was with: %s' % (who, ', '.join('%s %d' % x for x in sorted(v, key=lambda x: -x[1])[:20])))
 if '--stacks' in sys.argv:
     print('\nstacks: process thread(*: main) from-until s, times seen, state (4: runs or ready, 1: waits, 8: uninterruptible), priority')

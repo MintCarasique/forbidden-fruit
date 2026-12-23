@@ -2364,3 +2364,16 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built for the phone**: booter 0125, `d219fa3f7fc4e877d4bec7534e73ed6f85286979211d44cf4a6e61b1ed12e76c`, with `galaxys_gl=21 galaxys_bootprof=60`. Host tests: sound 41500, charge 3989, touch panel 446819, card 1013 checks, 0 failed.
 - **Not run on the phone yet.** The phone has to stay on for about 1.5 min: the profile is printed after 60 s and must reach the card.
 - Next: phone run 0125, then decide what to change.
+
+## 2026-12-23 — Phone run 0125: what the start is spent on
+- **Ran on the phone** (booter 0125, `d219fa3f7fc4e877d4bec7534e73ed6f85286979211d44cf4a6e61b1ed12e76c`, `docs/hw/logs/phone-ios6-0125.log`, 153 s, no panic, clean power off). First picture of iOS at 45.3 s, so the profile itself costs little (44.0 s in run 0124).
+- **10 s of nothing.** From 21.4 to 31.3 s processor and card are idle. SpringBoard waits for backboardd (`BKSDisplayStart`), backboardd waits for lockdownd (`lockdown_copy_value`, 13.4 to 31.5 s), and lockdownd asks libMobileGestalt for the unique
+  device ID, twice, at 5 s each (`MGCopyAnswer(kMGQUniqueDeviceIDData) returned NULL` at 26.3 and 31.3; the same two pauses are in the logs of 0123, 0123b and 0124). The ID contains the Wi-Fi address. The library waits up to 5 s for an
+  `IONetworkController` whose parent is called `wlan` or `sdio` and has `local-mac-address`; there is no Wi-Fi driver here. locationd loses 5 s twice in the same way (37.4 and 42.4 s), backupd and atc once each.
+- **Text on the screen.** Drawing the kernel log (`vcputc`) takes at least 5.2 s of processor time in the first 40 s, 1.1 s of it before launchd. It is charged to whoever writes, mostly syslogd.
+- **cc_fips_test**, Apple's self-test of the encryption library: 2.0 s, and launchctl starts nothing else until it ends (4.2 to 6.2 s).
+- **Compressed system files**: at least 1.7 s for unpacking (`inflate_fast`).
+- **The card** is no longer what the start waits for: idle with the card at work 1.4 s, most of it before 7 s.
+- The rest is a full processor: some 50 daemons start between 7 and 21 s together with backboardd and SpringBoard; the main thread of backboardd was ready to run, but had no turn, for 2.1 s before it asked lockdownd.
+- **Shortcomings of the profile**: the table of places was full at about 40 s, so places later than that are missing (the sums for processes, seconds and stacks are complete). Lines of other threads can cut a profile line in two; `tools/bootprof.py` copes with it now.
+- Next: a stand-in that gives the Wi-Fi address, and no log text on the screen while iOS starts.

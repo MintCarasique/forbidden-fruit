@@ -23,7 +23,7 @@ daily use.
 | Display 480×800 (iOS draws 640×960, the GPU scales it) | works; not locked to the panel's refresh |
 | Touchscreen (MXT224) | works; the driver follows up to five fingers, and the owner confirms multitouch on the phone |
 | Brightness (S6E63M0 panel) | iOS sets it on the phone: slider, dimming, screen off and on; how true the dark levels look is not confirmed yet |
-| Vibration | iOS switches it on and off on the phone; that the motor can be felt is still to be confirmed |
+| Vibration | works |
 | Buttons: Home, Power, volume | Home and Power work, a short Power press reacts slowly; the volume keys change the level of a sound that is playing |
 | GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
 | Battery gauge and charging (MAX17040, MAX8998) | work |

@@ -432,7 +432,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 ## 5. Next tasks
 
 1. **Card at 50 MHz**: it runs at 25 MHz (run 0121); high speed is the next step.
-2. **Still open from phone run 0123** (D-051): whether the motor can be felt (iOS asks for it, run 0123b), how the dark levels of the panel look. Brightness and multitouch work.
+2. **Still open from phone run 0123** (D-051): how the dark levels of the panel look. Brightness, vibration and multitouch work.
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 1.1 (D-043 step 6).
 5. BMA023 accelerometer; USB gadget; Wi-Fi (BCM4329).

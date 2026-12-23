@@ -648,7 +648,7 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Both outputs** (0116, phone run 0119). While headphones are in and iOS has opened both, both play. They share one DAC level: it follows the louder output, and the other is turned down in its own output stage (1 dB steps,
   at most 45 dB for the headphones and 57 dB for the speaker). The outputs are off while the pair changes, so the ears never get the speaker's level. Sound is mono then.
 - **Fallback.** If anything does not start (power, clock, codec, DMA rate off by more than a tenth) the silent device of D-035 stays, and the log says why.
-- **Boot arguments.** `galaxys_sound=0`: the silent device; `galaxys_chime=0`: no start sound. The start sound tells a fault in the hardware part from one between iOS and the driver.
+- **Boot arguments.** `galaxys_sound=0`: the silent device; `galaxys_chime=1`: a start sound, off since 0135 (on until then). The start sound tells a fault in the hardware part from one between iOS and the driver.
 - **Master clock** (0112, after phone run 0113). The 24 MHz on XCLKOUT are switched on by the driver, not taken over from the boot loader: our U-Boot runs after Samsung's SBL and skips its own clock
   set-up. The driver measures the clock through the codec; if the crystal gives nothing it takes EPLL / 4.
 - **DMA pace** (0113, after phone run 0114). The peripheral request is flushed after every word, as in Samsung's kernel; otherwise the DMA does not wait for the I2S. The bus rate is measured without the DMA, by hand-fed

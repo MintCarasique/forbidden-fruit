@@ -4,7 +4,7 @@ galaxys_sound.h has no hardware access of its own: tools/tests/sound-test.sh tes
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..19f8196e050ff32d3154ddcba8ef9a2678358d5a
+index 0000000000000000000000000000000000000000..f7b6eab61ee5e6888525a88566f23363a34dd499
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp
 @@ -0,0 +1,1134 @@
@@ -35,7 +35,7 @@ index 0000000000000000000000000000000000000000..19f8196e050ff32d3154ddcba8ef9a26
 + * gives silence and not an echo. The outputs of the codec go on with the IO and off 3 s after it. Headphones are found by
 + * their switch and used instead of the speaker; iOS is told by control 300 (0115). If the hardware does not start, and with
 + * galaxys_sound=0, it is the silent device of 0080: time advances from mach_absolute_time at 44100 Hz while IO runs.
-+ * Input is silence. galaxys_chime=0: no start sound.
++ * Input is silence. galaxys_chime=1: a start sound.
 + *
 + * Included at the end of IOS7LabDisplay.cpp after GalaxySStubs.cpp (phone and QEMU lab).
 + * Boot-arg galaxys_audio=0 disables it; galaxys_audiolog=N logs the first N calls of each method (8).
@@ -54,7 +54,7 @@ index 0000000000000000000000000000000000000000..19f8196e050ff32d3154ddcba8ef9a26
 +#define GSA_FCC(a,b,c,d) ((uint32_t)(((a) << 24) | ((b) << 16) | ((c) << 8) | (d)))
 +
 +static int galaxys_audio_logs = 8;
-+static int galaxys_sound = 1, galaxys_chime = 1, galaxys_jacktest, galaxys_bothtest;
++static int galaxys_sound = 1, galaxys_chime = 0, galaxys_jacktest, galaxys_bothtest;
 +
 +/* ---- the sound hardware (0111, D-047) ---- */
 +

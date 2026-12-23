@@ -32,7 +32,7 @@ itself; a value that is not given is the default.
 | `galaxys_vibrator=0` | 1 | no vibration |
 | `galaxys_audio=0` | 1 | no sound device at all |
 | `galaxys_sound=N` | 1 | 0: a silent device that only keeps time; 1: sound; 2: QEMU, the first clock source and DMA way are dead |
-| `galaxys_chime=0` | 1 | no start sound |
+| `galaxys_chime=1` | 0 | start sound on the speaker, to tell a fault of the hardware part from one of iOS |
 | `galaxys_battery=0` | 1 | no battery driver |
 | `galaxys_battery_ac=0` | 1 | do not tell iOS about a connected cable |
 | `galaxys_charge=0` | 1 | never write to the power chip: the charger stays as U-Boot left it |

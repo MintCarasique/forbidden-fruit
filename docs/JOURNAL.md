@@ -2574,3 +2574,9 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Checked**: `wifi-test.sh` 9105 checks, 0 failed; the model can now be silent after command 7 as the chip was. The other seven host tests: 0 failed. Not run in QEMU: none of the changed code is in that kernel. Built for the phone, not run there yet:
   - 0134, `galaxys_gl=6165 galaxys_wifi=7`: `92887bf89b414d91c68df60ada7cd82a3171528b34febb02befc14698393d5c1`
 - Next: phone run 0134, two minutes. Home must keep working; "galaxys-wifi" in the log tells which way worked.
+
+## 2026-12-23 — No start sound (booter 0135)
+- The owner wants the start silent. `galaxys_chime` is now 0 by default; 1 brings the sound back. The driver sets path and volume itself when iOS plays something for the first time, so nothing else depended on it. Saves about 0.8 s in the sound driver's own thread.
+- Eight host tests: 0 failed (they play the start sound as a function, not the start without it). Built for the phone, not run there yet; the Wi-Fi part is that of 0134:
+  - 0135, `galaxys_gl=6165 galaxys_wifi=7`: `75953e11ac2824e01524a38fe9dd80c6d4d0d2d0f21a8622cee3c05249278c04`
+- Next: the log of phone run 0134 (Wi-Fi). With 0135: silence at the start, sound in iOS as before.

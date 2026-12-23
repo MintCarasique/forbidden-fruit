@@ -809,3 +809,9 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Off by default**; the chip is switched off when the driver has nothing to do.
 - **Not decided yet**: how Settings gets its list of networks (`wifid` talks to Apple80211, not to an Ethernet interface).
 - **Pins** (after phone run 0133): the device tree of the family is not enough, the one of the GT-I9000 overrides it. GPH3-5 is Home here, so the chip has no wake line from us; it is woken over SDIO if that is ever needed.
+
+## D-064 · 2026-12-23 · A writable mapping counts as a changed page
+- **Problem**: the VM asks the pmap whether a page was written to. ARMv7 page tables have no such bit, and our pmap never set its own, so changed pages were freed as unchanged when memory ran short.
+- **Decision**: a page counts as changed as soon as it is mapped writable. The VM gives write access only for a write or for a new page of zeros, so this is nearly exact. When the VM clears the mark, the write access of user mappings is taken away, and the next write sets it again. Removing a mapping keeps the mark; freeing the page clears it.
+- **Not done**: marking on the first write with a fault of its own. It would cost a fault for each page and gain little.
+- **Side effects**: more pages count as changed, so programs keep more memory and the kernel ends one of them sooner. Pages of files that the kernel maps writable for a transfer may be written back once more.

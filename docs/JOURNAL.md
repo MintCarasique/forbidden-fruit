@@ -2636,3 +2636,28 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **New diagnostics** (0016-diagnostics, with `galaxys_diag`): when the queue of touches or buttons is full, all threads of SpringBoard, backboardd and mediaserverd are written to the log twice, 5 s apart, with their kernel and user stacks, plus threads of other processes in waits no signal ends.
   When libmalloc reports a damaged object, the memory around it goes to the log. The first was run in QEMU, started by hand; the second has only been built.
 - **Booter 0140**, same settings: `556588991878d0fc6ace90cc9d0a16634a4664d430e371c590981b613674b031`. Built, eight host tests: 0 failed; not run on the phone.
+
+## 2026-12-23 — Phone run 0140: why the interface hung after a new wallpaper (booter 0141)
+- **Log**: `docs/hw/logs/phone-ios6-0140.log`. No respring; the hang came again after Home. The new snapshot of the threads shows it.
+- **Cause**: a deadlock in backboardd. Its drawing thread unmaps the old wallpaper, whose file has been deleted. That was the last user of the file, so the kernel wants to take the file apart and waits until nobody uses its pages. They are wired for our surface of the same picture, and the same thread would have released that surface next. SpringBoard waits for backboardd.
+- **Fix** (0007-display): a surface that wraps a picture holds the file of the picture, and lets go of it last.
+- **Booter 0141**, `galaxys_gl=6165 galaxys_diag=2 galaxys_wifi=7`: `ebfce1f71f377f7cefda6d2b88d3c2b62826625a61946ad69cc2dcf03b00f9d6`. Eight host tests: 0 failed. The test program meant to show the deadlock in QEMU did not hang the old kernel either, so it proves nothing.
+
+## 2026-12-23 — Phone run 0141: no hang, but a band on the slider and a respring (booters 0142 and 0143)
+- **Log**: `docs/hw/logs/phone-ios6-0141.log`, 113 s, no panic. No thread is stuck any more, the surfaces of the wallpaper are given back.
+- **Seen by the owner**: a dark band across the knob of the lock screen. After Home a short stop, a black screen, and the interface started again; the band was gone then.
+- **In the log**: backboardd dies at 78.5 s, 0.6 s after Home, while it walks its list of layers: a pointer in the list is 0.
+- **The band** is, as far as the photo can be measured, one page of 4 KiB of the picture of the knob (120x94, surface 16), read as zeros.
+- **Found**: a page that a program has changed could be thrown away. iOS has no swap file here; when memory runs short, the kernel frees pages nobody has written to. Whether a page was written to is asked from the pmap, and ours never recorded it. New pages of zeros are kept apart and were safe, others were not. The next access gets zeros or the old contents of the file.
+- **Fix** (0002-arm-kernel-fixes, D-064).
+- **Checked in QEMU**, one run each, a program that takes more and more memory:
+  - before: after 288 MiB more than twenty processes die (backboardd, configd, SpringBoard, lockdownd, ...), many at addresses near 0;
+  - with the fix: no bad access up to 304 MiB, then the kernel ends the program that took the memory, as it should.
+  - 0 bad accesses before the shortage in both. The pages of wrapped pictures, which the test compares itself, were right with both kernels.
+- **Not proven**: that this is the cause of the band and of the crash. When backboardd died, 23628 pages (92 MiB) were free, and nothing in the log says that memory had been short before. The broken heap of run 0139 is open in the same way.
+- **Looked at and ruled out by reading**: the flushes of the TLB (all of it at each change of the process), the cache modes (the kernel's own map is write-through like those of the programs).
+- **New diagnostics** (0016-diagnostics): the kernel remembers the pages of each wrapped picture and reports a page that was zeros from the beginning, that became zeros later, that the program has exchanged, or where the GPU was given another one. If a band comes without such a line, it is the page table of the GPU.
+  `galaxys mem` lines every 10 s show how much memory is left and how many pages were freed. Tried in QEMU with a program that clears a page: both cases it can make were reported.
+- **Found on the way, not changed**: `pmap_set_cache_attributes` takes a lock with a number that is never set.
+- **Booter 0142** (the fix only) was not used. **Booter 0143**, same settings: `e33eb03016d7a8ed2a024312d955696464583d9c985e6441b8d1b9b73047b42f`. Built, eight host tests: 0 failed; not run on the phone.
+- **Next**: run 0143 on the phone the same way (lock screen, new wallpaper, Home), then joining a Wi-Fi network.

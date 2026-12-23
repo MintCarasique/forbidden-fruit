@@ -605,6 +605,20 @@ index a26efe82dc844c498590ea5418546f1a82f171c2..ab58728fc34669fcb410e5864140f65b
      bne     restore_kernel_context
  
  irq_preempt:
+diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
+index af8b48b7a686a1e4db6dddb225a891eb31f3fa24..9350155102ad85151e6400309f354bdaa89789a4 100644
+--- a/osfmk/kern/sched_prim.c
++++ b/osfmk/kern/sched_prim.c
+@@ -3433,7 +3433,8 @@ choose_processor(
+ 				return ((processor_t)queue_first(&pmeta->idle_queue));
+ 			if (thread->sched_pri > lowest_priority)
+ 				return lp_processor;
+-			if (thread->realtime.deadline < furthest_deadline)
++			/* galaxys: a thread that a lock has raised to this priority has the deadline 0, and there may be no such processor */
++			if (fd_processor != PROCESSOR_NULL && thread->realtime.deadline < furthest_deadline)
+ 				return fd_processor;
+ 
+ 			processor = PROCESSOR_NULL;
 diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
 index aa12240210cd31167c2c43410c98fc2b217c6dc1..564ef9b48e95cea28a68021119438467b9b45eb7 100644
 --- a/pexpert/arm/pe_realview.c

@@ -2580,3 +2580,23 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Eight host tests: 0 failed (they play the start sound as a function, not the start without it). Built for the phone, not run there yet; the Wi-Fi part is that of 0134:
   - 0135, `galaxys_gl=6165 galaxys_wifi=7`: `75953e11ac2824e01524a38fe9dd80c6d4d0d2d0f21a8622cee3c05249278c04`
 - Next: the log of phone run 0134 (Wi-Fi). With 0135: silence at the start, sound in iOS as before.
+
+## 2026-12-23 — Phone run 0134: the firmware of the Wi-Fi chip runs; slanted pictures (booter 0136)
+- **Log**: `docs/hw/logs/phone-ios6-0134.log`, no panic, clean power off. Home works again.
+- **Wi-Fi**: all five ways identify the chip. At 12 MHz the firmware is loaded without a wrong byte and runs (version 4.218.248.18). Asking for the networks found did not work: the firmware takes questions of at most 1518 bytes, ours had 8000.
+  At 24 MHz up to 95 bytes of the firmware were wrong. Every second read of 32 blocks in one command got no data; loading took 64 s because of that.
+- **Seen by the owner**: the "+" of a new message and the scroll bars are slanted; the list of wallpapers in Settings is empty.
+- **0136**: reads in single pieces, short questions, the search repeated while the chip is busy, events in the log, a table of what kinds of reads work. For the pictures: the "less one" in the row length of a surface taken out of the driver, unless a test at
+  the start says otherwise. `34ed30f856152a87d0ee4f024f5f3dd8c64da07ad74293390241fce1cc2cc79c`
+
+## 2026-12-23 — Phone run 0136: networks found; pictures worse, cause understood (booter 0137)
+- **Log**: `docs/hw/logs/phone-ios6-0136.log`, 118 s, no panic, clean power off.
+- **Wi-Fi: the search works.** Four networks with channel and strength, 6 s after the chip was switched on (loading the firmware: 0.13 s, 0 wrong bytes). Reads of 8 and more blocks in one command still fail now and then, always at the last block; single pieces never do, at 12 and at 24 MHz.
+- **Pictures: the change of 0136 was wrong.** Lock screen, navigation bar and buttons, right until then, were broken now (photos of the owner), and "+" was slanted the other way. The test at the start said that neither way is right, and the booter then used the wrong one.
+- **What fits both runs**: "less one" is right, but only for rows of a multiple of 16 bytes. The pictures that were wrong in 0134 have rows of 58 pixels ("+", size read from Apple's file) and probably 14 (scroll bars, not checked); gradients with rows of 16 bytes were right. An inference from photos and sizes, not a measurement.
+- **0137**: the driver is as before 0136 (`gl-0002` is gone); a picture whose rows are no multiple of 16 bytes is copied into rows the chip works out itself, as has been done with other pictures since long. The test at the start measures rows of 10, 12, 14 and 16 pixels
+  and only reports. Expected: 12 and 16 right, 10 and 14 wrong.
+- **Not run in QEMU** (no such GPU there). Built for the phone, not run there yet:
+  - 0137, `galaxys_gl=6165 galaxys_diag=2 galaxys_wifi=7`: `d8a9c91d771a499667704dd5ff8aadfec981cf32fcf629ea388436f6561dc2f7`
+- **Checked**: `wifi-test.sh` 10649 checks, 0 failed, and the other seven host tests, all with the sources of 0136; the kernel part has not changed since.
+- **The empty list of wallpapers** is there in QEMU too, where no GPU draws. So it is not the pictures; the cause is being looked for.

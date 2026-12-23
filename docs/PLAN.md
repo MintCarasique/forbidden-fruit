@@ -436,7 +436,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 2.0 (D-058, D-062): Maps draws with the GPU on the phone (run 0132), about 14 new pictures a second while it is moved; its own processor time is the limit.
 5. **Wi-Fi** (BCM4329, D-063), in steps that can each be seen on the phone:
-   1. power, identification, start of the firmware, a search for networks, in the log (built: booter 0133);
+   1. power, identification, start of the firmware, a search for networks, in the log (done: phone run 0136 found four);
    2. join a network whose name and password the owner puts on the card; WPA is done by the firmware;
    3. a network interface `en0` on the IONetworkingFamily that is already in the tree; address by DHCP, Safari and Maps get data;
    4. interrupts and DMA instead of polling, sleep of the chip;

@@ -2624,3 +2624,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Order of the bits**: not guessed. Rows of the grid as shown in QEMU, turned into five possible layouts, were searched for in the memory of the guest: 7 matches for x1R5G5B5 with x = 0, none for the other four.
 - **Fix** (`userland/gleng/gx_eagl.c`): these pictures are turned into R5G5B5A1, which the driver knows, while they are loaded.
 - **Booter 0139**, same settings: `f8f9e0cd37e681dc2d837ebb9d515236ad43a63399701656a8dbc2cab6feb206`. Built; no such GPU in QEMU, so the phone has to show it.
+
+## 2026-12-23 — Phone run 0139: a wallpaper can be set, but a respring and a hang (booter 0140 to look into them)
+- **Log**: `docs/hw/logs/phone-ios6-0139.log`, 91 s, no panic. No `error 0x502` any more: the rows of thumbnails are loaded.
+- **Respring at 31.7 s**, right after the lock screen (the apple the owner saw): SpringBoard aborts, `malloc: *** error ... incorrect checksum for freed object`. The thread that aborts was only loading a library; something else had written into freed memory before. No earlier log of the phone or of QEMU has this message.
+- **Hang after 66.6 s**: Home was pressed in Settings after a wallpaper had been set. SpringBoard took its picture of the screen, then no more frames; the processor is 99% idle, and the queue of touches and buttons fills up because nobody reads it. The log does not show who waits for what.
+- **Neither cause is known.** Whether they belong together, or have to do with the changes of 0138 and 0139, is open as well.
+- **Looked at and ruled out**: caches (every flush in our drivers writes back before it drops a line). `process_policy` gets its eighth argument right since 0138, but of the libraries only CoreMedia uses the part that depends on it.
+- **Found on the way**: `proc_lf_pidbind` left the lock of a task taken if it did not find the thread. Fixed (0002-arm-kernel-fixes).
+- **QEMU**: setting a wallpaper and pressing Home went through, no hang and no crash. A run with the heap checks of libmalloc was meant to find the damage, but the settings never reached SpringBoard, so it says nothing.
+- **New diagnostics** (0016-diagnostics, with `galaxys_diag`): when the queue of touches or buttons is full, all threads of SpringBoard, backboardd and mediaserverd are written to the log twice, 5 s apart, with their kernel and user stacks, plus threads of other processes in waits no signal ends.
+  When libmalloc reports a damaged object, the memory around it goes to the log. The first was run in QEMU, started by hand; the second has only been built.
+- **Booter 0140**, same settings: `556588991878d0fc6ace90cc9d0a16634a4664d430e371c590981b613674b031`. Built, eight host tests: 0 failed; not run on the phone.

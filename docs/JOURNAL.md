@@ -2600,3 +2600,27 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   - 0137, `galaxys_gl=6165 galaxys_diag=2 galaxys_wifi=7`: `d8a9c91d771a499667704dd5ff8aadfec981cf32fcf629ea388436f6561dc2f7`
 - **Checked**: `wifi-test.sh` 10649 checks, 0 failed, and the other seven host tests, all with the sources of 0136; the kernel part has not changed since.
 - **The empty list of wallpapers** is there in QEMU too, where no GPU draws. So it is not the pictures; the cause is being looked for.
+
+## 2026-12-23 — Phone run 0137: pictures right
+- **Log**: `docs/hw/logs/phone-ios6-0137.log`, 125 s, no panic, clean power off.
+- **Seen by the owner**: the "+" of Messages and the scroll bars are right now, and what 0136 broke is back.
+- **Measured at the start**: rows of 10 pixels are read as if they were 9 (150 of 160 pixels wrong); 12, 14 and 16: 0 wrong. So the entry before guessed wrong about 14. "+" has 58 pixels; 10 and 58 both leave 2 when divided by 8, which may be the rule, but only 10 has been measured.
+  The copy stays for all rows that are no multiple of 16 bytes: more than needed, but small pictures only.
+- **Wi-Fi**: three networks found. Reads of two and more blocks fail now and then, single pieces do not. There is still no Wi-Fi in Settings, and there will not be before the last step of the plan.
+
+## 2026-12-23 — The empty list of wallpapers: folders looked empty to half of iOS (booter 0138)
+- **Suspected by the owner**: the system cannot read the files. Right.
+- **How it was found**: iOS in QEMU, operated by taps, with a debugger on the code of Settings that collects the wallpapers. It asks for the contents of `Library/Wallpaper` in four places and gets 0 files each time. The call below it, `getdirentriesattr`, returns EINVAL.
+- **Cause**: the call has eight arguments. The library of iOS passes seven in registers and leaves the eighth on the stack. The kernel took it from the next register, which is the frame pointer, and refused these "options". The reference port reads the stack for three calls of the threads only.
+- **Fix** (0003-ios6-userland): one rule for every call with more than seven argument words. In the table these are `getdirentriesattr`, `process_policy`, `chud` and the three that were right already; the six stubs in the library of iOS were looked at, all have the same form.
+- **What else it may change**: everything that reads folders through `CFURLEnumerator` / `NSDirectoryEnumerator` with URLs got nothing until now.
+- **Checked in QEMU**: Settings, Brightness & Wallpaper shows the grid with all its pictures; before, a white page. Eight host tests: 0 failed.
+- **Booter 0138**, `galaxys_gl=6165 galaxys_diag=2 galaxys_wifi=7`: `629b0cfd0871869c81e3420c370327ac32f35e9d41e3a5d612ed08aeedab5892`
+
+## 2026-12-23 — Phone run 0138: the grid is there, but black (booter 0139)
+- **Log**: `docs/hw/logs/phone-ios6-0138.log`, 88 s, no panic, clean power off. The owner sees a black box instead of the grid.
+- **Cause**: this time it is the drawing. The grid comes as rows of four thumbnails, 640x158 pixels of 16 bits, `GL_BGRA` with `GL_UNSIGNED_SHORT_5_5_5_1`. The PowerVR driver does not know this pair: `glTexImage2D: error 0x502` for each row.
+  QuartzCore uses it for every opaque picture of 16 bits, so the thumbnails of photos are affected as well.
+- **Order of the bits**: not guessed. Rows of the grid as shown in QEMU, turned into five possible layouts, were searched for in the memory of the guest: 7 matches for x1R5G5B5 with x = 0, none for the other four.
+- **Fix** (`userland/gleng/gx_eagl.c`): these pictures are turned into R5G5B5A1, which the driver knows, while they are loaded.
+- **Booter 0139**, same settings: `f8f9e0cd37e681dc2d837ebb9d515236ad43a63399701656a8dbc2cab6feb206`. Built; no such GPU in QEMU, so the phone has to show it.

@@ -431,8 +431,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 
 ## 5. Next tasks
 
-1. **Phone run 0122**: an application left with Home must shrink to its icon; no `serialization error` in the log. Whether the volume buttons change the sound is still open.
-   The card runs at 25 MHz (run 0121); high speed, 50 MHz, is the next step for the card.
+1. **Card at 50 MHz**: it runs at 25 MHz (run 0121); high speed is the next step. Still to be heard on the phone: whether the volume buttons change the sound.
 2. **Small drivers**, together in one booter: several fingers on the touchscreen, brightness (panel commands), vibration (PWM1).
 3. **Steady 60 Hz**: backboardd spends 40 % of its time in gestures in the kernel (phone run 0112); lock the frames to the panel.
 4. **GPU for applications**, OpenGL ES 1.1 (D-043 step 6).

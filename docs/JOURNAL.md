@@ -2287,3 +2287,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built for the phone**: booter 0122, `6f2b73fff9f7269cf53939f719fdbe607f71db42ace03d0f34c1da93e95ccaaf`. **Not run on the phone.**
 - Not done: the library also counts the users of a surface (methods 17 and 18), which the driver still refuses; so far this only costs a line in the log.
 - Next: phone run 0122.
+
+## 2026-12-23 — Phone run 0122: apps shrink to their icons again
+- **Ran on the phone** (booter 0122, `6f2b73fff9f7269cf53939f719fdbe607f71db42ace03d0f34c1da93e95ccaaf`, `docs/hw/logs/phone-ios6-0122.log`, 94 s, no panic, clean power off). The owner: the animation is there.
+- **Log**: three Home presses, no `missing mask layer` and no `serialization error` (four of each in run 0121). The picture of the app reaches the GPU as a surface, without a refused connection.
+- **Start** as in run 0121: GL context at 44.9 s (44.7); backboardd at 8.5 s (9.2), SpringBoard at 19.0 s (17.2). Card: 11.8 ms for 128 KB.
+- **Seen**: the first Home press came 1.6 s after Notes was started; its picture was taken only 2.6 s after the press, the later ones after 0.4 s. backupd crashes as before (no OTA key bag). The volume buttons were not pressed in this run.
+- Next: section 5 of the plan.

@@ -780,4 +780,5 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Filter.** iOS switches the filter off for pictures that lie exactly on its pixels. In backboardd it stays on, or text would lose pixels.
 - **What may look different**: a line one pixel of iOS high is three quarters of a pixel of the panel. Scaling a finished frame blurs such a line; drawing it at this size shows it or leaves it out, depending on where it lies.
 - **Checked without the phone** by `tools/tests/small-test.sh`: all regions, neighbours without gap or overlap, scaling in place. What the GPU draws can only be seen on the phone.
+- **Phone run 0131**: a frame is ready 2 ms earlier, no faults seen in the picture. The phone keeps it.
 - **Switch**: bit 4096 of `galaxys_gl`, off by default. Way back: leave it out, `galaxys_gl=21`.

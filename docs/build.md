@@ -134,7 +134,7 @@ wsl -d Ubuntu-24.04 -- bash tools/build-booter-sdcard.sh
 wsl -d Ubuntu-24.04 -- bash tools/make-sdcard.sh local/flash/sdcard-ios6/card/galaxys/booter.bin
 ```
 The image is written to the card once ([hw/uboot.md](hw/uboot.md)); after that only `galaxys/booter.bin` on its FAT partition is
-replaced. The boot arguments for the GPU go into `GALAXYS_EXTRA_BOOTARGS="galaxys_gl=21"`.
+replaced. The boot arguments for the GPU go into `GALAXYS_EXTRA_BOOTARGS="galaxys_gl=4117"`.
 
 ## Log of a run on the phone
 

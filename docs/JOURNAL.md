@@ -2490,3 +2490,24 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   - 0131, `galaxys_gl=4117`: `3a45e5c8f9a44c6dfea18e917cf1da2aeb847bf5c22ac6530be5fc94653a393d`
   - 0131-large, `galaxys_gl=21`, to compare: `9ec7819f136effa4707ff7323c9c59da2fbe0e2239071999f1d5ca7c4b2e4b6e`
 - Next: phone run 0131. To look at: thin lines, text, borders of partial redraws, the animation when an application closes. In the log: the time to the end of the render on full pages (10.9 ms in run 0130).
+
+## 2026-12-23 — Phone run 0131: frame buffers at the size of the panel work, a frame costs 2 ms less
+- **Ran on the phone** (booter 0131, `docs/hw/logs/phone-ios6-0131.log`, 97 s, no panic, clean power off). The owner saw no faults in the picture.
+- **The change** happens at 32.2 s, right after the first frames: 55 ms once for each of the two frame buffers. All checked samples right, no error of the driver, the GPU stayed in use to the end.
+- **Compared with 0130** (two runs of it; the second, 88 s, was found on the card):
+
+| | 0130 | 0130, second run | 0131 |
+| --- | --- | --- | --- |
+| gestures, frames | 50, 2041 | 31, 1058 | 26, 859 |
+| present to end of render, ms | 9.9 | 9.9 | 7.8 |
+| present to end of copy, ms | 12.4 | 12.0 | 9.9 |
+| distances up to 20 ms | 78 % | 76 % | 83 % |
+| the same, heavier half of the gestures | 73 % | 70 % | 83 % |
+| frames never shown | 4 % | 5 % | 3 % |
+
+  The runs were not the same movements, so small differences mean little. What is clear: gestures with a costly render are no longer worse than the others, the GPU is not the limit there any more.
+- **The gap after the release**, now with times. In gestures 18, 19 and 21 to 24, after the start is over, it is 45 to 51 ms long, and for about 30 of them nobody works. SpringBoard runs for a moment some 5 ms after the last frame, backboardd begins the next one
+  at about 27 ms. So no work is late: iOS has nothing new to show for two pictures between the last movement of the finger and the first step of the roll-out. Probably its own way from "finger lifted" to "roll on"; not proven, how much of it our touch driver adds is not known.
+- **What is left over**: in the first minute other processes have 7.6 ms of each frame (the application itself included), and nothing is idle. Single long waits (126 to 526 ms) are starts of applications.
+- `galaxys_gl=4117` is now what the phone runs with.
+- Next: OpenGL ES 2.0 for applications (D-058): `gliBindViewES` and `gliPresentViewES`.

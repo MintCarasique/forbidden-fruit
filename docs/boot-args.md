@@ -3,7 +3,7 @@
 XNU takes them from the command line that the booter passes on. For the phone it is written into the booter when it is built:
 
 ```bash
-GALAXYS_EXTRA_BOOTARGS="galaxys_gl=21" bash tools/build-booter-sdcard.sh
+GALAXYS_EXTRA_BOOTARGS="galaxys_gl=4117" bash tools/build-booter-sdcard.sh
 ```
 
 `tools/build-booter-sdcard.sh` always gives `rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1
@@ -53,7 +53,7 @@ itself; a value that is not given is the default.
 | `galaxys_flip=N` | 4 | panel buffers: 4 = a frame waits for its picture (D-060), 3 = a later frame replaces it (D-059), 0 = one buffer, the picture tears |
 | `galaxys_gpu_present=0` | 1 | the processor scales the frames of iOS, not the GPU |
 | `galaxys_async_present=0` | 1 | iOS waits until a frame has been copied |
-| `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 21 |
+| `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 4117 |
 | `galaxys_keepcon=0` | 1 | hand the screen to iOS at once; by default the text stays until the first frame that is not black |
 | `galaxys_dark=0` | 1 | do not darken the panel when iOS turns the backlight off |
 | `-galaxys-kprintf-fb` | off | kernel messages on the screen, until launchd starts; a panic is drawn too, until iOS has the screen |

@@ -579,7 +579,7 @@ index 3fd735cb43953878591abc47653b973505d72aee..3df2dd59e81bb0a1479453b06ed37283
 +}
  #endif
 diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
-index 9d55ec40804e9b700fd7f5c91c0f59438b6b3272..e33cc8bc754d8e8927abcac9f1d511265c58835b 100644
+index b33e3d91abb536faaf3023532e6c7beee757d7d1..67a86eab84b8a4c4c4e161802a32f8b26191ae56 100644
 --- a/osfmk/arm/pmap.c
 +++ b/osfmk/arm/pmap.c
 @@ -205,6 +205,9 @@ vm_page_t commpage;
@@ -601,7 +601,7 @@ index 9d55ec40804e9b700fd7f5c91c0f59438b6b3272..e33cc8bc754d8e8927abcac9f1d51126
      return value|pmap_get_cache_attributes(pn);
  }
  void pmap_expand(pmap_t,vm_offset_t);
-@@ -2883,6 +2886,12 @@ void pmap_create_sharedpage(void)
+@@ -2939,6 +2942,12 @@ void pmap_create_sharedpage(void)
      assert((lab_pte & (L2_ACCESS_USER | L2_ACCESS_APX | L2_NX_BIT)) ==
             (L2_ACCESS_USER | L2_ACCESS_APX | L2_NX_BIT));
      kprintf("IOS7LAB commpage alias 0xffff4000: same page, user read-only, XN\n");
@@ -614,7 +614,7 @@ index 9d55ec40804e9b700fd7f5c91c0f59438b6b3272..e33cc8bc754d8e8927abcac9f1d51126
  #endif
      return;
  }
-@@ -3263,7 +3272,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+@@ -3319,7 +3328,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
          if (va == _COMM_PAGE_BASE_ADDRESS)
              template_pte |= L2_ACCESS_USER;
  #if BOARD_CONFIG_ARMPBA8 || BOARD_CONFIG_QSD8250_LEO
@@ -623,7 +623,7 @@ index 9d55ec40804e9b700fd7f5c91c0f59438b6b3272..e33cc8bc754d8e8927abcac9f1d51126
              template_pte |= L2_ACCESS_USER | L2_ACCESS_APX | L2_NX_BIT;
  #endif
  
-@@ -3453,7 +3462,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+@@ -3510,7 +3519,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
      if (va == _COMM_PAGE_BASE_ADDRESS)
          template_pte |= L2_ACCESS_USER;
  #if BOARD_CONFIG_ARMPBA8 || BOARD_CONFIG_QSD8250_LEO
@@ -776,10 +776,10 @@ index a2fef5f58cc20db67f5e8dc6a78d82a1ad891e91..cd776e72fbd5281a3f1200d72b656fa4
  	     offset < offset_end && object->resident_page_count;
  	     offset += PAGE_SIZE_64) {
 diff --git a/osfmk/vm/vm_pageout.c b/osfmk/vm/vm_pageout.c
-index 2218cd417405fc00ec5662e41b7d350748cfad66..0ab1181354a1245aedce0a268310fcfd03996a7c 100644
+index e5b01b722012ce3c52866b621d1f47d04a618423..8bdd151690a9850acefb3ee3633e1d42f5f652b0 100644
 --- a/osfmk/vm/vm_pageout.c
 +++ b/osfmk/vm/vm_pageout.c
-@@ -2581,6 +2581,21 @@ throttle_inactive:
+@@ -2588,6 +2588,21 @@ throttle_inactive:
  		 * anyway, so we may as well put it on the clean queue first and take it from there later
  		 * if necessary.  that way, we'll ensure we don't free up too much. -mj
  		 */

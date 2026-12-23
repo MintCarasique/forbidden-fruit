@@ -349,7 +349,7 @@ index d0596feb924d8d2a27741a06d75ab67da130d5b3..85f8d06a19383d693e365f74b3eb4f3f
      return;
  }
 diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
-index 34f49e5814abe373746ae69de01dec109d8691b9..9d55ec40804e9b700fd7f5c91c0f59438b6b3272 100644
+index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7beee757d7d1 100644
 --- a/osfmk/arm/pmap.c
 +++ b/osfmk/arm/pmap.c
 @@ -575,6 +575,30 @@ arm_l2_t arm_pte_prot_templates[] = {
@@ -402,7 +402,95 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..9d55ec40804e9b700fd7f5c91c0f5943
          phys_attribute_clear(pa >> PAGE_SHIFT, PMAP_OSPTE_TYPE_WIRED);
          pmap_ledger_debit(map, task_ledgers.wired_mem, PAGE_SIZE);
      }
-@@ -3255,8 +3278,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+@@ -1964,6 +1987,8 @@ void pmap_zero_page(ppnum_t p)
+  * Clears the referenced and modified bits as specified by the mask
+  * of the specified physical page.
+  */
++static void galaxys_note_writable(ppnum_t pn, vm_prot_t prot);
++static void galaxys_forget_modify(ppnum_t pn);
+ void pmap_clear_refmod(ppnum_t pn, unsigned int mask)
+ {
+ #if BOARD_CONFIG_QSD8250_LEO
+@@ -1975,7 +2000,11 @@ void pmap_clear_refmod(ppnum_t pn, unsigned int mask)
+         bits |= PMAP_OSPTE_TYPE_REFERENCED;
+     phys_attribute_clear(pn, bits);
+ #else
+-    phys_attribute_clear(pn, mask);
++    /* 0142: these are the VM's bits, not ours: "modified" is the bit of "wired" here */
++    if (mask & VM_MEM_MODIFIED)
++        galaxys_forget_modify(pn);
++    if (mask & VM_MEM_REFERENCED)
++        phys_attribute_clear(pn, PMAP_OSPTE_TYPE_REFERENCED);
+ #endif
+ }
+ 
+@@ -2121,7 +2150,7 @@ void pmap_set_modify(ppnum_t pn)
+  */
+ void pmap_clear_modify(ppnum_t pn)
+ {
+-    phys_attribute_clear(pn, PMAP_OSPTE_TYPE_MODIFIED);
++    galaxys_forget_modify(pn);
+ }
+ 
+ /**
+@@ -2733,6 +2762,56 @@ unsigned int pmap_get_refmod(ppnum_t pn)
+     return (retval);
+ }
+ 
++/*
++ * galaxys (0142): has a page been written to? The VM asks the pmap (pmap_get_refmod, pmap_is_modified), and frees a page that
++ * nobody has written to when memory runs short. ARMv7 page tables have no "modified" bit, and this pmap never set its own one:
++ * memory that a program had filled could be thrown away, and came back as zeros.
++ * vm_fault_enter gives write access only for a write or for a new page of zeros, so a writable mapping counts as a
++ * modification. pmap_clear_modify takes the write access away again, and the next write comes back here through vm_fault.
++ */
++static void galaxys_note_writable(ppnum_t pn, vm_prot_t prot)
++{
++    if ((prot & VM_PROT_WRITE) && pmap_initialized && pmap_valid_page(pn))
++        phys_attribute_set(pn, PMAP_OSPTE_TYPE_MODIFIED);
++}
++
++static void galaxys_forget_modify(ppnum_t pn)
++{
++#if !BOARD_CONFIG_QSD8250_LEO
++    pv_rooted_entry_t head, entry;
++
++    if (!pmap_initialized || !pmap_valid_page(pn))
++        return;
++    head = pai_to_pvh(pn);
++    LOCK_PVH(pn);
++    if (head->pmap != PMAP_NULL) {
++        entry = head;
++        do {
++            pt_entry_t *pte;
++            /* the kernel's own mappings stay: nobody there expects a fault, and they are made for one transfer */
++            if (entry->pmap != kernel_pmap && (pte = (pt_entry_t *) pmap_pte(entry->pmap, entry->va)) != 0 &&
++                *pte && !(*pte & L2_ACCESS_APX)) {
++                *pte |= L2_ACCESS_APX;
++                pmap_flush_tlbs(entry->pmap, entry->va, entry->va + PAGE_SIZE);
++            }
++            entry = (pv_rooted_entry_t) queue_next(&entry->qlink);
++        } while (entry != head);
++    }
++    phys_attribute_clear(pn, PMAP_OSPTE_TYPE_MODIFIED);
++    UNLOCK_PVH(pn);
++#else
++    phys_attribute_clear(pn, PMAP_OSPTE_TYPE_MODIFIED);
++#endif
++}
++
++/* A page goes back to the free list: what was known about its old contents does not hold for the next ones. */
++void galaxys_page_reset(ppnum_t pn);
++void galaxys_page_reset(ppnum_t pn)
++{
++    if (pmap_initialized && pmap_valid_page(pn))
++        phys_attribute_clear(pn, PMAP_OSPTE_TYPE_REFERENCED | PMAP_OSPTE_TYPE_MODIFIED);
++}
++
+ /**
+  * pmap_enter
+  *
+@@ -3255,13 +3334,13 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
                  phys_attribute_set(pa, PMAP_OSPTE_TYPE_WIRED);
                  pmap_ledger_credit(pmap, task_ledgers.wired_mem, PAGE_SIZE);
              } else {
@@ -412,7 +500,13 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..9d55ec40804e9b700fd7f5c91c0f5943
                  pmap_ledger_debit(pmap, task_ledgers.wired_mem, PAGE_SIZE);
              }
          }
-@@ -3304,8 +3326,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+ 
+         *(uint32_t *) pte = template_pte;
++        galaxys_note_writable(pa, prot);
+ 
+         /*
+          * The work here is done, the PTE will now have new permissions. Flush the TLBs for the
+@@ -3304,8 +3383,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
              }
  
              if (phys_attribute_test(pa, PMAP_OSPTE_TYPE_WIRED)) {
@@ -422,7 +516,15 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..9d55ec40804e9b700fd7f5c91c0f5943
                  phys_attribute_clear(pa, PMAP_OSPTE_TYPE_WIRED);
              }
  
-@@ -3777,10 +3798,7 @@ void pmap_remove_range(pmap_t pmap, vm_map_offset_t start_vaddr, pt_entry_t * sp
+@@ -3442,6 +3520,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+     template_pte |= pmap_get_cache_attributes(pa);
+ 
+     *(uint32_t *) pte = template_pte;
++    galaxys_note_writable(pa, prot);
+ 
+     /* 
+      * Unlock the pv. (if it is managed by us)
+@@ -3777,10 +3856,7 @@ void pmap_remove_range(pmap_t pmap, vm_map_offset_t start_vaddr, pt_entry_t * sp
      assert(pmap->pm_stats.resident_count >= num_removed);
      OSAddAtomic(-num_removed, &pmap->pm_stats.resident_count);
  
@@ -434,6 +536,15 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..9d55ec40804e9b700fd7f5c91c0f5943
      pmap_ledger_debit(pmap, task_ledgers.wired_mem, num_unwired * PAGE_SIZE);
  
      return;
+@@ -4006,7 +4082,7 @@ void pmap_page_protect(ppnum_t pn, vm_prot_t prot)
+ #endif
+                 *(pt_entry_t *) pte = 0;
+                 pmap_flush_tlbs(pmap, vaddr, vaddr + PAGE_SIZE);
+-                phys_attribute_clear(pn, PMAP_OSPTE_TYPE_REFERENCED | PMAP_OSPTE_TYPE_MODIFIED);
++                /* 0142: referenced and modified stay: pmap_disconnect reports them after this */
+                 if (pmap->pm_stats.resident_count < 1)
+                     panic("pmap_page_protect: resident_count");
+                 assert(pmap->pm_stats.resident_count >= 1);
 diff --git a/osfmk/arm/rtclock.c b/osfmk/arm/rtclock.c
 index ce5bd91c00f87704348b440d96edf8d7ca065418..28d4cc99afabd75bcbdb0e8966c71fc426f97ff5 100644
 --- a/osfmk/arm/rtclock.c
@@ -652,6 +763,48 @@ index f4ea6b27a2992833efb10bf1521d288f5ef0d93c..aac2e11851c424f0377d46cad8ab14a2
  			ret = ESRCH;
  			goto out;
  		}
+diff --git a/osfmk/vm/vm_pageout.c b/osfmk/vm/vm_pageout.c
+index 2218cd417405fc00ec5662e41b7d350748cfad66..e5b01b722012ce3c52866b621d1f47d04a618423 100644
+--- a/osfmk/vm/vm_pageout.c
++++ b/osfmk/vm/vm_pageout.c
+@@ -1154,6 +1154,10 @@ uint32_t vm_pageout_considered_page = 0;
+  *	It returns with both vm_page_queue_free_lock and vm_page_queue_lock
+  *	held and vm_page_free_wanted == 0.
+  */
++#if BOARD_CONFIG_ARMPBA8
++unsigned int galaxys_anon_clean;	/* pages of programs that were freed as never written to */
++#endif
++
+ void
+ vm_pageout_scan(void)
+ {
+@@ -2503,6 +2507,9 @@ throttle_inactive:
+ 				}
+ 				vm_pageout_inactive_clean++;
+ 			}
++#if BOARD_CONFIG_ARMPBA8
++			if (object->internal) galaxys_anon_clean++;	/* 0142: should be next to none, see pmap.c */
++#endif
+ 			/* FYI: (!pageout_making_free) == (!m->clean_queue && !m->speculative) */
+ 			if (((vm_page_free_count + local_freed) >= vm_page_free_target) && !pageout_making_free) {
+ 				
+diff --git a/osfmk/vm/vm_resident.c b/osfmk/vm/vm_resident.c
+index ca059340f1e2d94756f8f1f8bebb6ff2d81316f9..10343b9353c5deaaf4d03afc0d24bfac6c071a12 100644
+--- a/osfmk/vm/vm_resident.c
++++ b/osfmk/vm/vm_resident.c
+@@ -1533,6 +1533,12 @@ vm_page_init(
+ #endif
+ 	*mem = vm_page_template;
+ 	mem->phys_page = phys_page;
++#if BOARD_CONFIG_ARMPBA8	/* galaxys (0142): the pmap remembers "modified" beyond the last mapping */
++	if (phys_page != vm_page_fictitious_addr && phys_page != vm_page_guard_addr) {
++		extern void galaxys_page_reset(ppnum_t pn);
++		galaxys_page_reset(phys_page);
++	}
++#endif
+ #if 0
+ 	/*
+ 	 * we're leaving this turned off for now... currently pages
 diff --git a/pexpert/arm/pe_realview.c b/pexpert/arm/pe_realview.c
 index aa12240210cd31167c2c43410c98fc2b217c6dc1..564ef9b48e95cea28a68021119438467b9b45eb7 100644
 --- a/pexpert/arm/pe_realview.c

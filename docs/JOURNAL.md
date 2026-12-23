@@ -2462,3 +2462,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   20 left out because more than one came during a picture. With a simulated GPU failure: back to the copy by the processor, no panic (this run was made before the last change, which only adds log lines).
 - **Built for the phone**: booter 0130, `ef67ccedc9268f4d6ac83793447f126db2b8b119aae56f2bcd140f0302b52983`, with `galaxys_gl=21 galaxys_diag=2`. Not run on the phone yet.
 - Next: phone run 0130: how many frames are still lost, and who has the processor in the first minute.
+
+## 2026-12-23 — Phone run 0130: the queue works, full pages are limited by the GPU
+- **Ran on the phone** (booter 0130, `docs/hw/logs/phone-ios6-0130.log`, 149 s, no panic, clean power off). The owner has only handed over the log so far, no word on how it looks.
+- **Frames never shown**: 82 of 2047, 4 % (run 0129: 413 of 2048, 20 %). 880 frames waited in the queue for their picture.
+- **Frames that come late** are as many as before (50 gestures, 2041 frames: 78 % of the distances up to 20 ms, 17 % up to 37 ms); the queue hides a single one, not several in a row.
+- **Full pages**: in the 24 gestures with a render of 10 ms or more the time from the present to the end of the render is 10.9 ms, to the finished copy 13.1, of 16.0; 72 % of the distances are up to 20 ms. In the other 26: 9.0, 11.8 and 83 %.
+  backboardd needs 8.8 ms of the processor there, 6.0 otherwise.
+- **The processor** is not the limit after the first minute: 4.3 ms of each frame are idle, and still 16 % come one picture late. Before 70 s after the start: 0.5 ms idle, 20 % late. Then MobilePhone, fairplayd, syslogd, atc, launchd and calaccessd
+  run beside the gestures.
+- **Not explained**: nearly every swipe has one gap of 43 to 54 ms after the finger is lifted. The log does not say at which frame.
+- Next, for the owner to decide: let the GPU draw at the size of the panel (480x720) instead of 640x960 and a scaled copy. That is 44 % fewer pixels and no copy.

@@ -9,6 +9,7 @@
 #include <sys/ioctl.h>
 #include "egl_internal.h"
 #include "srv.h"
+#define GL_GLEXT_PROTOTYPES
 #include "drvgl2.h"
 #include "drvgl2ext.h"
 #include "glsl.h"
@@ -251,6 +252,59 @@ static void finish(const char *what)
 	gx_log("gl test: %s: finished in %u us, GL error %#x", what, (unsigned) (PVRSRVClockus() - t0), (unsigned) glGetError());
 }
 
+/*
+ * Which row lengths of a surface does the chip read right? A picture 10 pixels wide with rows of 10, 12, 14 and 16. 16 is what the
+ * chip works out from the width itself; the others have to be told to it, and by the photos of the phone runs 0134 and 0136 only
+ * those of a multiple of 16 bytes (12) are right. The rest is copied (surface_bind). This only reports; it changes nothing.
+ * The program and its attributes are set, and the texture fills the picture.
+ */
+#define SW 10
+#define SH 16
+static IMG_UINT32 stride_px(int x, int y) { return 0xFF000060u | x * 24 << 16 | y * 15 << 8; }
+static void stride_keep(GX_IMAGE *i) { (void) i; }
+static void stride_test(SrvSysContext *sys, GX_DRAWABLE *d)
+{
+	static GX_IMAGE image[4];		/* they and their memory stay: the driver may look at them later */
+	int n, x, y, wrong;
+	for (n = 0; n < 4; n++) {
+		GX_IMAGE *i = &image[n];
+		PVRSRV_CLIENT_MEM_INFO *mem = IMG_NULL;
+		int row = SW + 2 * n;
+		GLuint tex;
+		if (PVRSRVAllocDeviceMem(&sys->s3D, sys->hGeneralHeap, PVRSRV_MEM_READ | PVRSRV_MEM_WRITE, 4096, 4096, &mem) != PVRSRV_OK) break;
+		memset(mem->pvLinAddr, 0, 4096);
+		for (y = 0; y < SH; y++) for (x = 0; x < SW; x++) ((volatile IMG_UINT32 *) mem->pvLinAddr)[y * row + x] = stride_px(x, y);
+		__asm__ volatile("dsb sy" ::: "memory");
+		i->refs = 1;
+		i->release = stride_keep;
+		i->image.ui32Width = SW;
+		i->image.ui32Height = SH;
+		i->image.ePixelFormat = PVRSRV_PIXEL_FORMAT_ARGB8888;
+		i->image.ui32Stride = row * 4;
+		i->image.pvLinSurfaceAddress = mem->pvLinAddr;
+		i->image.ui32HWSurfaceAddress = mem->sDevVAddr.uiAddr;
+		i->image.psMemInfo = mem;
+		i->image.hImage = i;
+		glGenTextures(1, &tex);
+		glBindTexture(GL_TEXTURE_2D, tex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, i);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		finish("rows of a surface");
+#define AT(x, y) px(d, (2 * (x) + 1) * W / (2 * SW), (2 * (y) + 1) * H / (2 * SH))
+		for (y = wrong = 0; y < SH; y++) for (x = 0; x < SW; x++) wrong += !near(AT(x, y), stride_px(x, y));
+		gx_log("gl test: rows of %d pixels: %d of %d wrong; (0,0) %08x (1,0) %08x (9,0) %08x (0,1) %08x (1,1) %08x (0,2) %08x (0,8) %08x",
+			   row, wrong, SW * SH, (unsigned) AT(0, 0), (unsigned) AT(1, 0), (unsigned) AT(9, 0), (unsigned) AT(0, 1), (unsigned) AT(1, 1),
+			   (unsigned) AT(0, 2), (unsigned) AT(0, 8));
+#undef AT
+		glBindTexture(GL_TEXTURE_2D, 0);
+		glDeleteTextures(1, &tex);
+	}
+}
+
 int gx_gl_test(int clean_up_always)
 {
 	static const char vs1[] = "attribute vec4 pos; void main() { gl_Position = pos; }";
@@ -356,6 +410,7 @@ int gx_gl_test(int clean_up_always)
 			glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		}
 	}
+	if (!bad) stride_test(sys, d);
 	gx_log("gl test: OpenGL ES 2.0 frames %s (%d wrong points)", bad ? "FAILED" : "PASSED", bad);
 off:
 	sGLES2FunctionTable.pfnGLESMakeUnCurrentGC();

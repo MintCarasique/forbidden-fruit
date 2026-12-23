@@ -1307,7 +1307,9 @@ static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
 	GX_IN(ctx);
 	watch(ctx, "before a surface");
 	if (!(surface = surface_look(id, plane, &base, &row))) goto bad;
-	if (pixel_format(format, type) == PVRSRV_PIXEL_FORMAT_UNKNOWN || ((unsigned) base & 3) || (row & 3)) {	/* textures start and advance in 32-bit words */
+	/* Textures start at a 32-bit word. The chip reads rows right only if they advance by a multiple of 16 bytes: the "+" of Messages (58
+	 * pixels) and the scroll bars (14) came out slanted (phone run 0134). Only pictures have such rows, layers advance by 32 bytes */
+	if (pixel_format(format, type) == PVRSRV_PIXEL_FORMAT_UNKNOWN || ((unsigned) base & 3) || (row & (target == GL_TEXTURE_2D ? 15 : 3))) {
 		int r = target == GL_TEXTURE_2D ? surface_copy(ctx, target, w, h, format, type, base, row) : GLI_BAD_VALUE;
 		if (copies++ < 12) gx_log("gl: surface %u, %ux%u, format %#x type %#x: copied, result %d", id, w, h, format, type, r);
 		ios.release(surface);

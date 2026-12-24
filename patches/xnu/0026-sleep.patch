@@ -1,0 +1,555 @@
+Subject: The sleep of the whole phone, first step (D-086, only with galaxys_sleep=1): iOS goes to sleep, the uptime stands still, and the processor waits for Home, Power, the power chip or the USB switch. The chip stays in its normal mode.
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp
+index 1e3d035540ca72052fa9a1f389b058f8a42a317c..7296c0bc84d99e33cba18b756c2ade4da1913ad3 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp
+@@ -107,10 +107,49 @@ kern_return_t AppleARMCPU::startCPU(vm_offset_t start_paddr, vm_offset_t parg_ad
+     return KERN_FAILURE;
+ }
+ 
++#if BOARD_CONFIG_ARMPBA8
++/*
++ * galaxys (D-086): IOKit has put everything to sleep and halts the last processor. It goes on from here when something wakes the phone.
++ * Boot argument galaxys_sleep: bit 0 sleep allowed, bits 8 and up a limit in seconds (for tests: QEMU has no button).
++ */
++extern "C" uint64_t rtclock_sleep(uint32_t (*halt)(uint64_t until), uint32_t limit, uint32_t *why);
++extern "C" void clock_galaxys_slept(uint64_t ns);
++extern "C" int galaxys_sleeps;
++#if BOARD_CONFIG_S5PV210_GALAXYS
++extern "C" uint32_t GalaxyS_sleep_halt(uint64_t until);
++extern "C" void GalaxyS_sleep_report(void);
++extern "C" uint32_t gGalaxySWokeKey, gGalaxySSleepMoved;
++#else
++extern "C" uint64_t pe_arm_get_timebase(void *args);
++static uint32_t gGalaxySWokeKey, gGalaxySSleepMoved;
++static void GalaxyS_sleep_report(void) {}
++static uint32_t GalaxyS_sleep_halt(uint64_t until)
++{
++    while (until && pe_arm_get_timebase(NULL) < until) {}
++    return 1;
++}
++#endif
++
++void AppleARMCPU::haltCPU(void)
++{
++    static uint32_t times;
++    uint32_t why = 0, v = 0;
++    PE_parse_boot_argn("galaxys_sleep", &v, sizeof(v));
++    GalaxyS_sleep_report();
++    IOLog("galaxys-sleep: %u. sleep begins\n", ++times);
++    uint64_t ns = rtclock_sleep(GalaxyS_sleep_halt, v >> 8, &why);
++    galaxys_sleeps++;
++    clock_galaxys_slept(ns);            /* IOPMrootDomain has the calendar set next */
++    IOLog("galaxys-sleep: awake after %u.%03u s by %08x (%s), pins that moved %08x\n", (uint32_t) (ns / 1000000000ULL),
++          (uint32_t) (ns / 1000000ULL % 1000), why, gGalaxySWokeKey & 1 ? "Home" : gGalaxySWokeKey & 2 ? "Power" : why == 1 ? "time limit" :
++          "power chip or USB switch", gGalaxySSleepMoved);
++}
++#else
+ void AppleARMCPU::haltCPU(void)
+ {
+     return;
+ }
++#endif
+ 
+ const OSSymbol *AppleARMCPU::getCPUName(void)
+ {
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+index 72a925d2c568e578cc2795a3721b1186145b3604..b92e495ee7c11391e26886819a126af9479dfaaf 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+@@ -71,6 +71,7 @@ static void gbb_read_vddint(const GalaxySBitBang *b)
+ static int gbb_report_ac = 1;
+ static int gbb_charge = 1;                                      /* 0 = never write to the PMIC */
+ void galaxys_usb_cable(bool there);                             /* GalaxySUSB.cpp */
++extern "C" int galaxys_cable;                                   /* rtclock.c: no sleep with a cable (D-086) */
+ bool galaxys_usb_wanted(void);
+ 
+ 
+@@ -221,6 +222,7 @@ void GalaxySBattery::look(void)
+     bool ok = gbb_read_regs(&pmic, GBAT_MAX8998, GPM_STATUS2, &status, 1);
+     if (ok && (status & (1U << 5)) && gbb_read_regs(&pmic, GBAT_MAX8998, GPM_IRQ3, &irq, 1) && (irq & 4)) topoff = true;
+     bool changed = ok && ((status ^ cableStatus) & 0x20);
++    if (ok) galaxys_cable = (status & 0x20) != 0;
+     if (changed) sincePlug = writeFailures = 0;
+     /* the FSA9480 needs up to a second to tell the charger type: ask again shortly after plug-in */
+     if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0) poll();
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+index 435fc6d82029c5790a012343cf7e45cfb19b7a19..15f9ddef66414d9f22280e4b5795ee3720740aa6 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -284,8 +284,18 @@ void IOHIDEventService::setupKeys(void)
+     keysOn = true;
+ }
+ 
++extern "C" uint32_t gGalaxySWokeKey;    /* galaxys_sleep.c */
+ void IOHIDEventService::pollKeys(void)
+ {
++    /* D-086: the button that woke the phone may be up again by now. iOS gets its "down" all the same, the "up" follows below. */
++    if (uint32_t woke = gGalaxySWokeKey) {
++        gGalaxySWokeKey = 0;
++        for (unsigned i = 0; i < 2; ++i) {
++            if (!(woke & (1U << i)) || (keyDown & (1U << i))) continue;
++            keyArmed |= 1U << i; keyDown |= 1U << i; keyCount[i] = 0;
++            emitKey(i, true);
++        }
++    }
+     uint32_t h2 = gpio[(GPH2 + 4) / 4], h3 = gpio[(GPH3 + 4) / 4];
+     for (unsigned i = 0; i < GTS_NKEYS; ++i) {
+         uint8_t bit = 1U << i;
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
+index 55bbb15a4531eebee71d457c1434df183969e73c..24669ef27bd7ae0ea0d7592643142005e457f89a 100755
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
+@@ -20,6 +20,8 @@ boolean_t ml_set_interrupts_enabled(boolean_t);
+ void GalaxyS_irq_attach(uint32_t irq, void (*handler)(void));           /* pexpert/arm/pe_s5pv210_galaxys.c */
+ void GalaxyS_irq_arm(uint32_t irq);
+ }
++#include <IOKit/IOMessage.h>
++#include <IOKit/pwr_mgt/RootDomain.h>
+ #include "GalaxySNet.h"
+ #include "galaxys_service.h"
+ bool galaxys_bt_holds(void);                    /* D-084, GalaxySBluetooth.cpp: Bluetooth needs the supply of the chip */
+@@ -39,7 +41,35 @@ static uint32_t gw_now(void)            /* us */
+ static unsigned gw_frame_out(uint8_t *frame, unsigned size) { return galaxys_net_output(frame, size); }
+ static void gw_frame_in(const uint8_t *frame, unsigned length) { galaxys_net_input(frame, length); }
+ static int gw_rest(unsigned ms, int card);
+-static int gw_stop(void) { return galaxys_air_wanted() & (GALAXYS_AIR_JOIN | GALAXYS_AIR_LEAVE); }
++/* The phone goes to sleep (D-086). A connection left alone is dead when we wake, and a resting chip may not answer then (phone run 0180). So
++ * we leave the network, which also lets the radio go off, and enter it again right after. */
++extern "C" int galaxys_sleeps;                  /* rtclock.c: how many times the phone has woken */
++static volatile int gw_night, gw_serving;      /* serving: there is somebody to answer */
++static void * volatile gw_night_word;           /* IOKit waits for this answer, 5 s at most */
++static int gw_stop(void) { return gw_night || (galaxys_air_wanted() & (GALAXYS_AIR_JOIN | GALAXYS_AIR_LEAVE)); }
++static IOReturn gw_sleep_wake(void *, void *, UInt32 message, IOService *, void *argument, vm_size_t)
++{
++    if (message == kIOMessageSystemWillSleep) {
++        if (!gw_serving) return kIOReturnSuccess;
++        IOPowerStateChangeNotification *n = (IOPowerStateChangeNotification *) argument;
++        gw_night_word = n->powerRef;
++        n->returnValue = 5000000;
++        gw_night = 1;
++        galaxys_net_wake();
++    } else if (message == kIOMessageSystemWillNotSleep || message == kIOMessageSystemWillPowerOn || message == kIOMessageSystemHasPoweredOn) {
++        gw_night_word = 0; gw_night = 0;
++    } else return kIOReturnUnsupported;
++    return kIOReturnSuccess;
++}
++static void gw_sleep_through(void)              /* no network, no transfer: the phone may sleep */
++{
++    const int before = galaxys_sleeps;
++    void *word = gw_night_word;
++    gw_night_word = 0;
++    if (word) acknowledgeSleepWakeNotification(word);
++    for (unsigned i = 0; gw_night && galaxys_sleeps == before && i < 1500; ++i) IOSleep(20);     /* 30 s awake: it does not sleep after all */
++    gw_night = 0;
++}
+ static void gw_signal(int dbm) { galaxys_air_signal(dbm); }
+ #include "galaxys_wifi_chip.h"
+ 
+@@ -142,8 +172,15 @@ static bool serve_wifid(GW *g, uint8_t *data, unsigned size)
+     static GWNet net;                   /* the network we should be in; no name: none. Outlives a fresh start of the chip */
+     static bool ordered;                /* wifid waits for the answer to its order */
+     unsigned again = 0, found;
++    bool morning = false;               /* just woken: into the network first, the questions of wifid after that */
+     galaxys_air_found(data, size);
+     for (;;) {
++        if (gw_night) {
++            IOLog("[galaxys-wifi] sleep: %s\n", net.name_length ? "out of the network, back in it afterwards" : "no network");
++            gw_sleep_through();
++            morning = net.name_length != 0; again = 0;
++            IOLog("[galaxys-wifi] awake\n");
++        }
+         const int want = galaxys_air_wanted();
+         if (want & GALAXYS_AIR_LEAVE) { bzero(&net, sizeof net); galaxys_air_left(false); galaxys_air_leave_done(); }
+         if (want & GALAXYS_AIR_JOIN) {
+@@ -153,7 +190,7 @@ static bool serve_wifid(GW *g, uint8_t *data, unsigned size)
+                 bzero(&net, sizeof net); galaxys_air_left(true);
+             }
+         }
+-        if ((want & GALAXYS_AIR_SEARCH) || again) {
++        if (((want & GALAXYS_AIR_SEARCH) && !(morning && net.name_length)) || again) {
+             const bool alive = said(g, "search", gw_scan(g, data, size, &found));
+             galaxys_air_found(alive ? data : 0, size);
+             if (!alive) return false;
+@@ -166,6 +203,7 @@ static bool serve_wifid(GW *g, uint8_t *data, unsigned size)
+             if (r != GW_OK) return said(g, "waiting", r);
+             continue;
+         }
++        morning = false;
+         unsigned offered = 0, joined = 0;
+         galaxys_air_going();
+         if (!said(g, "joining", gw_connect(g, data, size, &net, &offered, &joined))) { galaxys_air_left(true); return false; }
+@@ -173,6 +211,7 @@ static bool serve_wifid(GW *g, uint8_t *data, unsigned size)
+             again = 0; ordered = false;
+             galaxys_net_link(true);
+             galaxys_air_joined(net.name, net.name_length);
++            if (galaxys_air_wanted() & GALAXYS_AIR_SEARCH) galaxys_air_found(0, size);  /* the last list has to do */
+             if (stages & 32) g->polled = 1;
+             if (stages & 64) g->no_rest = 1;
+             g->measure = 1;
+@@ -189,7 +228,7 @@ static bool serve_wifid(GW *g, uint8_t *data, unsigned size)
+             if (ordered || g->bad_key || ++again > 3) { bzero(&net, sizeof net); again = 0; continue; }     /* wifid has its answer and orders again if it wants to */
+         }
+         if (!again) again = 1;                                      /* lost or refused: a look around, then once more */
+-        for (unsigned i = 0; i < 25 && !galaxys_air_wanted(); ++i) IOSleep(200);
++        for (unsigned i = 0; i < 25 && !galaxys_air_wanted() && !gw_night; ++i) IOSleep(200);
+     }
+ }
+ 
+@@ -253,7 +292,9 @@ static void work(void *argument)
+         unsigned found = 0;
+         good = said(g, "search", gw_scan(g, data, 8000, &found));
+         if (good && (stages & 16)) {
+-            if (galaxys_net_attach(platform, g->mac)) good = serve_wifid(g, data, 8000);
++            static IONotifier *nights;
++            if (!nights) nights = registerPrioritySleepWakeInterest(gw_sleep_wake, 0, 0);
++            if (galaxys_net_attach(platform, g->mac)) { gw_serving = 1; good = serve_wifid(g, data, 8000); gw_serving = 0; }
+         }
+     }
+ #else
+diff --git a/iokit/Kernel/IOPMrootDomain.cpp b/iokit/Kernel/IOPMrootDomain.cpp
+index db8d3bc93d7a781b72bd0a0df94af5a211097f47..bc2164c2dc45d455414a45b50ebe2ac29d3f0eb9 100644
+--- a/iokit/Kernel/IOPMrootDomain.cpp
++++ b/iokit/Kernel/IOPMrootDomain.cpp
+@@ -687,12 +687,12 @@ static void disk_sync_callout( thread_call_param_t p0, thread_call_param_t p1 )
+ 
+     if (ON_STATE == powerState)
+     {
+-#if	HIBERNATION
++#if	HIBERNATION && !BOARD_CONFIG_ARMPBA8     /* galaxys: no image of the memory on the card, D-086 */
+         IOHibernateSystemSleep();
+ #endif
+         sync_internal();
+     }
+-#if	HIBERNATION
++#if	HIBERNATION && !BOARD_CONFIG_ARMPBA8
+     else
+     {
+         IOHibernateSystemPostWake();
+@@ -2197,7 +2197,7 @@ void IOPMrootDomain::powerChangeDone( unsigned long previousPowerState )
+             gIOLastWakeTime.tv_sec = 0;
+             gIOLastWakeTime.tv_usec = 0;
+ 
+-#if	HIBERNATION
++#if	HIBERNATION && !BOARD_CONFIG_ARMPBA8
+             LOG("System %sSleep\n", gIOHibernateState ? "Safe" : "");
+ 
+             IOHibernateSystemHasSlept();
+@@ -2215,7 +2215,7 @@ void IOPMrootDomain::powerChangeDone( unsigned long previousPowerState )
+             clock_get_uptime(&systemWakeTime);
+             _highestCapability = 0;
+ 
+-#if	HIBERNATION
++#if	HIBERNATION && !BOARD_CONFIG_ARMPBA8
+             IOHibernateSystemWake();
+ #endif
+ 
+@@ -2225,7 +2225,7 @@ void IOPMrootDomain::powerChangeDone( unsigned long previousPowerState )
+             // trip the reset of the calendar clock
+             clock_wakeup_calendar();
+ 
+-#if	HIBERNATION
++#if	HIBERNATION && !BOARD_CONFIG_ARMPBA8
+             LOG("System %sWake\n", gIOHibernateState ? "SafeSleep " : "");
+ #endif
+ 
+@@ -5425,19 +5425,24 @@ bool IOPMrootDomain::checkSystemCanSleep( IOOptionBits options )
+ 
+ #if BOARD_CONFIG_ARMPBA8
+         {
+-            /* galaxys (0066, D-032): no sleep/wake path; IOHibernateSystemSleep data-aborts. */
++            /* galaxys (0066, D-032, D-086): only with galaxys_sleep=1, and not while a cable is in. */
++            extern int galaxys_cable;
+             static int allow = -1;
+             static unsigned int refused;
+             if (allow < 0) {
+                 int v = 0;
+-                allow = (PE_parse_boot_argn("galaxys_sleep", &v, sizeof(v)) && v == 1) ? 1 : 0;
++                allow = (PE_parse_boot_argn("galaxys_sleep", &v, sizeof(v)) && (v & 1)) ? 1 : 0;
+             }
+             if (!allow) {
+                 if (refused++ < 4)
+-                    IOLog("galaxys: system sleep refused (no sleep/wake path; galaxys_sleep=1 allows)\n");
++                    IOLog("galaxys: system sleep refused (galaxys_sleep=1 allows)\n");
+                 err = 7;    // 7. galaxys port: no sleep/wake path
+                 break;
+             }
++            if (galaxys_cable) {
++                err = 8;    // 8. galaxys port: the charger is watched by the kernel
++                break;
++            }
+         }
+ #endif
+ 
+diff --git a/osfmk/arm/rtclock.c b/osfmk/arm/rtclock.c
+index cd40bd6c99fc43f570d29f753d9491c6fcf8f8c8..3f3fb97161cf943ebcb85a2d6beda2fd87b3d4ac 100644
+--- a/osfmk/arm/rtclock.c
++++ b/osfmk/arm/rtclock.c
+@@ -79,10 +79,36 @@ extern uint64_t clock_decrementer;
+ 
+ uint64_t tscFreq = 0, tscFCvtt2n, tscFCvtn2t;
+ 
++/*
++ * galaxys (D-086): the uptime stands still while the phone sleeps. rtclock_slept: ticks of the timebase spent asleep. Read twice, because a
++ * thread can be put aside between the two halves of it or before it reads the timebase.
++ */
++static volatile uint64_t rtclock_slept;
++int galaxys_sleeps;                     /* so many times the phone has slept and woken */
++int galaxys_cable;                      /* GalaxySBattery.cpp: with a cable the phone stays awake, the charger is ours to watch */
++
++uint64_t rtclock_sleep(uint32_t (*halt)(uint64_t until), uint32_t limit, uint32_t *why)
++{
++    boolean_t was = ml_set_interrupts_enabled(FALSE);
++    uint64_t from = pe_arm_get_timebase(NULL), gone;
++
++    *why = halt(limit ? from + limit * tscFreq : 0);
++    gone = pe_arm_get_timebase(NULL) - from;
++    rtclock_slept += gone;
++    ml_set_interrupts_enabled(was);
++    return gone / tscFreq * NSEC_PER_SEC + gone % tscFreq * NSEC_PER_SEC / tscFreq;
++}
++
+ uint64_t rtclock_timer_scale_convert(void)
+ {
+-    uint64_t ticks;
+-    uint64_t nsecs = pe_arm_get_timebase(NULL);
++    uint64_t ticks, slept;
++    uint64_t nsecs;
++
++    do {
++        slept = rtclock_slept;
++        nsecs = pe_arm_get_timebase(NULL);
++    } while (slept != rtclock_slept);
++    nsecs -= slept;
+ 
+     /* nanoseconds = (((rdtsc - rnt_tsc_base) * 10e9) / tscFreq) - rnt_ns_base; */
+     if(!tscFreq)
+diff --git a/osfmk/kern/clock.c b/osfmk/kern/clock.c
+index 3de50656a39962987bc2f0c94d8d12a9e4b4c13b..519e3d0cd74e1f8433d111089269138263c2ea08 100644
+--- a/osfmk/kern/clock.c
++++ b/osfmk/kern/clock.c
+@@ -452,6 +452,22 @@ clock_set_calendar_microtime(
+  *
+  *	Also sends host notifications.
+  */
++#if BOARD_CONFIG_ARMPBA8
++/* galaxys (D-086): no clock of ours runs on by itself, so the time asleep (ns) is added to the calendar when the system has woken. */
++static uint64_t	galaxys_slept;
++static int		galaxys_calendar_runs;
++
++void
++clock_galaxys_slept(uint64_t ns)
++{
++	spl_t	s = splclock();
++	clock_lock();
++	galaxys_slept += ns;
++	clock_unlock();
++	splx(s);
++}
++#endif
++
+ void
+ clock_initialize_calendar(void)
+ {
+@@ -464,7 +480,18 @@ clock_initialize_calendar(void)
+ 
+ 	commpage_disable_timestamp();
+ 
++#if BOARD_CONFIG_ARMPBA8
++	if (galaxys_calendar_runs) {
++		uint64_t	t = clock_calend.offset + galaxys_slept;	/* absolute time is in ns here */
++		clock_calend.epoch += t / NSEC_PER_SEC;
++		clock_calend.offset = t % NSEC_PER_SEC;
++		galaxys_slept = 0;
++	} else
++#endif
+ 	if ((long)secs >= (long)clock_boottime) {
++#if BOARD_CONFIG_ARMPBA8
++		galaxys_calendar_runs = 1;
++#endif
+ 		/*
+ 		 *	Initialize the boot time based on the platform clock.
+ 		 */
+diff --git a/pexpert/arm/galaxys_s5pv210_timer.c b/pexpert/arm/galaxys_s5pv210_timer.c
+index 802d3e8559fde84a48c59015ac862543e22dd4a5..fb76769f195ff1f0fe86e767188a4b700d62bbff 100644
+--- a/pexpert/arm/galaxys_s5pv210_timer.c
++++ b/pexpert/arm/galaxys_s5pv210_timer.c
+@@ -233,6 +233,15 @@ uint64_t GalaxyS_timer_value(void)
+     return rd(pwm, PWM_TCNTO(GALAXYS_TICK_TIMER));
+ }
+ 
++/* D-086: waits for the next tick with the interrupts of the processor masked; only the time goes on, nothing is run. */
++void GalaxyS_sleep_tick(void)
++{
++    __asm__ volatile("dsb sy\n\twfi" ::: "memory");
++    ack_tick();
++    drain();
++    (void) sample_counter_locked();
++}
++
+ /* Returns 1 if the IRQ was the tick and has been handled. */
+ int GalaxyS_timer_handle_irq(void *context, uint32_t irq)
+ {
+diff --git a/pexpert/arm/galaxys_sleep.c b/pexpert/arm/galaxys_sleep.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..2834892f9928ae311bcb3f205f7954b8e9c9ae6c
+--- /dev/null
++++ b/pexpert/arm/galaxys_sleep.c
+@@ -0,0 +1,89 @@
++/*
++ * The sleep of the whole phone (D-086), first step: iOS has gone to sleep, the processor waits for a button with everything else masked.
++ * The chip itself stays in its normal mode, so no driver has anything to restore.
++ */
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++
++#include <mach/mach_types.h>
++#include <pexpert/pexpert.h>
++#include <pexpert/arm/protos.h>
++#include <machine/machine_routines.h>
++
++#include "pe_s5pv210_galaxys.h"
++#include "galaxys_sleep.h"
++
++extern void GalaxyS_sleep_tick(void);           /* galaxys_s5pv210_timer.c */
++extern uint64_t pe_arm_get_timebase(void *args);
++
++uint32_t gGalaxySWokeKey;                       /* for the driver of the buttons: 1 Home, 2 Power */
++uint32_t gGalaxySSleepMoved;                    /* pins of GPH0..3 that changed during the last sleep */
++
++static uint32_t rd(vm_offset_t b, uint32_t o) { return *(volatile uint32_t *) (b + o); }
++static void wr(vm_offset_t b, uint32_t o, uint32_t v) { *(volatile uint32_t *) (b + o) = v; }
++
++static uint32_t wake_pins(void)
++{
++    uint32_t v = 0, i;
++    for (i = 0; i < 4; i++)
++        v |= (rd(gGalaxySGpioBase, 0xC04 + 0x20 * i) & 0xFF) << (8 * i);
++    return v;
++}
++
++/* What the deeper modes will need to know: which parts have power and a clock while iOS sleeps, and how the wake-up logic is set. */
++void GalaxyS_sleep_report(void)
++{
++    static vm_offset_t pmu;                     /* 0xE010C000 */
++    static int reports;
++    vm_offset_t c = gGalaxySClockBase, g = gGalaxySGpioBase;
++    int i;
++
++    if (!c || !g || reports++ >= 3)
++        return;
++    if (!pmu)
++        pmu = ml_io_map(S5PV210_CLOCK_BASE + 0xC000, PAGE_SIZE);
++    if (pmu)
++        printf("galaxys-sleep: power %08x of %08x, modes: wfi %08x idle %08x stop %08x sleep %08x, wake masks %08x %08x, woke by %08x\n",
++               rd(pmu, 0x204), rd(pmu, 0x010), rd(pmu, 0x000), rd(pmu, 0x020), rd(pmu, 0x030), rd(pmu, 0x040), rd(pmu, 0x004),
++               rd(pmu, 0x008), rd(pmu, 0x200));
++    printf("galaxys-sleep: clocks IP0..4 %08x %08x %08x %08x %08x, block %08x, sources %08x %08x, PLL %08x %08x %08x %08x\n",
++           rd(c, 0x460), rd(c, 0x464), rd(c, 0x468), rd(c, 0x46C), rd(c, 0x470), rd(c, 0x480), rd(c, 0x280), rd(c, 0x284),
++           rd(c, 0x100), rd(c, 0x108), rd(c, 0x110), rd(c, 0x120));
++    for (i = 0; i < 4; i++)
++        printf("galaxys-sleep: GPH%d con %08x pins %02x pull %04x, interrupt: kind %08x mask %02x waiting %02x\n", i, rd(g, 0xC00 + 0x20 * i),
++               rd(g, 0xC04 + 0x20 * i) & 0xFF, rd(g, 0xC08 + 0x20 * i) & 0xFFFF, rd(g, 0xE00 + 4 * i), rd(g, 0xF00 + 4 * i) & 0xFF,
++               rd(g, 0xF40 + 4 * i) & 0xFF);
++    for (i = 0; i < S5PV210_VIC_COUNT; i++)
++        printf("galaxys-sleep: VIC%d on %08x, waiting %08x\n", i, rd(gGalaxySVicBase[i], VICINTENABLE), rd(gGalaxySVicBase[i], VICRAWINTR));
++}
++
++/* Interrupts of the processor are masked. until: timebase, 0 no limit. Returns what woke us (GSL_...). */
++uint32_t GalaxyS_sleep_halt(uint64_t until)
++{
++    struct galaxys_sleep_watch w;
++    uint32_t enabled[S5PV210_VIC_COUNT], woke;
++    int v;
++
++    for (v = 0; v < S5PV210_VIC_COUNT; v++) {
++        enabled[v] = rd(gGalaxySVicBase[v], VICINTENABLE);
++        wr(gGalaxySVicBase[v], VICINTENCLEAR, 0xFFFFFFFFU);
++    }
++    wr(gGalaxySVicBase[GALAXYS_TICK_IRQ / 32], VICINTENABLE, 1U << (GALAXYS_TICK_IRQ % 32));    /* only the tick ends a wfi */
++
++    galaxys_sleep_begin(&w, wake_pins());
++    do {
++        GalaxyS_sleep_tick();
++        woke = galaxys_sleep_step(&w, wake_pins());
++        if (!woke && until && pe_arm_get_timebase(NULL) >= until)
++            woke = GSL_LIMIT;
++    } while (!woke);
++
++    gGalaxySSleepMoved = w.moved;
++    gGalaxySWokeKey = (woke & GSL_HOME_KEY ? 1 : 0) | (woke & GSL_POWER_KEY ? 2 : 0);
++    wr(gGalaxySVicBase[GALAXYS_TICK_IRQ / 32], VICINTENCLEAR, 1U << (GALAXYS_TICK_IRQ % 32));
++    for (v = 0; v < S5PV210_VIC_COUNT; v++)
++        wr(gGalaxySVicBase[v], VICINTENABLE, enabled[v]);
++    __asm__ volatile("dsb sy" ::: "memory");
++    return woke;
++}
++
++#endif
+diff --git a/pexpert/arm/galaxys_sleep.h b/pexpert/arm/galaxys_sleep.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..79d431a003f4d1eacfe6c5e83b8f6254ef7d9244
+--- /dev/null
++++ b/pexpert/arm/galaxys_sleep.h
+@@ -0,0 +1,52 @@
++/*
++ * What ends the sleep (D-086). Called once per tick with the levels of the 32 pins of GPH0..3 (one byte each, GPH0 lowest), the part of the
++ * chip that stays awake. No other header needed: tools/tests/sleep-test.sh builds it on the host.
++ */
++#ifndef GALAXYS_SLEEP_H
++#define GALAXYS_SLEEP_H
++
++#define GSL_PIN(bank, pin)  (1U << (8 * (bank) + (pin)))
++#define GSL_POWER_CHIP      GSL_PIN(0, 7)       /* MAX8998: charger, low battery */
++#define GSL_POWER_KEY       GSL_PIN(2, 6)
++#define GSL_USB_SWITCH      GSL_PIN(2, 7)       /* FSA9480: something was plugged in or out */
++#define GSL_HOME_KEY        GSL_PIN(3, 5)
++#define GSL_WAKE            (GSL_POWER_CHIP | GSL_POWER_KEY | GSL_USB_SWITCH | GSL_HOME_KEY)    /* all low when they want something */
++#define GSL_LIMIT           1U                  /* pin 0 wakes nobody: the time limit of the boot argument is over */
++#define GSL_STEPS           3                   /* so many ticks in a row, against bouncing */
++
++struct galaxys_sleep_watch {
++    unsigned int last, armed, moved;    /* armed: was high since the start, so that low means something new; moved: pins that changed */
++    unsigned char low[32];
++};
++
++static inline void galaxys_sleep_begin(struct galaxys_sleep_watch *w, unsigned int levels)
++{
++    int i;
++    w->last = levels;
++    w->armed = levels & GSL_WAKE;
++    w->moved = 0;
++    for (i = 0; i < 32; i++)
++        w->low[i] = 0;
++}
++
++/* Returns the pins that wake us, 0 to sleep on. */
++static inline unsigned int galaxys_sleep_step(struct galaxys_sleep_watch *w, unsigned int levels)
++{
++    unsigned int woke = 0;
++    int i;
++    w->moved |= levels ^ w->last;
++    w->last = levels;
++    for (i = 0; i < 32; i++) {
++        unsigned int pin = 1U << i;
++        if (!(pin & GSL_WAKE))
++            continue;
++        if (levels & pin) {
++            w->armed |= pin;
++            w->low[i] = 0;
++        } else if ((w->armed & pin) && ++w->low[i] >= GSL_STEPS)
++            woke |= pin;
++    }
++    return woke;
++}
++
++#endif
+diff --git a/pexpert/conf/files.arm b/pexpert/conf/files.arm
+index 938cb33a14453b587f14b8872110cd8b4fa5104a..febfbf3991a4619a45e9532f841030ec66d5044d 100644
+--- a/pexpert/conf/files.arm
++++ b/pexpert/conf/files.arm
+@@ -24,3 +24,4 @@ pexpert/arm/pe_apq8060.c		standard
+ pexpert/arm/pe_imx53.c			standard
+ pexpert/arm/pe_s5pv210_galaxys.c	standard
+ pexpert/arm/galaxys_s5pv210_timer.c	standard
++pexpert/arm/galaxys_sleep.c	standard

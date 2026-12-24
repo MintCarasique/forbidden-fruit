@@ -77,6 +77,14 @@ int main(void)
     air_put32(j, 1); air_put16(j + 4, 2); air_put16(j + 6, 1); air_put16(j + 8, 8); air_put32(j + 0x0C, 7); memcpy(j + 0x10, "Orchard", 7);
     air_put32(j + 0x3C, 32); air_put32(j + 0x40, 6); for (int i = 0; i < 32; i++) j[0x48 + i] = i;
     ok(air_set(&a, 20, j, sizeof j, &todo, &w) == 0 && todo == AIR_DO_JOIN && w.ssid_length == 7 && w.upper == 8 && w.cipher == 6 && w.key_length == 32 && w.key[31] == 31, "a wish to join");
+    {   /* the same order again leaves the connection alone, any other does not */
+        AirWish x = w; x.bssid[0] ^= 1; ok(air_same(&w, &x), "the same network by another station");
+        x = w; x.ssid[6] ^= 1; ok(!air_same(&w, &x), "another name");
+        x = w; x.ssid_length--; ok(!air_same(&w, &x), "a shorter name");
+        x = w; x.key[31] ^= 1; ok(!air_same(&w, &x), "another key");
+        x = w; x.key_length = 0; ok(!air_same(&w, &x), "no key");
+        memset(&x, 0, sizeof x); ok(!air_same(&x, &x) && !air_same(&w, &x), "no order is not the same as anything");
+    }
     ok(get(21, 0) == 0 && value == 0, "no result yet");
     air_put32(j + 0x0C, 33); ok(air_set(&a, 20, j, sizeof j, &todo, &w) == 22, "a name too long");
     air_put32(j + 0x0C, 0); ok(air_set(&a, 20, j, sizeof j, &todo, &w) == 22, "no name");

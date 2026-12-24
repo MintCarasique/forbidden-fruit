@@ -1,7 +1,7 @@
 Subject: Bluetooth: the kernel between iOS and the BCM4329 at UART0. It gives the chip the firmware of the Galaxy S, answers the commands meant for the iPhone's board, and changes one byte each of BTServer and BlueTool in memory (D-084).
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index c8d05ce298a9145f2b8c8ab99001de539e046c5e..94d3f8f6416db0e4f20b32f131a7f5ec0e697c94 100644
+index c8d05ce298a9145f2b8c8ab99001de539e046c5e..20c2a6e4e40ca2b86943cd0f136d9f22346eecf2 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
 @@ -706,7 +706,7 @@ bad:
@@ -52,6 +52,20 @@ index c8d05ce298a9145f2b8c8ab99001de539e046c5e..94d3f8f6416db0e4f20b32f131a7f5ec
  			continue;
  		all++;
  		at = header + c->at;
+@@ -1888,6 +1896,13 @@ galaxys_preferences(const char *path)
+ 		    "\t<key>com.apple.softwareupdateservicesd</key>\n\t<dict>\n\t\t<key>Disabled</key>\n\t\t<true/>\n\t</dict>\n"
+ 		    "\t<key>com.apple.mobile.softwareupdated</key>\n\t<dict>\n\t\t<key>Disabled</key>\n\t\t<true/>\n\t</dict>\n", 2);
+ 		printf("galaxys: updates of iOS: %s (%d)\n", err == EEXIST ? "off" : err ? "NOT switched off" : "off from the next start on", err);
++		{
++			/* D-084: galaxys_bt, bit 8: every program tells the commands for its music that it gets */
++			int bt = 0;
++			if (PE_parse_boot_argn("galaxys_bt", &bt, sizeof(bt)) && (bt & 8))
++				(void) galaxys_write_plist("/private/var/mobile/Library/Preferences/com.apple.mediaremote.plist",
++				    "\t<key>MRLogEnabled</key>\n\t<true/>\n", 1);
++		}
+ 	} else if (n >= 13 && !strcmp(path + n - 13, "/mediaserverd")) {
+ 		for (i = 0; i < sizeof(audio) / sizeof(audio[0]); i++)
+ 			(void) galaxys_write_plist(audio[i], galaxys_diag == 1 ? "\t<key>logpriority</key>\n\t<string>minutiae</string>\n" : "", galaxys_diag == 1);
 diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
 index 393ba8fe6bbfa4ccc28623b0f6964033a8945d96..e3f32cfe288f00424a098ee1bc81b0fd46c6dbb3 100644
 --- a/bsd/kern/sys_generic.c
@@ -563,7 +577,7 @@ index c66fee40762ba0c42fb5fb811bd50779104c3933..92554d2e9aab58edf4d3080d85cca710
 +    galaxys_register_bluetooth(platform);
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-index c0cea689951d0d4826a254a408a1a4d899a3ae71..ae00b32e4cc3636ae80b27fae97ee2031f06e70e 100755
+index 083e1b94a2ff4d8d296fb05ebdd95c66c84da433..55bbb15a4531eebee71d457c1434df183969e73c 100755
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 @@ -22,6 +22,8 @@ void GalaxyS_irq_arm(uint32_t irq);
@@ -594,7 +608,7 @@ index c0cea689951d0d4826a254a408a1a4d899a3ae71..ae00b32e4cc3636ae80b27fae97ee203
          change(gw_gpio + GPG1, 0x0FFFF0FF, lines_before & 0x0FFFF0FF);      /* no current into a chip without power */
          change(gw_gpio + GPG1 + 8, 0x3FCF, 0);
      }
-@@ -242,7 +245,7 @@ static void work(void *argument)
+@@ -243,7 +246,7 @@ static void work(void *argument)
              int what = 0, r = gw_ask_name(g, "cur_etheraddr", data, 32, &what);
              good = said(g, "question for the address", r);
              if (good) IOLog("[galaxys-wifi] address: answer %d, maker %02x:%02x:%02x\n", what, data[0], data[1], data[2]);

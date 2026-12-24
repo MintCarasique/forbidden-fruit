@@ -1001,3 +1001,23 @@ the next steps, once it is confirmed that iOS accepts the events.
   Seen with `pthread_cond_timedwait`: at the end of its time it returned 0, "woken", instead of ETIMEDOUT. BTServer's timers therefore never ran.
 - **Decision**: `unix_syscall_return()` sets the flag, for every program. No exception for BTServer: this was simply wrong, and every wait with a time limit is concerned.
 - **Consequence**: programs may behave differently from all runs before 0175, probably for the better; anything odd that is new should be looked at with this in mind.
+
+## D-086 · 2026-12-24 · Sleep in steps: first iOS alone, then the processor off with the chip's state kept, the deepest mode last (ends D-032)
+- **Context.** iOS asks for the sleep of the whole system about 40 to 60 s after the screen goes dark (phone runs 0154, 0155, 0168, 0169);
+  the port has always refused (D-032). What Samsung's kernel for this phone does (GPL, read for the facts: `mach-s5pv210/pm.c`,
+  `sleep.S`): it saves the clocks, the pins and the timers, writes the address to go on from into INFORM0 and halts in SLEEP mode; the
+  boot ROM and Samsung's loader run at the wake-up and jump there. All registers of the chip are lost, so every driver has to
+  start its device anew. A community kernel for the same phones (`cpuidle.c`, "deep idle") uses a mode between: the processor has
+  no power, the rest of the chip keeps its registers, the pins and the memory are held.
+- **Decision.** Three steps, each to be proven on the phone before the next:
+  1. iOS goes to sleep and wakes up while the processor only waits for an interrupt (`galaxys_sleep=1`). Nothing in the chip changes, so
+     whatever goes wrong here is iOS or IOKit, not the hardware.
+  2. The processor loses its power, the chip keeps its registers. Drivers must have finished their transfers, no driver has to restore anything.
+  3. SLEEP mode, only if step 2 uses noticeably more of the battery.
+- **How step 1 works.** `AppleARMCPU::haltCPU` is where IOKit stops the last processor. All interrupts but the tick are masked, and
+  every tick looks at GPH0..3, the pins that stay awake in every mode: Home, Power, the power chip (GPH0-7) and the USB switch (GPH2-7)
+  wake the phone. The mode of these pins is not changed. The uptime stands still during the sleep, as programs expect; the calendar
+  is moved on by the time slept. The button that woke the phone is handed to iOS even if it is up again. Writing an image of the
+  memory to the disk (hibernation) is left out: it caused the panic of D-032.
+- **No sleep with a cable in**: the kernel decides about the charger every 2 s (D-042), and the log over USB would stop.
+- **Not covered yet**: alarms (nothing wakes the phone at a set time), Wi-Fi and Bluetooth across a sleep, music that iOS does not protect.

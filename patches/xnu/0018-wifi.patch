@@ -21,6 +21,86 @@ index 45c755abcef3fcae5b00b823ce5023ecd0bc74b9..01b8bed0eeffbe78a10c1a038da599a2
  #endif
  #if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
      galaxys_register_amfi(this);
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
+index 9691a620378e253eea8c9c32dae7b5e7965590de..403f95f88e88e183628cc62ff7a95f28218bd21a 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
+@@ -162,17 +162,27 @@ static void air_soon(uint8_t what, unsigned ms)
+ /* The thread of the chip does what wifid wants (GalaxySWiFi.cpp). While it is in a network a search gives the last list again: a real one
+  * would stop the traffic for 4 s. */
+ static volatile int air_wants;          /* GALAXYS_AIR_... */
+-static AirWish air_wish;
++static AirWish air_wish, air_in;        /* the order that waits; the last one taken: the network we are in or go back to */
++static bool air_going;                  /* on the way into it, by an order or by ourselves after a loss */
+ static void air_do(int todo, const AirWish *w)
+ {
+     int want = 0;
++    bool same = false;
+     if (todo == AIR_DO_NOTHING) return;
+     IOLockLock(air_lock);
+     if (todo == AIR_DO_SCAN && !air->joined) want = GALAXYS_AIR_SEARCH;
+-    if (todo == AIR_DO_JOIN) { want = GALAXYS_AIR_JOIN; air_wish = *w; }
+-    if (todo == AIR_DO_LEAVE || (todo == AIR_DO_POWER && !air->power)) { want = GALAXYS_AIR_LEAVE; air_wants &= ~GALAXYS_AIR_JOIN; }
++    if (todo == AIR_DO_JOIN) {
++        /* After a loss we go back by ourselves, and wifid orders the same at the same time. It cut the new connection for that and began again,
++         * for ever (phone run 0180). When we are in already it is told so now, else at the end of the way. */
++        same = !air_wants && (air->joined || air_going) && air_same(w, &air_in);
++        if (!same) { want = GALAXYS_AIR_JOIN; air_wish = *w; }
++        else if (air->joined) air->result = AIR_GOOD;
++    }
++    if (todo == AIR_DO_LEAVE || (todo == AIR_DO_POWER && !air->power)) { want = GALAXYS_AIR_LEAVE; air_wants &= ~GALAXYS_AIR_JOIN; bzero(&air_in, sizeof air_in); }
+     air_wants |= want;
++    const bool in = air->joined;
+     IOLockUnlock(air_lock);
++    if (same) { IOLog("[galaxys-air] join: the network we are %s already\n", in ? "in" : "going to"); if (in) air_soon(2, 50); return; }
+     if (todo == AIR_DO_JOIN) IOLog("[galaxys-air] join: name of %u letters, sorts %u %u, cipher %u, key of %u\n", w->ssid_length, w->lower, w->upper, (unsigned) w->cipher, w->key_length);
+     if (todo == AIR_DO_LEAVE) IOLog("[galaxys-air] leave\n");
+     if (todo == AIR_DO_POWER) { IOLog("[galaxys-air] power %u\n", air->power); air_soon(8, 10); }
+@@ -197,6 +207,7 @@ bool galaxys_air_wish(char name[33], uint8_t *name_length, char key[65], uint8_t
+     air_wants &= ~(GALAXYS_AIR_JOIN | GALAXYS_AIR_LEAVE);
+     bool good = air_usable(&air_wish, key, key_length);
+     bzero(name, 33); memcpy(name, air_wish.ssid, air_wish.ssid_length); *name_length = air_wish.ssid_length;
++    if (good) air_in = air_wish; else bzero(&air_in, sizeof air_in);
+     bzero(&air_wish, sizeof air_wish);
+     IOLockUnlock(air_lock);
+     return good;
+@@ -206,13 +217,14 @@ void galaxys_air_left(bool tried, bool bad_key)       /* tried: we wanted in and
+     if (!air) return;
+     IOLockLock(air_lock);
+     bool was = air->joined;
+-    air->joined = 0;
++    air->joined = 0; air_going = false;
+     air_lost = !(air_wants & (GALAXYS_AIR_JOIN | GALAXYS_AIR_LEAVE));
+     if (tried && !(air_wants & GALAXYS_AIR_JOIN)) air->result = bad_key ? AIR_BAD_KEY : AIR_FAILED;
+     IOLockUnlock(air_lock);
+     galaxys_net_link(false);
+     if (was || tried) air_soon((was ? 4 : 0) | (tried ? 2 : 0), 1);
+ }
++void galaxys_air_going(void) { if (air) { IOLockLock(air_lock); air_going = true; IOLockUnlock(air_lock); } }
+ void galaxys_air_leave_done(void) { IOLockLock(air_lock); air_wants &= ~GALAXYS_AIR_LEAVE; IOLockUnlock(air_lock); }
+ void galaxys_air_joined(const char *name, unsigned length)
+ {
+@@ -223,7 +235,7 @@ void galaxys_air_joined(const char *name, unsigned length)
+         if (air->list[i].ssid_length == length && !memcmp(air->list[i].ssid, name, length) && (!best || air->list[i].dbm > best->dbm)) best = &air->list[i];
+     if (best) air->now = *best;
+     else { bzero(&air->now, sizeof air->now); air->now.ssid_length = length; memcpy(air->now.ssid, name, length); air->now.dbm = -70; air->now.channel = 1; }
+-    air->dbm = air->now.dbm; air->rate = 54; air->result = 1; air->joined = 1;
++    air->dbm = air->now.dbm; air->rate = 54; air->result = 1; air->joined = 1; air_going = false;
+     IOLockUnlock(air_lock);
+     air_soon(6, 1);
+ }
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h
+index f0b5dd7426d51fcbb6fdb8e5a797625a5e4b29ec..247ba360fd395ab1d58857b34321f53b546fd929 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h
+@@ -16,6 +16,7 @@ bool galaxys_air(void);                                                 /* does
+ int galaxys_air_wanted(void);
+ void galaxys_air_found(const uint8_t *data, unsigned size);             /* the answer of the chip to a search; 0: there is none */
+ bool galaxys_air_wish(char name[33], uint8_t *name_length, char key[65], uint8_t *key_length);      /* takes the wish; false: the chip cannot do that */
++void galaxys_air_going(void);                                           /* on the way into the network of the last wish */
+ void galaxys_air_joined(const char *name, unsigned length);
+ void galaxys_air_left(bool tried, bool bad_key = false);                /* bad_key: iOS asks for the password again */
+ void galaxys_air_leave_done(void);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 index 2a050f7e1e7171da6d79572d22d3cfb259387ab0..3aeb3a3abfcdcbb8438b042069706cbc527573af 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
@@ -91,10 +171,10 @@ index 2a050f7e1e7171da6d79572d22d3cfb259387ab0..3aeb3a3abfcdcbb8438b042069706cbc
          return false;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..c0cea689951d0d4826a254a408a1a4d899a3ae71
+index 0000000000000000000000000000000000000000..083e1b94a2ff4d8d296fb05ebdd95c66c84da433
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,282 @@
 +/*
 + * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). Power, identification, firmware, a search for networks, and
 + * from then on the network that iOS chooses (D-069) and its frames (en0, GalaxySNet.cpp). Without 16 in the boot-arg it only tries
@@ -261,6 +341,7 @@ index 0000000000000000000000000000000000000000..c0cea689951d0d4826a254a408a1a4d8
 +            continue;
 +        }
 +        unsigned offered = 0, joined = 0;
++        galaxys_air_going();
 +        if (!said(g, "joining", gw_connect(g, data, size, &net, &offered, &joined))) { galaxys_air_left(true); return false; }
 +        if (joined) {
 +            again = 0; ordered = false;
@@ -386,6 +467,24 @@ index 7389d3aa68cd317d35515b50e200d942e1546cf5..3b88812781f1554eef03081d980c3906
  #include "GalaxySSDHCI.cpp"
 +#include "GalaxySWiFi.cpp"      /* 0133: BCM4329 on SDHCI1 */
  #endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_air.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_air.h
+index 9c782d0f9476a67448585bdfadd868cb13e57ac2..fad0fd3771e1ee86421d73dfb5e6b7aabab37fc9 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_air.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_air.h
+@@ -217,6 +217,13 @@ static inline void air_read(Air *a, const uint8_t *data, uint32_t size)
+     }
+ }
+ 
++/* Is this the same order again: the same network and the same key? The kind of encryption follows from the network. */
++static inline int air_same(const AirWish *a, const AirWish *b)
++{
++    return a->ssid_length && a->ssid_length == b->ssid_length && a->key_length == b->key_length && a->ssid_length <= 32 && a->key_length <= 64 &&
++           !memcmp(a->ssid, b->ssid, a->ssid_length) && !memcmp(a->key, b->key, a->key_length);
++}
++
+ /* Can the chip do what wifid wants? An open network, or WPA and WPA2 with the finished key, which it takes as 64 letters. */
+ static inline int air_usable(const AirWish *w, char key[65], uint8_t *length)
+ {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
 new file mode 100755
 index 0000000000000000000000000000000000000000..302f54faded1a53b02f419b1450c887ac2608363

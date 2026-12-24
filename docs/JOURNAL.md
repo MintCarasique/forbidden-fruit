@@ -3138,3 +3138,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Left open**, small. When a booter is built for something else: `MRLogEnabled` in `com.apple.mediaremote.plist` makes every program log the commands it gets, which would show the double delivery.
 - **Bluetooth so far**: switch, search, pairing, connection by itself, music, volume. Missing: sound of calls and of Voice Memos (with the calls), the slow start of the chip (about 20 s), this pause.
 - **Next**: deep sleep.
+
+## 2026-12-24 — Sleep, step 1: iOS sleeps and wakes up on the phone (booter 0180); Wi-Fi does not come back by itself
+- **Done** (D-086, patch `sleep`, only with `galaxys_sleep=1`): IOKit may put the system to sleep, `AppleARMCPU::haltCPU` waits for Home, Power, the power chip or the USB switch with all other interrupts masked, the uptime stands still, the calendar is moved on, the button that woke the phone reaches iOS. No sleep with a cable in. New host test `sleep-test`; all 17 host tests pass.
+- **Ran in QEMU** (`galaxys_sleep=5121`, woken after 20 s each time): iOS went to sleep again and again, no panic. After the phone run, as the owner wanted the booter at once.
+- **Ran on the phone** (0180, `e70fc11b…`): asleep 15 s after the screen went dark, twice. First sleep 160.1 s, ended by Power; second 78.1 s, ended by plugging in the cable (GPH2-7, the USB switch). The screen was on again within 0.1 s of the button, about 1 s after the cable. No panic. Log: `docs/hw/logs/phone-ios6-0180-sleep.log`.
+- **What is on while iOS sleeps** (for step 2): the power domains of video, display, TV, camera and sound (0xbb) and nearly all clocks. Only the GPU is off. One interrupt was waiting, closed: number 23 of VIC2, the ADC according to Linux.
+- **Fault, seen by the owner: Wi-Fi did not come back.** Two causes:
+  - The chip slept in the network. After the first sleep it lost the network, found it again by itself, and then did not answer the driver any more (search failed at step 40); the driver switched its power off and on, and the network was there 16 s after the wake-up, when the owner had opened the Wi-Fi settings.
+  - After a loss the driver goes back into the network by itself, and wifid orders the same network at the same time. The driver cut the new connection to carry out the order, wifid saw a loss and ordered again: a circle of 5 s that did not end (second sleep).
+- **Changed for 0181**: the driver leaves the network before the sleep, which also lets the radio go off, and enters it right after without a search; an order for the network we are in or going to is answered as done (patch `wifi`, `air_same`, tested on the host). **Built**, `7fdd3413…`, not run yet; the Wi-Fi part cannot run in QEMU.
+- **Not done**: the double tap for the pause; no headphones were connected in this run.
+- **Next**: phone run 0181, then step 2, the processor without power.

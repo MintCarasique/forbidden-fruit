@@ -133,7 +133,7 @@ index 4c042f268b7fb1ad36b81641305522602f880daa..38f45d1a2dba75d7a822efe2e921e3d4
  
      /*
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-index b599aa8c2ef65c2b3616f059c9b66e81c8dc0a0c..515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9 100644
+index e733b5339d55585e4782fd0d4017e239bd3009d6..2a050f7e1e7171da6d79572d22d3cfb259387ab0 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 @@ -158,6 +158,7 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
@@ -144,7 +144,7 @@ index b599aa8c2ef65c2b3616f059c9b66e81c8dc0a0c..515f12d2d2e68ff56c9b2e26d7d7589f
      static void logTick(OSObject *owner, IOTimerEventSource *source);
      bool writeAllowed(uint64_t block, uint32_t count) {
          if (logLba && block >= logLba && block + count <= logLba + kLogSectors) return true;
-@@ -662,6 +663,7 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
+@@ -663,6 +664,7 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
  
  /* 0060: the live log driver, for the panic path */
  static GalaxySSDHCI *gGalaxySLiveSD;
@@ -152,7 +152,7 @@ index b599aa8c2ef65c2b3616f059c9b66e81c8dc0a0c..515f12d2d2e68ff56c9b2e26d7d7589f
  extern "C" void (*galaxys_panic_flush)(void);
  
  bool GalaxySSDHCI::start(IOService *provider)
-@@ -742,6 +744,7 @@ bool GalaxySSDHCI::start(IOService *provider)
+@@ -743,6 +745,7 @@ bool GalaxySSDHCI::start(IOService *provider)
              logTimer->setTimeoutMS(5000);
              gGalaxySLiveSD = this;
              galaxys_panic_flush = panicFlush;   /* 0060 */
@@ -160,7 +160,7 @@ index b599aa8c2ef65c2b3616f059c9b66e81c8dc0a0c..515f12d2d2e68ff56c9b2e26d7d7589f
          }
      } else if (live) IOLog("[galaxys-sd] live log: off (%s)\n", writable && !csdProtected ? "file not usable" : "read-only");
      return true;
-@@ -850,8 +853,20 @@ void GalaxySSDHCI::panicFlush(void)
+@@ -851,8 +854,20 @@ void GalaxySSDHCI::panicFlush(void)
      sd->flushLogLocked();
  }
  
@@ -283,10 +283,10 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..9f1fe84ca38fd74d24e7ac04068a3628
              if(queued){keyTestDown=down;++keyTestCount;}
              nanoseconds_to_absolutetime(down?150000000ULL:(uint64_t)keyTestPeriod*1000000000ULL,(AbsoluteTime *)&span);
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index fcb0a4355007bec66954d3d0722dbae04c326463..6a0615d47ae37771207a9ce1ea54569b77d951f7 100644
+index cbc42c1cb5f81fad4c2ecf66e0c1a3576e5c6df8..16ac9b223bae904ff5ecc924517130347d76781f 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -38,6 +38,8 @@ vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
+@@ -39,6 +39,8 @@ vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
  vm_offset_t gGalaxySClockBase;
  static vm_offset_t gGalaxySUartBase;
  static vm_offset_t gGalaxySSwResetBase;
@@ -295,7 +295,7 @@ index fcb0a4355007bec66954d3d0722dbae04c326463..6a0615d47ae37771207a9ce1ea54569b
  
  static boolean_t uart_ready = FALSE;
  static int uart_tx = 1;                 /* 0089: until the boot-args are read; then galaxys_uart (default 0) */
-@@ -282,6 +284,7 @@ void GalaxyS_uart_init(void)
+@@ -283,6 +285,7 @@ void GalaxyS_uart_init(void)
      /* "UART init" is also the core mapping routine, as on S5L8930X. */
      gGalaxySClockBase = ml_io_map(S5PV210_CLOCK_BASE, PAGE_SIZE);
      gGalaxySSwResetBase = ml_io_map(S5PV210_CLOCK_BASE + 0x2000, PAGE_SIZE);
@@ -303,7 +303,7 @@ index fcb0a4355007bec66954d3d0722dbae04c326463..6a0615d47ae37771207a9ce1ea54569b
      page = ml_io_map(S5PV210_UART_BASE, PAGE_SIZE);
      if (!gGalaxySClockBase || !gGalaxySSwResetBase || !page)
          panic("GalaxyS: core IO mapping failed");
-@@ -642,7 +645,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
+@@ -643,7 +646,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
  
  /* ---------------------------------------------------------------- Restart */
  

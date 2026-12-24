@@ -1,7 +1,7 @@
 Subject: galaxys: the GPU scales the frames of iOS into the panel buffer
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-index 12735be7c16c5968aace4c06d44288a7fa748d76..02efc92bda6dd437eb064e808c7d3a473376f5ed 100644
+index ad0daa61efe0c1b087c39055ab8649c9edfc1d04..ae034f974434990a2c78d2ea5c2879436a35cdc6 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
 @@ -35,6 +35,7 @@ extern "C" {
@@ -12,7 +12,7 @@ index 12735be7c16c5968aace4c06d44288a7fa748d76..02efc92bda6dd437eb064e808c7d3a47
  void flush_dcache(vm_offset_t va, unsigned length, boolean_t phys);
  void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
  }
-@@ -56,6 +57,7 @@ void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
+@@ -57,6 +58,7 @@ void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
  #define GSGX_GATE_G3D      (1u << 8)
  #define GSGX_REGS_PHYS     0xF3000000u
  #define GSGX_REGS_SIZE     0x4000
@@ -20,7 +20,7 @@ index 12735be7c16c5968aace4c06d44288a7fa748d76..02efc92bda6dd437eb064e808c7d3a47
  #define GSGX_VIC2_PHYS     0xF2200000u
  #define GSGX_IRQ_BIT       (1u << 10)
  
-@@ -158,6 +160,7 @@ unsigned int galaxys_sgx_pages_in_use(void);
+@@ -159,6 +161,7 @@ unsigned int galaxys_sgx_pages_in_use(void);
  /* D-038 step 2: the services' kernel part (Linux PVRCore_Init), then srvinit (Linux /system/bin/pvrsrvinit). */
  void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
  {
@@ -28,7 +28,7 @@ index 12735be7c16c5968aace4c06d44288a7fa748d76..02efc92bda6dd437eb064e808c7d3a47
  #if defined(GALAXYS_SGX_DDK)
      unsigned int mask = 0;
      (void) PE_parse_boot_argn("galaxys_sgx_dbg", &mask, sizeof(mask));
-@@ -186,6 +189,13 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
+@@ -187,6 +190,13 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
                        !bad ? "PASSED: every pixel right" : bad > 0 ? "FAILED: wrong pixels" : "FAILED: error", bad,
                        galaxys_sgx_lisr_hits() - now);
                  galaxys_sgx_report("after the fills");
@@ -42,7 +42,7 @@ index 12735be7c16c5968aace4c06d44288a7fa748d76..02efc92bda6dd437eb064e808c7d3a47
              }
          }
  #if defined(GALAXYS_SGX_STUB)
-@@ -344,6 +354,111 @@ extern "C" void *gsgx_k_alloc_pages(unsigned int size, unsigned int *phys, void
+@@ -345,6 +355,111 @@ extern "C" void *gsgx_k_alloc_pages(unsigned int size, unsigned int *phys, void
  
  extern "C" void gsgx_k_free_pages(void *cookie) { gsgx_k_unmap(cookie); }
  
@@ -154,7 +154,7 @@ index 12735be7c16c5968aace4c06d44288a7fa748d76..02efc92bda6dd437eb064e808c7d3a47
  static struct { void *lin, *map; } gsgx_maps[64];
  extern "C" void gsgx_k_remember_map(void *lin, void *map)
  {
-@@ -367,6 +482,7 @@ extern "C" void *gsgx_k_mutex_alloc(void)
+@@ -368,6 +483,7 @@ extern "C" void *gsgx_k_mutex_alloc(void)
      if (!m->lock) { IOFree(m, sizeof(*m)); return 0; }
      return m;
  }
@@ -162,7 +162,7 @@ index 12735be7c16c5968aace4c06d44288a7fa748d76..02efc92bda6dd437eb064e808c7d3a47
  extern "C" void gsgx_k_mutex_unlock(void *p) { gsgx_kmutex *m = (gsgx_kmutex *) p; m->owner = 0; IOLockUnlock(m->lock); }
  extern "C" int gsgx_k_mutex_owned(void *p) { return p && ((gsgx_kmutex *) p)->owner == current_thread(); }
  
-@@ -393,6 +509,12 @@ extern "C" void gsgx_k_call_enter_ms(void *p, unsigned int ms)
+@@ -394,6 +510,12 @@ extern "C" void gsgx_k_call_enter_ms(void *p, unsigned int ms)
      clock_interval_to_deadline(ms, kMillisecondScale, &deadline);
      thread_call_enter_delayed(c->call, deadline);
  }
@@ -1531,10 +1531,10 @@ index ab21729d4a56e55dfd14ec0089696da051308ff9..20a04f0bc9cc65c0e12735079207bd17
      /*
       * Enable the TFT/LCD Display 
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index b128d6769705e5d3f2050d840f8edc646df8ffa0..fcb0a4355007bec66954d3d0722dbae04c326463 100644
+index 8b9cc75634be6b482b3879bd2c48762f13425402..cbc42c1cb5f81fad4c2ecf66e0c1a3576e5c6df8 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -163,6 +163,43 @@ static void GalaxyS_panel_dark(int on)
+@@ -164,6 +164,43 @@ static void GalaxyS_panel_dark(int on)
              HwReg(gGalaxySFimdBase + 0x180 + 4 * w) = on ? 1U << 24 : 0;
  }
  
@@ -1578,7 +1578,7 @@ index b128d6769705e5d3f2050d840f8edc646df8ffa0..fcb0a4355007bec66954d3d0722dbae0
  static void GalaxyS_line_flush(void)
  {
      uint32_t i, n = gGalaxySLineLen;
-@@ -170,6 +207,8 @@ static void GalaxyS_line_flush(void)
+@@ -171,6 +208,8 @@ static void GalaxyS_line_flush(void)
      if (debug_mode) {
          if (gGalaxySPanelDark)
              GalaxyS_panel_dark(0);      /* a panic must be seen */
@@ -1587,7 +1587,7 @@ index b128d6769705e5d3f2050d840f8edc646df8ffa0..fcb0a4355007bec66954d3d0722dbae0
          if (gGalaxySMotorOn)
              galaxys_motor(0);
      }
-@@ -424,8 +463,8 @@ void GalaxyS_heartbeat(uint32_t ticks)
+@@ -425,8 +464,8 @@ void GalaxyS_heartbeat(uint32_t ticks)
  
      if (gGalaxySCrumbs)
          gGalaxySCrumbs->ticks = ticks;
@@ -1598,7 +1598,7 @@ index b128d6769705e5d3f2050d840f8edc646df8ffa0..fcb0a4355007bec66954d3d0722dbae0
      c = colors[(ticks / 250U) & 3];
      x0 = PE_state.video.v_width - 20;
      for (y = 4; y < 20; y++)
-@@ -472,9 +511,68 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
+@@ -473,9 +512,68 @@ void galaxys_lab_display_attach(uint32_t physical, void *kernelVirtual, uint32_t
      gGalaxySLabPE.video.v_display = 1;
  }
  
@@ -1667,7 +1667,7 @@ index b128d6769705e5d3f2050d840f8edc646df8ffa0..fcb0a4355007bec66954d3d0722dbae0
  
      if (!gGalaxySFbVa || !gGalaxySLabPoolVa || PE_state.video.v_depth != 32 ||
          PE_state.video.v_width < LAB_OW || PE_state.video.v_height < LAB_OH ||
-@@ -489,17 +587,19 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -490,17 +588,19 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
           */
          static int keepcon = -1;
          uint32_t seen = 0, all = 0, i;
@@ -1689,7 +1689,7 @@ index b128d6769705e5d3f2050d840f8edc646df8ffa0..fcb0a4355007bec66954d3d0722dbae0
                  all |= src[i];
              gGalaxySLabBlackSkipped++;
              if (gGalaxySLabBlackSkipped <= 10 || (gGalaxySLabBlackSkipped % 50U) == 0)
-@@ -516,6 +616,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -517,6 +617,10 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
          kprintf(KPRINTF_PREFIX "iOS display: first frame from %08x, panel scaled 640x%u -> 480x%u"
                  " (after %u black)\n", physical, LAB_H, LAB_OH, gGalaxySLabBlackSkipped);
      }
@@ -1700,7 +1700,7 @@ index b128d6769705e5d3f2050d840f8edc646df8ffa0..fcb0a4355007bec66954d3d0722dbae0
      }
      if (++gGalaxySLabPresents <= 60 || (gGalaxySLabPresents % 100U) == 0) {
          extern uint64_t mach_absolute_time(void);
-@@ -528,10 +632,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+@@ -529,10 +633,12 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
      return 1;
  }
  

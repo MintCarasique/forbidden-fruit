@@ -2,10 +2,10 @@ Subject: galaxys: microSD block device, and the kernel log as a file on the card
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..b599aa8c2ef65c2b3616f059c9b66e81c8dc0a0c
+index 0000000000000000000000000000000000000000..e733b5339d55585e4782fd0d4017e239bd3009d6
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-@@ -0,0 +1,1010 @@
+@@ -0,0 +1,1011 @@
 +/*
 + * Samsung Galaxy S (S5PV210) microSD block device for XNU: SDHCI2 at 0xEB200000 (M6).
 + *
@@ -186,6 +186,7 @@ index 0000000000000000000000000000000000000000..b599aa8c2ef65c2b3616f059c9b66e81
 +
 +    void resetLines(uint32_t which);
 +    IOReturn setClock(uint32_t clkctl);
++    IOReturn failure(uint32_t st);
 +    IOReturn waitInt(uint32_t bits, unsigned usTimeout, unsigned usSpin = 2000);
 +    IOReturn command(uint32_t index, uint32_t arg, int rsp, uint32_t out[4], uint32_t xfer = 0);
 +    IOReturn appCommand(uint32_t index, uint32_t arg, int rsp, uint32_t out[4]);
@@ -255,15 +256,19 @@ index 0000000000000000000000000000000000000000..b599aa8c2ef65c2b3616f059c9b66e81
 +    return kIOReturnTimeout;
 +}
 +
++/* The controller reports an error: keep and clear it. */
++IOReturn GalaxySSDHCI::failure(uint32_t st)
++{
++    lastStatus = st;
++    wr32(SD_INTSTAT, st & (INT_ERR_MASK | INT_ERROR));
++    return (st & (INT_ERR_CMD_TIMEOUT | INT_ERR_DAT_TIMEOUT)) ? kIOReturnTimeout : kIOReturnIOError;
++}
++
 +IOReturn GalaxySSDHCI::waitInt(uint32_t bits, unsigned usTimeout, unsigned usSpin)
 +{
 +    for (unsigned n = 0; n < usTimeout; ) {
 +        uint32_t st = rd32(SD_INTSTAT);
-+        if (st & (INT_ERROR | INT_ERR_MASK)) {
-+            lastStatus = st;
-+            wr32(SD_INTSTAT, st & (INT_ERR_MASK | INT_ERROR));
-+            return (st & (INT_ERR_CMD_TIMEOUT | INT_ERR_DAT_TIMEOUT)) ? kIOReturnTimeout : kIOReturnIOError;
-+        }
++        if (st & (INT_ERROR | INT_ERR_MASK)) return failure(st);
 +        if (st & bits) { wr32(SD_INTSTAT, st & bits); return kIOReturnSuccess; }
 +        n += pauseFor(n >= usSpin, 1);
 +    }
@@ -434,11 +439,7 @@ index 0000000000000000000000000000000000000000..b599aa8c2ef65c2b3616f059c9b66e81
 +{
 +    for (unsigned us = 0; us < 2000000; ) {
 +        uint32_t st = rd32(SD_INTSTAT);
-+        if (st & (INT_ERROR | INT_ERR_MASK)) {
-+            lastStatus = st;
-+            wr32(SD_INTSTAT, st & (INT_ERR_MASK | INT_ERROR));
-+            return (st & (INT_ERR_CMD_TIMEOUT | INT_ERR_DAT_TIMEOUT)) ? kIOReturnTimeout : kIOReturnIOError;
-+        }
++        if (st & (INT_ERROR | INT_ERR_MASK)) return failure(st);
 +        if (st & INT_XFER_DONE) { wr32(SD_INTSTAT, INT_XFER_DONE | (st & INT_DMA)); return kIOReturnSuccess; }
 +        if (st & INT_DMA) { lastStatus = st; return kIOReturnDMAError; }
 +        if (!irqOk || !maySleep()) { us += pauseFor(us >= 200, 10); continue; }
@@ -1057,7 +1058,7 @@ index 0000000000000000000000000000000000000000..b2395dbe716fb1aa5a62c73fa3b32772
 +    if (d) d->release();
 +}
 diff --git a/osfmk/arm/model_dep.c b/osfmk/arm/model_dep.c
-index c7e98bf3007e1f81478d153f7944d18b6ab78a39..11409306d310007a211fc4fb29f530cb048de07e 100644
+index 06d6cfc8011ea979b3ea5b72bd651ed8c51caa4b..dfee49328eac6e69283fa706ecd8d52fe0fa6c2e 100644
 --- a/osfmk/arm/model_dep.c
 +++ b/osfmk/arm/model_dep.c
 @@ -364,6 +364,9 @@ DebuggerWithContext(

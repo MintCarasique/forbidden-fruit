@@ -119,7 +119,7 @@ wsl -d Ubuntu-24.04 -- bash tools/build-booter.sh
 - `build-booter.sh`: after `build-kernel.sh hd2 release s5pv210_galaxys` (a DEBUG kernel needs `KCONF=DEBUG`); GenericBooter + `booter/` →
   `/root/galaxys-work/booter-galaxys/out/{booter.bin,booter-dry.bin}`. Variables: `RAMDISK=<file>`,
   `BOOTARGS="..."` (default `-v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb`).
-  The image must be ≤ 32 MiB (checked). Flashing and running: `docs/hw/uboot.md`.
+  The image must be ≤ 56 MiB (checked). Flashing and running: `docs/hw/uboot.md`.
 
 ## GPU (D-038, D-039, D-043)
 
@@ -146,17 +146,14 @@ python tools/galaxys-xnulog.py F:\galaxys-xnulog.bin run.log
 ## Host tests
 
 ```powershell
+wsl -d Ubuntu-24.04 -- bash tools/tests/run-all.sh
+wsl -d Ubuntu-24.04 -- bash tools/tests/run-all.sh sound sd
 wsl -d Ubuntu-24.04 -- bash tools/tests/charge-test.sh
-wsl -d Ubuntu-24.04 -- bash tools/tests/sound-test.sh
-wsl -d Ubuntu-24.04 -- bash tools/tests/sd-test.sh
-wsl -d Ubuntu-24.04 -- bash tools/tests/touch-panel-test.sh
-wsl -d Ubuntu-24.04 -- bash tools/tests/panel-clock-test.sh
-wsl -d Ubuntu-24.04 -- bash tools/tests/flip-test.sh
-wsl -d Ubuntu-24.04 -- bash tools/tests/small-test.sh
-wsl -d Ubuntu-24.04 -- bash tools/tests/wifi-test.sh
-wsl -d Ubuntu-24.04 -- bash tools/tests/air-test.sh
-wsl -d Ubuntu-24.04 -- bash tools/tests/mach-vm-wire-test.sh
 ```
+`run-all.sh` runs all tests at the same time, or the named ones: air, charge, compass, flip, light, mach-vm-wire, motion, panel-clock, sd,
+small, sound, touch-panel, wifi. Each is also a script of its own, `<name>-test.sh`; what they share is in `lib.sh`.
+With `XNU_TREE=<xnu tree>` they take the kernel files from that tree instead of the patches, to test a change before the export.
+
 They take the code out of the patches. Battery, sound and panel run against models of the chips; the touch packets are checked by a
 reader that follows them; the card driver runs in QEMU against its
 Samsung SD host controller (machine `smdkc210`, needs clang-18, lld-18 and qemu-system-arm). No kernel tree and no phone needed.

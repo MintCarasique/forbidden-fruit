@@ -1,10 +1,10 @@
 Subject: The light and proximity sensor GP2AP002 as two HID services: automatic brightness, and the screen that goes off at the ear (D-080). The ADC is shared with the battery driver.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-index 5ec2a1805965ccf3003dfe3632551d6d6947b390..47b54fa3c87fb4f43151ff722bf6cc40f67473fb 100644
+index 9b2e41a4ab3a070e2b16190881c585b3bc0910ee..3a423e0b34540b00a02c0e87fd1129801b7b29f8 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-@@ -71,19 +71,22 @@ static int gbb_report_ac = 1;
+@@ -72,19 +72,22 @@ static int gbb_report_ac = 1;
  static int gbb_charge = 1;                                      /* 0 = never write to the PMIC */
  
  
@@ -29,7 +29,7 @@ index 5ec2a1805965ccf3003dfe3632551d6d6947b390..47b54fa3c87fb4f43151ff722bf6cc40
      void chargeStart(void);
      void chargeStep(bool external, unsigned mV, uint8_t status, unsigned percent);
      IOWorkLoop *loop;
-@@ -103,7 +106,8 @@ OSDefineMetaClassAndStructors(GalaxySBattery, IOPMPowerSource)
+@@ -104,7 +107,8 @@ OSDefineMetaClassAndStructors(GalaxySBattery, IOPMPowerSource)
  bool GalaxySBattery::init(void)
  {
      if (!IOPMPowerSource::init()) return false;
@@ -39,7 +39,7 @@ index 5ec2a1805965ccf3003dfe3632551d6d6947b390..47b54fa3c87fb4f43151ff722bf6cc40
      bzero(&charge, sizeof(charge)); ticks = sincePlug = writeFailures = chargeLogs = 0;
      topoff = false; dev[0] = dev[1] = cableStatus = 0;
      logs = failures = 0; lastSoc = lastStatus = -1;
-@@ -159,7 +163,10 @@ void GalaxySBattery::free(void)
+@@ -160,7 +164,10 @@ void GalaxySBattery::free(void)
      if (timer) timer->cancelTimeout();
      if (loop && timer) loop->removeEventSource(timer);
      if (timer) timer->release(); if (loop) loop->release();
@@ -51,7 +51,7 @@ index 5ec2a1805965ccf3003dfe3632551d6d6947b390..47b54fa3c87fb4f43151ff722bf6cc40
      if (gpioMap) gpioMap->release(); if (gpioMem) gpioMem->release();
      IOPMPowerSource::free();
  }
-@@ -239,20 +246,24 @@ bool GalaxySBattery::adcStart(void)
+@@ -240,20 +247,24 @@ bool GalaxySBattery::adcStart(void)
      adcMap = mem ? mem->map(kIOMapInhibitCache) : 0;
      if (mem) mem->release();
      if (!adcMap) { IOLog("[galaxys-battery] ADC mapping failed\n"); return false; }
@@ -79,7 +79,7 @@ index 5ec2a1805965ccf3003dfe3632551d6d6947b390..47b54fa3c87fb4f43151ff722bf6cc40
      const uint32_t con = (1U << 16) | (1U << 14) | (65U << 6);  /* 12 bit, prescaler on, not stand-by */
      int value = -1;
      adc[0x08 / 4] = 10000;
-@@ -266,6 +277,7 @@ int GalaxySBattery::adcRead(unsigned channel)
+@@ -267,6 +278,7 @@ int GalaxySBattery::adcRead(unsigned channel)
          if (!(v & 1) && (v & (1U << 15))) value = (int) (adc[0x0C / 4] & 0xFFF);
      }
      adc[0x00 / 4] = (con & ~(1U << 14)) | (1U << 2);
@@ -87,7 +87,7 @@ index 5ec2a1805965ccf3003dfe3632551d6d6947b390..47b54fa3c87fb4f43151ff722bf6cc40
      return value;
  #endif
  }
-@@ -304,7 +316,7 @@ void GalaxySBattery::chargeStep(bool external, unsigned mV, uint8_t status, unsi
+@@ -305,7 +317,7 @@ void GalaxySBattery::chargeStep(bool external, unsigned mV, uint8_t status, unsi
      int v[6], temp;
      GalaxySCharge was = charge;
      if (!gbb_charge) { cableStatus = status; topoff = false; return; }
@@ -98,14 +98,14 @@ index 5ec2a1805965ccf3003dfe3632551d6d6947b390..47b54fa3c87fb4f43151ff722bf6cc40
      dev[0] = dev[1] = 0;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLight.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLight.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..92d6bcdfd00c7f8e3091dfaf041a5c3da0372ddf
+index 0000000000000000000000000000000000000000..b026a5a4ab78339fd0593774e9662c802bc8163e
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLight.cpp
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,170 @@
 +/*
 + * Galaxy S: light and proximity sensor for iOS (D-080). Two HID event services on usage page 0xFF00: usage 4, light, for the plug-in
-+ * AutoBrightness of backboardd, and usage 8, proximity, which backboardd turns on during a call. Both are asked for through the
-+ * property ReportInterval (0: off); the chip has power only while one of them is wanted.
++ * AutoBrightness of backboardd, and usage 8, proximity, which backboardd turns on during a call. The chip has power only while one of
++ * them is wanted.
 + *
 + * Included behind GalaxySMotion.cpp, see there. Boot argument galaxys_light: 0 off, 1 both, 2 only light. In QEMU 1 plays a room.
 + */
@@ -117,8 +117,6 @@ index 0000000000000000000000000000000000000000..92d6bcdfd00c7f8e3091dfaf041a5c3d
 +    unsigned users;                         /* bit 0 light, bit 1 proximity */
 +    bool answers;
 +#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
-+    IOMemoryDescriptor *mem;
-+    IOMemoryMap *map;
 +    GalaxySBitBang bus;
 +#endif
 +} gltChip;
@@ -135,10 +133,8 @@ index 0000000000000000000000000000000000000000..92d6bcdfd00c7f8e3091dfaf041a5c3d
 +}
 +static bool glt_find(void)
 +{
-+    gltChip.mem = IOMemoryDescriptor::withPhysicalAddress(0xE0200000U, 4096, kIODirectionInOut);
-+    gltChip.map = gltChip.mem ? gltChip.mem->map(kIOMapInhibitCache) : 0;
-+    if (!gltChip.map) return false;
-+    volatile uint32_t *g = (volatile uint32_t *) gltChip.map->getVirtualAddress();
++    volatile uint32_t *g = galaxys_sensor_pins();
++    if (!g) return false;
 +    const uint32_t clockLine = (g[0x1A0 / 4] >> 8) & 0xF, dataLine = (g[0x1E0 / 4] >> 8) & 0xF;
 +    gltChip.bus.gpio = g; gltChip.bus.bank = GLT_SCL_BANK; gltChip.bus.scl = GLT_SCL; gltChip.bus.sda = GLT_SDA; gltChip.bus.fast = 0;
 +    /* GPG2 also carries the memory card: only touch pin 2 if it is a plain pin and not the card detection of the controller */
@@ -166,12 +162,7 @@ index 0000000000000000000000000000000000000000..92d6bcdfd00c7f8e3091dfaf041a5c3d
 +#else
 +static void glt_supply(bool) { }
 +static bool glt_find(void) { gltChip.answers = true; return true; }
-+static unsigned glt_seconds(void)
-+{
-+    AbsoluteTime t; UInt64 ns;
-+    clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
-+    return (unsigned) (ns / 1000000000ULL);
-+}
++static unsigned glt_seconds(void) { return (unsigned) (galaxys_uptime_ns() / 1000000000ULL); }
 +/* dark, a lamp, a window, the sun: 20 s each; a hand in front of it every other 7 s */
 +static int glt_adc(void) { static const int room[4] = { 20, 1000, 1700, 2500 }; return room[glt_seconds() / 20 % 4]; }
 +static bool glt_near(void) { return glt_seconds() / 7 & 1; }
@@ -192,29 +183,23 @@ index 0000000000000000000000000000000000000000..92d6bcdfd00c7f8e3091dfaf041a5c3d
 +    return ok;
 +}
 +
-+class GalaxySLight : public IOHIDEventService {
++class GalaxySLight : public GalaxySSensor {
 +    OSDeclareDefaultStructors(GalaxySLight)
 +    bool light;                             /* or proximity */
-+    volatile uint32_t wanted;               /* us */
-+    uint32_t running;
 +    GalaxySNear state;
-+    unsigned sent, lost, failed, logs, values;
++    unsigned values;
 +    uint32_t low, high;                     /* lux since switched on */
-+    void work(void);
-+    static void turn(OSObject *owner, IOTimerEventSource *source);
++protected:
++    virtual void work(void);
++    virtual uint32_t interval(uint32_t us) { return light ? glt_interval(us) : us != 0; }
 +public:
 +    bool initKind(bool isLight);
 +    virtual bool start(IOService *provider);
 +    virtual IOReturn setProperties(OSObject *properties);
 +};
-+OSDefineMetaClassAndStructors(GalaxySLight, IOHIDEventService)
++OSDefineMetaClassAndStructors(GalaxySLight, GalaxySSensor)
 +
 +bool GalaxySLight::initKind(bool isLight) { light = isLight; return init(); }
-+void GalaxySLight::turn(OSObject *owner, IOTimerEventSource *)
-+{
-+    GalaxySLight *me = OSDynamicCast(GalaxySLight, owner);
-+    if (me) me->work();
-+}
 +void GalaxySLight::work(void)
 +{
 +    const char *name = light ? "light" : "proximity";
@@ -229,11 +214,11 @@ index 0000000000000000000000000000000000000000..92d6bcdfd00c7f8e3091dfaf041a5c3d
 +        }
 +        running = want;
 +        if (woken) { glt_near_begin(&state); values = 0; low = 0xFFFFFFFFU; high = 0; }
-+        if (!want) { if (wanted) timer->setTimeoutMS(1); return; }
-+        if (woken) { timer->setTimeoutMS(light ? 50 : 100); return; }           /* the first value needs a moment */
++        if (!want) { if (wanted) soon(); return; }
++        if (woken) { soon(light ? 50 : 100); return; }           /* the first value needs a moment */
 +    }
 +    if (!running) return;
-+    timer->setTimeoutUS(light ? running : 50000);
++    again(light ? running : 50000);
 +    uint32_t value;
 +    if (light) {
 +        const int adc = glt_adc();
@@ -254,93 +239,44 @@ index 0000000000000000000000000000000000000000..92d6bcdfd00c7f8e3091dfaf041a5c3d
 +    if (value < low) low = value;
 +    if (value > high) high = value;
 +    GalaxySLightPacket p;
-+    const uint32_t bytes = glt_packet(&p, mach_absolute_time(), light, value);
-+    IOLockLock(lock);
-+    const bool taken = opened && consumer && queue->sane() && queue->enqueue(&p, bytes);
-+    IOLockUnlock(lock);
-+    if (taken) sent++; else lost++;
++    send(&p, glt_packet(&p, mach_absolute_time(), light, value));
 +}
 +
 +/* iOS also sets IOHIDALSContinuousMode, IOHIDBacklightLevel and the like: this sensor always measures and needs no such help. */
 +IOReturn GalaxySLight::setProperties(OSObject *properties)
 +{
-+    OSDictionary *d = OSDynamicCast(OSDictionary, properties);
-+    OSNumber *n = d ? OSDynamicCast(OSNumber, d->getObject("ReportInterval")) : 0;
-+    if (!d) return kIOReturnBadArgument;
-+    if (!n) return kIOReturnSuccess;
-+    wanted = light ? glt_interval(n->unsigned32BitValue()) : n->unsigned32BitValue() != 0;
-+    setProperty("ReportInterval", n->unsigned32BitValue(), 32);
-+    timer->setTimeoutMS(1);                                                 /* the chip is only touched from the work loop */
++    if (!OSDynamicCast(OSDictionary, properties)) return kIOReturnBadArgument;
++    (void) GalaxySSensor::setProperties(properties);
 +    return kIOReturnSuccess;
 +}
 +
 +bool GalaxySLight::start(IOService *provider)
 +{
-+    if (!IOService::start(provider)) return false;
-+    lock = IOLockAlloc(); queue = new GMO_QUEUE;
-+    if (!lock || !queue || !queue->initWithCapacity(4096)) return false;
-+    queueMemory = queue->getMemoryDescriptor();
-+    loop = IOWorkLoop::workLoop();
-+    timer = IOTimerEventSource::timerEventSource(this, turn);
-+    if (!queueMemory || !loop || !timer || loop->addEventSource(timer) != kIOReturnSuccess) return false;
-+    setName(light ? "GalaxySLight" : "GalaxySProximity");
-+    const unsigned use = light ? 4 : 8;
-+    setProperty("HIDServiceSupport", true);
-+    setProperty("PrimaryUsagePage", 0xFF00, 32); setProperty("PrimaryUsage", use, 32);
++    if (!begin(provider)) return false;
 +    if (light) setProperty("UseAABPlugin", true);                           /* without it the plug-in AutoBrightness stays off */
 +    else setProperty("Placement", 1, 32);                                  /* at the front: backboardd takes no other proximity service */
-+    setProperty("Built-In", true); setProperty("Transport", "I2C"); setProperty("Product", light ? "Sharp GP2AP002 light (Galaxy S)" : "Sharp GP2AP002 proximity (Galaxy S)");
-+    setProperty("Manufacturer", "galaxys"); setProperty("VendorID", (unsigned long long) 0, 32); setProperty("ProductID", light ? 2 : 3, 32);
-+    setProperty("ReportInterval", (unsigned long long) 0, 32); setProperty("QueueSize", 4096, 32);
-+    OSDictionary *pair = OSDictionary::withCapacity(2), *plugins = OSDictionary::withCapacity(4);
-+    OSArray *pairs = OSArray::withCapacity(1);
-+    OSNumber *page = OSNumber::withNumber(0xFF00, 32), *usage = OSNumber::withNumber(use, 32);
-+    OSString *path = OSString::withCString("IOHIDFamily.kext/PlugIns/IOHIDLib.plugin");
-+    if (!pair || !plugins || !pairs || !page || !usage || !path) return false;
-+    pair->setObject("DeviceUsagePage", page); pair->setObject("DeviceUsage", usage); pairs->setObject(pair);
-+    setProperty("DeviceUsagePairs", pairs);
-+    static const char *const kind[4] = { "7DDEECA8-A7B4-11DA-8A0E-0014519758EF", "FA12FA38-6F1A-11D4-BA0C-0005028F18D5", "0516B563-B15B-11DA-96EB-0014519758EF", "40A57A4E-26A0-11D8-9295-000A958A2C78" };
-+    for (unsigned i = 0; i < 4; ++i) plugins->setObject(kind[i], path);
-+    setProperty("IOCFPlugInTypes", plugins);
-+    page->release(); usage->release(); pair->release(); pairs->release(); path->release(); plugins->release();
++    if (!(light ? describe("GalaxySLight", "Sharp GP2AP002 light (Galaxy S)", 4, 2) : describe("GalaxySProximity", "Sharp GP2AP002 proximity (Galaxy S)", 8, 3))) return false;
 +    IOLog("[galaxys-light] %s ready\n", light ? "light" : "proximity");
 +    return true;
 +}
 +
 +static void galaxys_register_light(IOService *platform)
 +{
-+#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
-+    int on = 1;
-+#else
-+    int on = 0;
-+#endif
-+    PE_parse_boot_argn("galaxys_light", &on, sizeof(on));
++    const int on = galaxys_sensor_argument("galaxys_light", 1);
 +    if (!on) return;
 +    gltChip.lock = IOLockAlloc();
 +    if (!gltChip.lock || !glt_find()) return;
 +    for (unsigned i = 0; i < 2; ++i) {
 +        if (i == 1 && (on == 2 || !gltChip.answers)) break;                 /* light needs only the ADC */
 +        GalaxySLight *service = new GalaxySLight;
-+        if (!service) return;
-+        const bool attached = service->initKind(i == 0) && service->attach(platform);
-+        if (attached && service->start(platform)) service->registerService();
-+        else if (attached) service->detach(platform);
-+        service->release();
++        galaxys_publish(service, service && service->initKind(i == 0), platform);
 +    }
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-index e84b0645879afa92cd27e036ab78cc448c8c2c6d..54a0d910e0cac7fb876ad8c7f57d51e52589a456 100644
+index ed5cbf4164c6add0453b7697701cc651f188d3d1..9af2b6cb431fd5b4e7d72f85e9bcac0ef4a42165 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -100,6 +100,7 @@ class GalaxySHIDTouchClient;
- class IOHIDEventService : public IOService {
-     OSDeclareDefaultStructors(IOHIDEventService)
-     friend class GalaxySMotion;
-+    friend class GalaxySLight;
-     IOMemoryDescriptor *i2cMem, *gpioMem, *clockMem, *queueMemory;
-     IOMemoryMap *i2cMap, *gpioMap, *clockMap;
-     volatile uint32_t *i2c, *gpio, *clock;
-@@ -704,10 +705,12 @@ IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 ty
+@@ -705,10 +705,12 @@ IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 ty
      *handler = client; return kIOReturnSuccess;
  }
  
@@ -354,18 +290,10 @@ index e84b0645879afa92cd27e036ab78cc448c8c2c6d..54a0d910e0cac7fb876ad8c7f57d51e5
      if (PE_parse_boot_argn("galaxys_touch", &enabled, sizeof(enabled)) && enabled == 0) return;
      IOHIDEventService *service = new IOHIDEventService;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-index 25fb69339c2ab4402e0180a04b9a22f53278d498..03c3b101891b6f9efaa31163ca3321d43ddf5cf4 100644
+index 2a9a9ef4075ab823cafc796b79e753e863f71ecb..0d65f8d6411b2ec179fc003f500315a09802b28c 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-@@ -64,6 +64,7 @@ extern "C" { void galaxys_mark(int kind, uint32_t arg, const char *name); void g
- class IOHIDEventService : public IOService {
-     OSDeclareDefaultStructors(IOHIDEventService)
-     friend class GalaxySMotion;
-+    friend class GalaxySLight;
-     IOMemoryDescriptor *device,*queueMemory;
-     IOMemoryMap *mapping;
-     IOLock *lock;
-@@ -504,10 +505,12 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
+@@ -504,10 +504,12 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
  void galaxys_register_sgx(IOService *platform); /* 0084: GalaxySSGX.cpp, against GalaxySSGXStub.c */
  #endif
  void galaxys_register_battery(IOService *platform); /* 0090: GalaxySBattery.cpp with galaxys_battery_sim=1 */
@@ -378,7 +306,7 @@ index 25fb69339c2ab4402e0180a04b9a22f53278d498..03c3b101891b6f9efaa31163ca3321d4
      galaxys_register_battery(platform);
  #if defined(GALAXYS_SGX_DDK)
      galaxys_register_sgx(platform);
-@@ -528,10 +531,12 @@ void ios7lab_register_hid_touch(IOService *platform)
+@@ -528,10 +530,12 @@ void ios7lab_register_hid_touch(IOService *platform)
  #endif
  #include "GalaxySBattery.cpp"   /* 0090: QEMU lab, chip model */
  #include "GalaxySMotion.cpp"    /* D-071: accelerometer */
@@ -392,7 +320,7 @@ index 25fb69339c2ab4402e0180a04b9a22f53278d498..03c3b101891b6f9efaa31163ca3321d4
 +#include "GalaxySLight.cpp"     /* D-080: light and proximity */
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h
-index 2d6465198e908e34abae907358b7adf894dc9431..b39efdd9b800ad3a5f2844ff0c46370ac2c2c5b1 100644
+index a1a422ed3c2c3e655949c4caa9225a9e8e552de3..df8f3a7daa14db5496438d33db2b105a9a117a18 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h
 @@ -8,13 +8,14 @@
@@ -423,10 +351,10 @@ index 2d6465198e908e34abae907358b7adf894dc9431..b39efdd9b800ad3a5f2844ff0c46370a
  static bool gbb_scl_high(const GalaxySBitBang *b)
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_light.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_light.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..1be2d99adf4681800c119b04d638d7cbca653696
+index 0000000000000000000000000000000000000000..51711e59cadcd7f5fb97ede2147f3f19fb6f44fe
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_light.h
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,101 @@
 +/*
 + * Galaxy S: the light and proximity sensor Sharp GP2AP002A00F, and its events for iOS 6 (D-080).
 + * Used by GalaxySLight.cpp and tools/tests/light-test.cpp. The includer brings galaxys_i2c.h.
@@ -438,6 +366,7 @@ index 0000000000000000000000000000000000000000..1be2d99adf4681800c119b04d638d7cb
 + */
 +#ifndef GALAXYS_LIGHT_H
 +#define GALAXYS_LIGHT_H
++#include "galaxys_hid_event.h"
 +
 +#define GLT_ADDRESS     0x44
 +#define GLT_SCL_BANK    0x1A0           /* GPG0; the data line is two banks further, GPG2-2: pin 2 + 2 * 8 */
@@ -455,10 +384,7 @@ index 0000000000000000000000000000000000000000..1be2d99adf4681800c119b04d638d7cb
 +static inline bool glt_write(const GalaxySBitBang *b, uint8_t reg, uint8_t value)
 +{
 +    if (reg < GLT_GAIN || reg > GLT_OPMOD) return false;
-+    gbb_start(b);
-+    const bool ok = gbb_write(b, GLT_ADDRESS << 1) && gbb_write(b, reg) && gbb_write(b, value);
-+    gbb_stop(b);
-+    return ok;
++    return gbb_write8(b, GLT_ADDRESS, reg, value);
 +}
 +static inline bool glt_near_on(const GalaxySBitBang *b)
 +{
@@ -514,28 +440,18 @@ index 0000000000000000000000000000000000000000..1be2d99adf4681800c119b04d638d7cb
 +    return !wanted ? 0 : wanted < 50000 ? 50000 : wanted > 5000000 ? 5000000 : wanted;
 +}
 +
-+/* One event in the queue format of iOS 6 (see galaxys_motion.h): type 12, light in lux and five words that stay 0, or type 14, what was detected (0x40: near the receiver). */
-+struct __attribute__((packed)) GalaxySLightPacket {
-+    uint64_t timeStamp;
-+    uint32_t options, eventCount;
-+    uint32_t size, type;
-+    uint64_t eventTime;
-+    uint32_t eventOptions;
-+    uint8_t depth, reserved[3];
-+    uint32_t base2[2];
++/* One event in the queue format of iOS 6 (see galaxys_hid_event.h): type 12, light in lux and five words that stay 0, or type 14, what was detected (0x40: near the receiver). */
++struct __attribute__((packed)) GalaxySLightPacket : GalaxySHIDEvent {
 +    uint32_t value, more[5];
 +};
-+#define GLT_LIGHT_BYTES (16 + 0x38)
-+#define GLT_NEAR_BYTES  (16 + 0x28)
++#define GLT_LIGHT_BYTES (GALAXYS_HID_HEADER + 0x38)
++#define GLT_NEAR_BYTES  (GALAXYS_HID_HEADER + 0x28)
 +typedef char GalaxySLightMustBe72[sizeof(GalaxySLightPacket) == GLT_LIGHT_BYTES ? 1 : -1];
-+typedef char GalaxySLightValueOffset[__builtin_offsetof(GalaxySLightPacket, value) == 0x30 ? 1 : -1];
 +
 +/* returns the number of bytes to send */
 +static inline uint32_t glt_packet(GalaxySLightPacket *p, uint64_t now, bool light, uint32_t value)
 +{
-+    bzero(p, sizeof(*p));
-+    p->timeStamp = p->eventTime = now; p->eventCount = 1;
-+    p->size = light ? 0x38 : 0x28; p->type = light ? 12 : 14;
++    galaxys_hid_event(p, sizeof(*p), now, light ? 12 : 14, light ? 0x38 : 0x28);
 +    p->value = light ? value : value ? 0x40 : 0;
 +    return light ? GLT_LIGHT_BYTES : GLT_NEAR_BYTES;
 +}

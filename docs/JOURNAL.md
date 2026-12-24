@@ -2997,3 +2997,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Phone run 0166** (`eae112f596a98fc9f29673809113ef15532f517028d1379c588e0a5385edc28a`, 88 s, no panic, complete shutdown): position 8, 1075 values in 28 s, none lost, no errors. The owner: the arrow moves; a few times it fell into "interference" and came back after calibrating; in between it stopped.
 - **Known fault, left open on the owner's word**: the stops and the interference. The large offset alone is not the reason, with it the calibration works in QEMU. Whether the arrow points exactly north was not compared.
 - **Next**: USB.
+
+## 2026-12-24 — Refactoring of drivers, boot arguments and host tests: no change in behaviour intended
+- **What**: D-082. The code the drivers had several times is in `galaxys_service.h`, `galaxys_sensor.h` and `galaxys_hid_event.h`; the walk over a user stack in `galaxys_diag.c` and the DMA program of the sound exist once. Three boot arguments are read once instead of
+  in every early system call, MIG call and mach_vm trap. The host tests share `tools/tests/lib.sh`; `run-all.sh` runs them at the same time.
+- **Built**, both kernels fresh from the patches: phone 7762340 bytes (before 7774220), QEMU 7450056 (before 7447648). `xnu-patches.sh check` passes.
+- **Host tests**: 13, 0 failed, with the same numbers of checks as before. A fault put into the common packet head or into the I2C is found by the tests of all users.
+- **Ran in QEMU**, old and new kernel side by side: iOS starts, no panic; accelerometer, light, proximity and compass are switched on by iOS and by the test programs and deliver; battery, sound and the GPU's way to the panel log the same.
+- **Looked like a fault, is none**: the light sensor lost 4 values with the new kernel and none with the old one. Repeated twice each with four emulators at once: old 25 and 0 lost, new 0 and 46. backboardd waits seconds for the processor there and the queue runs full.
+- **Not seen**: a picture of the interface; the screenshot of the lab shows the console with both kernels. The gain in speed is not measured.
+- **Not run on the phone.** The I2C and the pins of the real chips are only covered by the host tests with models.
+- **Booter 0167**: `ef997db21280d1e9e9e202ae24e664ed0e2f710d073f51a903ba1cd107934d75`, boot arguments as in 0166. Written to the card on the owner's word, not run on the phone yet.
+- **Next**: phone run 0167: sensors, battery, sound, Wi-Fi, shutdown.

@@ -22,7 +22,7 @@ index 45c755abcef3fcae5b00b823ce5023ecd0bc74b9..01b8bed0eeffbe78a10c1a038da599a2
  #if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..dce525556bb32632d942c3822fc612abf4004657 100644
+index 2a050f7e1e7171da6d79572d22d3cfb259387ab0..3aeb3a3abfcdcbb8438b042069706cbc527573af 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 @@ -154,6 +154,8 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
@@ -34,7 +34,7 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..dce525556bb32632d942c3822fc612ab
      bool findLogFile(void);
      void flushLog(void);
      void flushLogLocked(void);
-@@ -750,13 +752,10 @@ bool GalaxySSDHCI::start(IOService *provider)
+@@ -751,13 +753,10 @@ bool GalaxySSDHCI::start(IOService *provider)
      return true;
  }
  
@@ -51,7 +51,7 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..dce525556bb32632d942c3822fc612ab
      uint32_t p1 = 0, p1n = 0;
      if (transfer(0, 1, bounce, false) != kIOReturnSuccess || bounce[510] != 0x55 || bounce[511] != 0xAA) return false;
      for (int i = 0; i < 4 && !p1; ++i) {
-@@ -796,7 +795,15 @@ bool GalaxySSDHCI::findLogFile(void)
+@@ -797,7 +796,15 @@ bool GalaxySSDHCI::findLogFile(void)
                      }
                      continue;
                  }
@@ -68,7 +68,7 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..dce525556bb32632d942c3822fc612ab
                      first = (gsd_le16(e + 20) << 16) | gsd_le16(e + 26);
                      size = gsd_le32(e + 28);
                  }
-@@ -808,6 +815,20 @@ bool GalaxySSDHCI::findLogFile(void)
+@@ -809,6 +816,20 @@ bool GalaxySSDHCI::findLogFile(void)
          if (transfer(fat + (cluster * 4) / 512, 1, bounce, false) != kIOReturnSuccess) return false;
          cluster = gsd_le32(bounce + (cluster * 4) % 512) & 0x0FFFFFFFU;
      }
@@ -91,10 +91,10 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..dce525556bb32632d942c3822fc612ab
          return false;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..3fca51f3ccfb9939cf56f75b768bec500f7b26d8
+index 0000000000000000000000000000000000000000..c0cea689951d0d4826a254a408a1a4d899a3ae71
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,281 @@
 +/*
 + * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). Power, identification, firmware, a search for networks, and
 + * from then on the network that iOS chooses (D-069) and its frames (en0, GalaxySNet.cpp). Without 16 in the boot-arg it only tries
@@ -118,6 +118,7 @@ index 0000000000000000000000000000000000000000..3fca51f3ccfb9939cf56f75b768bec50
 +void GalaxyS_irq_arm(uint32_t irq);
 +}
 +#include "GalaxySNet.h"
++#include "galaxys_service.h"
 +
 +namespace galaxys_wifi {
 +
@@ -127,9 +128,7 @@ index 0000000000000000000000000000000000000000..3fca51f3ccfb9939cf56f75b768bec50
 +static void gw_us(unsigned us) { if (us >= 1000) IOSleep(us / 1000); else IODelay(us); }
 +static uint32_t gw_now(void)            /* us */
 +{
-+    AbsoluteTime t; UInt64 ns;
-+    clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
-+    return (uint32_t) (ns / 1000);
++    return (uint32_t) (galaxys_uptime_ns() / 1000);
 +}
 +#define gw_log(...) IOLog("[galaxys-wifi] " __VA_ARGS__)
 +static unsigned gw_frame_out(uint8_t *frame, unsigned size) { return galaxys_net_output(frame, size); }
@@ -226,9 +225,7 @@ index 0000000000000000000000000000000000000000..3fca51f3ccfb9939cf56f75b768bec50
 +
 +static uint32_t now_ms(void)
 +{
-+    AbsoluteTime t; UInt64 ns;
-+    clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
-+    return (uint32_t) (ns / 1000000);
++    return (uint32_t) (galaxys_uptime_ns() / 1000000);
 +}
 +
 +static unsigned stages;

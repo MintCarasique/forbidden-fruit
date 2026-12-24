@@ -1496,10 +1496,10 @@ index 0000000000000000000000000000000000000000..9772b6b7bd09121bb4549ec9b2f2b1fb
 +}
 +#endif /* GALAXYS_PANEL_CLOCK_H */
 diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c
-index f2f34aabb79eb729e800f024efc3aa0ad59de48f..e392f398fc3e3ba6a1e392cdffa90a422a640e46 100644
+index 0de0d0a56c35ae02bac57956b06d29188084e1ab..b3dbf9bdfe85ecc8c20f429221f18656b2f5af83 100644
 --- a/osfmk/ipc/mach_msg.c
 +++ b/osfmk/ipc/mach_msg.c
-@@ -681,6 +681,12 @@ mach_msg_overwrite_trap(
+@@ -679,6 +679,12 @@ mach_msg_overwrite_trap(
              printf("IOS7LAB checkin ROUTE id=%d receiver-task=%p receiver-name=%x\n",
                     lab_send_id, receiver_task, receiver_name);
          }
@@ -1692,10 +1692,10 @@ index 0000000000000000000000000000000000000000..d7b6af53689105cc69de8b0f4f250467
 +}
 +#endif /* GALAXYS_PANEL_H */
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index 09439e4e2ba3440f9c11ef466e22f1ffaa8ebbcd..b128d6769705e5d3f2050d840f8edc646df8ffa0 100644
+index c1cfd134ea7394a0aaac70df0572cf901baeb13c..8b9cc75634be6b482b3879bd2c48762f13425402 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -134,6 +134,35 @@ static void GalaxyS_ramlog_putc(char c)
+@@ -135,6 +135,35 @@ static void GalaxyS_ramlog_putc(char c)
          gGalaxySRamLog->text[gGalaxySRamLog->length++] = c;
  }
  
@@ -1731,7 +1731,7 @@ index 09439e4e2ba3440f9c11ef466e22f1ffaa8ebbcd..b128d6769705e5d3f2050d840f8edc64
  static void GalaxyS_line_flush(void)
  {
      uint32_t i, n = gGalaxySLineLen;
-@@ -374,6 +403,8 @@ void GalaxyS_framebuffer_init(void)
+@@ -375,6 +404,8 @@ void GalaxyS_framebuffer_init(void)
          if (va)
              gGalaxySFbVa = va + (pa & PAGE_MASK);
      }

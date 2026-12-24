@@ -26,10 +26,10 @@ index e07437ae664f27a51595983ef79b9c457c966377..99d3be5688514e5fe30ac6f01afd4804
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..16807a652d1f1aece52ff8a62508044f2fff8bc4
+index 0000000000000000000000000000000000000000..00c2cf269a6b77150dfe8c504897c12a9bf8d814
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,717 @@
+@@ -0,0 +1,714 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -110,6 +110,7 @@ index 0000000000000000000000000000000000000000..16807a652d1f1aece52ff8a62508044f
 +#define T9_RELEASE          0x20U
 +
 +#include "galaxys_touch_packet.h"
++#include "galaxys_service.h"
 +
 +/* 0082: s5pv210-galaxys.dts gpio-keys, all active low */
 +static const struct { uint32_t bank; uint8_t pin; uint16_t usage; const char *name; } gts_keys[] = {
@@ -740,11 +741,7 @@ index 0000000000000000000000000000000000000000..16807a652d1f1aece52ff8a62508044f
 +    int enabled = 1;
 +    if (PE_parse_boot_argn("galaxys_touch", &enabled, sizeof(enabled)) && enabled == 0) return;
 +    IOHIDEventService *service = new IOHIDEventService;
-+    if (!service) return;
-+    bool attached = service->init() && service->attach(platform);
-+    if (attached && service->start(platform)) service->registerService();
-+    else if (attached) service->detach(platform);
-+    service->release();
++    galaxys_publish(service, service && service->init(), platform);
 +}
 +#endif /* BOARD_CONFIG_S5PV210_GALAXYS */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp

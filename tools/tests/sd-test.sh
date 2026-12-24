@@ -1,12 +1,9 @@
 #!/bin/bash
 # Runs the phone's card driver (GalaxySSDHCI.cpp out of the patches, or $1) against QEMU's emulation of a Samsung SD host
 # controller. Needs clang-18, lld-18 and qemu-system-arm (WSL). No xnu tree and no phone needed.
-set -e
-HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$HERE/../.."; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+source "$(dirname "$0")/lib.sh"
+if [ -n "${1:-}" ]; then cp "$1" "$T/GalaxySSDHCI.cpp"; else take "" GalaxySSDHCI.cpp; fi
 D=iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform
-if [ -n "${1:-}" ]; then cp "$1" "$T/GalaxySSDHCI.cpp"; else
-  mkdir "$T/x"; (cd "$T/x"; git init -q .; git apply --include="$D/GalaxySSDHCI.cpp" "$REPO"/patches/xnu/0006-*.patch
-  for p in "$REPO"/patches/xnu/00{07,08,09,1?}-*.patch; do git apply --allow-empty --include="$D/GalaxySSDHCI.cpp" "$p"; done); cp "$T/x/$D/GalaxySSDHCI.cpp" "$T/"; fi
 # the only changes: registers are read and written through the test, which delays the end of a transfer and spoils things
 sed -i 's/uint32_t rd32(unsigned o) { .*/uint32_t rd32(unsigned o) { OSSynchronizeIO(); return test_read((uint32_t) (regs + o)); }/' "$T/GalaxySSDHCI.cpp"
 sed -i 's/void wr32(unsigned o, uint32_t v) { .*/void wr32(unsigned o, uint32_t v) { test_write((uint32_t) (regs + o), v); OSSynchronizeIO(); }/' "$T/GalaxySSDHCI.cpp"

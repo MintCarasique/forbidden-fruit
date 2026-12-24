@@ -24,10 +24,10 @@ index 99d3be5688514e5fe30ac6f01afd4804f71bd36f..4c042f268b7fb1ad36b8164130552260
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..f725ce032cd56a01df011f7614bdd3d0be50ec17
+index 0000000000000000000000000000000000000000..d2200c1407f70386a236ad324c604240ac14ab3a
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,397 @@
 +/*
 + * Galaxy S (GT-I9000) battery for XNU + iOS 6 (M9.4): MAX17040 fuel gauge + MAX8998 charger status
 + * published as an IOPMPowerSource, the class SpringBoard and powerd look up.
@@ -56,6 +56,7 @@ index 0000000000000000000000000000000000000000..f725ce032cd56a01df011f7614bdd3d0
 +#include <IOKit/IOTimerEventSource.h>
 +#include <IOKit/IOLib.h>
 +#include <libkern/c++/OSSymbol.h>
++#include "galaxys_service.h"
 +extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
 +#define GBB_IRQ_OFF()       boolean_t gbb_istate = ml_set_interrupts_enabled(FALSE)
 +#define GBB_IRQ_ON()        ((void) ml_set_interrupts_enabled(gbb_istate))
@@ -421,11 +422,7 @@ index 0000000000000000000000000000000000000000..f725ce032cd56a01df011f7614bdd3d0
 +    (void) PE_parse_boot_argn("galaxys_charge", &gbb_charge, sizeof(gbb_charge));
 +    IOLog("[galaxys-battery] cable shown to iOS: %s, charger control: %s\n", gbb_report_ac ? "yes" : "no (D-029)", gbb_charge ? "on" : "off");
 +    GalaxySBattery *battery = new GalaxySBattery;
-+    if (!battery) return;
-+    bool attached = battery->init() && battery->attach(platform);
-+    if (attached && battery->start(platform)) battery->registerService();
-+    else if (attached) battery->detach(platform);
-+    battery->release();
++    galaxys_publish(battery, battery && battery->init(), platform);
 +}
 +#endif /* BOARD_CONFIG_ARMPBA8 */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
@@ -455,10 +452,10 @@ index 0f70228fde68fbb0d2ff3bcecb37ba5e94089bde..ecc540e99df11876caa56a5f1d7ebd4c
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..30e0c193dcf487198909adc812821dba1f510ab6
+index 0000000000000000000000000000000000000000..e1e7509bd02487f17705aa3bba0190ed7830f459
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,153 @@
 +/*
 + * Galaxy S battery charging: I2C bit-bang and the charge rules (0090, D-042).
 + *
@@ -512,20 +509,11 @@ index 0000000000000000000000000000000000000000..30e0c193dcf487198909adc812821dba
 +    return ack;
 +}
 +
-+/* Register read: START addr+W reg, repeated START addr+R, n bytes, STOP. */
++/* As gbb_read8, but nothing may come in between. */
 +static bool gbb_read_regs(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, uint8_t *out, unsigned n)
 +{
-+    bool ok = false;
 +    GBB_IRQ_OFF();
-+    gbb_start(b);
-+    if (gbb_write(b, (uint8_t) (addr << 1)) && gbb_write(b, reg)) {
-+        gbb_start(b);
-+        if (gbb_write(b, (uint8_t) ((addr << 1) | 1))) {
-+            for (unsigned i = 0; i < n; ++i) out[i] = gbb_read(b, i + 1 < n);
-+            ok = true;
-+        }
-+    }
-+    gbb_stop(b);
++    const bool ok = gbb_read8(b, addr, reg, out, n);
 +    GBB_IRQ_ON();
 +    return ok;
 +}

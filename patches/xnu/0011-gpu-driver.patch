@@ -3,10 +3,10 @@ Subject: galaxys: SGX540: glue for the PowerVR services in the kernel
 Only the glue is here. The services themselves are not ours and not in git; without them GalaxySSGXStub.c is built.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-index f725ce032cd56a01df011f7614bdd3d0be50ec17..00cb623e782bb71c799e7c13181a16f3cc5abadd 100644
+index d2200c1407f70386a236ad324c604240ac14ab3a..99c5b1875d82d87af85bacaacfa79a42347d49fc 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-@@ -44,6 +44,25 @@ extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
+@@ -45,6 +45,25 @@ extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
  
  static void gbb_log_rtc(const struct GalaxySBitBang *b, const char *when);
  
@@ -32,7 +32,7 @@ index f725ce032cd56a01df011f7614bdd3d0be50ec17..00cb623e782bb71c799e7c13181a16f3
  /*
   * D-029 hid the cable from iOS: SpringBoard then prepared the charging chime, waited for mediaserverd, which hung
   * without an audio device, and killed itself. The audio driver (0080) ended that, so it is shown again (0090).
-@@ -120,6 +139,7 @@ bool GalaxySBattery::start(IOService *provider)
+@@ -121,6 +140,7 @@ bool GalaxySBattery::start(IOService *provider)
      bool fg = gbb_read_regs(&fuel, GBAT_MAX17040, 0x08, ver, 2);
      IOLog("[galaxys-battery] MAX17040 %s, version %02x%02x\n", fg ? "found" : "NOT FOUND", ver[0], ver[1]);
      gbb_log_rtc(&pmic, "start");
@@ -40,7 +40,7 @@ index f725ce032cd56a01df011f7614bdd3d0be50ec17..00cb623e782bb71c799e7c13181a16f3
  
      setBatteryInstalled(true); setMaxCapacity(100); setCurrentCapacity(50);
      setExternalConnected(false); setExternalChargeCapable(false); setIsCharging(false);
-@@ -378,12 +398,16 @@ void GalaxySBattery::poll(void)
+@@ -379,12 +399,16 @@ void GalaxySBattery::poll(void)
      updateStatus();
  }
  
@@ -59,10 +59,10 @@ index f725ce032cd56a01df011f7614bdd3d0be50ec17..00cb623e782bb71c799e7c13181a16f3
      if (PE_parse_boot_argn("galaxys_battery", &enabled, sizeof(enabled)) && enabled == 0) return;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..12735be7c16c5968aace4c06d44288a7fa748d76
+index 0000000000000000000000000000000000000000..ad0daa61efe0c1b087c39055ab8649c9edfc1d04
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-@@ -0,0 +1,452 @@
+@@ -0,0 +1,445 @@
 +/*
 + * Galaxy S (GT-I9000) PowerVR SGX540: bring-up probe (M8 option (b), step 1).
 + *
@@ -104,6 +104,7 @@ index 0000000000000000000000000000000000000000..12735be7c16c5968aace4c06d44288a7
 +void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
 +}
 +#include "sgx/galaxys_sgx_kern.h"
++#include "galaxys_service.h"
 +
 +#define GSGX_CLK_PHYS      0xE0100000u   /* clock controller, 64 KiB window */
 +#define GSGX_CLK_SRC0      0x0200
@@ -476,11 +477,7 @@ index 0000000000000000000000000000000000000000..12735be7c16c5968aace4c06d44288a7
 +
 +extern "C" unsigned long long gsgx_k_uptime_us(void)
 +{
-+    AbsoluteTime t;
-+    uint64_t ns;
-+    clock_get_uptime(&t);
-+    absolutetime_to_nanoseconds(t, &ns);
-+    return ns / 1000;
++    return galaxys_uptime_ns() / 1000;
 +}
 +extern "C" void gsgx_k_delay_us(unsigned int us) { IODelay(us); }
 +extern "C" void gsgx_k_sleep_ms(unsigned int ms) { IOSleep(ms); }
@@ -508,11 +505,7 @@ index 0000000000000000000000000000000000000000..12735be7c16c5968aace4c06d44288a7
 +{
 +    if (gsgx_mode() == 0) return;
 +    GalaxySSGX *sgx = new GalaxySSGX;
-+    if (!sgx) return;
-+    bool attached = sgx->init() && sgx->attach(platform);
-+    if (attached && sgx->start(platform)) sgx->registerService();
-+    else if (attached) sgx->detach(platform);
-+    sgx->release();
++    galaxys_publish(sgx, sgx && sgx->init(), platform);
 +}
 +#endif /* BOARD_CONFIG_S5PV210_GALAXYS || GALAXYS_SGX_DDK */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp

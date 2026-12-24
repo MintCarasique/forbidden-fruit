@@ -4,9 +4,27 @@ HFS+ compression, address layout and commpage, the system calls 440 to 444, mach
 workqueue behaviour of xnu-2107, a process limit that iOS fits into, slid pages of the shared cache.
 ---
 diff --git a/bsd/dev/arm/unix_syscalls.c b/bsd/dev/arm/unix_syscalls.c
-index 49fd972f822130d9ff2772527eb416ddd9732297..950857c6e2cddce054d5bb32be2021e814b0015e 100644
+index 49fd972f822130d9ff2772527eb416ddd9732297..35f96a15ace84f0122c436a6523532791a961e58 100644
 --- a/bsd/dev/arm/unix_syscalls.c
 +++ b/bsd/dev/arm/unix_syscalls.c
+@@ -123,7 +123,7 @@ ios7lab_syslogd_io_enter(struct proc *p, unsigned int code, void *arguments)
+ {
+     static volatile UInt32 call_count = 0;
+     UInt32 old_count;
+-    int vmabi = 0, fd = -1, flags = 0, mode = 0, cmd = 0, whence = 0;
++    int fd = -1, flags = 0, mode = 0, cmd = 0, whence = 0;
+     int path_error = 0, count_is_iov = 0;
+     unsigned long long count = 0, argument = 0;
+     long long offset = 0;
+@@ -139,7 +139,7 @@ ios7lab_syslogd_io_enter(struct proc *p, unsigned int code, void *arguments)
+         code == SYS_fstat64 || code == SYS_fcntl ||
+         code == SYS_fcntl_nocancel || code == SYS_lseek;
+     if (!interested || strncmp(p->p_comm, "syslogd", sizeof(p->p_comm)) ||
+-        !PE_parse_boot_argn("ios7lab_vmabi", &vmabi, sizeof(vmabi)) || vmabi != 1)
++        !ios7_compat_vmabi_enabled())
+         return 0;
+     old_count = call_count;
+     /* Drop a contended diagnostic instead of waiting in a syscall path. */
 @@ -210,22 +210,23 @@ ios7lab_syslogd_io_enter(struct proc *p, unsigned int code, void *arguments)
  #endif
  
@@ -117,7 +135,37 @@ index 49fd972f822130d9ff2772527eb416ddd9732297..950857c6e2cddce054d5bb32be2021e8
  #endif
  
      /*
-@@ -431,9 +473,14 @@ void unix_syscall(arm_saved_state_t * state)
+@@ -391,18 +433,15 @@ void unix_syscall(arm_saved_state_t * state)
+     AUDIT_SYSCALL_ENTER(code, p, uthread);
+ #if BOARD_CONFIG_ARMPBA8
+     static boolean_t lab_preferences_marker_seen = FALSE;
+-    int lab_marker_enabled = 0;
+     if (!lab_preferences_marker_seen &&
+         !strncmp(p->p_comm, "Preferences", sizeof(p->p_comm)) &&
+-        PE_parse_boot_argn("ios7lab_vmabi", &lab_marker_enabled, sizeof(lab_marker_enabled)) &&
+-        lab_marker_enabled == 1) {
++        ios7_compat_vmabi_enabled()) {
+         lab_preferences_marker_seen = TRUE;
+ 		ios7lab_preferences_user_marker(p, ios7lab_preferences_mach_header);
+     }
+     unsigned int lab_trace_index = 0;
+     static unsigned int lab_trace_count[32] = {0};
+     static unsigned int lab_trace_late_count[32] = {0};
+-    int lab_trace_enabled = 0;
+     boolean_t lab_interest = code == SYS_csops || code == SYS_csops_audittoken || code == SYS_proc_info || code == SYS_exit || code >= NUM_SYSENT;
+     boolean_t lab_path_interest = code == SYS_open || code == SYS_open_nocancel ||
+         code == SYS_stat64 || code == SYS_lstat64 || code == SYS_access || code == SYS_execve;
+@@ -413,8 +452,7 @@ void unix_syscall(arm_saved_state_t * state)
+         (lab_trace_count[p->p_pid] < 300 || lab_preferences_path ||
+          (lab_interest && lab_trace_late_count[p->p_pid] < 64)) &&
+         code != SYS_sigprocmask &&
+-        PE_parse_boot_argn("ios7lab_syscalls", &lab_trace_enabled, sizeof(lab_trace_enabled)) &&
+-        lab_trace_enabled == 1) {
++        ios7lab_syscalls_traced()) {
+         if (lab_trace_count[p->p_pid] >= 300) ++lab_trace_late_count[p->p_pid];
+         lab_trace_index = ++lab_trace_count[p->p_pid];
+         const uint32_t *lab_regs = &state->r[shift_args ? 1 : 0];
+@@ -431,9 +469,14 @@ void unix_syscall(arm_saved_state_t * state)
          }
      }
  #endif
@@ -442,6 +490,39 @@ index a2d649ee43c78d6bdf94c119d3715559f0bca561..c46e76150f1c27a2c80632afd5bb6652
      
      done = 1;
  }
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index fc71733050c59837917eaff720caffec27ce509a..bc78a09ce5deb60226ad60ea7856cd7511d65362 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -2656,9 +2656,9 @@ ios7lab_syslogd_copied_argv(struct image_params *imgp, proc_t p)
+ {
+     static volatile UInt32 executions = 0;
+     UInt32 old;
+-    int vmabi = 0, i;
++    int i;
+     const char *cursor, *end;
+-    if (!PE_parse_boot_argn("ios7lab_vmabi", &vmabi, sizeof(vmabi)) || vmabi != 1 ||
++    if (!ios7_compat_vmabi_enabled() ||
+         !imgp->ip_strings || strcmp(imgp->ip_strings, "/usr/sbin/syslogd")) return 0;
+     old = executions;
+     /* Single best-effort CAS: no retry/spin or wait on a diagnostic. */
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index 595c477c1f38058b01038104cf34121fd50f3a3d..b02e6bf74779d90f486ba557c111515b1cf8c041 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -153,10 +153,10 @@ extern void dtrace_lazy_dofs_destroy(proc_t);
+ #include <libkern/OSAtomic.h>
+ static volatile UInt32 ios7lab_preferences_lifecycle_records;
+ /* Exact normal process-name metadata only; no object/context payload dump. */
++#include <arm/ios7_compat.h>
+ int ios7lab_preferences_lifecycle_target(proc_t p)
+ {
+-    int enabled = 0;
+-    if (!PE_parse_boot_argn("ios7lab_vmabi", &enabled, sizeof(enabled)) || enabled != 1)
++    if (!ios7_compat_vmabi_enabled())
+         return 0;
+     return p != PROC_NULL && strncmp(p->p_comm, "Preferences", sizeof("Preferences")) == 0;
+ }
 diff --git a/bsd/kern/kern_sysctl.c b/bsd/kern/kern_sysctl.c
 index 1d0fcb3d36085cbb040ea382b83722ecab6085d9..f7edee12d8c85fca2c7e56e19c18075abc8d4116 100644
 --- a/bsd/kern/kern_sysctl.c
@@ -557,13 +638,47 @@ index 0c27a221aa0122f7ba3a090bb498bb392feb192d..f6a1265fcf869320d271aa48ee22ba04
   		 * we don't have a thread to schedule, but we have
  		 * work to do and at least 1 affinity group that 
 diff --git a/osfmk/arm/ios7_compat.h b/osfmk/arm/ios7_compat.h
-index 3fd735cb43953878591abc47653b973505d72aee..3df2dd59e81bb0a1479453b06ed37283ce7b3482 100644
+index 3fd735cb43953878591abc47653b973505d72aee..ae54292adeade507963aa86ca00a27d9d49a425d 100644
 --- a/osfmk/arm/ios7_compat.h
 +++ b/osfmk/arm/ios7_compat.h
-@@ -19,4 +19,17 @@ static inline int ios7_compat_vmabi_enabled(void)
-     return 0;
+@@ -8,13 +8,46 @@
+ #include <pexpert/pexpert.h>
  #endif
- }
+ 
++#if BOARD_CONFIG_ARMPBA8
++/* galaxys: the boot arguments that choose the ABI. They never change, and the questions below come with nearly every system call and
++ * message to the kernel, so the text of the arguments is looked through only once (status.c). 0: not yet. */
++enum { GALAXYS_FLAG_KNOWN = 1, GALAXYS_FLAG_VMABI = 2, GALAXYS_FLAG_IOS6 = 4, GALAXYS_FLAG_SYSCALLS = 8 };
++extern unsigned int galaxys_boot_flags;
++extern unsigned int galaxys_boot_flags_read(void);
++static inline int galaxys_boot_flag(unsigned int flag)
++{
++    unsigned int flags = galaxys_boot_flags;
++    if (!flags) flags = galaxys_boot_flags_read();
++    return (flags & flag) != 0;
++}
++#endif
++
+ static inline int ios7_compat_vmabi_enabled(void)
+ {
+ #if BOARD_CONFIG_QSD8250_LEO
+     return 1;
+ #elif BOARD_CONFIG_ARMPBA8
+-    int enabled = 0;
+-    return PE_parse_boot_argn("ios7lab_vmabi", &enabled, sizeof(enabled)) && enabled == 1;
++    return galaxys_boot_flag(GALAXYS_FLAG_VMABI);
++#else
++    return 0;
++#endif
++}
++
++#if BOARD_CONFIG_ARMPBA8
++/* the trace of system calls in QEMU */
++static inline int ios7lab_syscalls_traced(void)
++{
++    return galaxys_boot_flag(GALAXYS_FLAG_SYSCALLS);
++}
++#endif
 +
 +/* galaxys: iOS 6 userland uses the same 64-bit wire ABI as the iOS 7 lab adapters
 + * (ios7lab_vmabi=1) but the Apple iOS 6 address layout: dyld at 0x2fe00000, user stack
@@ -571,13 +686,34 @@ index 3fd735cb43953878591abc47653b973505d72aee..3df2dd59e81bb0a1479453b06ed37283
 +static inline int galaxys_ios6_layout(void)
 +{
 +#if BOARD_CONFIG_ARMPBA8
-+    int enabled = 0;
-+    return PE_parse_boot_argn("galaxys_ios6", &enabled, sizeof(enabled)) && enabled == 1;
-+#else
-+    return 0;
-+#endif
-+}
++    return galaxys_boot_flag(GALAXYS_FLAG_IOS6);
+ #else
+     return 0;
  #endif
+diff --git a/osfmk/arm/model_dep.c b/osfmk/arm/model_dep.c
+index c7e98bf3007e1f81478d153f7944d18b6ab78a39..06d6cfc8011ea979b3ea5b72bd651ed8c51caa4b 100644
+--- a/osfmk/arm/model_dep.c
++++ b/osfmk/arm/model_dep.c
+@@ -707,6 +707,7 @@ uint32_t ios7leo_frontier_take(uint8_t *payload,uint32_t maximum,uint32_t *lost,
+ }
+ #endif
+ 
++#include <arm/ios7_compat.h>
+ /**
+  * mach_syscall_trace
+  */
+@@ -718,10 +719,9 @@ void mach_syscall_trace(arm_saved_state_t * state)
+     if ((int32_t)state->r[12] == -3 && lab_time_logs++ < 6)
+         printf("IOS7LAB absolute_time=%08x:%08x actual-kernel-clock\n", state->r[1], state->r[0]);
+     static unsigned int lab_task_logs = 0;
+-    int enabled = 0;
+     int32_t trap = (int32_t)state->r[12];
+     if ((trap == -44 || trap == -45 || trap == -46) && lab_task_logs < 32 &&
+-        PE_parse_boot_argn("ios7lab_syscalls", &enabled, sizeof(enabled)) && enabled == 1) {
++        ios7lab_syscalls_traced()) {
+         ++lab_task_logs;
+         printf("IOS7LAB task-identity trap=%d result=%x argument1=%x argument2=%x\n",
+                trap, state->r[0], state->r[1], state->r[2]);
 diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
 index 3b5215e2480cf1f0b8637aab962addad7e24b805..24728987375d6d2a66b863422e3c551e5795792d 100644
 --- a/osfmk/arm/pmap.c
@@ -633,10 +769,30 @@ index 3b5215e2480cf1f0b8637aab962addad7e24b805..24728987375d6d2a66b863422e3c551e
  #endif
  
 diff --git a/osfmk/arm/status.c b/osfmk/arm/status.c
-index da765015ef1a3269749d7fcce6eeea20a0637439..83bf178f8e1be35f7dc1d47aea5fd87554e55981 100644
+index da765015ef1a3269749d7fcce6eeea20a0637439..e1e5e5f07695263d5867f9ef029de11fd0c81ba9 100644
 --- a/osfmk/arm/status.c
 +++ b/osfmk/arm/status.c
-@@ -63,7 +63,7 @@
+@@ -59,11 +59,27 @@
+ #define USRSTACK    0x2FE00000
+ 
+ #include <arm/ios7_compat.h>
++#if BOARD_CONFIG_ARMPBA8
++unsigned int galaxys_boot_flags;
++unsigned int
++galaxys_boot_flags_read(void)
++{
++    static const struct { const char *name; unsigned int flag; } known[] = {
++        { "ios7lab_vmabi", GALAXYS_FLAG_VMABI }, { "galaxys_ios6", GALAXYS_FLAG_IOS6 }, { "ios7lab_syscalls", GALAXYS_FLAG_SYSCALLS },
++    };
++    unsigned int i, flags = GALAXYS_FLAG_KNOWN;
++    for (i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
++        int value = 0;
++        if (PE_parse_boot_argn(known[i].name, &value, sizeof(value)) && value == 1) flags |= known[i].flag;
++    }
++    return galaxys_boot_flags = flags;
++}
++#endif
+ #if IOS7_COMPAT_PLATFORM
  static mach_vm_offset_t ios7lab_user_stack(void)
  {
      /* Runtime ABI selector is shared. */
@@ -646,10 +802,10 @@ index da765015ef1a3269749d7fcce6eeea20a0637439..83bf178f8e1be35f7dc1d47aea5fd875
      return USRSTACK;
  }
 diff --git a/osfmk/ipc/mach_kernelrpc.c b/osfmk/ipc/mach_kernelrpc.c
-index cd0605f1a6eb863a664aba48b1e88e542457371c..3a6c679988c5e144ba2fda4db6ee539ef5b68523 100644
+index cd0605f1a6eb863a664aba48b1e88e542457371c..18cf968e141484a7bd3f4841b94300db5bc4368b 100644
 --- a/osfmk/ipc/mach_kernelrpc.c
 +++ b/osfmk/ipc/mach_kernelrpc.c
-@@ -396,6 +396,59 @@ done:
+@@ -396,6 +396,54 @@ done:
  }
  #endif
  /* IOS7LEO_VM_END */
@@ -658,11 +814,6 @@ index cd0605f1a6eb863a664aba48b1e88e542457371c..3a6c679988c5e144ba2fda4db6ee539e
 + * structures read size = address high word = 0 here (32-bit mach_vm_*_t), so deallocate/protect
 + * silently did nothing. Same decoding as the Leo build. */
 +#include "ios7lab_vm_range_wire.h"
-+static int ios7lab_vmabi_on(void)
-+{
-+    int lab_abi = 0;
-+    return PE_parse_boot_argn("ios7lab_vmabi", &lab_abi, sizeof(lab_abi)) && lab_abi == 1;
-+}
 +static void ios7lab_vm_range_note(const char *what, const struct ios7lab_vm_range_wire *wire, int rv)
 +{
 +    static unsigned int logged;
@@ -709,28 +860,94 @@ index cd0605f1a6eb863a664aba48b1e88e542457371c..3a6c679988c5e144ba2fda4db6ee539e
  int
  _kernelrpc_mach_vm_allocate_trap(struct _kernelrpc_mach_vm_allocate_trap_args *args)
  {
-@@ -435,6 +488,10 @@ _kernelrpc_mach_vm_deallocate_trap(struct _kernelrpc_mach_vm_deallocate_args *ar
+@@ -406,8 +454,7 @@ _kernelrpc_mach_vm_allocate_trap(struct _kernelrpc_mach_vm_allocate_trap_args *a
+ /* IOS7LEO_VM_END */
+ 
+ #if BOARD_CONFIG_ARMPBA8
+-    int lab_abi = 0;
+-    if (PE_parse_boot_argn("ios7lab_vmabi", &lab_abi, sizeof(lab_abi)) && lab_abi == 1)
++    if (ios7_compat_vmabi_enabled())
+         return ios7lab_vm_allocate((struct ios7lab_vm_allocate_wire *)args);
+ #endif
+ 	mach_vm_offset_t addr;
+@@ -435,6 +482,10 @@ _kernelrpc_mach_vm_deallocate_trap(struct _kernelrpc_mach_vm_deallocate_args *ar
  {
  #if BOARD_CONFIG_QSD8250_LEO
      return ios7leo_vm_deallocate64((struct ios7lab_vm_range_wire *)args);
 +#endif
 +#if BOARD_CONFIG_ARMPBA8
-+    if (ios7lab_vmabi_on())
++    if (ios7_compat_vmabi_enabled())
 +        return ios7lab_vm_deallocate64((struct ios7lab_vm_range_wire *)args);
  #endif
  	task_t task = port_name_to_task(args->target);
  	int rv = MACH_SEND_INVALID_DEST;
-@@ -455,6 +512,10 @@ _kernelrpc_mach_vm_protect_trap(struct _kernelrpc_mach_vm_protect_args *args)
+@@ -455,6 +506,10 @@ _kernelrpc_mach_vm_protect_trap(struct _kernelrpc_mach_vm_protect_args *args)
  {
  #if BOARD_CONFIG_QSD8250_LEO
      return ios7leo_vm_protect64((struct ios7lab_vm_protect_wire *)args);
 +#endif
 +#if BOARD_CONFIG_ARMPBA8
-+    if (ios7lab_vmabi_on())
++    if (ios7_compat_vmabi_enabled())
 +        return ios7lab_vm_protect64((struct ios7lab_vm_protect_wire *)args);
  #endif
  	task_t task = port_name_to_task(args->target);
  	int rv = MACH_SEND_INVALID_DEST;
+diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c
+index f2f34aabb79eb729e800f024efc3aa0ad59de48f..0de0d0a56c35ae02bac57956b06d29188084e1ab 100644
+--- a/osfmk/ipc/mach_msg.c
++++ b/osfmk/ipc/mach_msg.c
+@@ -118,7 +118,7 @@ extern char *proc_name_address(void *);
+ #include "IOS7LeoPreferencesRPC060.h"
+ #endif
+ #if BOARD_CONFIG_ARMPBA8
+-#include <pexpert/pexpert.h>
++#include <arm/ios7_compat.h>
+ #include <libsa/string.h>
+ #include <libkern/OSAtomic.h>
+ extern int proc_selfpid(void);
+@@ -128,7 +128,7 @@ extern void proc_name(int pid, char *buffer, int size);
+ static volatile UInt32 ios7lab_xpc_lines, ios7lab_asl_lines;
+ static int ios7lab_boundary_trace(mach_msg_header_t *header)
+ {
+-    int enabled = 0, kind;
++    int kind;
+     char name[32] = {0};
+     if (!header) return 0;
+     if (header->msgh_id == 0x10000000 || header->msgh_id == 0x77303074)
+@@ -136,7 +136,7 @@ static int ios7lab_boundary_trace(mach_msg_header_t *header)
+     else if (header->msgh_id == 118)
+         kind = 2;
+     else return 0;
+-    if (!PE_parse_boot_argn("ios7lab_vmabi", &enabled, sizeof(enabled)) || enabled != 1)
++    if (!ios7_compat_vmabi_enabled())
+         return 0;
+     proc_name(proc_selfpid(), name, sizeof(name));
+     if (kind == 1) {
+@@ -226,11 +226,10 @@ static void ios7lab_xpc_descriptor_log(ipc_kmsg_t kmsg)
+ static int ios7lab_ls_trace(mach_msg_header_t *header)
+ {
+     static unsigned int count;
+-    int enabled = 0;
+     char name[32] = {0};
+     if (!header || (header->msgh_id != 14007 && header->msgh_id != 14107) || count >= 32)
+         return 0;
+-    if (!PE_parse_boot_argn("ios7lab_vmabi", &enabled, sizeof(enabled)) || enabled != 1)
++    if (!ios7_compat_vmabi_enabled())
+         return 0;
+     proc_name(proc_selfpid(), name, sizeof(name));
+     if (strcmp(name, "SpringBoard") && strcmp(name, "lsd") && strcmp(name, "installd"))
+@@ -241,10 +240,9 @@ static int ios7lab_ls_trace(mach_msg_header_t *header)
+ static int ios7lab_checkin_trace(mach_msg_header_t *header)
+ {
+     static unsigned int count;
+-    int enabled = 0;
+     if (!header || (header->msgh_id != 6003000 && header->msgh_id != 6003001) || count >= 64)
+         return 0;
+-    if (!PE_parse_boot_argn("ios7lab_syscalls", &enabled, sizeof(enabled)) || enabled != 1)
++    if (!ios7lab_syscalls_traced())
+         return 0;
+     ++count;
+     return 1;
 diff --git a/osfmk/ipc/mach_port.c b/osfmk/ipc/mach_port.c
 index 89c0d263dc8e144ccddaea631563eff03c972425..458d1dae6dc807a3802b1f88506162a5b8160e7e 100644
 --- a/osfmk/ipc/mach_port.c
@@ -1007,3 +1224,19 @@ index 09fc7076db97e9d66eb8b9ca5dbc57b2f49ced39..fe7cbf837c8036a46dca9ca1eb0b67ae
                      /* Original iOS7 cache starts at 0x2c000000. Keep the
                       * existing aligned nesting range at 0x30000000;
                       * vm_shared_region_enter handles the 64 MiB prefix. */
+diff --git a/osfmk/vm/vm_user.c b/osfmk/vm/vm_user.c
+index eb470772ce7c0f6416219d4ca563122a7b091fd4..48aed2ff06bbc74631ef65912fcd530415800419 100644
+--- a/osfmk/vm/vm_user.c
++++ b/osfmk/vm/vm_user.c
+@@ -144,10 +144,9 @@ static UInt32 ios7lab_remap_metadata_entry(int target_valid, int source_valid, i
+     unsigned long long address, unsigned long long size, unsigned long long mask,
+     unsigned int flags, unsigned long long source_address, int copy, int inheritance)
+ {
+-    int enabled = 0;
+     UInt32 used;
+     char name[32] = {0};
+-    if (!PE_parse_boot_argn("ios7lab_vmabi", &enabled, sizeof(enabled)) || enabled != 1)
++    if (!ios7_compat_vmabi_enabled())
+         return 0;
+     proc_name(proc_selfpid(), name, sizeof(name));
+     if (strcmp(name, "backboardd") && strcmp(name, "SpringBoard")) return 0;

@@ -959,3 +959,12 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **No gyroscope**: locationd takes the answer from a table by model, an iPhone 4 always has one, and then waits for its values without end. The kernel changes one byte in the memory of locationd (`bsd/kern/kern_exec.c`, checked by a checksum); it then calibrates with the accelerometer.
 - **Power**: nothing between the measurements, the chip measures only on command.
 - **Way back**: `galaxys_compass=0`.
+
+## D-082 · 2026-12-24 · What the drivers share is written once; the boot arguments of the system-call path are read once
+- **Drivers**: `galaxys_service.h` publishes a service and connects a user client. `galaxys_sensor.h` is the base class of accelerometer, light, proximity and compass (queue, timer, HID properties, `ReportInterval`); a sensor keeps only its chip and its packet.
+  `galaxys_hid_event.h` is the common head of their packets.
+- **Boot arguments**: `ios7lab_vmabi`, `galaxys_ios6` and `ios7lab_syscalls` were searched for in the text of the boot arguments again and again: in every BSD call of a process with a number below 32, in every MIG call to the kernel and in every mach_vm trap.
+  Now the first question reads all three into one word (`galaxys_boot_flags`, `osfmk/arm/status.c`). They cannot change while the system runs, and the first question comes long after `PE_init_platform`.
+- **The register helpers of the bit-banged I2C are not inlined** (`GBB_ONCE`): the compiler had put the whole transfer into every place that calls them, 28 KB. The transfers with interrupts off keep them off as before.
+- **Left apart on purpose**: the two halves of the PowerVR services (kernel and user space, different sources of truth), user clients that answer with other error codes, and the registration code that comes from upstream.
+- **Way back**: the patches of the commit before; no boot argument, nothing in the behaviour is meant to change.

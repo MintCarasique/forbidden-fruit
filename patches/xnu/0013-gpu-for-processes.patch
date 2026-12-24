@@ -336,7 +336,7 @@ index 0000000000000000000000000000000000000000..9907d62dc61c631f9e1fb2539be68893
 +#endif
 +#endif	/* BOARD_CONFIG_ARMPBA8 */
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index 5b58fbffb54d2bdc425cdc033f2e01603491c8ca..8eb5e219f5e09b54e8eff18d6d0ee92c27e091f7 100644
+index 2c8bebbdafdcae3a68f15c0258fd45f3a890e996..cc5e7f880f22ec0f5356cd35a9d0191564825a9e 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
 @@ -2208,6 +2208,7 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
@@ -348,7 +348,7 @@ index 5b58fbffb54d2bdc425cdc033f2e01603491c8ca..8eb5e219f5e09b54e8eff18d6d0ee92c
  
  	if (error == 0) {
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
-index 595c477c1f38058b01038104cf34121fd50f3a3d..05b56938da869c85ce3545f322aa04e4a21b5609 100644
+index b02e6bf74779d90f486ba557c111515b1cf8c041..6f8813c26617892becee8e1501117ba1cf4f755c 100644
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
 @@ -585,6 +585,13 @@ proc_exit(proc_t p)
@@ -392,10 +392,10 @@ index 70ba0bfd8dd91c218fba487cd5d7a7113225f6f4..5136b4686107f236fd9b91e6e4bd98ff
  		return kr;
  	}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f63a2bcb3 100644
+index ae034f974434990a2c78d2ea5c2879436a35cdc6..5c5b82616b5d868117fe1ed5067fa34d7e15955f 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-@@ -58,6 +58,8 @@ void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
+@@ -59,6 +59,8 @@ void pmap_set_cache_attributes(unsigned int pn, unsigned int cacheattr);
  #define GSGX_REGS_PHYS     0xF3000000u
  #define GSGX_REGS_SIZE     0x4000
  static void gsgx_cache_bench(void);   /* 0103 */
@@ -404,7 +404,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f
  #define GSGX_VIC2_PHYS     0xF2200000u
  #define GSGX_IRQ_BIT       (1u << 10)
  
-@@ -123,11 +125,14 @@ bool GalaxySSGX::start(IOService *provider)
+@@ -124,11 +126,14 @@ bool GalaxySSGX::start(IOService *provider)
          IOLog("[galaxys-sgx] no work loop or timer, probe skipped\n");
          return true;
      }
@@ -423,7 +423,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f
      timer->setTimeoutMS(delay * 1000);
      IOLog("[galaxys-sgx] %s in %d s\n", gsgx_mode() == 3 ? "DDK bring-up" : "probe", delay);
      return true;
-@@ -142,7 +147,10 @@ void GalaxySSGX::timerFired(OSObject *owner, IOTimerEventSource *sender)
+@@ -143,7 +148,10 @@ void GalaxySSGX::timerFired(OSObject *owner, IOTimerEventSource *sender)
  #endif
      thread_t th;
      if (kernel_thread_start(&GalaxySSGX::bringupThread, me, &th) == KERN_SUCCESS) thread_deallocate(th);
@@ -435,7 +435,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f
  }
  
  #if defined(GALAXYS_SGX_DDK)
-@@ -192,9 +200,12 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
+@@ -193,9 +201,12 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
  #if defined(GALAXYS_SGX_STUB)
                  bad = 0;    /* the stand-in does not draw the fills */
  #endif
@@ -448,7 +448,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f
                  }
              }
          }
-@@ -206,6 +217,7 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
+@@ -207,6 +218,7 @@ void GalaxySSGX::bringupThread(void *arg, wait_result_t wr)
  #else
      IOLog("[galaxys-sgx] bring-up: kernel built without the DDK (local/sgx missing)\n");
  #endif
@@ -456,7 +456,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f
      thread_terminate(current_thread());
  }
  
-@@ -362,12 +374,16 @@ extern "C" void gsgx_k_free_pages(void *cookie) { gsgx_k_unmap(cookie); }
+@@ -363,12 +375,16 @@ extern "C" void gsgx_k_free_pages(void *cookie) { gsgx_k_unmap(cookie); }
  extern "C" pmap_t get_task_pmap(task_t);
  extern "C" boolean_t pmap_valid_page(ppnum_t);
  extern "C" ppnum_t pmap_find_phys(pmap_t, addr64_t);
@@ -475,7 +475,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f
          for (o = 0; o < size; o += 4096) {
              IOByteCount len = 0;
              unsigned int p = (unsigned int) md->getPhysicalSegment(o, &len);
-@@ -375,12 +391,15 @@ extern "C" void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigne
+@@ -376,12 +392,15 @@ extern "C" void *gsgx_k_wire_user(unsigned int uaddr, unsigned int size, unsigne
              pages[o / 4096] = p;
          }
          if (o >= size) {
@@ -493,7 +493,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f
      for (o = 0; o < size; o += 4096) {
          ppnum_t pn = pmap_find_phys(get_task_pmap(current_task()), (addr64_t) (uaddr + o));
          if (!pn || pmap_valid_page(pn)) {   /* managed pages could be taken away: not without wiring them */
-@@ -400,6 +419,23 @@ extern "C" void gsgx_k_unwire_user(void *cookie)
+@@ -401,6 +420,23 @@ extern "C" void gsgx_k_unwire_user(void *cookie)
      ((IOMemoryDescriptor *) cookie)->release();
  }
  
@@ -517,7 +517,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f
  extern "C" void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys)
  {
      void *kva = IOMallocContiguous(size, 4096, 0);
-@@ -443,6 +479,16 @@ static void gsgx_cache_bench(void)
+@@ -444,6 +480,16 @@ static void gsgx_cache_bench(void)
      IOFreeContiguous(m, sizes[1]);
  }
  extern "C" void gsgx_k_flush(void *va, unsigned int size) { flush_dcache((vm_offset_t) va, size, FALSE); }
@@ -534,7 +534,7 @@ index 02efc92bda6dd437eb064e808c7d3a473376f5ed..7f095b3c21c360b28bbd8c308cbffa4f
  extern "C" void gsgx_k_dsb(void) { __asm__ volatile("dsb sy" ::: "memory"); }
  extern "C" int gsgx_k_boot_arg(const char *name, int value)
  {
-@@ -484,6 +530,13 @@ extern "C" void *gsgx_k_mutex_alloc(void)
+@@ -485,6 +531,13 @@ extern "C" void *gsgx_k_mutex_alloc(void)
  }
  extern "C" void gsgx_k_mutex_lock(void *p) { gsgx_kmutex *m = (gsgx_kmutex *) p; gsgx_k_stack_probe(); IOLockLock(m->lock); m->owner = current_thread(); }
  extern "C" void gsgx_k_mutex_unlock(void *p) { gsgx_kmutex *m = (gsgx_kmutex *) p; m->owner = 0; IOLockUnlock(m->lock); }

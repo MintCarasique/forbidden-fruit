@@ -4,7 +4,7 @@ Traces, samples and statistics in the kernel log; nothing here is meant to chang
 and GPU code call into it.
 ---
 diff --git a/bsd/dev/arm/unix_syscalls.c b/bsd/dev/arm/unix_syscalls.c
-index 950857c6e2cddce054d5bb32be2021e814b0015e..1ba08771c94d023f8ea7c6cb6a226fbc071199b1 100644
+index 35f96a15ace84f0122c436a6523532791a961e58..c1e7aed64de7b29a5f498e10c32bfa1cbb5f3d00 100644
 --- a/bsd/dev/arm/unix_syscalls.c
 +++ b/bsd/dev/arm/unix_syscalls.c
 @@ -323,6 +323,9 @@ galaxys_ios6_syscall(struct proc *p, unsigned int code, arm_saved_state_t *state
@@ -39,7 +39,7 @@ index 950857c6e2cddce054d5bb32be2021e814b0015e..1ba08771c94d023f8ea7c6cb6a226fbc
  #if defined(BOARD_CONFIG_QSD8250_LEO)
      ios7leo_frontier_bsd_entry(state,code);
 diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
-index 05b56938da869c85ce3545f322aa04e4a21b5609..3dc37dda733286e9c8216895ed2e8cbe0cc146a0 100644
+index 6f8813c26617892becee8e1501117ba1cf4f755c..87aee7867514917cdc3e7f519b7644092cd96ff1 100644
 --- a/bsd/kern/kern_exit.c
 +++ b/bsd/kern/kern_exit.c
 @@ -405,6 +405,16 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
@@ -131,10 +131,10 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..b9c9f12add9a095060abd10dab7bb984ac8a17b3
+index 0000000000000000000000000000000000000000..fba8bfadc76e9322be8666ba18d4025571719256
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,2252 @@
+@@ -0,0 +1,2254 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
@@ -1581,6 +1581,21 @@ index 0000000000000000000000000000000000000000..b9c9f12add9a095060abd10dab7bb984
 + */
 +extern kern_return_t copyinmap(vm_map_t map, vm_map_offset_t fromaddr, void *todata, vm_size_t length);
 +
++/* The return addresses on a user stack: r7 points to the previous r7 and to the return address behind it. Gives back how many, max at most. */
++static unsigned
++galaxys_user_frames(vm_map_t map, uint32_t fp, uint32_t *pc, unsigned max)
++{
++    uint32_t frame[2];
++    unsigned n = 0;
++    while (n < max && fp && !(fp & 3) && fp < VM_MAX_ADDRESS - 8) {
++        if (copyinmap(map, fp, frame, sizeof(frame)) != KERN_SUCCESS) break;
++        pc[n++] = frame[1];
++        if (frame[0] <= fp) break;
++        fp = frame[0];
++    }
++    return n;
++}
++
 +static char galaxys_sample_name[32];
 +static unsigned galaxys_sample_secs;
 +
@@ -1620,15 +1635,11 @@ index 0000000000000000000000000000000000000000..b9c9f12add9a095060abd10dab7bb984
 +
 +	for (i = 0; i < count; ++i) {
 +		char line[200];
-+		uint32_t fp = s[i].fp, frame[2];
++		uint32_t pc[10];
 +		int len = snprintf(line, sizeof(line), "galaxys sample %u: %s[%d] st %x p%d w %llx pc %08x lr %08x |",
 +		                   n, s[i].name, s[i].pid, s[i].state, s[i].pri, s[i].wait, s[i].pc, s[i].lr);
-+		for (unsigned d = 0; d < 10 && fp && !(fp & 3) && fp < VM_MAX_ADDRESS - 8 && len < (int) sizeof(line) - 10; ++d) {
-+			if (copyinmap(s[i].task->map, fp, frame, sizeof(frame)) != KERN_SUCCESS) break;
-+			len += snprintf(line + len, sizeof(line) - len, " %08x", frame[1]);
-+			if (frame[0] <= fp) break;
-+			fp = frame[0];
-+		}
++		const unsigned depth = galaxys_user_frames(s[i].task->map, s[i].fp, pc, 10);
++		for (unsigned d = 0; d < depth && len < (int) sizeof(line) - 10; ++d) len += snprintf(line + len, sizeof(line) - len, " %08x", pc[d]);
 +		printf("%s\n", line);
 +		task_deallocate(s[i].task);
 +	}
@@ -1701,15 +1712,11 @@ index 0000000000000000000000000000000000000000..b9c9f12add9a095060abd10dab7bb984
 +	}
 +	for (i = 0; i < count; ++i) {
 +		char line[400];
-+		uint32_t fp = s[i].reg[7], frame[2], hdr[3], ent[3], img;
++		uint32_t pc[26], hdr[3], ent[3], img;
 +		int len = snprintf(line, sizeof(line), "galaxys stuck u t%x pc %08x lr %08x r0 %x %x %x %x %x %x %x r12 %x |", (unsigned) s[i].th->thread_id,
 +		                   s[i].reg[15], s[i].reg[14], s[i].reg[0], s[i].reg[1], s[i].reg[2], s[i].reg[3], s[i].reg[4], s[i].reg[5], s[i].reg[6], s[i].reg[12]);
-+		for (d = 0; d < 26 && fp && !(fp & 3) && fp < VM_MAX_ADDRESS - 8 && len < (int) sizeof(line) - 10; ++d) {
-+			if (copyinmap(s[i].task->map, fp, frame, sizeof(frame)) != KERN_SUCCESS) break;
-+			len += snprintf(line + len, sizeof(line) - len, " %08x", frame[1]);
-+			if (frame[0] <= fp) break;
-+			fp = frame[0];
-+		}
++		k = galaxys_user_frames(s[i].task->map, s[i].reg[7], pc, 26);
++		for (d = 0; d < k && len < (int) sizeof(line) - 10; ++d) len += snprintf(line + len, sizeof(line) - len, " %08x", pc[d]);
 +		printf("%s\n", line);
 +		/* the words of a lock it waits for: in r0 of the psynch calls */
 +		if (s[i].reg[12] >= 301 && s[i].reg[12] <= 312 && s[i].reg[0] < VM_MAX_ADDRESS - 32) {
@@ -2176,18 +2183,13 @@ index 0000000000000000000000000000000000000000..b9c9f12add9a095060abd10dab7bb984
 +galaxys_bp_stack(unsigned who, thread_t th)
 +{
 +    __typeof__(galaxys_bp->stack[0]) *s = &galaxys_bp->stack[galaxys_bp_stacks], *o;
-+    uint32_t fp, frame[2];
 +    vm_map_t map = th && th->task ? th->task->map : VM_MAP_NULL;
 +    if (map == VM_MAP_NULL || galaxys_bp_stacks >= GALAXYS_BP_STACKS) return;
 +    vm_map_reference(map);
 +    s->ms = s->until = (uint32_t) (galaxys_us() / 1000); s->tid = (uint32_t) th->thread_id; s->n = 1;
 +    s->who = (uint8_t) who; s->state = (uint8_t) th->state; s->pri = (uint8_t) th->sched_pri;
 +    s->pc[0] = th->machine.user_regs.pc; s->pc[1] = th->machine.user_regs.lr; s->depth = 2;
-+    for (fp = th->machine.user_regs.r[7]; s->depth < GALAXYS_BP_DEPTH && fp && !(fp & 3) && fp < VM_MAX_ADDRESS - 8; fp = frame[0]) {
-+        if (copyinmap(map, fp, frame, sizeof(frame)) != KERN_SUCCESS) break;
-+        s->pc[s->depth++] = frame[1];
-+        if (frame[0] <= fp) break;
-+    }
++    s->depth += galaxys_user_frames(map, th->machine.user_regs.r[7], s->pc + 2, GALAXYS_BP_DEPTH - 2);
 +    vm_map_deallocate(map);
 +    for (o = s; o-- > galaxys_bp->stack; ) if (o->tid == s->tid) {     /* where it was the last time? */
 +        if (o->state != s->state || o->depth != s->depth || bcmp(o->pc, s->pc, s->depth * 4)) break;
@@ -2546,10 +2548,10 @@ index cbec3553158a78be4d04b986ad21a42635cd54e2..11ec3bd936210998cb51fe169fd14961
              if (kr == KERN_RESOURCE_SHORTAGE)
                  *mr |= MACH_MSG_VM_KERNEL;
 diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c
-index e392f398fc3e3ba6a1e392cdffa90a422a640e46..70be13e8e96ae58b537eade387516dda839e2724 100644
+index b3dbf9bdfe85ecc8c20f429221f18656b2f5af83..b78cfc5fea6672d6e44f52f7dcb30fb5184e1365 100644
 --- a/osfmk/ipc/mach_msg.c
 +++ b/osfmk/ipc/mach_msg.c
-@@ -587,6 +587,9 @@ mach_msg_receive_continue(void)
+@@ -585,6 +585,9 @@ mach_msg_receive_continue(void)
   *		All of mach_msg_send and mach_msg_receive error codes.
   */
  
@@ -2559,7 +2561,7 @@ index e392f398fc3e3ba6a1e392cdffa90a422a640e46..70be13e8e96ae58b537eade387516dda
  mach_msg_return_t
  mach_msg_overwrite_trap(
  	struct mach_msg_overwrite_trap_args *args)
-@@ -601,6 +604,9 @@ mach_msg_overwrite_trap(
+@@ -599,6 +602,9 @@ mach_msg_overwrite_trap(
  	mach_vm_address_t	rcv_msg_addr = args->rcv_msg;
          mach_msg_size_t		scatter_list_size = 0; /* NOT INITIALIZED - but not used in pactice */
  	__unused mach_port_seqno_t temp_seqno = 0;
@@ -2569,7 +2571,7 @@ index e392f398fc3e3ba6a1e392cdffa90a422a640e46..70be13e8e96ae58b537eade387516dda
      
  	mach_msg_return_t  mr = MACH_MSG_SUCCESS;
  	vm_map_t map = current_map();
-@@ -681,12 +687,18 @@ mach_msg_overwrite_trap(
+@@ -679,12 +685,18 @@ mach_msg_overwrite_trap(
              printf("IOS7LAB checkin ROUTE id=%d receiver-task=%p receiver-name=%x\n",
                     lab_send_id, receiver_task, receiver_name);
          }
@@ -2623,10 +2625,10 @@ index 6a6801e966929eaaab7ca952ed186b9c2262350f..54380130cba4d60cbd333d1c54a33d5b
  	bsd_init();
  #endif
 diff --git a/osfmk/vm/vm_user.c b/osfmk/vm/vm_user.c
-index eb470772ce7c0f6416219d4ca563122a7b091fd4..2c38e21abc3aa9b26cc3195d873b91b7aa797b7e 100644
+index 48aed2ff06bbc74631ef65912fcd530415800419..516f21b2f50a40faf44c4da75217f45804a34b74 100644
 --- a/osfmk/vm/vm_user.c
 +++ b/osfmk/vm/vm_user.c
-@@ -550,6 +550,10 @@ mach_vm_read(
+@@ -549,6 +549,10 @@ mach_vm_read(
  		*data_size = (mach_msg_type_number_t) size;
  		assert(*data_size == size);
  	}

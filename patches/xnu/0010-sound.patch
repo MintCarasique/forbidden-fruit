@@ -4,10 +4,10 @@ galaxys_sound.h has no hardware access of its own: tools/tests/sound-test.sh tes
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..95af72c0e540c1f1026ab82178b7d86603c1ca18
+index 0000000000000000000000000000000000000000..be92b9d46390cb15464b2977ac93b6380d234261
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySAudio.cpp
-@@ -0,0 +1,1294 @@
+@@ -0,0 +1,1283 @@
 +/*
 + * galaxys (0080, D-035; sound since 0111, D-047): an IOAudio2Device ("Codec") so that mediaserverd finds a physical audio
 + * device. Without one the VirtualAudio HAL plug-in throws ('nort') on init, CoreMedia and AudioToolbox
@@ -1190,19 +1190,8 @@ index 0000000000000000000000000000000000000000..95af72c0e540c1f1026ab82178b7d866
 +    OSDictionary *properties, IOUserClient **handler)
 +{
 +    if (!handler) return kIOReturnBadArgument;
-+    *handler = 0;
-+    IOAudio2DeviceUserClient *client = new IOAudio2DeviceUserClient;
-+    if (!client) return kIOReturnNoMemory;
-+    if (!client->initWithTask(task, security, type, properties) || !client->attach(this)) {
-+        client->release();
-+        return kIOReturnNoMemory;
-+    }
-+    if (!client->start(this)) {
-+        client->detach(this);
-+        client->release();
-+        return kIOReturnError;
-+    }
-+    *handler = client;
++    const IOReturn result = galaxys_connect(this, new IOAudio2DeviceUserClient, task, security, type, properties, handler);
++    if (result != kIOReturnSuccess) return result;
 +    char who[20];
 +    proc_selfname(who, sizeof(who));
 +    IOLog("galaxys audio: user client for %s (type %u)\n", who, (unsigned) type);
@@ -1303,10 +1292,10 @@ index 0000000000000000000000000000000000000000..95af72c0e540c1f1026ab82178b7d866
 +    galaxys_publish_stub(platform, dev, "IOAudio2Device");
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..ab46b394672e9859d3f09d1371ce7edc2c653c46 100644
+index 8322db2e7cd00d144ed9034d6b02888f04bcd152..7ebc211db0a16b520d4860a430ab8ff8e881c373 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-@@ -40,9 +40,31 @@ static void galaxys_publish_stub(IOService *platform, IOService *svc, const char
+@@ -34,9 +34,31 @@ static void galaxys_publish_stub(IOService *platform, IOService *svc, const char
  /*
   * 0076 (D-034): AppleKeyStore answers the device lock state only. MobileKeyBag MKBGetDeviceLockState
   * (10B329) = IOConnectCallScalarMethod(conn, 17, 0 in, 1 out); without the service it returns -1 and
@@ -1340,7 +1329,7 @@ index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..ab46b394672e9859d3f09d1371ce7edc
  class AppleKeyStoreUserClient : public IOUserClient {
      OSDeclareDefaultStructors(AppleKeyStoreUserClient);
  public:
-@@ -62,11 +84,21 @@ IOReturn AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMe
+@@ -56,11 +78,21 @@ IOReturn AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMe
                       args->scalarOutput;
      if (selector < 40 && logs[selector]++ < 3)
          IOLog("galaxys keystore: selector %u from %s%s\n", selector, who,
@@ -1363,8 +1352,8 @@ index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..ab46b394672e9859d3f09d1371ce7edc
      if (!lockState) return kIOReturnError;
      args->scalarOutput[0] = 3;
      return kIOReturnSuccess;
-@@ -100,6 +132,9 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
-     return kIOReturnSuccess;
+@@ -81,6 +113,9 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
+     return galaxys_connect(this, new AppleKeyStoreUserClient, task, security, type, properties, handler);
  }
  
 +void galaxys_register_audio(IOService *platform);  /* 0080: GalaxySAudio.cpp */
@@ -1373,7 +1362,7 @@ index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..ab46b394672e9859d3f09d1371ce7edc
  void galaxys_register_stubs(IOService *platform)
  {
      int enabled = 1;
-@@ -116,7 +151,13 @@ void galaxys_register_stubs(IOService *platform)
+@@ -97,7 +132,13 @@ void galaxys_register_stubs(IOService *platform)
      galaxys_publish_stub(platform, dda, "AppleDiagnosticDataAccess");
  
      static const uint32_t one = 1;
@@ -1388,7 +1377,7 @@ index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..ab46b394672e9859d3f09d1371ce7edc
      if (nosdio) {
          IORegistryEntry *root = IORegistryEntry::fromPath("/", gIODTPlane);
          if (root) { root->setProperty("no-sdio-devices", nosdio); root->release(); }
-@@ -148,4 +189,7 @@ void galaxys_register_stubs(IOService *platform)
+@@ -129,4 +170,7 @@ void galaxys_register_stubs(IOService *platform)
      AppleKeyStore *aks = new AppleKeyStore;
      if (aks && !aks->init()) { aks->release(); aks = 0; }
      galaxys_publish_stub(platform, aks, "AppleKeyStore");
@@ -1410,10 +1399,10 @@ index 8be60c8cccc6599b7bcf07ca32d234e9d6bfe46f..056d876edfe10b2fd4080d9263becd8c
  #endif /* RealView transport is not active in Leo entry-only image. */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..db798f8d0864c6bd4df59f0fd3722f0d224dec72
+index 0000000000000000000000000000000000000000..5f13bc3fae5b8dc60be52488cc8e831fc2e65c9e
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,142 @@
 +/*
 + * Galaxy S: I2C on two GPIO pins with outer pull-ups (from galaxys_charge.h, 0090; own file since 0111).
 + * The includer defines gbb_delay(bus), GBB_IRQ_OFF() and GBB_IRQ_ON().
@@ -1504,6 +1493,32 @@ index 0000000000000000000000000000000000000000..db798f8d0864c6bd4df59f0fd3722f0d
 +    return v;
 +}
 +
++/* chips with 8-bit registers: n of them from reg on (START, address, reg, START again, address, n bytes, STOP). Not inline: every
++ * place would get its own copy of the whole transfer, 48 KB in all. */
++#define GBB_ONCE static __attribute__((noinline, unused))
++GBB_ONCE bool gbb_read8(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, uint8_t *out, unsigned n)
++{
++    bool ok = false;
++    gbb_start(b);
++    if (gbb_write(b, (uint8_t) (addr << 1)) && gbb_write(b, reg)) {
++        gbb_start(b);
++        if (gbb_write(b, (uint8_t) ((addr << 1) | 1))) {
++            for (unsigned i = 0; i < n; ++i) out[i] = gbb_read(b, i + 1 < n);
++            ok = true;
++        }
++    }
++    gbb_stop(b);
++    return ok;
++}
++
++GBB_ONCE bool gbb_write8(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, uint8_t val)
++{
++    gbb_start(b);
++    const bool ok = gbb_write(b, (uint8_t) (addr << 1)) && gbb_write(b, reg) && gbb_write(b, val);
++    gbb_stop(b);
++    return ok;
++}
++
 +/* 0111: chips with 16-bit registers and values, high byte first (WM8994) */
 +static inline bool gbb_write16(const GalaxySBitBang *b, uint8_t addr, uint16_t reg, uint16_t val)
 +{
@@ -1532,10 +1547,10 @@ index 0000000000000000000000000000000000000000..db798f8d0864c6bd4df59f0fd3722f0d
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_sound.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_sound.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..9dec2dac44d4fd3b0f88b69483d32d9018df1152
+index 0000000000000000000000000000000000000000..d415a43130b0a7c71090cd81bf4cf03387210223
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_sound.h
-@@ -0,0 +1,466 @@
+@@ -0,0 +1,455 @@
 +/*
 + * Galaxy S sound (0111, D-047): WM8994 codec, the DMA program and the volume rules.
 + *
@@ -1858,59 +1873,48 @@ index 0000000000000000000000000000000000000000..9dec2dac44d4fd3b0f88b69483d32d90
 + * 0113: the request must be flushed after every word. Without it the old one stays, WFP never waits, and the DMA runs as
 + * fast as the bus lets it. barrier: also wait until the word has arrived before that.
 + */
-+static inline unsigned gsnd_dma_program(uint8_t *p, uint32_t ring, uint32_t words, uint32_t fifo, unsigned peri, bool nonsecure, bool barrier)
++static inline unsigned gsnd_dma_loop(uint8_t *p, bool record, uint32_t ring, uint32_t words, uint32_t fifo, unsigned peri, bool nonsecure, bool barrier)
 +{
 +    unsigned n = 0;
-+    uint32_t ccr = 1U | (2U << 1) | (2U << 15) | (nonsecure ? (1U << 9) | (1U << 23) : 0);  /* 4 bytes, source counts up */
++    const uint8_t line = (uint8_t) (peri << 3);
++    /* 4 bytes at a time; the side of the ring counts up */
++    const uint32_t ccr = (record ? 1U << 14 : 1U) | (2U << 1) | (2U << 15) | (nonsecure ? (1U << 9) | (1U << 23) : 0);
++    /* DMAMOV; registers: 0 source, 1 control, 2 destination */
 +#define GSND_MOV(reg, v) (p[n++] = 0xBC, p[n++] = (reg), p[n++] = (uint8_t) (v), p[n++] = (uint8_t) ((v) >> 8), \
 +                          p[n++] = (uint8_t) ((v) >> 16), p[n++] = (uint8_t) ((v) >> 24))
 +    GSND_MOV(1, ccr);
-+    GSND_MOV(2, fifo);
-+    p[n++] = 0x35; p[n++] = (uint8_t) (peri << 3);                  /* FLUSHP: forget old requests */
-+    unsigned top = n;
-+    GSND_MOV(0, ring);
++    GSND_MOV(record ? 0 : 2, fifo);
++    p[n++] = 0x35; p[n++] = line;                                   /* FLUSHP: forget old requests */
++    const unsigned top = n;
++    GSND_MOV(record ? 2 : 0, ring);
 +    p[n++] = 0x22; p[n++] = (uint8_t) (words / 256 - 1);            /* LP 1 */
-+    unsigned outer = n;
++    const unsigned outer = n;
 +    p[n++] = 0x20; p[n++] = 255;                                    /* LP 0 */
-+    unsigned inner = n;
-+    p[n++] = 0x30; p[n++] = (uint8_t) (peri << 3);                  /* WFP, single */
-+    p[n++] = 0x04;                                                  /* LD */
-+    p[n++] = 0x29; p[n++] = (uint8_t) (peri << 3);                  /* STP, single */
-+    if (barrier) p[n++] = 0x13;                                     /* WMB */
-+    p[n++] = 0x35; p[n++] = (uint8_t) (peri << 3);                  /* FLUSHP: this request is served */
++    const unsigned inner = n;
++    p[n++] = 0x30; p[n++] = line;                                   /* WFP, single */
++    if (record) {
++        p[n++] = 0x25; p[n++] = line;                               /* LDP, single */
++        p[n++] = 0x08;                                              /* ST */
++    } else {
++        p[n++] = 0x04;                                              /* LD */
++        p[n++] = 0x29; p[n++] = line;                               /* STP, single */
++    }
++    if (barrier) p[n++] = record ? 0x12 : 0x13;                     /* RMB, WMB */
++    p[n++] = 0x35; p[n++] = line;                                   /* FLUSHP: this request is served */
 +    p[n] = 0x38; p[n + 1] = (uint8_t) (n - inner); n += 2;          /* LPEND 0 */
 +    p[n] = 0x3C; p[n + 1] = (uint8_t) (n - outer); n += 2;          /* LPEND 1 */
 +    p[n] = 0x28; p[n + 1] = (uint8_t) (n - top); n += 2;            /* LPFE: for ever */
 +#undef GSND_MOV
 +    return n;
 +}
-+
++static inline unsigned gsnd_dma_program(uint8_t *p, uint32_t ring, uint32_t words, uint32_t fifo, unsigned peri, bool nonsecure, bool barrier)
++{
++    return gsnd_dma_loop(p, false, ring, words, fifo, peri, nonsecure, barrier);
++}
 +/* 0163: the same the other way: one word from the I2S into the ring for each request. barrier: wait for the read before the flush. */
 +static inline unsigned gsnd_dma_record(uint8_t *p, uint32_t ring, uint32_t words, uint32_t fifo, unsigned peri, bool nonsecure, bool barrier)
 +{
-+    unsigned n = 0;
-+    uint32_t ccr = (1U << 14) | (2U << 1) | (2U << 15) | (nonsecure ? (1U << 9) | (1U << 23) : 0);  /* 4 bytes, destination counts up */
-+#define GSND_MOV(reg, v) (p[n++] = 0xBC, p[n++] = (reg), p[n++] = (uint8_t) (v), p[n++] = (uint8_t) ((v) >> 8), \
-+                          p[n++] = (uint8_t) ((v) >> 16), p[n++] = (uint8_t) ((v) >> 24))
-+    GSND_MOV(1, ccr);
-+    GSND_MOV(0, fifo);
-+    p[n++] = 0x35; p[n++] = (uint8_t) (peri << 3);                  /* FLUSHP */
-+    unsigned top = n;
-+    GSND_MOV(2, ring);
-+    p[n++] = 0x22; p[n++] = (uint8_t) (words / 256 - 1);            /* LP 1 */
-+    unsigned outer = n;
-+    p[n++] = 0x20; p[n++] = 255;                                    /* LP 0 */
-+    unsigned inner = n;
-+    p[n++] = 0x30; p[n++] = (uint8_t) (peri << 3);                  /* WFP, single */
-+    p[n++] = 0x25; p[n++] = (uint8_t) (peri << 3);                  /* LDP, single */
-+    p[n++] = 0x08;                                                  /* ST */
-+    if (barrier) p[n++] = 0x12;                                     /* RMB */
-+    p[n++] = 0x35; p[n++] = (uint8_t) (peri << 3);                  /* FLUSHP */
-+    p[n] = 0x38; p[n + 1] = (uint8_t) (n - inner); n += 2;          /* LPEND 0 */
-+    p[n] = 0x3C; p[n + 1] = (uint8_t) (n - outer); n += 2;          /* LPEND 1 */
-+    p[n] = 0x28; p[n + 1] = (uint8_t) (n - top); n += 2;            /* LPFE */
-+#undef GSND_MOV
-+    return n;
++    return gsnd_dma_loop(p, true, ring, words, fifo, peri, nonsecure, barrier);
 +}
 +
 +/*

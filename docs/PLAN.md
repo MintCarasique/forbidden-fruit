@@ -439,7 +439,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
    1. power, identification, start of the firmware, a search for networks, in the log (done: phone run 0136 found four);
    2. join a network whose name and password the owner puts on the card (D-065); WPA is done by the firmware (done: phone run 0144);
    3. a network interface `en0` (D-066); iOS gets its address by DHCP, Safari gets data (done: phone run 0145, Safari opens a page). Maps is no test for it: according to the owner it has not worked on iOS 6 for a long time, on any phone;
-   4. interrupts and DMA instead of polling, sleep of the chip (the interrupt line of the card announced every frame in run 0145);
+   4. interrupts instead of polling (D-068, booter 0147, not yet run on the phone), then DMA and the sleep of the chip;
    5. what `wifid` and Settings ask for (Apple80211), so that networks are chosen in Settings.
    Then BMA023 accelerometer; USB gadget.
 6. Known faults: a short Power press reacts slowly; backupd and fud crash; one mediaserverd ends itself early in every boot.

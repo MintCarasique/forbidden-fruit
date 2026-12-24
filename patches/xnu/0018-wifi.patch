@@ -121,16 +121,17 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..8ef3c9dd9ced501d78f52936f584dd87
          return false;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..1287474ad6db0e44347bf38cbc97e7287b6e6ec3
+index 0000000000000000000000000000000000000000..001d642e5a7d1dd9b8bf10909d793f9c96c3a476
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,260 @@
 +/*
 + * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). Power, identification, firmware, a search for networks,
 + * joining the one whose name and password are in wifi.txt on the card, 
 + * and carrying the frames of iOS (en0, GalaxySNet.cpp) from then on. Without 16 in the boot-arg it only tries and switches the chip off again. There is no network interface yet. If it does not work, it
 + * is tried again in other ways, each from power off, so that one run on the phone tells as much as possible.
-+ * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search, 8 join, 16 stay and serve en0. The pins are from the device tree of
++ * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search, 8 join, 16 stay and serve en0,
++ * 32 without the interrupt of the card. The pins are from the device tree of
 + * the Galaxy S in Linux. Not GPH3-5: the device tree of the whole family has it as "wake the Wi-Fi chip", but on the GT-I9000 it is
 + * the Home button (0133 pulled it low: Home was held for ever). The firmware comes from the owner's own Android (tools/wifi-prep.sh) and is not in git; without it the
 + * driver stops after the identification.
@@ -141,7 +142,11 @@ index 0000000000000000000000000000000000000000..1287474ad6db0e44347bf38cbc97e728
 +#define GALAXYS_WIFI_FW 1
 +#endif
 +
-+extern "C" { boolean_t ml_set_interrupts_enabled(boolean_t); }
++extern "C" {
++boolean_t ml_set_interrupts_enabled(boolean_t);
++void GalaxyS_irq_attach(uint32_t irq, void (*handler)(void));           /* pexpert/arm/pe_s5pv210_galaxys.c */
++void GalaxyS_irq_arm(uint32_t irq);
++}
 +#include "GalaxySNet.h"
 +extern uint8_t galaxys_wifi_text[512];      /* wifi.txt, read by GalaxySSDHCI.cpp */
 +extern int galaxys_wifi_text_length;
@@ -161,8 +166,22 @@ index 0000000000000000000000000000000000000000..1287474ad6db0e44347bf38cbc97e728
 +#define gw_log(...) IOLog("[galaxys-wifi] " __VA_ARGS__)
 +static unsigned gw_frame_out(uint8_t *frame, unsigned size) { return galaxys_net_output(frame, size); }
 +static void gw_frame_in(const uint8_t *frame, unsigned length) { galaxys_net_input(frame, length); }
-+static void gw_rest(unsigned ms) { galaxys_net_wait(ms); }
++static int gw_rest(unsigned ms, int card);
 +#include "galaxys_wifi_chip.h"
++
++/* The interrupt of the card (D-068): SDHCI1 is number 59 (VIC1, 27). The line is a level: it is let through only while the thread rests,
++ * and closed at the first call, here and in the interrupt controller. */
++enum { GW_IRQ = 59, GW_INT_CARD = 0x100 };
++static volatile int gw_called;
++static void gw_card_calls(void) { gw_wr32(GW_SIGEN, 0); gw_called = 1; galaxys_net_wake(); }
++static void gw_let_it_call(void) { gw_wr32(GW_SIGEN, GW_INT_CARD); GalaxyS_irq_arm(GW_IRQ); }
++static int gw_rest(unsigned ms, int card)
++{
++    gw_called = 0;
++    galaxys_net_wait(ms, card ? gw_let_it_call : 0);
++    if (card) gw_wr32(GW_SIGEN, 0);
++    return gw_called;
++}
 +
 +enum { GPB = 0x040, GPG1 = 0x1C0, GPG2 = 0x1E0 };      /* CON, DAT, PUD, DRV */
 +
@@ -324,7 +343,11 @@ index 0000000000000000000000000000000000000000..1287474ad6db0e44347bf38cbc97e728
 +                if (!(stages & 16)) break;
 +                if (alive && joined) {
 +                    galaxys_net_link(true);
++                    if (stages & 32) g->polled = 1;
++                    GalaxyS_irq_attach(GW_IRQ, gw_card_calls);
 +                    alive = said(g, "traffic", gw_serve(g));
++                    gw_wr32(GW_SIGEN, 0);
++                    GalaxyS_irq_attach(GW_IRQ, 0);
 +                    galaxys_net_link(false);
 +                    again = 0;
 +                }
@@ -374,17 +397,17 @@ index 7389d3aa68cd317d35515b50e200d942e1546cf5..3b88812781f1554eef03081d980c3906
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..56943cfe8eefec5d373f4cfd564bce25f0799dda
+index 0000000000000000000000000000000000000000..2cc26a9da3275242c0ff1250943b6c347ea3e049
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
-@@ -0,0 +1,1060 @@
+@@ -0,0 +1,1099 @@
 +/*
 + * BCM4329 (Wi-Fi) behind an SD host controller of the S5PV210: identify the chip, start its firmware, talk to it (D-063).
 + * No kernel in here: whoever includes this gives gw_rd32/gw_wr32 (registers of the controller), gw_us (a pause) and gw_log. The
 + * And for the traffic (D-066): gw_frame_out (the next frame to send, 0: none), gw_frame_in (one has come), gw_rest (a pause that ends
-+ * early when there is something to send). The kernel does it in GalaxySWiFi.cpp, tools/tests/wifi-test.cpp with a model of the controller and the chip.
++ * early when there is something to send, or, if wanted, when the card raises its interrupt line; then it returns 1, D-068). The kernel does it in GalaxySWiFi.cpp, tools/tests/wifi-test.cpp with a model of the controller and the chip.
 + * Register facts: SD Host Controller and SDIO Simplified Specifications; for the chip the open Linux driver brcmfmac (3.10).
-+ * Everything is polled and goes through the processor; that is enough for the start of the chip.
++ * Everything goes through the processor. The start of the chip is polled, the traffic waits for the interrupt of the card.
 + */
 +#define GW_BLKSIZE      0x04
 +#define GW_ARG          0x08
@@ -437,6 +460,9 @@ index 0000000000000000000000000000000000000000..56943cfe8eefec5d373f4cfd564bce25
 +    uint32_t arps;                      /* answers of the router to us alone */
 +    uint8_t  open, more;                /* frames go to iOS; the last look brought one */
 +    uint32_t looks, forced, missed, line[4];            /* how often we looked; [frame there][line of the card says so] */
++    uint8_t  polled;                    /* look all the time instead of waiting for the interrupt */
++    uint32_t calls, empty, late, deaf;  /* interrupts; those that brought nothing; frames without the line; the line without an interrupt */
++    uint32_t awake;                     /* us we did not rest */
 +    uint8_t  buffer[8192 + 512] __attribute__((aligned(4)));
 +} GW;
 +
@@ -881,7 +907,10 @@ index 0000000000000000000000000000000000000000..56943cfe8eefec5d373f4cfd564bce25
 +    GW_TRY(gw_read(g, GW_CORE_BUS + 0x20, &v));
 +    if (g->open) {                              /* only if there can be one; now and then all the same, to see whether the chip says it always */
 +        g->looks++;
-+        if (!(v & 0xF0) && !g->more) { if (g->looks % 256) return GW_OK; guess = 1; g->forced++; }
++        if (!(v & 0xF0) && !g->more) { 
++            if (g->looks % 256) return v ? gw_write(g, GW_CORE_BUS + 0x20, v) : GW_OK;       /* other news, such as "awake": the line stays up until we have confirmed it */
++            guess = 1; g->forced++;
++        }
 +    }
 +    if (v) GW_TRY(gw_write(g, GW_CORE_BUS + 0x20, v));
 +    if (v & 0x80) {                             /* a word in the mailbox: the firmware is up, or it has crashed */
@@ -1386,22 +1415,42 @@ index 0000000000000000000000000000000000000000..56943cfe8eefec5d373f4cfd564bce25
 +    return GW_OK;
 +}
 +
-+/* ---- seventh part: iOS talks to the network. Returns when the connection is gone or the chip fails. */
++/* ---- seventh part: iOS talks to the network. Returns when the connection is gone or the chip fails.
++ * The card keeps its line up as long as it has something for us, so we rest until the controller announces that (D-068). Every 200 ms
++ * we look all the same. If the line proves unreliable, three times in a row, we look all the time, as in the booters before 0147. */
++#define GW_LOOK 200000U
++static void gw_poll_again(GW *g, const char *why)
++{
++    if (!g->polled) gw_log("traffic: %s; back to looking all the time\n", why);
++    g->polled = 1;
++}
 +static int gw_serve(GW *g)
 +{
-+    uint32_t last = gw_now(), report = last, told = 0, seen[2] = { 0, 0 };
-+    unsigned bad = 0;
++    uint32_t last = gw_now(), report = last, told = 0, seen[2] = { 0, 0 }, looked = last, woke = last;
++    unsigned bad = 0, called = 0, in_vain = 0, late = 0, deaf = 0, timer = 0;
 +    int r = GW_OK;
 +    g->step = 70;
 +    (void) gw_set(g, 0, 4, 7);                  /* the card may use its line, so that we see whether the controller notices */
 +    gw_wr32(GW_INTEN, gw_rd32(GW_INTEN) | 0x100);
 +    g->open = 1; g->more = 1; g->odd = g->looks = g->forced = g->missed = 0;
++    g->calls = g->empty = g->late = g->deaf = g->awake = 0;
++    gw_log("traffic: %s\n", g->polled ? "looking all the time" : "waiting for the interrupt of the card");
 +    while (g->linked) {
 +        unsigned n, start, channel, line = gw_rd32(GW_INTSTAT) >> 8 & 1, did = 0, k;
-+        for (k = 0; k < 32; k++) {              /* what has come; then it is our turn again */
++        const unsigned sure = line | called | g->more;      /* there should be something */
++        if (called) deaf = 0;
++        else if (timer && line) { g->deaf++; if (++deaf >= 3) gw_poll_again(g, "the interrupt does not come"); }
++        for (k = 0; k < 32 && (k || sure || g->polled || gw_now() - looked >= GW_LOOK); k++) {      /* what has come; then it is our turn again */
 +            r = gw_receive(g, &n, &start, &channel);
 +            if (r != GW_OK) break;
-+            if (!k) g->line[(n ? 2 : 0) + line]++;
++            if (!k) {
++                g->line[(n ? 2 : 0) + line]++;
++                looked = gw_now();
++                if (n && sure) late = 0;
++                else if (n && !g->polled) { g->late++; if (++late >= 3) gw_poll_again(g, "frames without a word from the card"); }
++                if (n) in_vain = 0;
++                else if (called) { g->empty++; if (++in_vain >= 1000) gw_poll_again(g, "the card calls for nothing"); }
++            }
 +            if (!n) break;
 +            did = 1;
 +            gw_event(g, n, start, channel);
@@ -1421,13 +1470,26 @@ index 0000000000000000000000000000000000000000..56943cfe8eefec5d373f4cfd564bce25
 +            gw_us(10000);
 +        } else if (did) bad = 0;
 +        uint32_t now = gw_now();
++        called = timer = 0;
 +        if (did) last = now;
-+        else gw_rest(now - last < 100000 ? 1 : now - last < 2000000 ? 4 : 10);
++        else {
++            if (in_vain > 1) gw_us(1000);       /* a line that is up for nothing must not take the whole processor */
++            g->awake += gw_now() - woke;
++            if (g->polled) (void) gw_rest(now - last < 100000 ? 1 : now - last < 2000000 ? 4 : 10, 0);
++            else {
++                uint32_t begun = gw_now(), passed = begun - looked, ms = passed < GW_LOOK ? (GW_LOOK - passed) / 1000 + 1 : 1;
++                called = gw_rest(ms, 1);
++                timer = !called && gw_now() - begun >= ms * 1000;
++                g->calls += called;
++            }
++            woke = gw_now();
++        }
 +        if (now - report > 10000000U && told < 60) {
 +            if (g->sent != seen[0] || g->data != seen[1]) {
-+                gw_log("traffic: %u out, %u in (%u for us, %u for all), %u events, %u odd, %u bad; %u looks, %u guesses, %u of them right; line %u %u %u %u\n", (unsigned) g->sent,
++                gw_log("traffic: %u out, %u in (%u for us, %u for all), %u events, %u odd, %u bad; %u looks, %u guesses, %u of them right; line %u %u %u %u; %u calls, %u for nothing, %u late, %u unheard; awake %u ms\n", (unsigned) g->sent,
 +                       (unsigned) g->data, (unsigned) g->to_us, (unsigned) g->to_all, (unsigned) g->events, (unsigned) g->odd, (unsigned) g->bad, (unsigned) g->looks,
-+                       (unsigned) g->forced, (unsigned) g->missed, (unsigned) g->line[0], (unsigned) g->line[1], (unsigned) g->line[2], (unsigned) g->line[3]);
++                       (unsigned) g->forced, (unsigned) g->missed, (unsigned) g->line[0], (unsigned) g->line[1], (unsigned) g->line[2], (unsigned) g->line[3],
++                       (unsigned) g->calls, (unsigned) g->empty, (unsigned) g->late, (unsigned) g->deaf, (unsigned) (g->awake / 1000));
 +                told++;
 +            }
 +            seen[0] = g->sent; seen[1] = g->data; report = now;

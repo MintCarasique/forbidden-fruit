@@ -15,7 +15,7 @@ static unsigned long long clock_us; static long checks, failed; static std::stri
 
 struct Model; static Model *M;
 static uint32_t gw_rd32(unsigned o); static void gw_wr32(unsigned o, uint32_t v); static void gw_us(unsigned us); static uint32_t gw_now(void); static void gw_log(const char *f, ...);
-static unsigned gw_frame_out(uint8_t *frame, unsigned size); static void gw_frame_in(const uint8_t *frame, unsigned length); static void gw_rest(unsigned ms);
+static unsigned gw_frame_out(uint8_t *frame, unsigned size); static void gw_frame_in(const uint8_t *frame, unsigned length); static int gw_rest(unsigned ms, int card);
 #include "galaxys_wifi_chip.h"
 
 struct Model {
@@ -169,9 +169,11 @@ struct Model {
         }
     }
     uint32_t next() { if (frame.empty() || taken >= frame.size()) { frame.clear(); taken = 0; if (out.empty()) return 0; frame = out.front(); out.erase(out.begin()); while (frame.size() & 3 || frame.size() < 64) frame.push_back(0); } uint32_t v = gw32(&frame[taken]); taken += 4; return v; }
+    int line_is = 0; bool deaf_line = false;                             // the interrupt line of the card: 0 as it should be, 1 always up, -1 never; and does the controller pass it on
+    bool line() { return (r[13] & 0x100) && (cccr[4] & 7) == 7 && (line_is ? line_is > 0 : (intstatus & 0x200000F0) != 0); }
     uint32_t rd(unsigned o) {
         if (o == 0x20) { if (!active || writing || at + 4 > fifo.size()) { bad("read without data"); return 0; } uint32_t v = gw32(&fifo[at]); at += 4; step(); return v; }
-        if (o == 0x24) return active ? 2 : 0; if (o == 0x30) return ints; if (o == 0x2C) return r[11] | (r[11] & 1 ? 2 : 0);
+        if (o == 0x24) return active ? 2 : 0; if (o == 0x30) return ints | (line() ? 0x100 : 0); if (o == 0x2C) return r[11] | (r[11] & 1 ? 2 : 0);
         return r[o / 4];
     }
     void step() { if (at % size == 0) { if (++moved == blocks) { active = false; ints |= 2; if (writing) finish(); } else ints |= writing ? 0x10 : 0x20; } }
@@ -197,7 +199,22 @@ static std::vector<std::vector<uint8_t>> waiting; static size_t went, came; stat
 static std::vector<uint8_t> ios_frame(unsigned i) { std::vector<uint8_t> f(14 + (i * 97) % 1501); for (size_t k = 0; k < f.size(); k++) f[k] = i * 31 + k; memset(&f[0], 0x44, 6); f[0] = 2; static const uint8_t m[6] = { 2, 0, 0, 0, 0, 1 }; memcpy(&f[6], m, 6); f[12] = 8; f[13] = 0; return f; }
 static unsigned gw_frame_out(uint8_t *f, unsigned size) { if (went >= waiting.size()) return 0; std::vector<uint8_t> &w = waiting[went++]; if (w.size() > size) wrong_frame = true; memcpy(f, w.data(), w.size()); return w.size(); }
 static void gw_frame_in(const uint8_t *f, unsigned n) { if (came >= waiting.size() || n != waiting[came].size() || memcmp(f + 12, &waiting[came][12], n - 12)) wrong_frame = true; came++; }
-static void gw_rest(unsigned ms) { clock_us += ms * 1000; rests++; if (went == waiting.size() && came == went && rests > 3000) { rests = 0; M->event(16, 0, 0, 0); } }
+static int inject;
+// A rest: ends at once when iOS has a frame, early when the card calls and the controller passes that on. "inject" frames of the network arrive in the middle of a rest.
+static int gw_rest(unsigned ms, int card)
+{
+    rests++;
+    if (went < waiting.size()) { clock_us += 10; return 0; }
+    if (card && M->line() && !M->deaf_line) { clock_us += 20; return 1; }
+    if (inject > 0 && came == went) {
+        clock_us += ms * 500; ms -= ms / 2; inject--; std::vector<uint8_t> f = ios_frame(went); waiting.push_back(f); went++; memcpy(&f[6], "\x02Router", 6); static const uint8_t us[6] = { 2, 0, 0, 0, 0, 1 }; memcpy(&f[0], us, 6); M->frame_out(f);
+        if (inject % 7 == 3) M->intstatus |= 0x20000000;               // the chip has woken up, too
+        if (card && M->line() && !M->deaf_line) return 1;
+    }
+    clock_us += ms * 1000;
+    if (inject <= 0 && came == went && rests > (card ? 50 : 3000)) { rests = 0; M->event(16, 0, 0, 0); if (card && M->line() && !M->deaf_line) return 1; }
+    return 0;
+}
 
 static std::vector<uint8_t> fw, nv, listing; static bool again;
 static int all(GW *g, unsigned *found, std::string *version)
@@ -263,6 +280,19 @@ static void joining(bool show)
         CHECK(text.find("the network ended it") != string::npos && text.find("2000 out") != string::npos); CHECK(clock_us - t0 < 60000000ull); if (show && bdc == 1) printf("%s", text.c_str()); }
     { Model m; CHECK(join(m, &g, file, &offered) == GW_OK); waiting.clear(); went = came = 0; for (unsigned i = 0; i < 400; i++) waiting.push_back(ios_frame(i)); m.serving = true; rests = 0; wrong_frame = false;       // one command fails in between
       m.spoil = m.commands + 700; m.kind = 1; CHECK(gw_serve(&g) == GW_OK); CHECK(went == 400 && m.breach == 0); }
+    // waiting for the interrupt of the card, with everything that can be wrong with it
+    for (int k = 0; k < 6; k++) {
+        Model m; CHECK(join(m, &g, file, &offered) == GW_OK); waiting.clear(); went = came = 0; rests = 0; wrong_frame = false; inject = 300; m.serving = true; text.clear();
+        if (k == 1) m.deaf_line = true; if (k == 2) m.line_is = -1; if (k == 3) m.line_is = 1; if (k == 4) g.polled = 1; if (k == 5) m.intstatus |= 0x20000000;
+        unsigned long long t0 = clock_us; long c0 = m.commands; CHECK(gw_serve(&g) == GW_OK); uint32_t s_ = (clock_us - t0) / 1000000;
+        CHECK(came == 300 && went == 300 && !wrong_frame && m.breach == 0 && g.bad == 0 && inject == 0); inject = 0;
+        if (show) printf("interrupt test %d: %u s, %ld commands, %u looks, %u calls, %u for nothing, %u late, %u unheard, %s\n", k, s_, m.commands - c0, g.looks, g.calls, g.empty, g.late, g.deaf, g.polled ? "polled" : "waiting");
+        if (k == 0 || k == 5) { CHECK(!g.polled && g.calls >= 299 && g.late == 0 && g.deaf == 0 && g.empty <= 3); CHECK(g.looks < 300 * 2 + s_ * 6 + 20); CHECK(text.find("waiting for the interrupt") != string::npos && text.find("back to looking") == string::npos); }
+        if (k == 1) { CHECK(g.polled && g.calls == 0 && g.deaf == 3); CHECK(text.find("the interrupt does not come") != string::npos); }
+        if (k == 2) { CHECK(g.polled && g.calls == 0 && g.late == 3); CHECK(text.find("without a word") != string::npos); }
+        if (k == 3) { CHECK(g.polled && g.empty >= 1000); CHECK(text.find("calls for nothing") != string::npos); }
+        if (k == 4) { CHECK(g.calls == 0 && g.late == 0 && g.deaf == 0); CHECK(text.find("looking all the time") != string::npos); }
+    }
     { Model m; CHECK(join(m, &g, file, &offered) == GW_OK); m.absent = true; m.serving = true; waiting.clear(); went = came = 0; CHECK(gw_serve(&g) != GW_OK); CHECK(text.find("does not answer") != string::npos); }        // the chip is gone
     { Model m; m.firmware = fw; m.settings = nv; M = &m; unsigned f; string v; CHECK(all(&g, &f, &v) == GW_OK); m.no_credit = true; m.put(1, std::vector<uint8_t>(20, 0x10)); CHECK(gw_listen(&g) == GW_OK); uint8_t d[4]; int w; CHECK(gw_ask(&g, 1, 0, d, 4, &w) == GW_BUSY); CHECK(m.breach == 0); }
 }

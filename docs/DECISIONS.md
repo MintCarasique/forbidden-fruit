@@ -842,3 +842,11 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Undefined instructions**: the handler took every one but a single encoding for the first floating-point instruction of a thread, switched the unit on and ran it again. A Thumb `trap`, with which libraries end a program, was therefore run for ever. Now the instruction is decoded: only VFP/NEON ones with the unit off are run again, all others are reported and end the program.
 - **Stubs that stopped the kernel**: `pmap_attribute_cache_sync`, `pmap_sync_page_data_phys` and `pmap_sync_page_attributes_phys` only called the debugger. A program could reach the first one. They now flush the page and empty the instruction cache.
 - **Log**: each kernel call refused because of its layout is written down (`galaxys: kernel call N of pid P refused`, 40 at most), so that the next such difference is seen at once.
+
+## D-068 · 2026-12-24 · Wi-Fi: the chip calls, we do not ask
+- **Before**: the thread of the driver looked into the chip every 1 to 10 ms; in phone run 0146 that were 51 thousand looks for 673 that found something.
+- **Decision**: rest until iOS has a frame or the card raises its interrupt line. The line is a level: it stays up as long as the chip has something for us. In the two phone runs with polling it was up in all 1041 looks that found a frame and down in all 71697 others. SDHCI1 is interrupt 59.
+- **No lost call**: the thread puts itself on the waiting list first and lets the interrupt through afterwards; the controller and the VIC are closed again at the first call, so a line that stays up cannot flood the processor.
+- **Safety**: every 200 ms the driver looks all the same. It goes back to polling for the rest of the connection if three frames in a row come without the line, if the line is up three times in a row without an interrupt, or after 1000 calls for nothing. The log says which.
+- **Other news of the chip** (for instance "awake") are confirmed now even when no frame comes with them; before, the line would have stayed up.
+- **Not part of this**: DMA for the frames and the sleep of the chip's radio. First the interrupt has to prove itself on the phone.

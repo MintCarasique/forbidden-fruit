@@ -2737,3 +2737,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Doubtful**: `galaxys top` shows 98 to 99 % idle even while applications are started; what it says about idle time cannot be right.
 - **Not tried**: a lost connection (none in the log), the speed.
 - **Next**: interrupts instead of polling for Wi-Fi.
+
+## 2026-12-24 — Wi-Fi waits for the interrupt of the chip (D-068, booter 0147)
+
+- **Done** (patches 0017, 0018): the thread of the driver rests until iOS has a frame or the card raises its interrupt line (SDHCI1, interrupt 59), instead of looking every 1 to 10 ms. A look every 200 ms stays, and three ways back to polling if the line proves unreliable. `galaxys_wifi` bit 32 switches the interrupt off.
+- **Also**: news of the chip that come without a frame are confirmed; before they would have kept the line up.
+- **Checked on the host**: `wifi-test` has the interrupt line in its model now, and six runs of 300 frames: all as it should be, a controller that does not pass the interrupt on, a line that never comes, one that is always up, polling by choice, a wake-up signal without a frame. No frame lost in any; in the good runs 603 looks where polling needs 3603. 10881 checks, none failed; the eight other tests, none failed.
+- **Ran in QEMU**: the shared part (`GalaxySNet.cpp`) with the emulated network, 297 frames out, 251 in, none dropped, no panic. The interrupt itself cannot be tried there, the emulated board has no such chip.
+- **Built, not yet run on the phone**: booter 0147, SHA-256 `6dff0bcd17df78d546ae3909a0406df63d830f42a1502bace506ca1542051ecf`.
+- **To look at in the phone log**: `traffic: waiting for the interrupt of the card`, then in the `traffic:` lines "calls" (interrupts), "for nothing", "late", "unheard" and "awake" (time the thread worked); "back to looking all the time" would mean that it went back to polling.
+- **Next**: the phone run; then DMA and the sleep of the radio, or Apple80211 for Settings.

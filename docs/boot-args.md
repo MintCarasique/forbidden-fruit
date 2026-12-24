@@ -122,6 +122,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | 4 | search for networks (needs 2) |
 | 8 | join the network of `wifi.txt` (needs 4; D-065) and ask it for an address |
 | 16 | stay in the network and serve `en0` (needs 8; D-066): iOS gets its address itself; joins again when the connection is lost |
+| 32 | look into the chip all the time instead of waiting for its interrupt (D-068), as before booter 0147 |
 
 The bits add up. Without 16: 40 s after the start of the kernel, once; the chip is switched off afterwards. With 16: 4 s after the start, for good. Names and addresses of networks are not logged, nor the password.
 `wifi.txt` lies next to `galaxys-xnulog.bin`: the name in the first line, the password in the second.

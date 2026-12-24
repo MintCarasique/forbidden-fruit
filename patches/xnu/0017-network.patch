@@ -73,10 +73,10 @@ index 38f45d1a2dba75d7a822efe2e921e3d4f0cf7cb4..45c755abcef3fcae5b00b823ce5023ec
      galaxys_register_sd(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..fffd838cf7a07e62e841f0d9de609081fe1797ae
+index 0000000000000000000000000000000000000000..0fa419d2843e8067b0255c87ae647b28394eff85
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,208 @@
 +/*
 + * en0 (D-066): the interface between iOS and whoever moves the frames. On the phone that is GalaxySWiFi.cpp, in the QEMU lab the
 + * LAN9118 of the emulated board, below. The carrier has one thread of its own: it takes frames with galaxys_net_output(), hands in
@@ -192,14 +192,21 @@ index 0000000000000000000000000000000000000000..fffd838cf7a07e62e841f0d9de609081
 +    net->interface->inputPacket(m, n);
 +}
 +
-+void galaxys_net_wait(unsigned ms)
++void galaxys_net_wait(unsigned ms, void (*ready)(void))
 +{
 +    if (!net) { IOSleep(ms); return; }
-+    AbsoluteTime until;
-+    clock_interval_to_deadline(ms, 1000000, &until);
 +    IOLockLock(net->lock);
-+    if (!net->count) IOLockSleepDeadline(net->lock, &net->ring, until, THREAD_UNINT);
++    bool sleep = !net->count;
++    if (sleep) assert_wait_timeout((event_t) &net->ring, THREAD_UNINT, ms, NSEC_PER_MSEC);
 +    IOLockUnlock(net->lock);
++    if (!sleep) return;
++    if (ready) ready();                 /* we are on the list already: an interrupt from here on ends the sleep before it begins */
++    (void) thread_block(THREAD_CONTINUE_NULL);
++}
++
++void galaxys_net_wake(void)
++{
++    if (net) thread_wakeup((event_t) &net->ring);
 +}
 +
 +/* configd names interfaces only when no driver is busy any more, or after minutes. For the log: who is? */
@@ -280,10 +287,10 @@ index 0000000000000000000000000000000000000000..fffd838cf7a07e62e841f0d9de609081
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..e2c954a745876c4ec82a5f2ef6e9a6c018e6cb5c
+index 0000000000000000000000000000000000000000..e91296af60986fa0ac8e44125f7bf292cfefd2eb
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,11 @@
 +/* en0 for whoever moves the frames (GalaxySNet.cpp, D-066) */
 +#include <stdint.h>
 +class IOService;
@@ -291,7 +298,8 @@ index 0000000000000000000000000000000000000000..e2c954a745876c4ec82a5f2ef6e9a6c0
 +void galaxys_net_link(bool up);
 +unsigned galaxys_net_output(uint8_t *frame, unsigned size);             /* the next frame of iOS, 0: none */
 +void galaxys_net_input(const uint8_t *frame, unsigned length);          /* one thread only */
-+void galaxys_net_wait(unsigned ms);                                     /* until iOS has a frame, at most that long */
++void galaxys_net_wait(unsigned ms, void (*ready)(void) = 0);            /* until iOS has a frame or galaxys_net_wake(), at most that long; ready() runs once a wake can no longer be lost */
++void galaxys_net_wake(void);                                            /* from an interrupt, too */
 +void galaxys_net_counters(unsigned c[4]);                               /* out, in, dropped, refused */
 +void galaxys_net_busy(void);                                            /* for the log: which drivers keep configd waiting */
 diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOEthernetInterface.cpp b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOEthernetInterface.cpp

@@ -120,5 +120,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | 1 | power and identification of the chip |
 | 2 | start the firmware, ask for its version |
 | 4 | search for networks (needs 2) |
+| 8 | join the network of `wifi.txt` (needs 4; D-065) and ask it for an address |
 
-The bits add up. 40 s after the start of the kernel, once; the chip is switched off afterwards. Names and addresses of networks are not logged.
+The bits add up. 40 s after the start of the kernel, once; the chip is switched off afterwards. Names and addresses of networks are not logged, nor the password.
+`wifi.txt` lies next to `galaxys-xnulog.bin`: the name in the first line, the password in the second.

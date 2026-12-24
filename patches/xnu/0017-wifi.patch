@@ -21,17 +21,115 @@ index 38f45d1a2dba75d7a822efe2e921e3d4f0cf7cb4..390ddc7912623a4dff2f77d038d5abd5
  #endif
  #if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
      galaxys_register_amfi(this);
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
+index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..8ef3c9dd9ced501d78f52936f584dd87c3f17477 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
+@@ -154,6 +154,9 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
+     volatile uint8_t *logVa;
+     IOWorkLoop *logLoop;
+     IOTimerEventSource *logTimer;
++    struct RootFile { uint32_t p1, p1n, fat, data, spc, first, size; };
++    bool findInRoot(const char *want, RootFile *f);
++    void readWifiFile(void);
+     bool findLogFile(void);
+     void flushLog(void);
+     void flushLogLocked(void);
+@@ -727,6 +730,8 @@ bool GalaxySSDHCI::start(IOService *provider)
+     int live = 1;
+     (void) PE_parse_boot_argn("galaxys_livelog", &live, sizeof(live));
+     live = live && writable && !csdProtected ? (findLogFile() ? 2 : 1) : live ? 1 : 0;
++    int wifi = 0;
++    if (PE_parse_boot_argn("galaxys_wifi", &wifi, sizeof(wifi)) && (wifi & 8)) readWifiFile();
+     highSpeed();
+     if (live == 2) {
+         logMem = IOMemoryDescriptor::withPhysicalAddress(kLogPa, kLogBytes, kIODirectionInOut);
+@@ -750,13 +755,10 @@ bool GalaxySSDHCI::start(IOService *provider)
+     return true;
+ }
+ 
+-/*
+- * 0055: locate galaxys-xnulog.bin (written once by U-Boot "Dump RAM log") in the FAT32 root directory.
+- * Every check must pass, otherwise the live log stays off and nothing on the FAT partition is written.
+- */
+-bool GalaxySSDHCI::findLogFile(void)
++/* A file in the root directory of the FAT32 partition, by its long name or, if it has none, its short one; want in small letters. false: the card cannot be read. first 0: not there. */
++bool GalaxySSDHCI::findInRoot(const char *want, RootFile *f)
+ {
+-    static const char want[] = "galaxys-xnulog.bin";
++    bzero(f, sizeof(*f));
+     uint32_t p1 = 0, p1n = 0;
+     if (transfer(0, 1, bounce, false) != kIOReturnSuccess || bounce[510] != 0x55 || bounce[511] != 0xAA) return false;
+     for (int i = 0; i < 4 && !p1; ++i) {
+@@ -796,7 +798,15 @@ bool GalaxySSDHCI::findLogFile(void)
+                     }
+                     continue;
+                 }
+-                if (lfn && !(e[11] & 0x18) && !strncmp(name, want, sizeof(name))) {
++                if (!lfn) {
++                    unsigned n = 0;
++                    for (unsigned k = 0; k < 11; ++k) {
++                        if (k == 8 && e[8] != ' ') name[n++] = '.';
++                        if (e[k] != ' ') name[n++] = e[k] >= 'A' && e[k] <= 'Z' ? (char) (e[k] + 32) : (char) e[k];
++                    }
++                    name[n] = 0;
++                }
++                if (!(e[11] & 0x18) && !strncmp(name, want, sizeof(name))) {
+                     first = (gsd_le16(e + 20) << 16) | gsd_le16(e + 26);
+                     size = gsd_le32(e + 28);
+                 }
+@@ -808,6 +818,40 @@ bool GalaxySSDHCI::findLogFile(void)
+         if (transfer(fat + (cluster * 4) / 512, 1, bounce, false) != kIOReturnSuccess) return false;
+         cluster = gsd_le32(bounce + (cluster * 4) % 512) & 0x0FFFFFFFU;
+     }
++    f->p1 = p1; f->p1n = p1n; f->fat = fat; f->data = data; f->spc = spc; f->first = first; f->size = size;
++    return true;
++}
++
++/* D-065: name and password of the Wi-Fi network, for GalaxySWiFi.cpp. Nothing of it goes into the log. */
++uint8_t galaxys_wifi_text[512];
++int galaxys_wifi_text_length = -1;
++
++void GalaxySSDHCI::readWifiFile(void)
++{
++    static const char *const names[2] = { "wifi.txt", "wifi.txt.txt" };     /* the second: Windows hides the end of a name */
++    RootFile f;
++    for (unsigned i = 0; i < 2; ++i) {
++        if (!findInRoot(names[i], &f)) return;
++        if (!f.first && !f.size) continue;
++        uint32_t lba = f.data + (f.first - 2) * f.spc;
++        if (f.size > 512 || f.first < 2 || lba < f.data || lba >= f.p1 + f.p1n || transfer(lba, 1, bounce, false) != kIOReturnSuccess) return;
++        memcpy(galaxys_wifi_text, bounce, f.size);
++        bzero(bounce, 512);
++        galaxys_wifi_text_length = f.size;
++        return;
++    }
++}
++
++/*
++ * 0055: locate galaxys-xnulog.bin (written once by U-Boot "Dump RAM log") in the FAT32 root directory.
++ * Every check must pass, otherwise the live log stays off and nothing on the FAT partition is written.
++ */
++bool GalaxySSDHCI::findLogFile(void)
++{
++    static const char want[] = "galaxys-xnulog.bin";
++    RootFile f;
++    if (!findInRoot(want, &f)) return false;
++    uint32_t p1 = f.p1, p1n = f.p1n, fat = f.fat, data = f.data, spc = f.spc, first = f.first, size = f.size;
+     if (!first || size != kLogBytes) {
+         IOLog("[galaxys-sd] live log: %s not found in the FAT root (or size %u)\n", want, size);
+         return false;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..8eb2fc70208d10b6cd50606f5b7b2bd1e02de81a
+index 0000000000000000000000000000000000000000..f4192085fceedeed7719589bff249ddc71be4245
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,215 @@
 +/*
-+ * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). First stage: power, identification, firmware, a search for
-+ * networks, everything into the log; then the chip is switched off again. There is no network interface yet. If it does not work, it
++ * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). Power, identification, firmware, a search for networks,
++ * joining the one whose name and password are in wifi.txt on the card, everything into the log; then the chip is switched off again. There is no network interface yet. If it does not work, it
 + * is tried again in other ways, each from power off, so that one run on the phone tells as much as possible.
-+ * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search. The pins are from the device tree of
++ * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search, 8 join. The pins are from the device tree of
 + * the Galaxy S in Linux. Not GPH3-5: the device tree of the whole family has it as "wake the Wi-Fi chip", but on the GT-I9000 it is
 + * the Home button (0133 pulled it low: Home was held for ever). The firmware comes from the owner's own Android (tools/wifi-prep.sh) and is not in git; without it the
 + * driver stops after the identification.
@@ -43,6 +141,8 @@ index 0000000000000000000000000000000000000000..8eb2fc70208d10b6cd50606f5b7b2bd1
 +#endif
 +
 +extern "C" { boolean_t ml_set_interrupts_enabled(boolean_t); }
++extern uint8_t galaxys_wifi_text[512];      /* wifi.txt, read by GalaxySSDHCI.cpp */
++extern int galaxys_wifi_text_length;
 +
 +namespace galaxys_wifi {
 +
@@ -140,6 +240,8 @@ index 0000000000000000000000000000000000000000..8eb2fc70208d10b6cd50606f5b7b2bd1
 +static void work(void *argument)
 +{
 +    unsigned stages = (unsigned) (uintptr_t) argument;
++    GWNet net;
++    int have = GW_NET_EMPTY;
 +    IOSleep(40 * 1000);                     /* iOS is up by then, and the log is quiet */
 +    GW *g = (GW *) IOMalloc(sizeof(GW));
 +    uint8_t *data = (uint8_t *) IOMalloc(8000);
@@ -156,6 +258,16 @@ index 0000000000000000000000000000000000000000..8eb2fc70208d10b6cd50606f5b7b2bd1
 +    gw_regs = va[0]; gw_card = va[1]; gw_gpio = va[2];
 +    IOLog("[galaxys-wifi] stages %u; pins before: GPB %08x %02x, GPG1 %08x %02x\n", stages, (unsigned) look(gw_gpio + GPB), (unsigned) look(gw_gpio + GPB + 4),
 +          (unsigned) look(gw_gpio + GPG1), (unsigned) look(gw_gpio + GPG1 + 4));
++    if (stages & 8) {
++        static const char *const how[] = { "good", "empty", "the name is not usable (1 to 32 letters)", "the password is not usable (8 to 63 letters)" };
++        if (galaxys_wifi_text_length < 0) IOLog("[galaxys-wifi] wifi.txt: not on the card or not readable\n");
++        else {
++            have = gw_parse_net(galaxys_wifi_text, galaxys_wifi_text_length, &net);
++            IOLog("[galaxys-wifi] wifi.txt: %s; name of %u letters, %s\n", how[have], net.name_length, net.password_length ? "with a password" : "no password");
++            if (have != GW_NET_GOOD) have = GW_NET_EMPTY;
++        }
++        bzero(galaxys_wifi_text, sizeof(galaxys_wifi_text));
++    }
 +    uint32_t t0 = now_ms();
 +    volatile uint8_t *c = (volatile uint8_t *) gGalaxySClockBase;
 +    lines_before = look(gw_gpio + GPG1);
@@ -189,12 +301,18 @@ index 0000000000000000000000000000000000000000..8eb2fc70208d10b6cd50606f5b7b2bd1
 +            int what = 0, r = gw_ask_name(g, "cur_etheraddr", data, 32, &what);
 +            good = said(g, "question for the address", r);
 +            if (good) IOLog("[galaxys-wifi] address: answer %d, maker %02x:%02x:%02x\n", what, data[0], data[1], data[2]);
++            if (good) memcpy(g->mac, data, 6);
 +        }
 +    }
 +    if (good && (stages & 4)) {
 +        unsigned found = 0;
 +        good = said(g, "search", gw_scan(g, data, 8000, &found));
-+        gw_measure(g, gw_firmware, 96 / way->base, way->fast);
++        if (good && (stages & 8) && have == GW_NET_GOOD) {
++            unsigned offered = 0;
++            uint32_t t1 = now_ms();
++            (void) said(g, "joining", gw_connect(g, data, 8000, &net, &offered));       /* another way of the clocks would not help here */
++            IOLog("[galaxys-wifi] %s; %u ms\n", offered ? "THE NETWORK ANSWERS: an address was offered" : "no address was offered", (unsigned) (now_ms() - t1));
++        }
 +    }
 +#else
 +    if (stages & 6) IOLog("[galaxys-wifi] built without the firmware\n");
@@ -209,6 +327,7 @@ index 0000000000000000000000000000000000000000..8eb2fc70208d10b6cd50606f5b7b2bd1
 +    IOSleep(500);
 +    }
 +    IOLog("[galaxys-wifi] %s\n", k < count ? "done: it works" : "done: no way worked");
++    bzero(&net, sizeof net); bzero(g, sizeof(GW));
 +    IOFree(data, 8000); IOFree(g, sizeof(GW));
 +    for (unsigned i = 0; i < 3; ++i) { map[i]->release(); m[i]->release(); }
 +}
@@ -233,10 +352,10 @@ index 7389d3aa68cd317d35515b50e200d942e1546cf5..3b88812781f1554eef03081d980c3906
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..dc5d1f34dbf2de4bfa9886ef1ecd9817003079bc
+index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d417a8b8ca1
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
-@@ -0,0 +1,645 @@
+@@ -0,0 +1,951 @@
 +/*
 + * BCM4329 (Wi-Fi) behind an SD host controller of the S5PV210: identify the chip, start its firmware, talk to it (D-063).
 + * No kernel in here: whoever includes this gives gw_rd32/gw_wr32 (registers of the controller), gw_us (a pause) and gw_log. The
@@ -287,6 +406,10 @@ index 0000000000000000000000000000000000000000..dc5d1f34dbf2de4bfa9886ef1ecd9817
 +    uint32_t gap;                       /* us between commands while the clock is slow */
 +    struct { uint8_t index, result; uint32_t arg, answer; } last[16];   /* for the log, should it fail */
 +    uint32_t commands;
++    uint8_t  mac[6], bdc;               /* our address; kind of the 4 bytes before data, as the chip last sent it */
++    uint8_t  linked, keyed, refused;    /* what the events said */
++    uint32_t asked, offer;              /* number of our question for an address; is there an answer */
++    uint32_t data, to_us, to_all, with_keys, odd;       /* frames of the network, counted */
 +    uint8_t  buffer[8192 + 512] __attribute__((aligned(4)));
 +} GW;
 +
@@ -699,7 +822,7 @@ index 0000000000000000000000000000000000000000..dc5d1f34dbf2de4bfa9886ef1ecd9817
 +    GW_TRY(gw_write(g, GW_CORE_BUS + 0x24, 0x200000F0));
 +    GW_TRY(gw_set(g, 1, 0x10008, 8));
 +    GW_TRY(gw_set(g, 1, GW_CHIPCLK, clock));
-+    g->tx = 0; g->credit = 4;
++    g->tx = 0; g->credit = 4; g->bdc = 1;
 +    g->step = 0;
 +    return GW_OK;
 +}
@@ -753,17 +876,61 @@ index 0000000000000000000000000000000000000000..dc5d1f34dbf2de4bfa9886ef1ecd9817
 +    return GW_OK;
 +}
 +
-+/* The frame in g->buffer tells us something: which kind of news, and how it went. Nobody's name or address goes into the log. */
++/* A frame of the network: counted, and is it the answer to our question for an address? */
++static void gw_data(GW *g, const uint8_t *f, unsigned n)
++{
++    unsigned i, at;
++    g->data++;
++    if (n < 14) { g->odd++; return; }
++    for (i = 0; i < 6 && f[i] == g->mac[i]; i++) ;
++    if (i == 6) g->to_us++;
++    else if (f[0] & 1) g->to_all++;
++    if (f[12] == 0x88 && f[13] == 0x8E) { g->with_keys++; return; }     /* those are for the firmware, if it does the WPA part */
++    if (f[12] != 8 || f[13] || n < 14 + 20 + 8 + 240 || f[23] != 17) return;
++    at = 14 + (f[14] & 15) * 4;
++    if (at + 8 + 243 > n || f[at + 2] || f[at + 3] != 68 || f[at + 8] != 2 || !g->asked || gw_le32(f + at + 12) != g->asked) return;
++    for (at += 8 + 240; at + 2 < n && f[at] != 255; at += f[at] ? 2 + f[at + 1] : 1) if (f[at] == 53 && f[at + 2] == 2) g->offer = 1;
++}
++
++/* A frame that answers no question: news of the chip (channel 1) or a frame of the network (2). Nobody's name or address goes into the log. */
 +static void gw_event(GW *g, unsigned n, unsigned start, unsigned channel)
 +{
 +    const uint8_t *b = g->buffer + start;
-+    unsigned at;
-+    g->events++;
-+    if (channel != 1 || n < start + 4) return;
-+    at = start + 4 + 4 * g->buffer[start + 3];              /* 4 bytes, and as many words as the last one says; then a frame of a network */
++    unsigned at, kind, status, reason, i;
++    static const struct { uint8_t kind; const char *name; } names[] = { { 0, "network set" }, { 1, "join" }, { 3, "greeting" }, { 5, "we leave" }, { 6, "sent away" }, { 7, "admission" },
++        { 11, "we part" }, { 12, "parted" }, { 16, "link" }, { 19, "other station" }, { 23, "station not suitable" }, { 26, "search" }, { 46, "keys" }, { 49, "damaged frame" } };
++    if (channel != 1 && channel != 2) return;
++    if (n < start + 4) { g->odd++; return; }
++    /* 4 bytes; kind 2 of them says in the last one how many words follow, in kind 1 that is the strength of the signal */
++    if (b[0] >> 4 == 1 || b[0] >> 4 == 2) g->bdc = b[0] >> 4; else g->odd++;
++    at = start + 4 + (b[0] >> 4 == 2 ? 4 * b[3] : 0);
++    if (at > n) { g->odd++; return; }
 +    b = g->buffer + at;
-+    if (n < at + 40 || b[12] != 0x88 || b[13] != 0x6C) return;
-+    if (g->events < 40) gw_log("event %u, status %u, reason %u\n", (unsigned) b[30] << 8 | b[31], (unsigned) b[34] << 8 | b[35], (unsigned) b[38] << 8 | b[39]);
++    if (channel == 2 && (n < at + 40 || b[12] != 0x88 || b[13] != 0x6C)) { gw_data(g, b, n - at); return; }
++    g->events++;
++    if (n < at + 40 || b[12] != 0x88 || b[13] != 0x6C) { g->odd++; return; }
++    kind = b[30] << 8 | b[31]; status = b[34] << 8 | b[35]; reason = b[38] << 8 | b[39];
++    if (kind == 16) { g->linked = b[27] & 1; if (!g->linked) g->keyed = 0; }
++    if (kind == 46) { if (status == 6) g->keyed = 1; else if (status == 7 || (status > 11) || (reason && reason != 15)) g->refused = 1; }
++    if ((kind == 0 || kind == 3 || kind == 7) && status && status != 5 && status != 6 && !g->linked) g->refused = kind == 0 ? 1 : g->refused;
++    if (kind == 5 || kind == 6 || kind == 11 || kind == 12) { g->linked = g->keyed = 0; g->refused = g->refused || kind == 6; }
++    for (i = 0; i < sizeof names / sizeof names[0] && names[i].kind != kind; i++) ;
++    if (g->events < 100) gw_log("event %u (%s), status %u, reason %u, flags %u\n", kind, i < sizeof names / sizeof names[0] ? names[i].name : "?", status, reason, (unsigned) b[27]);
++}
++
++/* May we send? The chip says with every frame up to which number it takes ours. */
++static int gw_room(GW *g)
++{
++    unsigned n, start, channel, wait;
++    for (wait = 0; wait < 2000; wait++) {
++        uint8_t left = g->credit - g->tx;
++        if (left && left < 0x80) return GW_OK;
++        GW_TRY(gw_receive(g, &n, &start, &channel));
++        if (n) { gw_event(g, n, start, channel); continue; }
++        gw_us(1000);
++    }
++    g->status = (uint32_t) g->credit << 8 | g->tx;
++    return GW_BUSY;
 +}
 +
 +/*
@@ -777,6 +944,7 @@ index 0000000000000000000000000000000000000000..dc5d1f34dbf2de4bfa9886ef1ecd9817
 +    unsigned i, n, start, channel, wait, sent = length < GW_QUESTION - 16 ? length : GW_QUESTION - 16;
 +    *what = 0;
 +    if (length > 8192 - 64) return GW_WRONG;
++    GW_TRY(gw_room(g));
 +    g->request++;
 +    gw_put32(b, command);
 +    gw_put32(b + 4, length);
@@ -854,31 +1022,288 @@ index 0000000000000000000000000000000000000000..dc5d1f34dbf2de4bfa9886ef1ecd9817
 +    return GW_OK;
 +}
 +
-+/*
-+ * For the log: how fast and how reliably the chip's memory can be read. right: what is there, 8 KiB of it. The clock is the
-+ * base clock over twice the divider; blocks 0: single pieces.
-+ */
-+static void gw_measure(GW *g, const uint8_t *right, unsigned base_mhz, unsigned divider)
++/* ---- fifth part: joining a network. The firmware does the WPA part itself ("sup_wpa"). */
++typedef struct { char name[33], password[65]; uint8_t name_length, password_length; } GWNet;
++enum { GW_NET_GOOD = 0, GW_NET_EMPTY, GW_NET_NAME, GW_NET_PASSWORD };
++
++/* The file from the card: the name in the first line, the password in the second. As an editor of Windows writes it: a mark in front, two characters at the end of a line, perhaps two bytes a letter. */
++static int gw_parse_net(const uint8_t *text, unsigned length, GWNet *net)
 +{
-+    static const struct { uint8_t half, blocks, reset; } how[] = { { 0, 0, 0 }, { 0, 2, 0 }, { 0, 8, 0 }, { 0, 32, 0 }, { 0, 32, 1 }, { 1, 0, 0 }, { 1, 8, 0 }, { 1, 32, 1 } };
-+    unsigned k, n, i, at, d;
-+    for (k = 0; k < sizeof how / sizeof how[0]; k++) {
-+        unsigned size = how[k].blocks ? how[k].blocks * 64 : 64, failed = 0, wrong = 0, first = 0, r;
-+        uint32_t t0;
-+        d = how[k].half ? divider / 2 : divider;
-+        if (!d) continue;
-+        if (gw_clock(d) != GW_OK || gw_window(g, 0) != GW_OK) break;
-+        g->patience = 20000;
-+        t0 = gw_now();
-+        for (at = 0, n = 0; at < 8192; at += size, n++) {
-+            if (how[k].reset) gw_reset_lines(4U << 24);
-+            r = gw_piece(g, 0, 1, at | 0x8000, 1, g->buffer, 64, how[k].blocks);
-+            if (r != GW_OK) { if (!failed++) first = n + 1; if (failed > 8) break; continue; }
-+            for (i = 0; i < size; i++) wrong += g->buffer[i] != right[at + i];
-+        }
-+        gw_log("reading: %u MHz, %u blocks%s: %u of %u failed (first: %u), %u bytes wrong, %u us\n", base_mhz / (2 * d), how[k].blocks,
-+               how[k].reset ? ", lines reset before" : "", failed, n + (at < 8192), first, wrong, (unsigned) (gw_now() - t0));
-+        g->patience = 0;
++    unsigned i = 0, step = 1, line = 0, n[2] = { 0, 0 }, k;
++    uint8_t *z = (uint8_t *) net;
++    for (k = 0; k < sizeof *net; k++) z[k] = 0;
++    if (length >= 2 && text[0] == 0xFF && text[1] == 0xFE) { i = 2; step = 2; }
++    else if (length >= 3 && text[0] == 0xEF && text[1] == 0xBB && text[2] == 0xBF) i = 3;
++    for (; i + step <= length && line < 2; i += step) {
++        uint8_t c = text[i];
++        if (step == 2 && text[i + 1]) return line ? GW_NET_PASSWORD : GW_NET_NAME;      /* not a letter we could turn into one byte */
++        if (c == '\r' || !c) continue;
++        if (c == '\n') { if (line || n[0]) line++; continue; }
++        if (n[line] == (line ? 64U : 32U)) { if (c == ' ' || c == '\t') continue; return line ? GW_NET_PASSWORD : GW_NET_NAME; }
++        (line ? net->password : net->name)[n[line]++] = (char) c;
 +    }
-+    (void) gw_clock(divider);
++    while (n[0] && (net->name[n[0] - 1] == ' ' || net->name[n[0] - 1] == '\t')) net->name[--n[0]] = 0;
++    while (n[1] && (net->password[n[1] - 1] == ' ' || net->password[n[1] - 1] == '\t')) net->password[--n[1]] = 0;
++    net->name_length = n[0]; net->password_length = n[1];
++    if (!n[0]) return GW_NET_EMPTY;
++    if (n[1] && n[1] < 8) return GW_NET_PASSWORD;
++    if (n[1] == 64) for (k = 0; k < 64; k++) { char c = net->password[k]; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return GW_NET_PASSWORD; }
++    return GW_NET_GOOD;
++}
++
++/* The key out of password and name, as IEEE 802.11i has it: PBKDF2 with HMAC-SHA1, 4096 rounds. */
++static void gw_sha1(uint32_t h[5], const uint8_t *p)
++{
++    uint32_t w[80], a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], t;
++    unsigned i;
++    for (i = 0; i < 16; i++) w[i] = (uint32_t) p[4 * i] << 24 | p[4 * i + 1] << 16 | p[4 * i + 2] << 8 | p[4 * i + 3];
++    for (; i < 80; i++) { t = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]; w[i] = t << 1 | t >> 31; }
++    for (i = 0; i < 80; i++) {
++        t = i < 20 ? ((b & c) | (~b & d)) + 0x5A827999U : i < 40 ? (b ^ c ^ d) + 0x6ED9EBA1U : i < 60 ? ((b & c) | (b & d) | (c & d)) + 0x8F1BBCDCU : (b ^ c ^ d) + 0xCA62C1D6U;
++        t += (a << 5 | a >> 27) + e + w[i];
++        e = d; d = c; c = b << 30 | b >> 2; b = a; a = t;
++    }
++    h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
++}
++static void gw_hmac(const uint32_t inner[5], const uint32_t outer[5], const uint8_t *data, unsigned length, uint8_t out[20])   /* at most 55 bytes */
++{
++    uint32_t h[5];
++    uint8_t b[64];
++    unsigned i, pass;
++    for (pass = 0; pass < 2; pass++) {
++        unsigned n = pass ? 20 : length;
++        for (i = 0; i < 5; i++) h[i] = pass ? outer[i] : inner[i];
++        for (i = 0; i < 64; i++) b[i] = i < n ? (pass ? out[i] : data[i]) : i == n ? 0x80 : 0;
++        b[62] = (64 + n) * 8 >> 8; b[63] = (uint8_t) ((64 + n) * 8);
++        gw_sha1(h, b);
++        for (i = 0; i < 20; i++) out[i] = h[i / 4] >> (24 - 8 * (i % 4));
++    }
++}
++static void gw_key(const GWNet *net, uint8_t key[32])
++{
++    static const uint32_t start[5] = { 0x67452301U, 0xEFCDAB89U, 0x98BADCFEU, 0x10325476U, 0xC3D2E1F0U };
++    uint32_t inner[5], outer[5];
++    uint8_t b[64], u[20], t[20], first[36];
++    unsigned i, part, round;
++    for (part = 0; part < 2; part++) {
++        for (i = 0; i < 5; i++) (part ? outer : inner)[i] = start[i];
++        for (i = 0; i < 64; i++) b[i] = (i < net->password_length ? (uint8_t) net->password[i] : 0) ^ (part ? 0x5C : 0x36);
++        gw_sha1(part ? outer : inner, b);
++    }
++    for (part = 1; part < 3; part++) {
++        for (i = 0; i < net->name_length; i++) first[i] = (uint8_t) net->name[i];
++        first[i++] = 0; first[i++] = 0; first[i++] = 0; first[i++] = part;
++        gw_hmac(inner, outer, first, i, u);
++        for (i = 0; i < 20; i++) t[i] = u[i];
++        for (round = 1; round < 4096; round++) { gw_hmac(inner, outer, u, 20, u); for (i = 0; i < 20; i++) t[i] ^= u[i]; }
++        for (i = 0; i < (part == 1 ? 20U : 12U); i++) key[(part - 1) * 20 + i] = t[i];
++    }
++}
++
++/* What the network wants, out of the answer to the search */
++typedef struct { uint8_t found, channel, closed, wpa, wpa2, tkip, aes, psk, sae, other, must_protect; int8_t dbm; uint16_t more; } GWSort;
++
++static void gw_suites(const uint8_t *p, unsigned n, uint32_t oui, GWSort *s)      /* p: at the cipher for everyone */
++{
++    unsigned at = 4, i, part, count;
++    for (part = 0; part < 2; part++) {
++        if (at + 2 > n) return;
++        count = gw_le16(p + at); at += 2;
++        for (i = 0; i < count && at + 4 <= n; i++, at += 4) {
++            if (((uint32_t) p[at] << 16 | p[at + 1] << 8 | p[at + 2]) != oui) { s->other = 1; continue; }
++            if (part == 0) { if (p[at + 3] == 2) s->tkip = 1; else if (p[at + 3] == 4) s->aes = 1; else s->other = 1; }
++            else { if (p[at + 3] == 2) s->psk = 1; else if (p[at + 3] == 8) s->sae = 1; else s->other = 1; }
++        }
++    }
++    if (oui == 0x000FAC && at + 2 <= n && (p[at] & 0x40)) s->must_protect = 1;
++}
++static void gw_sort(const uint8_t *data, unsigned size, const GWNet *net, GWSort *best)
++{
++    unsigned i, k, at = 12, count = gw_le32(data + 8);
++    *best = GWSort();
++    for (i = 0; i < count && at + 128 <= size; i++) {
++        const uint8_t *b = data + at;
++        unsigned n = gw_le32(b + 4), from, length;
++        GWSort s = GWSort();
++        if (n < 128 || n > size - at) break;
++        at += n;
++        if (b[18] != net->name_length) continue;
++        for (k = 0; k < b[18] && b[19 + k] == (uint8_t) net->name[k]; k++) ;
++        if (k < b[18]) continue;
++        s.found = 1; s.channel = b[72]; s.closed = (b[16] & 0x10) != 0; s.dbm = (int8_t) gw_le16(b + 78);
++        from = gw_le16(b + 116); length = gw_le32(b + 120);
++        if (from < 120 || from > n || length > n - from) { from = 128; length = n - 128; s.more = 1; }
++        for (k = from; k + 2 <= from + length && k + 2 + b[k + 1] <= from + length; k += 2 + b[k + 1]) {
++            const uint8_t *e = b + k + 2;
++            unsigned l = b[k + 1];
++            GWSort one = GWSort();
++            if (b[k] == 0x30 && l >= 8) { gw_suites(e + 2, l - 2, 0x000FAC, &one); s.wpa2 = 1; s.tkip = one.tkip; s.aes = one.aes; s.psk = one.psk; s.sae = one.sae; s.other = one.other; s.must_protect = one.must_protect; }
++            else if (b[k] == 0xDD && l >= 12 && gw_le32(e) == 0x01F25000U) {
++                s.wpa = 1;
++                if (!s.wpa2) { gw_suites(e + 6, l - 6, 0x0050F2, &one); s.tkip = one.tkip; s.aes = one.aes; s.psk = one.psk; }
++            }
++        }
++        if (!best->found || s.dbm > best->dbm) *best = s;
++    }
++}
++
++static int gw_tell(GW *g, const char *what, unsigned command, uint32_t v)         /* a number for the firmware; it may refuse, then the log has it */
++{
++    uint8_t d[4] __attribute__((aligned(4)));
++    int answer;
++    gw_put32(d, v);
++    GW_TRY(gw_ask(g, command, 1, d, 4, &answer));
++    if (answer) gw_log("%s: answer %d\n", what, answer);
++    return GW_OK;
++}
++static int gw_tell_name(GW *g, const char *name, const uint8_t *value, unsigned length)
++{
++    uint8_t d[64] __attribute__((aligned(4)));
++    unsigned i, n;
++    int answer;
++    for (n = 0; name[n]; n++) d[n] = name[n];
++    d[n++] = 0;
++    if (n + length > sizeof d) return GW_WRONG;
++    for (i = 0; i < length; i++) d[n++] = value[i];
++    GW_TRY(gw_ask(g, 263, 1, d, n, &answer));
++    if (answer) gw_log("%s: answer %d\n", name, answer);
++    return GW_OK;
++}
++static int gw_tell_name32(GW *g, const char *name, uint32_t v) { uint8_t b[4]; gw_put32(b, v); return gw_tell_name(g, name, b, 4); }
++
++static int gw_listen(GW *g)                     /* takes everything that is there */
++{
++    unsigned n, start, channel;
++    do { GW_TRY(gw_receive(g, &n, &start, &channel)); if (n) gw_event(g, n, start, channel); } while (n);
++    return GW_OK;
++}
++
++/* One try. how: 0 the firmware makes the key out of the password, 1 we do, 2 we do and any cipher will do. *joined: 1 with the network, 2 and the keys are there. */
++static int gw_join(GW *g, const GWNet *net, const GWSort *s, unsigned how, unsigned *joined)
++{
++    static const uint8_t wanted[] = { 0, 1, 3, 5, 6, 7, 11, 12, 16, 19, 23, 46, 49 };
++    uint8_t d[72] __attribute__((aligned(4)));
++    unsigned i, ms, closed = net->password_length != 0, old = s->found && !s->wpa2 && s->wpa;
++    uint32_t cipher = !closed ? 0 : how == 2 ? 6 : old && !s->aes ? 2 : 4;
++    int answer;
++    *joined = 0;
++    g->step = 50;
++    for (i = 0; i < 16; i++) d[i] = 0;
++    for (i = 0; i < sizeof wanted; i++) d[wanted[i] / 8] |= 1 << (wanted[i] % 8);
++    GW_TRY(gw_tell_name(g, "event_msgs", d, 16));
++    GW_TRY(gw_tell_name32(g, "mpc", 0));        /* the radio stays on */
++    GW_TRY(gw_tell(g, "no sleep", 86, 0));
++    g->step = 51;
++    GW_TRY(gw_tell(g, "kind of network", 20, 1));
++    GW_TRY(gw_tell(g, "greeting", 22, 0));
++    GW_TRY(gw_tell(g, "cipher", 134, cipher));
++    GW_TRY(gw_tell_name32(g, "sup_wpa", closed));
++    if (closed) { GW_TRY(gw_tell_name32(g, "sup_wpa2_eapver", 0xFFFFFFFFU)); GW_TRY(gw_tell_name32(g, "sup_wpa_tmo", 5000)); }
++    GW_TRY(gw_tell(g, "kind of key", 165, !closed ? 0 : old ? 0x04 : 0x80));
++    if (closed) {
++        g->step = 52;
++        for (i = 0; i < 68; i++) d[i] = 0;
++        if (how == 0 || net->password_length == 64) { d[0] = net->password_length; d[2] = 1; for (i = 0; i < net->password_length; i++) d[4 + i] = (uint8_t) net->password[i]; }
++        else { d[0] = 32; gw_key(net, d + 4); }
++        gw_us(2000);
++        int r = gw_ask(g, 268, 1, d, 68, &answer);
++        for (i = 0; i < 68; i++) d[i] = 0;
++        for (i = 0; i < 128; i++) g->buffer[i] = 0;             /* what was sent stays there else */
++        if (r != GW_OK) return r;
++        gw_log("key: answer %d\n", answer);
++    }
++    g->step = 53;
++    g->linked = g->keyed = g->refused = 0;
++    for (i = 0; i < 36; i++) d[i] = 0;
++    gw_put32(d, net->name_length);
++    for (i = 0; i < net->name_length; i++) d[4 + i] = (uint8_t) net->name[i];
++    GW_TRY(gw_ask(g, 26, 1, d, 36, &answer));
++    gw_log("joining, try %u: answer %d\n", how + 1, answer);
++    for (ms = 0; ms < 12000; ms += 10) {
++        GW_TRY(gw_listen(g));
++        if (g->linked && (g->keyed || !closed)) break;
++        if (g->refused) break;
++        gw_us(10000);
++    }
++    *joined = g->linked ? g->keyed || !closed ? 2 : 1 : 0;
++    gw_log("%s after %u ms\n", *joined == 2 ? "joined" : *joined ? "with the network, but no word about the keys" : g->refused ? "refused" : "no connection", ms);
++    g->step = 0;
++    return GW_OK;
++}
++
++/* ---- sixth part: a frame out and one back. Asks for an address (DHCP), takes none. */
++static int gw_send_frame(GW *g, const uint8_t *frame, unsigned length)
++{
++    unsigned i;
++    if (length > 1514) return GW_WRONG;
++    GW_TRY(gw_room(g));
++    g->buffer[12] = g->bdc << 4; g->buffer[13] = g->buffer[14] = g->buffer[15] = 0;
++    for (i = 0; i < length; i++) g->buffer[16 + i] = frame[i];
++    return gw_send(g, 2, 4 + length);
++}
++
++static int gw_dhcp(GW *g, unsigned *offered)
++{
++    uint8_t f[342];
++    unsigned i, k, ms;
++    uint32_t sum = 0;
++    *offered = 0;
++    g->step = 60;
++    for (k = 0; k < 4 && !g->offer; k++) {
++        for (i = 0; i < sizeof f; i++) f[i] = 0;
++        for (i = 0; i < 6; i++) { f[i] = 0xFF; f[6 + i] = f[42 + 28 + i] = g->mac[i]; }
++        f[12] = 8;
++        f[14] = 0x45; f[16] = (sizeof f - 14) >> 8; f[17] = (sizeof f - 14) & 0xFF; f[22] = 64; f[23] = 17;
++        for (i = 30; i < 34; i++) f[i] = 0xFF;
++        for (i = 14, sum = 0; i < 34; i += 2) sum += (uint32_t) f[i] << 8 | f[i + 1];
++        while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
++        f[24] = (uint8_t) (~sum >> 8); f[25] = (uint8_t) ~sum;
++        f[35] = 68; f[37] = 67; f[38] = (sizeof f - 34) >> 8; f[39] = (sizeof f - 34) & 0xFF;
++        f[42] = 1; f[43] = 1; f[44] = 6;
++        g->asked = gw_now() | 1;
++        gw_put32(f + 46, g->asked);
++        f[52] = k & 1 ? 0x80 : 0;                               /* the answer to all, or to us alone */
++        f[278] = 99; f[279] = 130; f[280] = 83; f[281] = 99;
++        f[282] = 53; f[283] = 1; f[284] = 1; f[285] = 55; f[286] = 3; f[287] = 1; f[288] = 3; f[289] = 6; f[290] = 255;
++        GW_TRY(gw_send_frame(g, f, sizeof f));
++        for (ms = 0; ms < 2500 && !g->offer; ms += 5) { GW_TRY(gw_listen(g)); if (!g->offer) gw_us(5000); }
++        gw_log("address: question %u, answer to %s: %s after %u ms\n", k + 1, k & 1 ? "all" : "us", g->offer ? "an offer" : "nothing", ms);
++    }
++    *offered = g->offer != 0;
++    gw_log("frames: %u from the network, %u for us, %u for all, %u with keys, %u odd; header version %u\n", (unsigned) g->data, (unsigned) g->to_us, (unsigned) g->to_all,
++           (unsigned) g->with_keys, (unsigned) g->odd, g->bdc);
++    g->step = 0;
++    return GW_OK;
++}
++
++static int gw_connect(GW *g, const uint8_t *found, unsigned size, const GWNet *net, unsigned *offered)
++{
++    GWSort s;
++    unsigned how, joined = 0;
++    int answer;
++    *offered = 0;
++    gw_sort(found, size, net, &s);
++    if (!s.found) gw_log("the network of the card: not in the list, tried all the same\n");
++    else gw_log("the network of the card: channel %u, %d dBm, %s%s%s%s%s%s%s%s%s%s%s\n", s.channel, s.dbm, s.closed ? "closed" : "open", s.wpa ? ", WPA" : "", s.wpa2 ? ", WPA2" : "",
++                s.tkip ? ", TKIP" : "", s.aes ? ", AES" : "", s.psk ? ", password" : "", s.sae ? ", WPA3 password" : "", s.other ? ", other kinds" : "",
++                s.must_protect ? ", wants protected management" : "", s.more ? ", list at the end" : "", s.closed && !net->password_length ? ", BUT NO PASSWORD ON THE CARD" : "");
++    if (s.found && s.wpa2 && s.sae && !s.psk) gw_log("this network takes WPA3 only, the chip cannot do that\n");
++    for (how = 0; how < 3 && !joined; how++) {
++        GW_TRY(gw_join(g, net, &s, how, &joined));
++        if (!net->password_length) break;
++        if (joined == 2) break;
++        if (joined == 1) { GW_TRY(gw_dhcp(g, offered)); if (*offered) break; joined = 0; }      /* perhaps it only did not tell us */
++        GW_TRY(gw_ask(g, 52, 1, g->mac, 0, &answer));           /* leave, for the next try */
++        gw_us(500000);
++        GW_TRY(gw_listen(g));
++    }
++    if (!joined) return GW_OK;
++    uint8_t d[12] __attribute__((aligned(4))) = { 0 };
++    GW_TRY(gw_ask(g, 127, 0, d, 4, &answer));
++    if (!answer) gw_log("signal %d dBm\n", (int) gw_le32(d));
++    if (!*offered) GW_TRY(gw_dhcp(g, offered));
++    gw_put32(d, 0);
++    GW_TRY(gw_ask(g, 12, 0, d, 4, &answer));
++    if (!answer) gw_log("speed %u.%u Mbit/s\n", (unsigned) gw_le32(d) / 2, (unsigned) (gw_le32(d) & 1) * 5);
++    return GW_OK;
 +}

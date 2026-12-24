@@ -2669,3 +2669,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Watched pictures**: no page became zeros. Pages "zeros when wrapped" are all the second page of a picture, most likely empty rows at its top. "Another page in the program" for surface 22: iOS replaced the picture by surface 23 and gave its memory back a moment before the surface; harmless. "The GPU was given another page" for surface 25 is a false alarm of the same kind: the address belongs to surface 185 by then.
 - **Another guess tested and dropped**: that changes made to a file through mmap got lost without the mark of D-064. In QEMU they reach the disk with the kernel before and after it.
 - **Next**: keep the watch in the coming booters; if the band or a respring comes again, its lines tell which way to look. Then joining a Wi-Fi network.
+
+## 2026-12-24 — Wi-Fi: joining a network (booter 0144, not on the phone yet)
+- **Done** (D-065): `wifi.txt` on the card holds name and password; the card driver reads it. After the search the driver looks up what the network wants, gives the firmware cipher, key and name, reports each event, and then asks the network for an address (DHCP). The address is not taken; the chip is switched off afterwards. Boot argument `galaxys_wifi=15`.
+- **Fault found on the way**: events and network frames have 4 bytes in front. In the kind the 2010 firmware should use, the last of them is the strength of the signal, not an offset (open Linux driver of that time). We took it for an offset, so every event so far was dropped; run 0143 counted one and printed none. Both kinds are understood now.
+- **Also new**: we no longer send more than the chip has said it takes. The timing of block reads is gone from the driver, its answer is known (single reads only).
+- **Checked**: against the model of the chip (`wifi-test`, 10737 checks): right and wrong password, WPA and WPA2, open and unlisted network, firmware that cannot make the key or does not tell, no answer to DHCP. The key against the two examples of IEEE 802.11i. Reading the file in `sd-test` (1016 checks). All eight host tests: 0 failed. QEMU, one boot: iOS up to CrashHousekeeping, no panic, no bad access; it has no Wi-Fi chip.
+- **Not known** before the phone run: whether this firmware takes `sup_wpa` as we send it, and whether the chip really uses the kind of header we expect.
+- **Booter 0144**: `local/booters/booter-0144-9e0d40b8.bin`, SHA-256 `9e0d40b89bb15adff95e00ee2fc6a2cb4e04f2c32f46559ea23ec844e911ebc0`.
+- **Next**: phone run with `wifi.txt`; then `en0`.

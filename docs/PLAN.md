@@ -437,7 +437,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 4. **GPU for applications**, OpenGL ES 2.0 (D-058, D-062): Maps draws with the GPU on the phone (run 0132), about 14 new pictures a second while it is moved; its own processor time is the limit.
 5. **Wi-Fi** (BCM4329, D-063), in steps that can each be seen on the phone:
    1. power, identification, start of the firmware, a search for networks, in the log (done: phone run 0136 found four);
-   2. join a network whose name and password the owner puts on the card; WPA is done by the firmware;
+   2. join a network whose name and password the owner puts on the card (D-065); WPA is done by the firmware (built and tested against a model: booter 0144; the phone is next);
    3. a network interface `en0` on the IONetworkingFamily that is already in the tree; address by DHCP, Safari and Maps get data;
    4. interrupts and DMA instead of polling, sleep of the chip;
    5. what `wifid` and Settings ask for (Apple80211), so that networks are chosen in Settings.

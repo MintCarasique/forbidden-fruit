@@ -815,3 +815,10 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Decision**: a page counts as changed as soon as it is mapped writable. The VM gives write access only for a write or for a new page of zeros, so this is nearly exact. When the VM clears the mark, the write access of user mappings is taken away, and the next write sets it again. Removing a mapping keeps the mark; freeing the page clears it.
 - **Not done**: marking on the first write with a fault of its own. It would cost a fault for each page and gain little.
 - **Side effects**: more pages count as changed, so programs keep more memory and the kernel ends one of them sooner. Pages of files that the kernel maps writable for a transfer may be written back once more.
+
+## D-065 · 2026-12-24 · Name and password of the Wi-Fi network come from a file on the card
+- **Decision**: `wifi.txt` in the root of the FAT partition: the name in the first line, the password in the second (none: an open network). The card driver reads it at the start, only if `galaxys_wifi` has bit 3, and only reads.
+- **Why**: there is no other way in as long as Settings has no Wi-Fi page, and the file never gets near the sources or the booter. It is plain text on the card, so whoever has the card has the password; it goes away with step 5 of the plan.
+- **Privacy**: the log says how long the name is and whether there is a password, nothing else. The text is wiped in the kernel after it was read, the buffers after the key was sent. `wifi.txt` is in `.gitignore`.
+- **Joining**: up to three tries, so that one run tells as much as possible: the firmware makes the key out of the password; we make it (PBKDF2, checked with the examples of IEEE 802.11i); the same with any cipher. WPA3-only networks and those that demand protected management frames are beyond this chip; the log says so.
+- **Proof** that data goes through: a DHCP question and its offer. The address is not taken; that is for iOS once there is an `en0`.

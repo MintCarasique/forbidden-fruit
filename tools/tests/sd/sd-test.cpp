@@ -162,6 +162,9 @@ extern "C" void test(void)
     hsArg = 0; logText(5000); GalaxySSDHCI *d = begin("normal, 24 MHz"); uint32_t seed = 1;
     check(!d->fast && !fastCommands && !highSpeedSwitches, "galaxys_sd_hs=0: the clock is left alone");
     check(d->logLba == 70000 + 32 + 320 + 1 && logRight(d), "log file found and written");
+    check(galaxys_wifi_text_length == -1, "wifi.txt is not read unless asked for"); d->readWifiFile();
+    check(galaxys_wifi_text_length == 19 && !memcmp(galaxys_wifi_text, "My Net\r\npassword1\r\n", 19) && !galaxys_wifi_text[19], "wifi.txt read, nothing behind its end");
+    { GalaxySSDHCI::RootFile f; check(d->findInRoot("wifi.txt.txt", &f) && !f.first, "a file that is not there"); }
     check(d->dmaOk && d->irqOk && d->irqCount, "DMA with interrupts is in use");
     check(d->bouncePa == (uint32_t) d->bounce && !(d->bouncePa & 0x1FFFF), "buffer aligned to its size");
     for (int i = 0; i < 300; ++i) {

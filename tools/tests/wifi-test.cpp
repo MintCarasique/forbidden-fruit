@@ -13,6 +13,10 @@
 static unsigned long long clock_us; static long checks, failed; static std::string text;
 #define CHECK(c) do { ++checks; if (!(c)) { ++failed; if (failed < 20) printf("line %d: %s\n", __LINE__, #c); } } while (0)
 
+struct Model; static Model *M;
+static uint32_t gw_rd32(unsigned o); static void gw_wr32(unsigned o, uint32_t v); static void gw_us(unsigned us); static uint32_t gw_now(void); static void gw_log(const char *f, ...);
+#include "galaxys_wifi_chip.h"
+
 struct Model {
     // controller
     uint32_t r[64]; uint32_t ints = 0; std::vector<uint8_t> fifo; size_t at = 0; bool writing = false, active = false;
@@ -23,7 +27,10 @@ struct Model {
     std::vector<uint8_t> ram = std::vector<uint8_t>(0x48000); uint32_t low[3], ini[3]; bool runs = false; unsigned long long ran = 0;
     uint32_t intstatus = 0; std::vector<std::vector<uint8_t>> out; std::vector<uint8_t> frame; size_t taken = 0; uint8_t rxseq = 0;
     std::vector<uint8_t> firmware, settings; bool radio = false, searched = false; unsigned long long search_at = 0;
-    long commands = 0, spoil = -1; int breach = 0, kind = 0; bool absent = false, dead = false, measuring = false, stuck = false, stalled = false; long reads = 0; int busy = 0; int deaf = 0; uint32_t number = 0x00034329;
+    long commands = 0, spoil = -1; int breach = 0, kind = 0; bool absent = false, dead = false; long reads = 0;
+    // the network: what it is called, what opens it, how the chip behaves
+    std::string ssid = "MyNet 5", pass = "correct horse"; int bdc = 1, wants = 0x80; bool quiet_keys = false, deaf_dhcp = false, only_key = false, wants_tkip = false, listed = true, open_net = false, no_credit = false; uint8_t sent = 0;
+    uint32_t wsec = 0, auth = 0, infra = 0, greeting = 1, sup = 0; std::vector<uint8_t> pmk; bool on = false; uint8_t mask[16] = { 0 }; int joins = 0, dhcps = 0; std::string iovars; int busy = 0; int deaf = 0; uint32_t number = 0x00034329;
 
     Model() { memset(r, 0, sizeof r); memset(cccr, 0, sizeof cccr); memset(f1, 0, sizeof f1); cccr[0] = 0x11; cccr[1] = 1; cccr[8] = 0x1F; cccr[9] = 0x00; cccr[10] = 0x10; cccr[19] = 1;
         for (int i = 0; i < 3; i++) low[i] = 0x10000, ini[i] = 0; low[1] = 1; }
@@ -60,8 +67,35 @@ struct Model {
     // F1 space
     uint8_t reg1(uint32_t a) { if (a == 0x1000E) { uint8_t v = f1[14] & 0x3F; if (v & 0x2B) v |= 0x40; if ((v & 0x12) && ht()) v |= 0xC0; return v; } return a >= 0x10000 && a < 0x10010 ? f1[a - 0x10000] : (bad("function 1 register"), 0); }
     void set1(uint32_t a, uint8_t v) { if (a < 0x10000 || a > 0x1000F) { bad("function 1 register"); return; } f1[a - 0x10000] = v; window = (uint32_t) f1[12] << 24 | f1[11] << 16 | (f1[10] & 0x80) << 8; }
-    void put(unsigned channel, std::vector<uint8_t> d) { unsigned n = 12 + d.size(); std::vector<uint8_t> f = { (uint8_t) n, (uint8_t) (n >> 8), (uint8_t) ~n, (uint8_t) (~n >> 8), rxseq++, (uint8_t) channel, 0, 12, 0, (uint8_t) (rxseq + 8), 0, 0 }; f.insert(f.end(), d.begin(), d.end()); out.push_back(f); intstatus |= 0x40; }
+    void put(unsigned channel, std::vector<uint8_t> d) { unsigned n = 12 + d.size(); std::vector<uint8_t> f = { (uint8_t) n, (uint8_t) (n >> 8), (uint8_t) ~n, (uint8_t) (~n >> 8), rxseq++, (uint8_t) channel, 0, 12, 0, (uint8_t) (no_credit ? sent : sent + 4), 0, 0 }; f.insert(f.end(), d.begin(), d.end()); out.push_back(f); intstatus |= 0x40; }
+    void event(unsigned kind, unsigned status, unsigned reason, unsigned flags) {
+        if (!(mask[kind / 8] >> (kind % 8) & 1)) return;
+        std::vector<uint8_t> e(bdc == 2 ? 8 : 4, 0x5A); e[0] = bdc << 4; e[3] = bdc == 2 ? 1 : 0xC5; size_t at = e.size(); e.resize(at + 72, 0); uint8_t *q = &e[at];
+        q[12] = 0x88; q[13] = 0x6C; q[27] = flags; q[31] = kind; q[35] = status; q[39] = reason; memcpy(q + 48, "SECRETNAME", 10); put(1, e);
+    }
+    void frame_out(const std::vector<uint8_t> &d) { std::vector<uint8_t> e(bdc == 2 ? 8 : 4, 0); e[0] = bdc << 4; e[3] = bdc == 2 ? 1 : 0xC5; e.insert(e.end(), d.begin(), d.end()); put(2, e); }
+    bool opens() {
+        if (open_net) return wsec == 0 && auth == 0 && !sup;
+        if (!sup || auth != (uint32_t) wants || !(wants_tkip ? wsec & 2 : wsec & 4) || pmk.size() != 68) return false;
+        unsigned n = pmk[0] | pmk[1] << 8, kind = pmk[2]; for (unsigned i = 4 + n; i < 68; i++) if (pmk[i]) bad("rubbish behind the key");
+        if (kind == 1) return !only_key && std::string((char *) &pmk[4], n) == pass;
+        GWNet net; std::string text_ = ssid + "\n" + pass; if (gw_parse_net((const uint8_t *) text_.data(), text_.size(), &net)) return false;
+        uint8_t key[32]; gw_key(&net, key); return n == 32 && !memcmp(key, &pmk[4], 32);
+    }
+    void data_in(const std::vector<uint8_t> &f) {                       // a frame for the network
+        unsigned n = f[0] | f[1] << 8; const uint8_t *e = &f[16];
+        if (f[12] != bdc << 4 || f[13] || f[14] || f[15] || !on) { bad("data header"); return; }
+        if (n != 16 + 342 || e[12] != 8 || e[23] != 17 || e[37] != 67 || gw32(e + 278) != 0x63538263 || e[282] != 53 || e[284] != 1) { bad("not a question for an address"); return; }
+        static const uint8_t m[6] = { 2, 0, 0, 0, 0, 1 }; if (memcmp(e + 6, m, 6) || memcmp(e + 70, m, 6) || e[0] != 0xFF) bad("addresses in the question");
+        uint32_t sum = 0; for (int i = 14; i < 34; i += 2) sum += e[i] << 8 | e[i + 1]; while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16); if (sum != 0xFFFF) bad("check sum");
+        dhcps++; std::vector<uint8_t> a(e, e + 342); std::vector<uint8_t> arp(60, 0); memset(&arp[0], 0xFF, 6); arp[12] = 8; arp[13] = 6; frame_out(arp);
+        if (deaf_dhcp) return;
+        if (e[52] & 0x80) memset(&a[0], 0xFF, 6); else memcpy(&a[0], m, 6);
+        a[35] = 67; a[37] = 68; a[42] = 2; a[284] = 2; std::vector<uint8_t> other = a; other[46] ^= 1; frame_out(other); CHECK(true); frame_out(a);
+    }
     void got(const std::vector<uint8_t> &f) {
+        if (f.size() >= 28 && f[4] != sent) bad("number of a frame"); sent++;
+        if (f.size() >= 28 && f[5] == 2) { data_in(f); return; }
         if (f.size() < 28) { bad("short frame"); return; }
         unsigned n = f[0] | f[1] << 8; if ((n ^ (f[2] | f[3] << 8)) != 0xFFFF || n > f.size() || f[7] != 12 || f[5] != 0) { bad("frame header"); return; }
         uint32_t cmd = gw32(&f[12]), len = gw32(&f[16]), flags = gw32(&f[20]); if (std::min(len + 16, 1518u) + 12 != n) bad("length of a question");
@@ -71,8 +105,19 @@ struct Model {
         else if (cmd == 262 && name == "cur_etheraddr") { static const uint8_t m[6] = { 2, 0, 0, 0, 0, 1 }; memcpy(d, m, 6); }
         else if (cmd == 2) radio = true;
         else if (cmd == 50) { if (!radio) err = -4; if (len != 64 || d[42] != 2 || gw32(d + 60)) bad("search"); searched = true; search_at = clock_us; put(1, std::vector<uint8_t>(90, 7));
-            std::vector<uint8_t> e(4 + 4 + 72, 0x5A); e[3] = 1; uint8_t *q = &e[8]; q[12] = 0x88; q[13] = 0x6C; for (int i = 28; i < 40; i++) q[i] = 0; q[31] = 26; q[35] = 3; put(1, e); }
-        else if (cmd == 51) { if (!searched || clock_us - search_at < 1000000 || busy-- > 0) err = -16; else { memset(d, 0, len); unsigned at = 12; for (int i = 0; i < 3; i++) { p32(d + at, 109); p32(d + at + 4, 128); d[at + 16] = i ? 0x11 : 1; d[at + 18] = 5 + i; memcpy(d + at + 19, "SECRETNAME", 10); d[at + 72] = 1 + 5 * i; int16_t s = -40 - 10 * i; memcpy(d + at + 78, &s, 2); at += 128; } p32(d, at); p32(d + 4, 109); p32(d + 8, 3); } }
+            uint8_t was = mask[3]; mask[3] |= 4; event(26, 3, 0, 0); mask[3] = was; }
+        else if (cmd == 51) { if (!searched || clock_us - search_at < 1000000 || busy-- > 0) err = -16; else { memset(d, 0, len); unsigned at = 12; for (int i = 0; i < 3; i++) { p32(d + at, 109); p32(d + at + 4, 128); d[at + 16] = i ? 0x11 : 1; d[at + 18] = 5 + i; memcpy(d + at + 19, "SECRETNAME", 10); d[at + 72] = 1 + 5 * i; int16_t s = -40 - 10 * i; memcpy(d + at + 78, &s, 2); at += 128; }
+            unsigned n = 3; if (listed) { n = 4; uint8_t *b = d + at; const uint8_t rsn[22] = { 0x30, 20, 1, 0, 0, 0x0F, 0xAC, 2, 1, 0, 0, 0x0F, 0xAC, 4, 1, 0, 0, 0x0F, 0xAC, 2, 0, 0 }; const uint8_t wpa[24] = { 0xDD, 22, 0, 0x50, 0xF2, 1, 1, 0, 0, 0x50, 0xF2, 2, 1, 0, 0, 0x50, 0xF2, 2, 1, 0, 0, 0x50, 0xF2, 2 };
+              unsigned l = open_net ? 3 : wants == 4 ? 27 : 25; p32(b, 108); p32(b + 4, 128 + l); b[16] = open_net ? 1 : 0x11; b[18] = ssid.size(); memcpy(b + 19, ssid.data(), ssid.size()); b[72] = 11; int16_t s = -50; memcpy(b + 78, &s, 2); b[116] = 128; p32(b + 120, l);
+              b[128] = 0; b[129] = 1; b[130] = 'x'; if (!open_net) { if (wants == 4) memcpy(b + 131, wpa, 24); else memcpy(b + 131, rsn, 22); } at += 128 + l; }
+            p32(d, at); p32(d + 4, 109); p32(d + 8, n); } }
+        else if (cmd == 263) { iovars += name + " "; size_t z = name.size() + 1; if (name == "event_msgs" && len == z + 16) memcpy(mask, d + z, 16); else if (name == "sup_wpa" && len == z + 4) sup = gw32(d + z);
+            else if (name == "sup_wpa2_eapver" || name == "sup_wpa_tmo" || name == "mpc") { if (len != z + 4) bad("length of a value"); } else err = -23; }
+        else if (cmd == 20) infra = gw32(d); else if (cmd == 22) greeting = gw32(d); else if (cmd == 134) wsec = gw32(d); else if (cmd == 165) auth = gw32(d); else if (cmd == 86) { if (gw32(d)) bad("sleep"); }
+        else if (cmd == 268) pmk.assign(d, d + len); else if (cmd == 52) on = false; else if (cmd == 127) p32(d, (uint32_t) -50); else if (cmd == 12) p32(d, 109);
+        else if (cmd == 26) { joins++; if (len != 36 || infra != 1 || greeting != 0 || !radio) bad("order of joining");
+            if (std::string((char *) d + 4, gw32(d)) != ssid) event(0, 3, 0, 0);
+            else { event(3, 0, 0, 0); event(7, 0, 0, 0); event(16, 0, 0, 1); event(1, 0, 0, 0); event(0, 0, 0, 0); on = true; if (!open_net) { if (opens()) { if (!quiet_keys) event(46, 6, 0, 0); } else { event(46, 8, 15, 0); event(6, 0, 2, 0); on = false; } } } }
         else err = -23;
         if (err) { a[8] = f[20] | 1; p32(&a[12], (uint32_t) err); }
         (void) flags;
@@ -104,14 +149,13 @@ struct Model {
             fn = arg >> 28 & 7; address = arg >> 9 & 0x1FFFF; up = arg >> 26 & 1; writing = arg >> 31; bool block = arg >> 27 & 1; unsigned n = arg & 0x1FF;
             size = r[1] & 0xFFF; blocks = r[1] >> 16; if (!n) n = 512;
             if (block ? n % 512 != blocks % 512 || size != (fn == 2 ? 512u : 64u) : n != size || blocks != 1 || size > (fn == 2 ? 512u : 64u)) bad("length of a transfer");
-            if (!writing && blocks > 1) { reads++; if (!measuring) bad("read of many blocks"); }
+            if (!writing && blocks > 1) { reads++; bad("read of many blocks"); }
             if (size & 3) bad("not whole words"); if (!(w >> 16 & 0x20)) bad("no data flag"); if (((w >> 4) & 1) == (writing ? 1u : 0u)) bad("direction");
             if ((blocks > 1) != ((w >> 5) & 1)) bad("many blocks"); if (!(cccr[3] & (1 << fn))) bad("function is off");
             if ((cccr[7] & 3) != 2 || !(r[10] & 2)) bad("bus width");
             if (fn == 1 && !(reg1(0x1000E) & 0x40)) bad("no clock in the chip"); if (fn == 1 && !(address & 0x8000)) bad("not the window for words"); if (fn == 2 && (window != 0x18000000 || address != 0x8000 || up != writing)) bad("address of a frame");
             active = true; moved = 0; fifo.clear(); at = 0;
             if (!writing) for (unsigned i = 0; i < size * blocks; i += 4) { uint32_t v = 0; if (fn == 1) v = chip_read(window | ((address & 0x7FFF) + i)); else v = next(); uint8_t b[4]; p32(b, v); fifo.insert(fifo.end(), b, b + 4); }
-            if (stuck && !writing && blocks > 1 && reads % 2 == 0) { stalled = true; break; }          // as the controller did in phone run 0134
             ints |= writing ? 0x10 : 0x20; break; }
         default: bad("unknown command");
         }
@@ -119,7 +163,7 @@ struct Model {
     uint32_t next() { if (frame.empty() || taken >= frame.size()) { frame.clear(); taken = 0; if (out.empty()) return 0; frame = out.front(); out.erase(out.begin()); while (frame.size() & 3 || frame.size() < 64) frame.push_back(0); } uint32_t v = gw32(&frame[taken]); taken += 4; return v; }
     uint32_t rd(unsigned o) {
         if (o == 0x20) { if (!active || writing || at + 4 > fifo.size()) { bad("read without data"); return 0; } uint32_t v = gw32(&fifo[at]); at += 4; step(); return v; }
-        if (o == 0x24) return active && !stalled ? 2 : 0; if (o == 0x30) return ints; if (o == 0x2C) return r[11] | (r[11] & 1 ? 2 : 0);
+        if (o == 0x24) return active ? 2 : 0; if (o == 0x30) return ints; if (o == 0x2C) return r[11] | (r[11] & 1 ? 2 : 0);
         return r[o / 4];
     }
     void step() { if (at % size == 0) { if (++moved == blocks) { active = false; ints |= 2; if (writing) finish(); } else ints |= writing ? 0x10 : 0x20; } }
@@ -128,21 +172,19 @@ struct Model {
         switch (o) {
         case 0x20: if (!active || !writing) { bad("write without a transfer"); return; } { uint8_t b[4]; p32(b, v); fifo.insert(fifo.end(), b, b + 4); at += 4; step(); } return;
         case 0x30: ints &= ~v; return;
-        case 0x2C: if (v >> 26 & 1) active = stalled = false; r[11] = v & 0xFFFFFF; if (v >> 24 & 1) r[11] = 0; return;
+        case 0x2C: if (v >> 26 & 1) active = false; r[11] = v & 0xFFFFFF; if (v >> 24 & 1) r[11] = 0; return;
         case 0x0C: if (active) bad("command during a transfer"); command(v); return;
         default: r[o / 4] = v;
         }
     }
 };
-static Model *M;
 static uint32_t gw_rd32(unsigned o) { return M->rd(o); }
 static void gw_wr32(unsigned o, uint32_t v) { M->wr(o, v); }
 static void gw_us(unsigned us) { clock_us += us; }
 static uint32_t gw_now(void) { return (uint32_t) clock_us; }
 static void gw_log(const char *f, ...) { char b[600]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); text += b; }
-#include "galaxys_wifi_chip.h"
 
-static std::vector<uint8_t> fw, nv; static bool again;
+static std::vector<uint8_t> fw, nv, listing; static bool again;
 static int all(GW *g, unsigned *found, std::string *version)
 {
     uint8_t d[8000]; int what = 0, r;
@@ -151,7 +193,52 @@ static int all(GW *g, unsigned *found, std::string *version)
     d[255] = 0; *version = (char *) d;
     if ((r = gw_ask_name(g, "nonsense", d, 32, &what))) return r;
     CHECK(what == -23);
-    return gw_scan(g, d, sizeof d, found);
+    r = gw_scan(g, d, sizeof d, found);
+    listing.assign(d, d + sizeof d);
+    return r;
+}
+
+// joins as the kernel does; returns what gw_connect returns
+static int join(Model &m, GW *g, const char *file, unsigned *offered)
+{
+    unsigned found; std::string version; GWNet net; m.firmware = fw; m.settings = nv; M = &m; *offered = 9;
+    int r = all(g, &found, &version); if (r) return r;
+    uint8_t mac[6] = { 2, 0, 0, 0, 0, 1 }; memcpy(g->mac, mac, 6); text.clear();
+    CHECK(gw_parse_net((const uint8_t *) file, strlen(file), &net) == GW_NET_GOOD);
+    r = gw_connect(g, listing.data(), listing.size(), &net, offered);
+    CHECK(text.find("SECRET") == std::string::npos && text.find("MyNet") == std::string::npos && text.find("horse") == std::string::npos && text.find("wrong pass") == std::string::npos);
+    std::string all_((char *) g, sizeof *g); CHECK(all_.find("horse") == std::string::npos);
+    return r;
+}
+static std::string hex(const uint8_t *p, unsigned n) { std::string s; char b[3]; while (n--) { snprintf(b, 3, "%02x", *p++); s += b; } return s; }
+static int parse(const std::string &t, GWNet *n) { std::vector<uint8_t> v(t.begin(), t.end()); return gw_parse_net(v.data(), v.size(), n); }
+
+static void joining(bool show)
+{
+    static GW g; unsigned offered; GWNet n; uint8_t key[32]; using std::string;
+    CHECK(parse("name\npassword", &n) == 0 && n.name_length == 4 && n.password_length == 8 && !strcmp(n.name, "name") && !strcmp(n.password, "password"));
+    CHECK(parse("\xEF\xBB\xBF\r\nMy Net \r\npass word1  \r\n\r\nmore", &n) == 0 && !strcmp(n.name, "My Net") && !strcmp(n.password, "pass word1"));
+    CHECK(parse(string("\xFF\xFEn\0e\0\r\0\n\0" "12345678", 10) + string("1\0" "2\0" "3\0" "4\0" "5\0" "6\0" "7\0" "8\0", 16), &n) == 0 && !strcmp(n.name, "ne") && !strcmp(n.password, "12345678"));
+    CHECK(parse("open", &n) == 0 && n.password_length == 0); CHECK(parse("", &n) == GW_NET_EMPTY); CHECK(parse("\r\n\n", &n) == GW_NET_EMPTY); CHECK(parse("a\n1234567", &n) == GW_NET_PASSWORD);
+    CHECK(parse(string(32, 'x') + "  \n" + string(63, 'y') + " ", &n) == 0 && n.name_length == 32 && n.password_length == 63); CHECK(parse(string(33, 'x') + "\n12345678", &n) == GW_NET_NAME);
+    CHECK(parse("a\n" + string(64, 'f'), &n) == 0); CHECK(parse("a\n" + string(64, 'g'), &n) == GW_NET_PASSWORD); CHECK(parse("a\n" + string(65, 'f'), &n) == GW_NET_PASSWORD);
+    // the examples of IEEE 802.11i, annex H.4
+    parse("IEEE\npassword", &n); gw_key(&n, key); CHECK(hex(key, 32) == "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e");
+    parse("ThisIsASSID\nThisIsAPassword", &n); gw_key(&n, key); CHECK(hex(key, 32) == "0dc0d6eb90555ed6419756b9a15ec3e3209b63df707dd508d14581f8982721af");
+    const char *file = "MyNet 5\r\ncorrect horse\r\n";
+    for (int bdc = 1; bdc < 3; bdc++) { Model m; m.bdc = bdc; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1); CHECK(m.breach == 0 && m.joins == 1 && m.dhcps == 1 && g.bdc == bdc); CHECK(g.to_us == 2 && g.to_all == 1);
+      CHECK(text.find("channel 11, -50 dBm, closed, WPA2, AES, password\n") != string::npos); CHECK(text.find("event 46 (keys), status 6") != string::npos); CHECK(text.find("speed 54.5") != string::npos); if (show && bdc == 1) printf("%s", text.c_str()); }
+    { Model m; m.only_key = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 2 && m.breach == 0); }       // the firmware cannot make the key itself
+    { Model m; m.quiet_keys = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 1 && m.breach == 0); CHECK(text.find("no word about the keys") != string::npos); }
+    { Model m; m.wants = 4; m.wants_tkip = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 1 && m.breach == 0); CHECK(text.find("closed, WPA, TKIP, password") != string::npos); }
+    { Model m; m.listed = false; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 1 && m.breach == 0); CHECK(text.find("not in the list") != string::npos); }
+    { Model m; m.open_net = true; CHECK(join(m, &g, "MyNet 5", &offered) == GW_OK && offered == 1 && m.joins == 1 && m.breach == 0); }
+    unsigned long long t = clock_us;
+    { Model m; CHECK(join(m, &g, "MyNet 5\nwrong password", &offered) == GW_OK && offered == 0 && m.joins == 3 && m.breach == 0 && m.dhcps == 0); CHECK(text.find("refused") != string::npos); if (show) printf("%s", text.c_str()); }
+    { Model m; CHECK(join(m, &g, "Other\ncorrect horse", &offered) == GW_OK && offered == 0 && m.joins == 3 && m.breach == 0); CHECK(text.find("not in the list") != string::npos); }
+    { Model m; m.deaf_dhcp = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 0 && m.joins == 1 && m.dhcps == 4 && m.breach == 0); }
+    CHECK(clock_us - t < 120000000ull);
+    { Model m; m.firmware = fw; m.settings = nv; M = &m; unsigned f; string v; CHECK(all(&g, &f, &v) == GW_OK); m.no_credit = true; m.put(1, std::vector<uint8_t>(20, 0x10)); CHECK(gw_listen(&g) == GW_OK); uint8_t d[4]; int w; CHECK(gw_ask(&g, 1, 0, d, 4, &w) == GW_BUSY); CHECK(m.breach == 0); }
 }
 
 int main(int argc, char **argv)
@@ -159,35 +246,34 @@ int main(int argc, char **argv)
     static GW g; unsigned found; std::string version;
     srand(1); fw.resize(249467); for (auto &b : fw) b = rand(); nv.resize(700); for (auto &b : nv) b = rand();
     { Model m; m.firmware = fw; m.settings = nv; M = &m; int r = all(&g, &found, &version);
-      CHECK(r == GW_OK); CHECK(found == 3); CHECK(version == "wl0: model version 4.218.248.18"); CHECK(m.breach == 0); CHECK(g.bad == 0); CHECK(g.events >= 4);
+      CHECK(r == GW_OK); CHECK(found == 4); CHECK(version == "wl0: model version 4.218.248.18"); CHECK(m.breach == 0); CHECK(g.bad == 0); CHECK(g.events >= 4);
       CHECK(text.find("SECRET") == std::string::npos); CHECK(text.find("channel 11, -60 dBm") != std::string::npos);
-      CHECK(text.find("event 26, status 3, reason 0") != std::string::npos); CHECK(m.reads == 0);
-      long healed = 0, stopped = 0, n = m.commands; m.measuring = m.stuck = true; std::string before = text; text.clear(); gw_measure(&g, fw.data(), 48, 2); if (argc > 1) printf("%s", text.c_str());
-      CHECK(m.breach == 0); CHECK(text.find("reading: 12 MHz, 0 blocks: 0 of 128 failed (first: 0), 0 bytes wrong") != std::string::npos); CHECK(text.find("12 MHz, 32 blocks: 2 of 4 failed") != std::string::npos);
-      CHECK(text.find("24 MHz, 0 blocks: 0 of 128 failed") != std::string::npos); text = before;
+      CHECK(text.find("event 26 (search), status 3, reason 0") != std::string::npos); CHECK(m.reads == 0);
+      long healed = 0, stopped = 0, n = m.commands;
       if (argc > 1) printf("%s%d, step %u, %ld commands, %llu ms\n", text.c_str(), r, g.step, m.commands, clock_us / 1000);
       // every kind of command failing once: an error or a recovery, never a hang or a breach
       for (long i = 1; i < n; i += i < 400 || i > n - 700 ? 1 : 97) for (int k = 0; k < 2; k++) {
           Model x; x.firmware = fw; x.settings = nv; x.spoil = i; x.kind = k; M = &x; unsigned long long t = clock_us;
           int q = all(&g, &found, &version);
           CHECK(clock_us - t < 60000000ull); CHECK(x.breach == 0);
-          if (i == 1) CHECK(q == GW_OK && found == 3);          // the answer to command 0 does not matter
-          else if (q == GW_OK) { CHECK(found == 3); CHECK(g.repeats == 1); healed++; }
+          if (i == 1) CHECK(q == GW_OK && found == 4);          // the answer to command 0 does not matter
+          else if (q == GW_OK) { CHECK(found == 4); CHECK(g.repeats == 1); healed++; }
           else { CHECK(q == GW_TIMEOUT || q == GW_BUS_ERROR); CHECK(g.step != 0); CHECK(x.commands <= i + 1); stopped++; }       // at once; one more to abort
       }
       printf("one command fails: %ld times repeated and good, %ld times stopped with an error\n", healed, stopped); CHECK(healed > 0 && stopped > 0); }
     for (int k = 4; k < 8; k += 3) { Model m; m.firmware = fw; m.settings = nv; m.busy = k; M = &m; int r = all(&g, &found, &version);        // still searching
-      CHECK(k == 4 ? r == GW_OK && found == 3 : r == GW_FIRMWARE && g.step == 42); CHECK(m.breach == 0); }
+      CHECK(k == 4 ? r == GW_OK && found == 4 : r == GW_FIRMWARE && g.step == 42); CHECK(m.breach == 0); }
     { Model m; M = &m; static uint8_t a[5000], b[5000]; memset(&g, 0, sizeof g);      // across the border of a window
       CHECK(gw_identify(&g) == GW_OK); m.low[1] = 0x10000; for (auto &x : a) x = rand();
       CHECK(gw_memory(&g, 1, 0xFF04, a, sizeof a) == GW_OK && !memcmp(&m.ram[0xFF04], a, sizeof a)); CHECK(gw_memory(&g, 0, 0xFF04, b, sizeof b) == GW_OK && !memcmp(a, b, sizeof a)); CHECK(m.breach == 0); }
     for (int d = 1; d < 6; d++) for (int w = 0; w < 2; w++) {                             // the first questions after command 7 are not answered
       Model m; m.firmware = fw; m.settings = nv; m.deaf = d; M = &m; again = w; int r = all(&g, &found, &version); again = false; text.clear();
-      if (d < 4) { CHECK(r == GW_OK && found == 3 && g.repeats == (unsigned) d); } else { CHECK(r == GW_TIMEOUT && g.step == 5); gw_history(&g); CHECK(text.find("CMD7 00010000 -> answer") != std::string::npos); }
+      if (d < 4) { CHECK(r == GW_OK && found == 4 && g.repeats == (unsigned) d); } else { CHECK(r == GW_TIMEOUT && g.step == 5); gw_history(&g); CHECK(text.find("CMD7 00010000 -> answer") != std::string::npos); }
       CHECK(m.breach == 0); if (argc > 1 && d == 5 && w) printf("%s", text.c_str()); }
     { Model m; m.absent = true; M = &m; CHECK(all(&g, &found, &version) == GW_TIMEOUT); CHECK(g.step == 2); CHECK(m.breach == 0); }
     { Model m; m.number = 0x00024330; M = &m; CHECK(all(&g, &found, &version) == GW_WRONG); CHECK(g.step == 10); }
     { Model m; m.firmware = fw; m.settings = nv; m.dead = true; M = &m; CHECK(all(&g, &found, &version) == GW_TIMEOUT); CHECK(g.step == 26); }
+    joining(argc > 1);
     printf("wifi-test: %ld checks, %ld failed\n", checks, failed);
     return failed != 0;
 }

@@ -2678,3 +2678,11 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not known** before the phone run: whether this firmware takes `sup_wpa` as we send it, and whether the chip really uses the kind of header we expect.
 - **Booter 0144**: `local/booters/booter-0144-9e0d40b8.bin`, SHA-256 `9e0d40b89bb15adff95e00ee2fc6a2cb4e04f2c32f46559ea23ec844e911ebc0`.
 - **Next**: phone run with `wifi.txt`; then `en0`.
+
+## 2026-12-24 — Phone run 0144: the phone joins a Wi-Fi network
+- **Log**: `docs/hw/logs/phone-ios6-0144.log`, 194 s, no panic, clean power off.
+- **Joined at the first try**: the network of the card was found at -79 dBm (WPA2, AES); admission about 2.8 s after the order to join, keys in place 60 ms later (`event 46 (keys), status 6`). The firmware does the WPA part and makes the key itself; the two other tries were not needed.
+- **Data in both directions**: the question for an address that wants its answer sent to all got an offer after 25 ms. 54 Mbit/s, 11546 commands, none repeated, no bad frame. The events are read now, in the older kind of header, as expected.
+- **Open**: the first question, which wants its answer sent to our address alone, got none in 2.5 s, and no frame for us alone was counted in the whole run. It was one question right after joining, so it may have been lost, or frames for one station do not arrive. That has to be known before `en0` is of use: ordinary traffic is of that kind.
+- **Rest of the system**: no respring, no hang; backupd twice, CommCenterClassic at the shutdown, as before. Memory was never short. Page watch: addresses used again (surfaces 5, 131), no page became zeros.
+- **Next**: `en0` (step 3 of the plan), with a test of frames for us alone (ARP and echo with the router) in the same booter.

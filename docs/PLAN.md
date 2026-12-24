@@ -164,6 +164,7 @@ M8 (GPU investigation): in parallel with M5–M7, decision before M9
 | M9 sound | works on the phone: speaker, headphones, volume, jack told to iOS, ringtones to both outputs (D-047, run 0119) |
 | M9 accelerometer | works on the phone (D-071, run 0154) |
 | M9 USB | works on the phone (D-083, runs 0168 and 0169): usbmux, lockdownd, iTunes up to the activation, log over the cable |
+| M9 Bluetooth | on the phone the chip, BTServer and the switch work, the phone is found by others (D-084, run 0175); pairing and sound not tried |
 
 ### M0. Preparation: done (2026-12-19)
 - [x] Goal, version, baseline; `references/`; PLAN/DECISIONS/JOURNAL; git at the root.

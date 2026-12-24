@@ -3060,3 +3060,22 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   Ran in QEMU: three connections opened before iOS was up were taken after 18 s and answered once lockdownd ran; a port nobody serves is refused after the first minute. Not on the phone yet.
 - **Not tried**: shutdown with the cable in, large transfers, whether iTunes gets on without a SIM card.
 - **Next**: Bluetooth; 0170 on the way.
+
+## 2026-12-24 — Bluetooth: the chip runs, BTServer waited for ever because of a fault in the kernel (booters 0171 to 0175)
+- **Built** (D-084): the kernel's part between iOS and the BCM4329, with its own host test and a model of the chip for QEMU (`tools/tests/bt-chip.py`).
+- **Phone run 0171**: the phone seemed to hang. BTServer took 98 % of the processor: it reduces the fraction of the time base with a loop that never ends for 1/1. One byte changed in its memory. I had first blamed the slowness of QEMU for the missing commands; that was wrong.
+- **Phone run 0172**: the first commands are answered, but nothing after the switch to 3000000 baud. With the usual clock of 66.7 MHz the divider is 0, and the line then sends nothing at all. Remedy: a clock of its own, 111 MHz.
+- **Phone run 0173**: the chip takes the firmware of the Galaxy S and answers within 0 to 1 ms; a loop-back test of the line gives 200 of 200 bytes.
+  The first start of BlueTool ran into its limit of 10 s, the second went through. Then BTServer opened the port and said nothing for at least 90 s; the settings showed the waiting wheel.
+- **Why the start is slow**: BlueTool writes its firmware byte by byte, and the driver woke its thread for each. Now only at the end of a packet or after 256 bytes.
+- **Why BTServer was silent**: found in QEMU with a snapshot of its threads. It waits for a timer of 0.5 s; the thread of the timers woke every 0.5 s and was told "woken" instead of "time is up", so the timer never ran. The fault is in the kernel and concerned every program (D-085).
+- **Booter 0174** `734954608655e2935d72d0fe95c98a116dddf59e9cbad26317d1ce1ddd72143e`: faster start and the snapshot, built, never on the card.
+- **Booter 0175** `ab08556e5c536052e7f2b267befce84348ca8cc47b5e87f75e0f0f7b1509b944`: with D-085, written to the card on the owner's word. All 16 host tests 0 failed. Not run yet.
+
+## 2026-12-24 — Bluetooth, phone run 0175: the switch works, a computer finds the phone
+- **Ran on the phone**, booter 0175, 285 s in the log over the cable. BTServer speaks 0.5 s after it has opened the port, as it should; all commands succeed. The switch in Settings goes on, the waiting wheel is gone. No panic.
+- **Found by others**: with the Bluetooth page open, the computer's own Bluetooth finds a phone called "iPhone" in two searches of two.
+- **Finds others**: iOS searches in rounds of 5 s; two answers of a device came in (at 158 and 163 s), otherwise nothing. The owner saw no device in the list. Whether one was there to be found, and whether the two answers reached the list, is open.
+- **Ran in QEMU**: the same start of BTServer against the model of the chip.
+- **The start is still slow**: BlueTool needed three attempts on the phone, 18 to 53 s after the start. The third went through in 2.1 s. Why the first two did not is to be looked at.
+- **Next**: a device that is surely in pairing mode; pairing; the first two attempts of BlueTool.

@@ -982,3 +982,21 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Open to whoever holds the cable**: every port of iOS on 127.0.0.1 and the log, without pairing. The log can hold addresses and names of web sites. `galaxys_usb=2` leaves the log out, 0 closes everything.
 - **The serial number is invented** and the same for every phone with this kernel, so no number of the owner's phone goes out.
 - **Way back**: `galaxys_usb=0`.
+
+## D-084 · 2026-12-24 · Bluetooth: the kernel stands between iOS and the chip
+- **Before**: the chip is the BCM4329 that also does Wi-Fi, an iPhone 4 has the same. iOS brings everything above the serial line: BlueTool starts the chip, BTServer is the Bluetooth stack.
+- **Decision**: the kernel gives iOS what it looks for (the services `bluetooth` and `product`, the control socket `com.apple.uart.bluetooth`, `/dev/btreset`, `/dev/btwake`) and passes the packets between the socket and UART0. It changes three things on the way:
+  - **Firmware**: the one in BlueTool is for a crystal of 37.4 MHz, this phone has 38.4 MHz. At the first piece the kernel sends the firmware of the Galaxy S instead and answers the rest of Apple's pieces itself. The file comes from the owner's Android image (`tools/wifi-prep.sh`), is not in git, and the kernel builds without it.
+  - **Commands about the board of the iPhone** (sound lines, pins: FC19, FC1C, FC61, FFAA) are answered here and never reach the chip. Sound over Bluetooth is therefore not wired yet.
+  - **Address**: that of Wi-Fi plus one. The phone's own one lies in its EFS, which we do not read.
+- **Clock**: the line has its own, MPLL / 6 = 111 MHz. With the usual 66.7 MHz the divider for 3000000 baud is 0, and not one byte leaves the line (phone run 0172).
+- **The supply is shared with Wi-Fi**: the Wi-Fi driver does not switch it off while Bluetooth holds it.
+- **One byte of BTServer is changed in memory** (the way of D-076): its greatest common divisor never ends for two equal numbers, and our kernel's time base is 1/1. An iPhone 4 has 125/3. Changing the time base instead would touch every program.
+- **The log** names commands and lengths, never contents: those are addresses and names of other people's devices.
+- **Way back**: `galaxys_bt=0`.
+
+## D-085 · 2026-12-24 · A system call that slept reports its error
+- **Before**: a program recognises an error by the carry flag. `unix_syscall()` clears it at the start and sets it for an error, but a call that sleeps with a continuation ends in `unix_syscall_return()`, which wrote the error number and left the flag clear. The program saw a success with an odd number.
+  Seen with `pthread_cond_timedwait`: at the end of its time it returned 0, "woken", instead of ETIMEDOUT. BTServer's timers therefore never ran.
+- **Decision**: `unix_syscall_return()` sets the flag, for every program. No exception for BTServer: this was simply wrong, and every wait with a time limit is concerned.
+- **Consequence**: programs may behave differently from all runs before 0175, probably for the better; anything odd that is new should be looked at with this in mind.

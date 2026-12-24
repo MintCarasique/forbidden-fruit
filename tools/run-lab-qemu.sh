@@ -7,6 +7,7 @@
 #   SD=<image> - attach an SD card (PL181), e.g. $WORK/apple/labroot/sd-ios6.img (M3)
 #   SDFMT=qcow2 - SD image in qcow2 (a throwaway overlay over the clean raw image, see JOURNAL 2026-12-20)
 #   MUX=<port> - the second serial port on this TCP port of 127.0.0.1: usbmux of the kernel (galaxys_usb=1), for tools/galaxys-usb.py --lab
+#   BT=<port> - the third serial port on this TCP port: the Bluetooth chip (galaxys_bt=1), played by tools/tests/bt-chip.py
 #   MON=<unix socket> - QEMU monitor on a socket (screenshot: tools/lab-screendump.sh <socket> <out.png>)
 set -u
 TREE="${1:-hd2}"; SECS="${2:-120}"; shift 2 2>/dev/null || true
@@ -23,6 +24,7 @@ MONARG=none; [ -n "${MON:-}" ] && { rm -f "$MON"; MONARG="unix:$MON,server,nowai
   done ) &
 timeout "$SECS" qemu-system-arm -machine realview-pb-a8 -m 512 -nographic -monitor "$MONARG" \
   ${SD:+-drive if=sd,format=${SDFMT:-raw},file=$SD} \
-  -kernel "$LAB/GenericBooter/uImage" -append "$ARGS" -serial "file:$OUT" ${MUX:+-serial tcp:127.0.0.1:$MUX,server=on,wait=off}
+  -kernel "$LAB/GenericBooter/uImage" -append "$ARGS" -serial "file:$OUT" ${MUX:+-serial tcp:127.0.0.1:$MUX,server=on,wait=off} \
+  ${BT:+$([ -n "${MUX:-}" ] || echo "-serial null") -serial tcp:127.0.0.1:$BT,server=on,wait=off,nodelay=on}
 echo "qemu exit $? (124 = timeout)"; ln -sf "$OUT" "$WORK/logs/qemu-$TREE-last.log"
 tail -c 4000 "$OUT"

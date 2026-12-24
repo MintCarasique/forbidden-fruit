@@ -150,7 +150,7 @@ wsl -d Ubuntu-24.04 -- bash tools/tests/run-all.sh
 wsl -d Ubuntu-24.04 -- bash tools/tests/run-all.sh sound sd
 wsl -d Ubuntu-24.04 -- bash tools/tests/charge-test.sh
 ```
-`run-all.sh` runs all tests at the same time, or the named ones: air, charge, compass, flip, light, mach-vm-wire, motion, panel-clock, sd,
+`run-all.sh` runs all tests at the same time, or the named ones: air, bt, charge, compass, flip, light, mach-vm-wire, motion, panel-clock, sd,
 small, sound, touch-panel, usb, usbmux, wifi. Each is also a script of its own, `<name>-test.sh`; what they share is in `lib.sh`.
 With `XNU_TREE=<xnu tree>` they take the kernel files from that tree instead of the patches, to test a change before the export.
 

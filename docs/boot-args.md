@@ -123,6 +123,15 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | 1 | a computer at the cable sees an iPhone 4 with usbmux and can read the kernel's log at port 5140 (default on the phone); in QEMU usbmux runs over the second serial port |
 | 2 | the same without the log |
 
+## Bluetooth (D-084)
+
+| `galaxys_bt` | |
+| --- | --- |
+| 0 | off (default in QEMU) |
+| 1 | the chip serves iOS, with the firmware of this phone, and never sleeps (default on the phone); in QEMU the chip is `tools/tests/bt-chip.py`, see `BT=` in `tools/run-lab-qemu.sh` |
+| +2 | the chip may sleep when iOS allows it |
+| +4 | the firmware iOS brings goes to the chip as it is (made for another crystal, only for experiments) |
+
 ## Compass (D-081)
 
 | `galaxys_compass` | |

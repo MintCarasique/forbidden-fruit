@@ -1,0 +1,16 @@
+Subject: A system call that slept and ended with an error says so with the carry flag. Without it a wait that ran out of time looked like one that was woken (D-085).
+---
+diff --git a/bsd/dev/arm/unix_syscalls.c b/bsd/dev/arm/unix_syscalls.c
+index c1e7aed64de7b29a5f498e10c32bfa1cbb5f3d00..6e48fe2b269404b7ede54b025d3a4b1a5bdbe58b 100644
+--- a/bsd/dev/arm/unix_syscalls.c
++++ b/bsd/dev/arm/unix_syscalls.c
+@@ -626,6 +626,9 @@ void unix_syscall_return(int error)
+     } else if(error != EJUSTRETURN) {
+         if(error) {
+             state->r[0] = error;
++            /* galaxys: the caller takes it for an error only with the carry flag, which unix_syscall() has cleared. Without it a wait
++             * that ended by its time limit looked like one that was woken (D-085). */
++            state->cpsr |= (1 << 29);
+         } else { /* Not error. */
+             switch(callp->sy_return_type) {
+                 case _SYSCALL_RET_INT_T:

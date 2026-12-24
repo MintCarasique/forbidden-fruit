@@ -2959,3 +2959,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not checked**: the real codec, the real microphone, its loudness and the receiver. Register values follow Samsung's kernel and the Linux headers.
 - **Booter 0163**: `e185264626e16b8ba1171fcfe3d6b6f20dd24c1348ec18c9a49cdae2036ea8d4`. Built, not run on the phone.
 - **Next**: Voice Memos on the phone; the lines "galaxys mic" say how loud the input was and whether the DMA kept pace. Then the light and proximity sensor.
+
+## 2026-12-24 — Phone run 0163: the microphone works
+- **Ran on the phone**, 120 s, no panic, complete shutdown to "power off" (`docs/hw/logs/phone-ios6-0163.log`, addresses masked). The owner recorded and played with Voice Memos: "seems to work".
+- **From the log**: one recording of 15.4 s, 680064 frames, the input 53 to 61 frames behind the output all the time, 64 allowed for. Loudest sample 1499 of 32768 before iOS multiplies it by ten, so about 15000 after it: neither quiet nor clipped.
+  The microphone went on with the recording and off after it. The codec read back the values that were written.
+- **Receiver**: chosen for a moment at the start of playing, then iOS went over to the speaker. Whether it can be heard is not checked.
+- **The silence seen in QEMU**: the owner reported no gaps. The log cannot show them.
+- **Shutdown**: a second run of 0162 (292 s, not published) and this one both went to "power off". So three runs of 0155 to 0163 are cut off at the end and the others are complete; still open, less likely a fault that happens every time.
+- **Next**: light and proximity sensor.

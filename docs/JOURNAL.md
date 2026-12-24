@@ -2747,3 +2747,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built, not yet run on the phone**: booter 0147, SHA-256 `6dff0bcd17df78d546ae3909a0406df63d830f42a1502bace506ca1542051ecf`.
 - **To look at in the phone log**: `traffic: waiting for the interrupt of the card`, then in the `traffic:` lines "calls" (interrupts), "for nothing", "late", "unheard" and "awake" (time the thread worked); "back to looking all the time" would mean that it went back to polling.
 - **Next**: the phone run; then DMA and the sleep of the radio, or Apple80211 for Settings.
+
+## 2026-12-24 — Phone run 0147: the interrupt of the chip works
+- **Log**: `docs/hw/logs/phone-ios6-0147.log`, 220 s, no panic. Its last seconds are missing, as in runs 0132, 0134 and 0144; the shutdown itself went as usual. Addresses and the names of web sites are masked.
+- **Interrupts**: 21652 calls of the chip, 1 for nothing, no frame without the line, no line without an interrupt. The driver never went back to polling.
+- **Load**: when nothing happens the thread works 4 ms in 10 s and looks 77 times (2100 to 3400 times in run 0146). In the whole run it was awake for 20.6 s of 201 s, nearly all of it while pages were loading; that part is the processor moving the data itself, which DMA would take over.
+- **Traffic**: 25074 frames in, 20565 out (719 and 463 in run 0146), none odd, none bad. Up to 316 frames in a second came in, averaged over 10 s.
+- **Known only**: backupd twice, CommCenterClassic at the shutdown; backboardd restarted SpringBoard once at 18 s because it was up first (also in run 0136).
+- **Not tried**: a lost connection (none in the log).
+- **Next**: what `wifid` asks of a driver (Apple80211), so that Settings show Wi-Fi.

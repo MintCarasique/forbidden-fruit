@@ -2714,3 +2714,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Known crashes only**: backupd twice, CommCenterClassic at the shutdown. No empty read of configd's event socket.
 - **Not tried**: Maps, a lost connection on the phone, the speed.
 - **Next**: `imagent`, then interrupts instead of polling.
+
+## 2026-12-24 — why imagent ate the processor (D-067, booter 0146)
+
+- **Repeated in QEMU** once the network was up, 8 to 33 % in bursts. Samples of its running threads: most stood at one and the same instruction in libxpc.
+- **Cause, two mistakes of the kernel.** libxpc calls `mach_vm_read`; the kernel refused the message (-304), because programs send 64-bit addresses in the `mach_vm_*` family and the kernel was built with 32. libxpc then ends its program with a `trap` instruction; the kernel took that for the first floating-point instruction of the thread and ran it again, for ever. Each thread that got there kept spinning, hence the growth.
+- **Done** (patches 0002, 0003, 0016): a table that translates the messages of 17 calls, 64-bit fields in two answers of `task_info`, undefined instructions are decoded, three cache functions that only stopped the kernel now work, a log line for each kernel call refused because of its layout.
+- **Checked on the host**: `tools/tests/mach-vm-wire-test.sh` (new) 2639 checks, the eight older tests, none failed.
+- **Ran in QEMU**: a test program makes the calls itself; all give the right data, a value above 4 GB is refused. With only the second mistake repaired `imagent` crashed twice instead of spinning. With both repaired: 270 s with network, `imagent` appears once in 48 `galaxys top` lines, with 1 %, no crash of it, no refused call, no panic.
+- **Built, not yet run on the phone**: booter 0146, SHA-256 `df844d03364c5f4bb4a5dc1c8d1751991af5ed6f3f601ae83b48bdb110170b4d`.
+- **To look at in the phone log**: `imagent` in the `galaxys top` lines, `galaxys: kernel call`, and programs that used to spin unseen and now end with "usermode undefined instruction".
+- **Next**: the phone run, then interrupts instead of polling for Wi-Fi.

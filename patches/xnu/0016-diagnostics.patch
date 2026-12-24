@@ -131,7 +131,7 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..0ca33baf84c78d04177ddda1383790927faabbd3
+index 0000000000000000000000000000000000000000..7752a8857c3bae771f32db7df6451f22e238c9a2
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
 @@ -0,0 +1,1976 @@
@@ -1299,7 +1299,7 @@ index 0000000000000000000000000000000000000000..0ca33baf84c78d04177ddda138379092
 +
 +/*
 + * galaxys: where do SpringBoard and backboardd wait? With boot-arg galaxys_sample=<seconds>,
-+ * every <seconds> (at most 40 times) print each user thread of processes whose name starts
++ * every <seconds> (at most 40 times, 400 for a named process) print each user thread of processes whose name starts
 + * with "SpringBoard" or "backboardd" (or galaxys_sample_name=<prefix>): state, wait event,
 + * user pc/lr and up to 10 return addresses from the r7 frame chain. Read-only diagnostics.
 + */
@@ -1587,7 +1587,7 @@ index 0000000000000000000000000000000000000000..0ca33baf84c78d04177ddda138379092
 +static void
 +galaxys_sample_thread(__unused void *arg, __unused wait_result_t wr)
 +{
-+	for (unsigned n = 1; n <= 40; ++n) {
++	for (unsigned n = 1; n <= (galaxys_sample_name[0] ? 400 : 40); ++n) {
 +		assert_wait_timeout((event_t) &galaxys_sample_thread, THREAD_UNINT, galaxys_sample_secs, 1000 * NSEC_PER_MSEC);
 +		thread_block(THREAD_CONTINUE_NULL);
 +		galaxys_sample_once(n);
@@ -2193,7 +2193,7 @@ index 28d4cc99afabd75bcbdb0e8966c71fc426f97ff5..cd40bd6c99fc43f570d29f753d9491c6
      splx(x);
  
 diff --git a/osfmk/arm/trap.c b/osfmk/arm/trap.c
-index 6ce0366c3bfe9535c95d5ee588ebb9027cdfb113..f0650c31d5d5d06ef0fe9825e532d40964e306c6 100644
+index c4d889911f8ed029b35e446f0d8e42d11257e73f..c8d9645cbbc3229001841a38360213d63428b478 100644
 --- a/osfmk/arm/trap.c
 +++ b/osfmk/arm/trap.c
 @@ -270,6 +270,12 @@ ios7leo_installd_fault(thread_t thread, const abort_information_context_t *ctx,
@@ -2329,3 +2329,18 @@ index 6a6801e966929eaaab7ca952ed186b9c2262350f..54380130cba4d60cbd333d1c54a33d5b
  #ifdef	MACH_BSD
  	bsd_init();
  #endif
+diff --git a/osfmk/vm/vm_user.c b/osfmk/vm/vm_user.c
+index eb470772ce7c0f6416219d4ca563122a7b091fd4..2c38e21abc3aa9b26cc3195d873b91b7aa797b7e 100644
+--- a/osfmk/vm/vm_user.c
++++ b/osfmk/vm/vm_user.c
+@@ -550,6 +550,10 @@ mach_vm_read(
+ 		*data_size = (mach_msg_type_number_t) size;
+ 		assert(*data_size == size);
+ 	}
++	else {	/* galaxys: programs take that for a fault of their own and end themselves (imagent, phone run 0145) */
++		static unsigned times;
++		if (times++ < 20) printf("galaxys: mach_vm_read %llx size %llx in map %p of %p: error %d\n", (unsigned long long) addr, (unsigned long long) size, map, current_map(), error);
++	}
+ 	return(error);
+ }
+ 

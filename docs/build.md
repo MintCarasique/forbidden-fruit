@@ -154,6 +154,7 @@ wsl -d Ubuntu-24.04 -- bash tools/tests/panel-clock-test.sh
 wsl -d Ubuntu-24.04 -- bash tools/tests/flip-test.sh
 wsl -d Ubuntu-24.04 -- bash tools/tests/small-test.sh
 wsl -d Ubuntu-24.04 -- bash tools/tests/wifi-test.sh
+wsl -d Ubuntu-24.04 -- bash tools/tests/mach-vm-wire-test.sh
 ```
 They take the code out of the patches. Battery, sound and panel run against models of the chips; the touch packets are checked by a
 reader that follows them; the card driver runs in QEMU against its

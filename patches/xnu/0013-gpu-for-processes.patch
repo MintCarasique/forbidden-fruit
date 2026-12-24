@@ -1473,7 +1473,7 @@ index 2a347b6a500e5f4406e215179a70420512104614..20a9c6bfd60ab7d6ffc22fa0ea452e81
  
  /* thread calls: fn(arg) runs on a kernel thread ms milliseconds after enter (0 = now) */
 diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
-index 67a86eab84b8a4c4c4e161802a32f8b26191ae56..4980cd2c33fad0d18956731386e80ee76f4ed494 100644
+index 24728987375d6d2a66b863422e3c551e5795792d..bfedd08c6016ce193350172b3005213c45fa36ac 100644
 --- a/osfmk/arm/pmap.c
 +++ b/osfmk/arm/pmap.c
 @@ -366,6 +366,7 @@ typedef enum {
@@ -1484,7 +1484,7 @@ index 67a86eab84b8a4c4c4e161802a32f8b26191ae56..4980cd2c33fad0d18956731386e80ee7
  } __internal_pmap_ospte_bits_t;
  
  /*
-@@ -1242,7 +1243,10 @@ unsigned int pmap_get_cache_attributes(ppnum_t pn) {
+@@ -1264,7 +1265,10 @@ unsigned int pmap_get_cache_attributes(ppnum_t pn) {
      unsigned int attr = pv_h->flags;
      unsigned int template = 0;
      
@@ -1496,7 +1496,7 @@ index 67a86eab84b8a4c4c4e161802a32f8b26191ae56..4980cd2c33fad0d18956731386e80ee7
          /* No cache, strongly ordered memory. */
          template |= 0;
      else
-@@ -1425,6 +1429,8 @@ void pmap_set_cache_attributes(ppnum_t pn, unsigned int cacheattr)
+@@ -1447,6 +1451,8 @@ void pmap_set_cache_attributes(ppnum_t pn, unsigned int cacheattr)
           * Template of 0 is non-cacheable, strongly ordered memory.
           */
          template &= cacheability_mask;
@@ -1505,7 +1505,7 @@ index 67a86eab84b8a4c4c4e161802a32f8b26191ae56..4980cd2c33fad0d18956731386e80ee7
      } else {
          /*
           * Writethrough.
-@@ -1453,6 +1459,10 @@ void pmap_set_cache_attributes(ppnum_t pn, unsigned int cacheattr)
+@@ -1475,6 +1481,10 @@ void pmap_set_cache_attributes(ppnum_t pn, unsigned int cacheattr)
          phys_attribute_set(pn, PMAP_OSPTE_TYPE_NOCACHE);
      else 
          phys_attribute_clear(pn, PMAP_OSPTE_TYPE_NOCACHE);
@@ -1516,7 +1516,7 @@ index 67a86eab84b8a4c4c4e161802a32f8b26191ae56..4980cd2c33fad0d18956731386e80ee7
  
      UNLOCK_PVH(pai);
  
-@@ -4655,3 +4665,12 @@ void pt_fake_zone_info(int *count, vm_size_t * cur_size, vm_size_t * max_size, v
+@@ -4676,3 +4686,12 @@ void pt_fake_zone_info(int *count, vm_size_t * cur_size, vm_size_t * max_size, v
      *exhaustable = 0;
      *caller_acct = 1;
  }

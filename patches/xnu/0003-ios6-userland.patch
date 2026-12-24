@@ -579,7 +579,7 @@ index 3fd735cb43953878591abc47653b973505d72aee..3df2dd59e81bb0a1479453b06ed37283
 +}
  #endif
 diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
-index b33e3d91abb536faaf3023532e6c7beee757d7d1..67a86eab84b8a4c4c4e161802a32f8b26191ae56 100644
+index 3b5215e2480cf1f0b8637aab962addad7e24b805..24728987375d6d2a66b863422e3c551e5795792d 100644
 --- a/osfmk/arm/pmap.c
 +++ b/osfmk/arm/pmap.c
 @@ -205,6 +205,9 @@ vm_page_t commpage;
@@ -592,7 +592,7 @@ index b33e3d91abb536faaf3023532e6c7beee757d7d1..67a86eab84b8a4c4c4e161802a32f8b2
  #endif
  uint64_t pmap_nesting_size_min = 0x8000000;
  uint64_t pmap_nesting_size_max = 0x8000000;
-@@ -1665,7 +1668,7 @@ static pt_entry_t leo_pte_build(pmap_t map,vm_map_offset_t va,ppnum_t pn,vm_prot
+@@ -1687,7 +1690,7 @@ static pt_entry_t leo_pte_build(pmap_t map,vm_map_offset_t va,ppnum_t pn,vm_prot
      pt_entry_t value=((pn<<PAGE_SHIFT)&L2_ADDR_MASK)|L2_SMALL_PAGE;
      value|=pmap_vm_prot_to_page_flags(map,prot,wired,0);
      if(va==_COMM_PAGE_BASE_ADDRESS)value|=L2_ACCESS_USER;
@@ -601,7 +601,7 @@ index b33e3d91abb536faaf3023532e6c7beee757d7d1..67a86eab84b8a4c4c4e161802a32f8b2
      return value|pmap_get_cache_attributes(pn);
  }
  void pmap_expand(pmap_t,vm_offset_t);
-@@ -2939,6 +2942,12 @@ void pmap_create_sharedpage(void)
+@@ -2960,6 +2963,12 @@ void pmap_create_sharedpage(void)
      assert((lab_pte & (L2_ACCESS_USER | L2_ACCESS_APX | L2_NX_BIT)) ==
             (L2_ACCESS_USER | L2_ACCESS_APX | L2_NX_BIT));
      kprintf("IOS7LAB commpage alias 0xffff4000: same page, user read-only, XN\n");
@@ -614,7 +614,7 @@ index b33e3d91abb536faaf3023532e6c7beee757d7d1..67a86eab84b8a4c4c4e161802a32f8b2
  #endif
      return;
  }
-@@ -3319,7 +3328,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+@@ -3340,7 +3349,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
          if (va == _COMM_PAGE_BASE_ADDRESS)
              template_pte |= L2_ACCESS_USER;
  #if BOARD_CONFIG_ARMPBA8 || BOARD_CONFIG_QSD8250_LEO
@@ -623,7 +623,7 @@ index b33e3d91abb536faaf3023532e6c7beee757d7d1..67a86eab84b8a4c4c4e161802a32f8b2
              template_pte |= L2_ACCESS_USER | L2_ACCESS_APX | L2_NX_BIT;
  #endif
  
-@@ -3510,7 +3519,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+@@ -3531,7 +3540,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
      if (va == _COMM_PAGE_BASE_ADDRESS)
          template_pte |= L2_ACCESS_USER;
  #if BOARD_CONFIG_ARMPBA8 || BOARD_CONFIG_QSD8250_LEO
@@ -759,6 +759,199 @@ index 89c0d263dc8e144ccddaea631563eff03c972425..458d1dae6dc807a3802b1f88506162a5
          default:
  		return KERN_INVALID_ARGUMENT;
                  /*NOTREACHED*/
+diff --git a/osfmk/kern/galaxys_mach_vm_wire.h b/osfmk/kern/galaxys_mach_vm_wire.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..3298124c9c9dc0d1f28fd3f502da53368c88b5df
+--- /dev/null
++++ b/osfmk/kern/galaxys_mach_vm_wire.h
+@@ -0,0 +1,98 @@
++/*
++ * galaxys (D-067): the mach_vm_* calls of an iOS program, translated for this kernel.
++ *
++ * Programs send addresses and sizes of 64 bits, the kernel is built with mach_vm_address_t of 32 bits. The size of the message is checked,
++ * so every such call ended with MIG_BAD_ARGUMENTS. mach_vm_map (4811) and mach_vm_remap (4813) have translators of their own;
++ * _mach_make_memory_entry (4817) is the same on both sides.
++ *
++ * In all the others the 64-bit values stand together at the start of the arguments, in the request and in the reply, and 32-bit words follow.
++ * Include after uint32_t, size_t, memcpy, memmove and memset are declared. Tested by tools/tests/mach-vm-wire-test.c.
++ */
++#ifndef GALAXYS_MACH_VM_WIRE_H
++#define GALAXYS_MACH_VM_WIRE_H
++
++struct galaxys_vm_wire {
++    unsigned char  in_at;       /* where the arguments start: 32, or 52 behind a descriptor (16 bytes in the kernel, 12 in the program) */
++    unsigned short in_wide;     /* 64-bit values */
++    unsigned char  in_words;    /* 32-bit words behind them */
++    unsigned char  out_at;      /* the same for the reply: 36, or 52 behind a descriptor; 0: nothing to widen */
++    unsigned short out_wide;
++};
++
++#define GALAXYS_VM_WIRE_FIRST 4800
++static const struct galaxys_vm_wire galaxys_vm_wires[20] = {
++    { 32,   2, 1, 36,   1 },    /* 4800 mach_vm_allocate */
++    { 32,   2, 0,  0,   0 },    /* 4801 mach_vm_deallocate */
++    { 32,   2, 2,  0,   0 },    /* 4802 mach_vm_protect */
++    { 32,   2, 1,  0,   0 },    /* 4803 mach_vm_inherit */
++    { 32,   2, 0,  0,   0 },    /* 4804 mach_vm_read */
++    { 32, 512, 1, 36, 512 },    /* 4805 mach_vm_read_list */
++    { 52,   1, 1,  0,   0 },    /* 4806 mach_vm_write */
++    { 32,   3, 0,  0,   0 },    /* 4807 mach_vm_copy */
++    { 32,   3, 0, 36,   1 },    /* 4808 mach_vm_read_overwrite */
++    { 32,   2, 1,  0,   0 },    /* 4809 mach_vm_msync */
++    { 32,   2, 1,  0,   0 },    /* 4810 mach_vm_behavior_set */
++    {  0,   0, 0,  0,   0 },    /* 4811 mach_vm_map: ios7lab_named_map_wire.h */
++    { 32,   2, 2,  0,   0 },    /* 4812 mach_vm_machine_attribute */
++    {  0,   0, 0,  0,   0 },    /* 4813 mach_vm_remap: ios7lab_remap_wire.h */
++    { 32,   1, 0,  0,   0 },    /* 4814 mach_vm_page_query */
++    { 32,   1, 2, 36,   2 },    /* 4815 mach_vm_region_recurse */
++    { 32,   1, 2, 52,   2 },    /* 4816 mach_vm_region */
++    {  0,   0, 0,  0,   0 },    /* 4817 _mach_make_memory_entry */
++    { 32,   1, 2,  0,   0 },    /* 4818 mach_vm_purgable_control */
++    { 32,   1, 2,  0,   0 },    /* 4819 mach_vm_page_info */
++};
++
++static uint32_t galaxys_vm_get(const unsigned char *p) { uint32_t v; memcpy(&v, p, 4); return v; }
++static void galaxys_vm_put(unsigned char *p, uint32_t v) { memcpy(p, &v, 4); }
++
++static const struct galaxys_vm_wire *galaxys_vm_wire_of(uint32_t id)
++{
++    const struct galaxys_vm_wire *w;
++    if (id < GALAXYS_VM_WIRE_FIRST || id >= GALAXYS_VM_WIRE_FIRST + 20) return 0;
++    w = &galaxys_vm_wires[id - GALAXYS_VM_WIRE_FIRST];
++    return w->in_at ? w : 0;
++}
++
++/*
++ * The request, in place. Returns how many bytes the reply may grow, plus 1; 0 when the message was left alone: another size, or a value
++ * that needs more than 32 bits (never cut silently: the kernel then refuses the message as before).
++ */
++static uint32_t galaxys_vm_request32(unsigned char *m)
++{
++    const struct galaxys_vm_wire *w = galaxys_vm_wire_of(galaxys_vm_get(m + 20));
++    uint32_t i, size, native;
++    unsigned char *a;
++
++    if (!w) return 0;
++    size = w->in_at + w->in_wide * 8u + w->in_words * 4u;
++    if (galaxys_vm_get(m + 4) != size || !!(galaxys_vm_get(m) & 0x80000000U) != (w->in_at == 52)) return 0;
++    a = m + w->in_at;
++    for (i = 0; i < w->in_wide; i++) if (galaxys_vm_get(a + i * 8 + 4)) return 0;
++    for (i = 0; i < w->in_wide; i++) galaxys_vm_put(a + i * 4, galaxys_vm_get(a + i * 8));
++    memmove(a + w->in_wide * 4u, a + w->in_wide * 8u, w->in_words * 4u);
++    native = size - w->in_wide * 4u;
++    memset(m + native, 0, size - native);
++    galaxys_vm_put(m + 4, native);
++    return w->out_wide * 4u + 1;
++}
++
++/* The reply of a request that was translated, in place; an error reply (36 bytes) stays as it is. Returns 0 if it does not fit. */
++static int galaxys_vm_reply64(unsigned char *m, uint32_t id, size_t capacity)
++{
++    const struct galaxys_vm_wire *w = galaxys_vm_wire_of(id);
++    uint32_t i, size = galaxys_vm_get(m + 4), start;
++    unsigned char *a;
++
++    if (!w || !w->out_wide) return 1;
++    if (!!(galaxys_vm_get(m) & 0x80000000U) != (w->out_at == 52)) return 1;             /* an error where a descriptor is due */
++    if (w->out_at == 36 && galaxys_vm_get(m + 32) != 0) return 1;                       /* an error */
++    start = w->out_at + w->out_wide * 4u;
++    if (size < start || size + w->out_wide * 4u > capacity) return 0;
++    a = m + w->out_at;
++    memmove(a + w->out_wide * 8u, m + start, size - start);
++    for (i = w->out_wide; i-- > 0;) { galaxys_vm_put(a + i * 8, galaxys_vm_get(a + i * 4)); galaxys_vm_put(a + i * 8 + 4, 0); }
++    galaxys_vm_put(m + 4, size + w->out_wide * 4u);
++    return 1;
++}
++#endif
+diff --git a/osfmk/kern/ipc_kobject.c b/osfmk/kern/ipc_kobject.c
+index 8caa1c7898cdf542d2154f6e15c9e8f8ed021d11..7eec5a06a106367e4ddd7a124a0b41ded62be236 100644
+--- a/osfmk/kern/ipc_kobject.c
++++ b/osfmk/kern/ipc_kobject.c
+@@ -93,6 +93,8 @@
+ #include "ios7lab_iokit_wire.h"
+ #include "ios7lab_named_map_wire.h"
+ #include "ios7lab_remap_wire.h"
++#include "galaxys_mach_vm_wire.h"
++extern int proc_selfpid(void);
+ #endif
+ 
+ #include <mach/mach_vm_server.h>
+@@ -342,6 +344,8 @@ ipc_kobject_server(
+     int lab_context64 = 0;
+     int lab_named_map64 = 0;
+     int lab_remap64 = 0;
++    uint32_t galaxys_vm64 = 0;
++    const mach_msg_size_t galaxys_sent = request->ikm_header->msgh_size;
+ #endif
+ 
+ 	/*
+@@ -373,6 +377,10 @@ ipc_kobject_server(
+     uint32_t leo_service_token=ios7leo_frontier_service_begin(leo_req_id,request->ikm_header->msgh_size,request->ikm_header->msgh_bits,ptr?(uint32_t)(uintptr_t)ptr->routine:0,leo_req_selector);
+ #endif
+ #if IOS7_COMPAT_PLATFORM
++    if (ptr && ios7_compat_vmabi_enabled()) {
++        galaxys_vm64 = galaxys_vm_request32((unsigned char *)request->ikm_header);
++        if (galaxys_vm64) reply_size += galaxys_vm64 - 1;
++    }
+     if (ptr && request->ikm_header->msgh_id == 4813 &&
+         ios7_compat_vmabi_enabled()) {
+         lab_remap64 = ios7lab_remap_request32((unsigned char *)request->ikm_header,
+@@ -460,6 +468,17 @@ ipc_kobject_server(
+ 	    if (ptr) {	
+ 		(*ptr->routine)(request->ikm_header, reply->ikm_header);
+ #if IOS7_COMPAT_PLATFORM
++        if (galaxys_vm64 &&
++            !galaxys_vm_reply64((unsigned char *)reply->ikm_header, request->ikm_header->msgh_id, reply_size - MAX_TRAILER_SIZE))
++            printf("galaxys: reply to mach_vm call %d has %u bytes, not widened\n", request->ikm_header->msgh_id, reply->ikm_header->msgh_size);
++        if (!(reply->ikm_header->msgh_bits & MACH_MSGH_BITS_COMPLEX) &&
++            ((mig_reply_error_t *)reply->ikm_header)->RetCode == MIG_BAD_ARGUMENTS) {
++            /* The layout of the message is not the one this kernel was built with: the program sees a call that never works. */
++            static unsigned int galaxys_bad;
++            if (galaxys_bad++ < 40)
++                printf("galaxys: kernel call %d of pid %d refused, %u bytes do not fit\n",
++                       request->ikm_header->msgh_id, proc_selfpid(), galaxys_sent);
++        }
+         if (lab_remap64) {
+             static unsigned int remap_logs = 0;
+             /* Preserve actual status and original success/error right cleanup. */
+diff --git a/osfmk/mach/task_info.h b/osfmk/mach/task_info.h
+index d1e8627950bbb73f6e5bbde7dd3759773f061363..5c1c32b24c02b450795d2899af15888095989063 100644
+--- a/osfmk/mach/task_info.h
++++ b/osfmk/mach/task_info.h
+@@ -91,6 +91,9 @@ typedef	integer_t	task_info_data_t[TASK_INFO_MAX];
+ 
+ #pragma pack(4)
+ 
++/* galaxys (D-067): programs have 64 bits for these sizes and addresses, mach_vm_size_t of this kernel has 32. */
++typedef uint64_t	galaxys_wide_t;
++
+ /* Don't use this, use MACH_TASK_BASIC_INFO instead */
+ #define TASK_BASIC_INFO_32      4       /* basic information */
+ #define TASK_BASIC2_INFO_32      6
+@@ -239,8 +242,8 @@ typedef struct task_affinity_tag_info	*task_affinity_tag_info_t;
+ #define TASK_DYLD_INFO			17
+ 
+ struct task_dyld_info {
+-	mach_vm_address_t	all_image_info_addr;
+-	mach_vm_size_t		all_image_info_size;
++	galaxys_wide_t	all_image_info_addr;
++	galaxys_wide_t		all_image_info_size;
+ 	integer_t		all_image_info_format;		
+ };
+ typedef struct task_dyld_info	task_dyld_info_data_t;
+@@ -280,9 +283,9 @@ typedef struct task_power_info        *task_power_info_t;
+                 (sizeof (task_power_info_data_t) / sizeof (natural_t)))
+ 
+ struct mach_task_basic_info {
+-        mach_vm_size_t  virtual_size;       /* virtual memory size (bytes) */
+-        mach_vm_size_t  resident_size;      /* resident memory size (bytes) */
+-        mach_vm_size_t  resident_size_max;  /* maximum resident memory size (bytes) */
++        galaxys_wide_t  virtual_size;       /* virtual memory size (bytes) */
++        galaxys_wide_t  resident_size;      /* resident memory size (bytes) */
++        galaxys_wide_t  resident_size_max;  /* maximum resident memory size (bytes) */
+         time_value_t    user_time;          /* total user run time for
+                                                terminated threads */
+         time_value_t    system_time;        /* total system run time for
 diff --git a/osfmk/vm/memory_object.c b/osfmk/vm/memory_object.c
 index a2fef5f58cc20db67f5e8dc6a78d82a1ad891e91..cd776e72fbd5281a3f1200d72b656fa430aafaa6 100644
 --- a/osfmk/vm/memory_object.c

@@ -93,7 +93,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | `galaxys_touchdiag=1` | 0 | messages of the touchscreen |
 | `galaxys_sgx_dbg=N` | 0 | message mask of the GPU driver |
 | `galaxys_sample=N` | off | every N seconds: what the threads of SpringBoard and backboardd wait for. Needs `galaxys_diag=1` |
-| `galaxys_sample_name=S` | | another process for it, by the start of its name |
+| `galaxys_sample_name=S` | | another process for it, by the start of its name (then up to 400 samples instead of 40) |
 
 ## Tests, for QEMU
 

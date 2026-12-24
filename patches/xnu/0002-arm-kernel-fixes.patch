@@ -84,7 +84,7 @@ index c7f423bdd1e248272265ac3861c2b7ffec212307..fe3ae1e8f415fddcd02e2cea4117702b
  	mcr	p15, 0, r0, c8, c3, 1	@ flush I+D tlb single entry
  #else
 diff --git a/osfmk/arm/armv/vfp.s b/osfmk/arm/armv/vfp.s
-index f728300291f7d43967f2eeff72c90754a4bd95a2..ba01abdb28043db9e0ffb6baac25e095db1b9112 100644
+index f728300291f7d43967f2eeff72c90754a4bd95a2..8b02d2c41df08639549132fb5586b1e8c57fb4f1 100644
 --- a/osfmk/arm/armv/vfp.s
 +++ b/osfmk/arm/armv/vfp.s
 @@ -50,9 +50,18 @@ EnterARM(init_vfp)
@@ -107,6 +107,19 @@ index f728300291f7d43967f2eeff72c90754a4bd95a2..ba01abdb28043db9e0ffb6baac25e095
  #endif
      bx      lr
  
+@@ -138,3 +147,12 @@ EnterARM(vfp_enable_exception)
+     /* Return the original state. */
+     mov     r0, r2
+     bx      lr
++
++/**
++ * galaxys_fpexc
++ *
++ * The exception register of the VFP unit; bit 30 says that it is on.
++ */
++EnterARM(galaxys_fpexc)
++    vmrs    r0, fpexc
++    bx      lr
 diff --git a/osfmk/arm/bcopyinout.s b/osfmk/arm/bcopyinout.s
 index ef112d52bcbb18d62ae8ed3d7ff7cbaa9151b693..a2f63d13281d1fdb8c76480f653a5bddc4b7cbe3 100644
 --- a/osfmk/arm/bcopyinout.s
@@ -349,7 +362,7 @@ index d0596feb924d8d2a27741a06d75ab67da130d5b3..85f8d06a19383d693e365f74b3eb4f3f
      return;
  }
 diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
-index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7beee757d7d1 100644
+index 34f49e5814abe373746ae69de01dec109d8691b9..3b5215e2480cf1f0b8637aab962addad7e24b805 100644
 --- a/osfmk/arm/pmap.c
 +++ b/osfmk/arm/pmap.c
 @@ -575,6 +575,30 @@ arm_l2_t arm_pte_prot_templates[] = {
@@ -383,7 +396,47 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
  uint64_t pmap_pv_hashlist_walks = 0;
  uint64_t pmap_pv_hashlist_cnts = 0;
  uint32_t pmap_pv_hashlist_max = 0;
-@@ -1595,7 +1619,7 @@ static void leo_mapping_wire(pv_rooted_entry_t p,boolean_t wired)
+@@ -1185,6 +1209,18 @@ kern_return_t pmap_attribute(pmap_t pmap, vm_offset_t address, vm_size_t size, v
+     return KERN_INVALID_ADDRESS;
+ }
+ 
++/*
++ * galaxys (D-067): one physical page out of the data cache, and the instruction cache emptied. The three functions that use it only stopped
++ * in the debugger; any program could get there with vm_machine_attribute. The instruction cache goes as a whole: it is indexed by the
++ * address of the program, which is not known here.
++ */
++static void
++galaxys_page_sync(ppnum_t pn)
++{
++    flush_dcache((vm_offset_t) ptoa(pn), PAGE_SIZE, TRUE);
++    __asm__ volatile ("dsb sy\n\tmcr p15, 0, %0, c7, c5, 0\n\tdsb sy\n\tisb sy" : : "r" (0) : "memory");
++}
++
+ /**
+  * pmap_attribute_cache_sync
+  *
+@@ -1192,8 +1228,18 @@ kern_return_t pmap_attribute(pmap_t pmap, vm_offset_t address, vm_size_t size, v
+  */
+ kern_return_t pmap_attribute_cache_sync(ppnum_t pn, vm_size_t size, vm_machine_attribute_t attr, vm_machine_attribute_val_t * attrp)
+ {
+-    Debugger("pmap_attribute_cache_sync");
+-    return KERN_SUCCESS;
++    if (attr != MATTR_CACHE)
++        return KERN_INVALID_ARGUMENT;
++    switch (*attrp) {
++    case MATTR_VAL_CACHE_FLUSH:
++    case MATTR_VAL_DCACHE_FLUSH:
++    case MATTR_VAL_ICACHE_FLUSH:
++    case MATTR_VAL_CACHE_SYNC:
++        galaxys_page_sync(pn);
++        return KERN_SUCCESS;
++    default:
++        return KERN_INVALID_ARGUMENT;
++    }
+ }
+ 
+ /**
+@@ -1595,7 +1641,7 @@ static void leo_mapping_wire(pv_rooted_entry_t p,boolean_t wired)
      pmap_t map=p->pmap;wired=!!wired;
      if(p->mapping_wired==wired)return;
      if(wired){OSAddAtomic(1,&map->pm_stats.wired_count);pmap_ledger_credit(map,task_ledgers.wired_mem,PAGE_SIZE);}
@@ -392,7 +445,7 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
      p->mapping_wired=wired;
  }
  static pv_hashed_entry_t leo_node_get(pmap_t map,pv_hashed_entry_t *spare)
-@@ -1753,8 +1777,7 @@ void pmap_change_wiring(pmap_t map, vm_map_offset_t va, boolean_t wired)
+@@ -1753,8 +1799,7 @@ void pmap_change_wiring(pmap_t map, vm_map_offset_t va, boolean_t wired)
          /*
           * Unwiring the mapping.
           */
@@ -402,7 +455,7 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
          phys_attribute_clear(pa >> PAGE_SHIFT, PMAP_OSPTE_TYPE_WIRED);
          pmap_ledger_debit(map, task_ledgers.wired_mem, PAGE_SIZE);
      }
-@@ -1964,6 +1987,8 @@ void pmap_zero_page(ppnum_t p)
+@@ -1964,6 +2009,8 @@ void pmap_zero_page(ppnum_t p)
   * Clears the referenced and modified bits as specified by the mask
   * of the specified physical page.
   */
@@ -411,7 +464,7 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
  void pmap_clear_refmod(ppnum_t pn, unsigned int mask)
  {
  #if BOARD_CONFIG_QSD8250_LEO
-@@ -1975,7 +2000,11 @@ void pmap_clear_refmod(ppnum_t pn, unsigned int mask)
+@@ -1975,7 +2022,11 @@ void pmap_clear_refmod(ppnum_t pn, unsigned int mask)
          bits |= PMAP_OSPTE_TYPE_REFERENCED;
      phys_attribute_clear(pn, bits);
  #else
@@ -424,7 +477,7 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
  #endif
  }
  
-@@ -2121,7 +2150,7 @@ void pmap_set_modify(ppnum_t pn)
+@@ -2121,7 +2172,7 @@ void pmap_set_modify(ppnum_t pn)
   */
  void pmap_clear_modify(ppnum_t pn)
  {
@@ -433,7 +486,17 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
  }
  
  /**
-@@ -2733,6 +2762,56 @@ unsigned int pmap_get_refmod(ppnum_t pn)
+@@ -2187,8 +2238,7 @@ boolean_t pmap_verify_free(vm_offset_t phys)
+  */
+ void pmap_sync_page_data_phys(__unused ppnum_t pa)
+ {
+-    Debugger("pmap_sync_page_data_phys");
+-    return;
++    galaxys_page_sync(pa);
+ }
+ 
+ /**
+@@ -2733,6 +2783,56 @@ unsigned int pmap_get_refmod(ppnum_t pn)
      return (retval);
  }
  
@@ -490,7 +553,7 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
  /**
   * pmap_enter
   *
-@@ -3255,13 +3334,13 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+@@ -3255,13 +3355,13 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
                  phys_attribute_set(pa, PMAP_OSPTE_TYPE_WIRED);
                  pmap_ledger_credit(pmap, task_ledgers.wired_mem, PAGE_SIZE);
              } else {
@@ -506,7 +569,7 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
  
          /*
           * The work here is done, the PTE will now have new permissions. Flush the TLBs for the
-@@ -3304,8 +3383,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+@@ -3304,8 +3404,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
              }
  
              if (phys_attribute_test(pa, PMAP_OSPTE_TYPE_WIRED)) {
@@ -516,7 +579,7 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
                  phys_attribute_clear(pa, PMAP_OSPTE_TYPE_WIRED);
              }
  
-@@ -3442,6 +3520,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+@@ -3442,6 +3541,7 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
      template_pte |= pmap_get_cache_attributes(pa);
  
      *(uint32_t *) pte = template_pte;
@@ -524,7 +587,7 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
  
      /* 
       * Unlock the pv. (if it is managed by us)
-@@ -3777,10 +3856,7 @@ void pmap_remove_range(pmap_t pmap, vm_map_offset_t start_vaddr, pt_entry_t * sp
+@@ -3777,10 +3877,7 @@ void pmap_remove_range(pmap_t pmap, vm_map_offset_t start_vaddr, pt_entry_t * sp
      assert(pmap->pm_stats.resident_count >= num_removed);
      OSAddAtomic(-num_removed, &pmap->pm_stats.resident_count);
  
@@ -536,7 +599,7 @@ index 34f49e5814abe373746ae69de01dec109d8691b9..b33e3d91abb536faaf3023532e6c7bee
      pmap_ledger_debit(pmap, task_ledgers.wired_mem, num_unwired * PAGE_SIZE);
  
      return;
-@@ -4006,7 +4082,7 @@ void pmap_page_protect(ppnum_t pn, vm_prot_t prot)
+@@ -4006,7 +4103,7 @@ void pmap_page_protect(ppnum_t pn, vm_prot_t prot)
  #endif
                  *(pt_entry_t *) pte = 0;
                  pmap_flush_tlbs(pmap, vaddr, vaddr + PAGE_SIZE);
@@ -567,7 +630,7 @@ index ce5bd91c00f87704348b440d96edf8d7ca065418..28d4cc99afabd75bcbdb0e8966c71fc4
  }
  
 diff --git a/osfmk/arm/trap.c b/osfmk/arm/trap.c
-index 503e14ea3da22032670c7e61333442cde408200b..04bddc0dda20dba425331aafa435913d2b1d3d59 100644
+index 503e14ea3da22032670c7e61333442cde408200b..fde85a0dbf41bc8786c55d0519890b8babb0be2f 100644
 --- a/osfmk/arm/trap.c
 +++ b/osfmk/arm/trap.c
 @@ -325,6 +325,15 @@ void sleh_abort(void *context, int reason)
@@ -682,7 +745,55 @@ index 503e14ea3da22032670c7e61333442cde408200b..04bddc0dda20dba425331aafa435913d
                  code =
                      vm_fault(map, vm_map_trunc_page(dfar),
                               (dfsr & 0x800) ? (VM_PROT_READ | VM_PROT_WRITE)
-@@ -881,6 +939,10 @@ void sleh_undef(arm_saved_state_t * state)
+@@ -794,6 +852,36 @@ void irq_iokit_dispatch(uint32_t irq)
+     }
+ }
+ 
++#if BOARD_CONFIG_ARMPBA8
++/*
++ * galaxys: an undefined instruction of a program is either its first VFP/NEON instruction since the last switch of threads (the unit is off
++ * then, D-021), or really undefined. Everything but one encoding used to count as the first kind: a Thumb "trap" (0xdefe), with which
++ * libraries end a program, was run again for ever (imagent, phone run 0145).
++ */
++extern uint32_t galaxys_fpexc(void);       /* vfp.s */
++
++static boolean_t
++galaxys_undef_is_vfp(arm_saved_state_t *ctx)
++{
++    uint16_t h[2] = { 0, 0 };
++    uint32_t i;
++
++    if (copyin((user_addr_t) ctx->pc, h, 2)) return TRUE;               /* the page is gone: run it again, it comes back or faults */
++    if (ctx->cpsr & (1 << 5)) {                                         /* Thumb */
++        if (h[0] < 0xE800) return FALSE;                                /* 16 bits: never VFP */
++        if (copyin((user_addr_t) ctx->pc + 2, &h[1], 2)) return TRUE;
++        if ((h[0] & 0xEF00) != 0xEF00 && (h[0] & 0xFF10) != 0xF900 &&                   /* NEON: data, load and store */
++            !((h[0] & 0xEC00) == 0xEC00 && (h[1] >> 9 & 7) == 5)) return FALSE;         /* coprocessors 10 and 11 */
++    } else {
++        if (copyin((user_addr_t) ctx->pc + 2, &h[1], 2)) return TRUE;
++        i = h[0] | (uint32_t) h[1] << 16;
++        if ((i >> 25) != 0x79 && (i & 0xFF100000) != 0xF4000000 &&
++            !(((i >> 25 & 7) == 6 || (i >> 24 & 15) == 14) && (i >> 9 & 7) == 5)) return FALSE;
++    }
++    return !(galaxys_fpexc() & (1U << 30));         /* already on: then it is an instruction this processor does not have */
++}
++#endif
++
+ /**
+  * sleh_undef
+  *
+@@ -874,13 +962,21 @@ void sleh_undef(arm_saved_state_t * state)
+          * dyld's faulting one. I really just need to redo all of the VFP detection
+          * code, which will happen one day... I just hate myself for this.
+          */
++#if BOARD_CONFIG_ARMPBA8
++        if (galaxys_undef_is_vfp(arm_ctx))
++#else
+         if(instruction != 0xfedeffe7)
++#endif
+         {
+             /*
+              * NEON instruction.
               */
              thread->machine.vfp_dirty = 0;
              if (!thread->machine.vfp_enable) {
@@ -693,7 +804,7 @@ index 503e14ea3da22032670c7e61333442cde408200b..04bddc0dda20dba425331aafa435913d
                  /*
                   * Enable VFP.
                   */
-@@ -890,6 +952,9 @@ void sleh_undef(arm_saved_state_t * state)
+@@ -890,6 +986,9 @@ void sleh_undef(arm_saved_state_t * state)
                   * Continue user execution.
                   */
                  thread->machine.vfp_enable = TRUE;
@@ -703,7 +814,7 @@ index 503e14ea3da22032670c7e61333442cde408200b..04bddc0dda20dba425331aafa435913d
              }
              return;
          }
-@@ -918,6 +983,7 @@ void sleh_undef(arm_saved_state_t * state)
+@@ -918,6 +1017,7 @@ void sleh_undef(arm_saved_state_t * state)
                 arm_ctx->pc, arm_ctx->cpsr);
          printf("dyld_all_image_info_addr: 0x%08x   dyld_all_image_info_size: 0x%08x\n",
              thread->task->all_image_info_addr, thread->task->all_image_info_size);

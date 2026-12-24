@@ -26,10 +26,10 @@ index e07437ae664f27a51595983ef79b9c457c966377..99d3be5688514e5fe30ac6f01afd4804
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..db8e21fb52806729b05cdd93f8dce809ab7916f5
+index 0000000000000000000000000000000000000000..0727711533b16fc072cb8094011b68fe26ed166e
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,709 @@
+@@ -0,0 +1,708 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -435,6 +435,7 @@ index 0000000000000000000000000000000000000000..db8e21fb52806729b05cdd93f8dce809
 +    return true;
 +}
 +
++extern "C" uint32_t galaxys_ios_height(void);      /* D-074 */
 +void IOHIDEventService::handleMessage(const uint8_t *msg)
 +{
 +    uint8_t rid = msg[0], status = msg[1];
@@ -454,15 +455,13 @@ index 0000000000000000000000000000000000000000..db8e21fb52806729b05cdd93f8dce809
 +        IOLog("[galaxys-touch] finger %u status %02x raw %u,%u area %u\n", index + 1, status, x, y, msg[5]);
 +    if (x > xMax) x = xMax;
 +    if (y > yMax) y = yMax;
-+    /* Panel (480x800) -> iOS (640x960 shown at 480x720, y 40..759). */
-+    uint32_t py = y * 799U / yMax, iy = py < 40 ? 0 : py - 40;
-+    if (iy > 719) iy = 719;
++    const uint32_t row = galaxys_touch_row(y, yMax, galaxys_ios_height());
 +    if (isDown != f.down && f.down != f.sent) report();     /* came and went in one poll: iOS must see both */
 +    if (!isDown && (status & T9_PRESS) && !f.down) {        /* a tap so short that one message tells all of it */
-+        f.x = x * 479U / xMax * 65536U / 479U; f.y = iy * 65536U / 719U; f.down = true;
++        f.x = x * 479U / xMax * 65536U / 479U; f.y = row; f.down = true;
 +        report();
 +    }
-+    if (isDown || f.down) { f.x = x * 479U / xMax * 65536U / 479U; f.y = iy * 65536U / 719U; }
++    if (isDown || f.down) { f.x = x * 479U / xMax * 65536U / 479U; f.y = row; }
 +    f.down = isDown;
 +}
 +
@@ -507,7 +506,7 @@ index 0000000000000000000000000000000000000000..db8e21fb52806729b05cdd93f8dce809
 +    galaxys_mark('Q', touching, 0);
 +    if (news == GALAXYS_TOUCH_CHANGE && emitted++ < (galaxys_touch_diag ? 32U : 4U))
 +        IOLog("[galaxys-touch] HID %u fingers, hand at ios %u,%u (moves skipped %u)\n", touching,
-+              packet.hand.x * 640U / 65536U, packet.hand.y * 960U / 65536U, moveSkips);
++              packet.hand.x * 640U / 65536U, packet.hand.y * galaxys_ios_height() / 65536U, moveSkips);
 +    galaxys_touch_sent(finger);
 +    IOLockUnlock(lock);
 +}
@@ -1022,10 +1021,10 @@ index 106b6872d95df308af7455d7daf2e5abca9b2f56..0f70228fde68fbb0d2ff3bcecb37ba5e
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_touch_packet.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_touch_packet.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..0e52cd27e98742dd7ab7e324233f6cc867a49dce
+index 0000000000000000000000000000000000000000..878d047a92b124d67109e25df76f4b02c03b5b86
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_touch_packet.h
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,130 @@
 +/*
 + * Touch and button events in the queue format of iOS 6, for the phone (GalaxySTouch.cpp), the QEMU lab
 + * (IOS7LabHIDTouch.cpp) and the host test (tools/tests/touch-test.cpp). Checked against 10B329: IOHIDLib
@@ -1140,6 +1139,14 @@ index 0000000000000000000000000000000000000000..0e52cd27e98742dd7ab7e324233f6cc8
 +    h.eventMask = h.childEventMask = mask;
 +    p->header.timeStamp = now; p->header.options = h.options; p->header.eventCount = 1 + n;
 +    return sizeof(GalaxySHIDHeader) + (1 + n) * sizeof(GalaxySDigitizer);
++}
++
++/* A row of the touch panel, 0..most, as a fraction of the screen of iOS, which has "height" rows. Three quarters as many of the 800
++ * rows of the panel show it, in the middle (D-074); a finger above or below it is at its edge. */
++static inline uint32_t galaxys_touch_row(uint32_t y, uint32_t most, uint32_t height)
++{
++    const uint32_t shown = height * 3 / 4, top = (800 - shown) / 2, row = y * 799U / most;
++    return (row < top ? 0 : row - top >= shown ? shown - 1 : row - top) * 65536U / (shown - 1);
 +}
 +
 +/* The packet is in the queue. */

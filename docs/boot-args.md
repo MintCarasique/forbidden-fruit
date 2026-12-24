@@ -58,6 +58,7 @@ itself; a value that is not given is the default.
 | `galaxys_dark=0` | 1 | do not darken the panel when iOS turns the backlight off |
 | `-galaxys-kprintf-fb` | off | kernel messages on the screen, until launchd starts; a panic is drawn too, until iOS has the screen |
 | `galaxys_screenlog=1` | 0 | with it: messages on the screen until the first picture of iOS. Costs about 4 s of the start (D-054) |
+| `galaxys_tall=1` | 0 | iOS gets a screen of 640x1064 instead of 640x960 and fills the panel, without the black bars above and below (D-074) |
 
 Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 

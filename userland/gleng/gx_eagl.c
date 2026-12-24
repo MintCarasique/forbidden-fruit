@@ -656,7 +656,7 @@ static void frame_done(void *ctx)
  * D-061: the panel shows 480x720 of iOS's 640x960. Its frame buffers hold the small picture (surface_small), and while one of
  * them is drawn to, viewport and scissor are converted here. iOS knows nothing of it. Everything else keeps its size.
  */
-int gx_small, gx_windows;
+int gx_small, gx_windows, gx_large_h = 960;
 static void x_glViewport(void *ctx, GLint x, GLint y, GLsizei w, GLsizei h)
 {
 	static int logs;
@@ -999,7 +999,7 @@ static void surfaces_note(unsigned frame, const char *when)	/* renders begun and
 	pthread_mutex_lock(&lock);
 	for (s = surfaces; s && n < 110; s = s->next) {
 		const PVRSRV_CLIENT_SYNC_INFO *sync = s->i.image.psMemInfo->psClientSyncInfo;
-		if (s->i.image.ui32Height == 960 && sync)
+		if ((int) s->i.image.ui32Height == GX_LARGE_H && sync)
 			n += snprintf(line + n, sizeof(line) - n, " %u: %u/%u", s->id, (unsigned) sync->psSyncData->ui32WriteOpsComplete,
 						  (unsigned) sync->psSyncData->ui32WriteOpsPending);
 	}
@@ -1074,7 +1074,7 @@ static void surface_release(GX_IMAGE *i)	/* the last reference is gone */
 	if (!gone) return;
 	surface_wait(s);
 	ahead_wait(0);				/* the last frame may have read it */
-	if (i->image.ui32Height == 960) gx_log("gl: surface %u given back", s->id);
+	if ((int) i->image.ui32Height == GX_LARGE_H) gx_log("gl: surface %u given back", s->id);
 	PVRSRVUnwrapExtMemory(&gx_gl_sys()->s3D, i->image.psMemInfo);
 	ios.release(s->surface);
 	free(s);
@@ -1145,7 +1145,7 @@ static void large_add(GX_CONTEXT *c, GX_SURFACE *s)	/* the bound texture shows i
 {
 	GLint name = 0;
 	int i;
-	if (!gx_small || s->i.image.ui32Width != GX_LARGE_W || s->i.image.ui32Height != GX_LARGE_H || s->i.image.ui32Stride != GX_LARGE_W * 4 ||
+	if (!gx_small || s->i.image.ui32Width != GX_LARGE_W || (int) s->i.image.ui32Height != GX_LARGE_H || s->i.image.ui32Stride != GX_LARGE_W * 4 ||
 		s->format != GL_BGRA_EXT || s->plane) return;
 	glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);
 	for (i = 0; i < 16 && larges[i].s && surface_there(larges[i].s); i++) ;

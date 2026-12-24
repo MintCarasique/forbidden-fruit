@@ -283,7 +283,7 @@ index 44c6bb8cd4331e60d0f7fa332834528d629d2b47..9f1fe84ca38fd74d24e7ac04068a3628
              if(queued){keyTestDown=down;++keyTestCount;}
              nanoseconds_to_absolutetime(down?150000000ULL:(uint64_t)keyTestPeriod*1000000000ULL,(AbsoluteTime *)&span);
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index 5a5433e37694bc833431e025ea0cb9d2fe456aeb..c475426d17bf5d3f5246ef9dcbb1d8a7f7e602ef 100644
+index fcb0a4355007bec66954d3d0722dbae04c326463..6a0615d47ae37771207a9ce1ea54569b77d951f7 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
 @@ -38,6 +38,8 @@ vm_offset_t gGalaxySVicBase[S5PV210_VIC_COUNT];
@@ -303,7 +303,7 @@ index 5a5433e37694bc833431e025ea0cb9d2fe456aeb..c475426d17bf5d3f5246ef9dcbb1d8a7
      page = ml_io_map(S5PV210_UART_BASE, PAGE_SIZE);
      if (!gGalaxySClockBase || !gGalaxySSwResetBase || !page)
          panic("GalaxyS: core IO mapping failed");
-@@ -641,7 +644,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
+@@ -642,7 +645,24 @@ int ios7lab_realview_framebuffer_vblank(uint32_t physical)
  
  /* ---------------------------------------------------------------- Restart */
  

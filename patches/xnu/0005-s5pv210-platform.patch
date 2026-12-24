@@ -678,10 +678,10 @@ index 564ef9b48e95cea28a68021119438467b9b45eb7..ab21729d4a56e55dfd14ec0089696da0
  
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..f38e0073d74f479e6a4526e64316ca38400ad24a
+index 0000000000000000000000000000000000000000..09439e4e2ba3440f9c11ef466e22f1ffaa8ebbcd
 --- /dev/null
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
-@@ -0,0 +1,555 @@
+@@ -0,0 +1,556 @@
 +/*
 + * Platform Expert for the Samsung Galaxy S (GT-I9000, S5PV210 "aries").
 + *
@@ -1090,14 +1090,15 @@ index 0000000000000000000000000000000000000000..f38e0073d74f479e6a4526e64316ca38
 +/*
 + * IOS7LabDisplay.cpp + GalaxySLabDisplay.h give iOS a virtual 640x960 BGRA framebuffer in a
 + * contiguous cached pool. Presenting a surface scales it by 3/4 (nearest) into the panel buffer:
-+ * 480x720, centred vertically. A BGRA pixel read as a little-endian word is 0xAARRGGBB, the same
++ * 480x720, centred vertically (galaxys_tall=1: 640x1064 and 480x798, D-074). A BGRA pixel read as a little-endian word is 0xAARRGGBB, the same
 + * layout as the FIMD 888 window, so pixels are copied as words. After the first frame the kernel
 + * text console stops drawing (panics still draw: debug_mode); the RAM log keeps everything.
 + */
 +#define LAB_W   640
-+#define LAB_H   960
++#define LAB_H   galaxys_ios_height()    /* galaxys_gpu_present.h */
++uint32_t galaxys_ios_height(void);
 +#define LAB_OW  480
-+#define LAB_OH  720
++#define LAB_OH  (LAB_H * 3 / 4)
 +
 +PE_state_t gGalaxySLabPE;
 +uint32_t gGalaxySLabPoolBase, gGalaxySLabPoolEnd;
@@ -1165,8 +1166,8 @@ index 0000000000000000000000000000000000000000..f38e0073d74f479e6a4526e64316ca38
 +        for (y = 0; y < PE_state.video.v_height; y++)
 +            for (x = 0; x < PE_state.video.v_width; x++)
 +                ((volatile uint32_t *) (gGalaxySFbVa + y * PE_state.video.v_rowBytes))[x] = 0;
-+        kprintf(KPRINTF_PREFIX "iOS display: first frame from %08x, panel scaled 640x960 -> 480x720"
-+                " (after %u black)\n", physical, gGalaxySLabBlackSkipped);
++        kprintf(KPRINTF_PREFIX "iOS display: first frame from %08x, panel scaled 640x%u -> 480x%u"
++                " (after %u black)\n", physical, LAB_H, LAB_OH, gGalaxySLabBlackSkipped);
 +    }
 +    }
 +    if (++gGalaxySLabPresents <= 60 || (gGalaxySLabPresents % 100U) == 0) {

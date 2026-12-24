@@ -2,13 +2,15 @@
  * D-061: iOS draws a picture of 640x960, the memory behind it holds 480x720. A pixel of the small picture belongs to a region of
  * the large one if its centre lies in it: the rule by which the GPU decides which pixels a rectangle covers, so a region that is
  * drawn anew and the layers in it end at the same pixels. Host test: tools/tests/small-test.sh.
+ * D-074: with galaxys_tall=1 it is 640x1064 and 480x798.
  */
 #ifndef GX_SMALL_INCLUDED
 #define GX_SMALL_INCLUDED
 #define GX_LARGE_W 640
-#define GX_LARGE_H 960
+extern int gx_large_h;		/* 960 or 1064 */
+#define GX_LARGE_H gx_large_h
 #define GX_SMALL_W 480
-#define GX_SMALL_H 720
+#define GX_SMALL_H (GX_LARGE_H * 3 / 4)
 
 /* the first pixel whose centre is at or behind the edge: ceil(edge * 3/4 - 1/2) */
 static int small_edge(int edge) { return (3 * edge + 1) >> 2; }

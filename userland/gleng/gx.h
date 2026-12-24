@@ -11,6 +11,7 @@ extern int gx_cpu_upload;                                                   /* n
 extern int gx_pool;                                                         /* 1 = memory that the GL driver gives back is kept and used again */
 extern int gx_direct;                                                       /* 1 = textures are copied once, straight to where the GPU reads them */
 extern int gx_small;                                                        /* 1 = the frame buffers of iOS hold 480x720, the size of the panel (D-061) */
+extern int gx_large_h;                                                      /* rows of iOS's screen: 960, or 1064 with galaxys_tall=1 (D-074) */
 extern int gx_windows;                                                      /* 1 = an application: it draws to windows (D-062) */
 extern unsigned gx_pool_bytes;                                               /* how much of it at most */
 extern unsigned gx_lag;                                                      /* what one frame gives back is free this many frames later: 1, or 2 if the next one is prepared while the GPU draws */

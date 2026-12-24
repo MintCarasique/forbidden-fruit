@@ -2842,3 +2842,11 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **What the driver itself costs**: 361 ms of work in 344 s.
 - **Not seen in this log**: whether the battery lasts longer (the charger was connected until the end), a quarter of an hour with the screen off, the router off and on again.
 - **Next**: the whole panel without black bars (D-074).
+
+## 2026-12-24 — iOS on the whole panel (D-074, booter 0156)
+- **Changed** (patches 0005, 0007, 0008, 0012, 0013, 0019 and the GL plugin): with `galaxys_tall=1` iOS gets a screen of 640x1064 instead of 640x960; the panel shows it at 480x798 in the same proportions, without the bars above and below.
+- **Ran in QEMU, without looking at the screen**: GraphicsServices reports 640x1064 pixels and 320x532 points, UIKit a screen of 320x532 points; the first frames went through the GPU path at the new size, 3840 of 3840 samples right. The emulated display shows only 1024 rows. The layout of the home screen and of the applications was not looked at.
+- **A mistake of the test on the way**: in the first run it asked before SpringBoard had published the size of the screen and got the fallback of 320x480. The test now waits for that.
+- **Checked on the host**: eleven tests, none failed. `small-test` and `touch-panel-test` now check both heights; for 960 the touch rows are the same as with the formula used until 0155.
+- **Built, not yet run on the phone**: booter 0156, SHA-256 `070bdfa01cd00c6c77b4f85f613146269fa6b8384276844160a6b7d1e1623a2e`, with `galaxys_tall=1`. Back to the bars: booter 0155.
+- **To look at**: five rows of icons on the home screen; lock screen, dock, wallpaper, status bar; touch at the upper and lower edge; keyboard; applications one by one; whether it is as smooth as before (11 % more pixels).

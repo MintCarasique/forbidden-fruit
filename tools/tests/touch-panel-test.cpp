@@ -137,4 +137,25 @@ static void test_touch()
         galaxys_touch_sent(f);
     }
 }
-int main() { test_panel(); test_touch(); printf("%u checks, %u failed\n", checks, failed); return failed != 0; }
+// a finger lands on the row of iOS that the panel shows under it
+static void test_rows()
+{
+    static const unsigned heights[] = { 960, 1064 }, most[] = { 799, 1023, 4095 };
+    for (unsigned h = 0; h < 2; ++h)
+        for (unsigned m = 0; m < 3; ++m) {
+            const unsigned height = heights[h], top = (800 - height * 3 / 4) / 2;
+            uint32_t before = 0;
+            CHECK(top == (h ? 1u : 40u));
+            CHECK(galaxys_touch_row(0, most[m], height) == 0 && galaxys_touch_row(most[m], most[m], height) == 65536);
+            for (uint32_t y = 0; y <= most[m]; ++y) {
+                uint32_t f = galaxys_touch_row(y, most[m], height);
+                double panel = y * 799.0 / most[m], ios = f / 65536.0 * (height * 3 / 4 - 1) + top;
+                CHECK(f >= before && f <= 65536);
+                before = f;
+                if (panel >= top && panel <= 799 - top) CHECK(ios > panel - 1.1 && ios < panel + 0.1);
+                uint32_t py = y * 799U / most[m], iy = py < 40 ? 0 : py - 40;           // the formula used until 0155
+                if (!h) CHECK(f == (iy > 719 ? 719 : iy) * 65536U / 719U);
+            }
+        }
+}
+int main() { test_panel(); test_touch(); test_rows(); printf("%u checks, %u failed\n", checks, failed); return failed != 0; }

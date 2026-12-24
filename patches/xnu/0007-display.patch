@@ -8,7 +8,7 @@ galaxys_vibrator.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..1e7d3fb781fded44051156723ab01950e04ad097
+index 0000000000000000000000000000000000000000..4f5bca71723af7988403b7e3778693eec55ec1ba
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
 @@ -0,0 +1,113 @@
@@ -64,8 +64,8 @@ index 0000000000000000000000000000000000000000..1e7d3fb781fded44051156723ab01950
 +    bzero(pool->getBytesNoCopy(), size);
 +    galaxys_lab_display_attach((uint32_t) physical, pool->getBytesNoCopy(), size,
 +                               (uint32_t) physical + GALAXYS_LAB_SLOTS * GALAXYS_LAB_SLOT_BYTES);
-+    IOLog("galaxys display: 640x960 BGRA pool phys %08x size %u -> panel scaled 3/4\n",
-+          (unsigned) physical, size);
++    IOLog("galaxys display: 640x%u BGRA pool phys %08x size %u -> panel scaled 3/4\n",
++          (unsigned) gGalaxySLabPE.video.v_height, (unsigned) physical, size);
 +    return true;
 +}
 +#else
@@ -317,7 +317,7 @@ index 0000000000000000000000000000000000000000..d25d641df77c104abcae7595a24361d3
 +    }
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea6585db492dc 100644
+index 480b2d6b86e58a10f9c5b28a6e969e682934088a..7e2045a4929a53dd919806a41395f18a2ed72140 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -14,8 +14,15 @@ extern "C" {
@@ -336,7 +336,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
  }
  #include "GalaxySLabDisplay.h" /* galaxys M6: phone adapter */
  
-@@ -26,21 +33,42 @@ static IOBufferMemoryDescriptor *primaryControl;
+@@ -26,28 +33,50 @@ static IOBufferMemoryDescriptor *primaryControl;
  static uint32_t primaryBytes;
  static const uint32_t primarySurfaceID = 1;
  static uint32_t activeScanoutSurfaceID = primarySurfaceID;
@@ -381,7 +381,16 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
  static uint32_t offscreenHeapBytes;
  static const uint32_t offscreenHeapLimit = 64U * 1024 * 1024;
  #if !BOARD_CONFIG_S5PV210_GALAXYS
-@@ -142,6 +170,132 @@ static bool ios7lab_primary_ready(void)
+ static const uint32_t offscreenPoolBase = 0x3e000000U;
+ #endif
+ static const uint32_t offscreenSlotBytes = 0x301000U;
+-static const uint32_t offscreenPixelBytes = 0x258000U;
++extern "C" uint32_t galaxys_ios_height(void);      /* D-074: 960, or 1064 */
++#define offscreenPixelBytes (2560U * galaxys_ios_height())
+ static const uint32_t offscreenControlOffset = 0x300000U;
+ 
+ static const char ios7lab_fullscreen_surface_request[] =
+@@ -142,6 +171,132 @@ static bool ios7lab_primary_ready(void)
      return true;
  }
  
@@ -391,7 +400,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
 +{
 +    static unsigned notes;
 +    char name[20] = "";
-+    if (s->width != 640 || s->height != 960 || notes++ >= 60) return;
++    if (s->width != 640 || s->height != galaxys_ios_height() || notes++ >= 60) return;
 +    proc_selfname(name, sizeof(name));
 +    IOLog("galaxys frame surface %u at %08x: %s by %s[%d], %u references\n", s->id, s->scanoutPhysical, what,
 +          name, proc_selfpid(), s->references);
@@ -514,8 +523,21 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
  static IOReturn ios7lab_present_owned_scanout(uint32_t id)
  {
      /* Resolve only an owned full-size surface. The active scanout keeps its
-@@ -166,11 +320,17 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
-                 surface->width == 640 && surface->height == 960 &&
+@@ -155,7 +310,7 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+     if (id == primarySurfaceID && primaryPixels)
+         physical = (uint32_t)PE_state.video.v_baseAddr;
+     else if (id > primarySurfaceID &&
+-               PE_state.video.v_width == 640 && PE_state.video.v_height == 960 &&
++               PE_state.video.v_width == 640 && PE_state.video.v_height == galaxys_ios_height() &&
+                PE_state.video.v_rowBytes == 640 * 4 &&
+                primaryBytes == offscreenPixelBytes) {
+         for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
+@@ -163,14 +318,20 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+             if (surface->id != id) continue;
+             if ((surface->references || id == activeScanoutSurfaceID) &&
+                 surface->pixels && surface->pixels->getLength() >= primaryBytes &&
+-                surface->width == 640 && surface->height == 960 &&
++                surface->width == 640 && surface->height == galaxys_ios_height() &&
                  surface->rowBytes == 2560 && surface->pixelFormat == 0x42475241U)
                  physical = surface->scanoutPhysical;
 +            if (physical) surface->shown = true;
@@ -533,7 +555,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
              kIOReturnSuccess : kIOReturnIOError;
          if (result == kIOReturnSuccess && id != activeScanoutSurfaceID) {
              uint32_t previous = activeScanoutSurfaceID;
-@@ -178,8 +338,10 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+@@ -178,8 +339,10 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
              for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
                  IOS7LabOffscreenSurface *surface = &offscreenSurfaces[i];
                  if (surface->id == previous && !surface->references) {
@@ -545,7 +567,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
                      bzero(surface, sizeof(*surface));
                      break;
                  }
-@@ -189,7 +351,18 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+@@ -189,7 +352,18 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
      /* A fence records completion of its own submitted frame, even after the
       * client selects a later surface. Hold both backing lifetimes until the
       * new frame observes a fresh matching hardware edge. */
@@ -565,7 +587,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
          result = kIOReturnTimeout;
          for (unsigned poll = 0; poll < 1000; ++poll) {
              if (ios7lab_realview_framebuffer_vblank(physical)) {
-@@ -198,14 +371,13 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+@@ -198,14 +372,13 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
              }
              IOSleep(1);
          }
@@ -583,7 +605,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      if (retired.control) retired.control->release();
      return result;
  }
-@@ -214,6 +386,7 @@ static IOReturn ios7lab_wait_owned_scanout(uint32_t id, unsigned maximumPolls =
+@@ -214,6 +387,7 @@ static IOReturn ios7lab_wait_owned_scanout(uint32_t id, unsigned maximumPolls =
  {
      IOReturn result = kIOReturnNotFound;
      IOLockLock(primaryLock);
@@ -591,7 +613,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      uint32_t physical = 0;
      if (id == activeScanoutSurfaceID) {
          if (id == primarySurfaceID && primaryPixels)
-@@ -256,9 +429,30 @@ class IOS7LabSurfaceClient : public IOUserClient {
+@@ -256,9 +430,30 @@ class IOS7LabSurfaceClient : public IOUserClient {
      IOReturn describeOffscreen(uint32_t id, IOExternalMethodArguments *args, bool acquireReference);
      IOReturn createOffscreen(IOExternalMethodArguments *args);
      IOReturn createSimple(IOExternalMethodArguments *args);
@@ -623,7 +645,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
  public:
      virtual IOService *getService(void) { return getProvider(); }
      virtual bool initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties);
-@@ -281,6 +475,7 @@ class IOCoreSurfaceRoot : public IOSurfaceRoot {
+@@ -281,6 +476,7 @@ class IOCoreSurfaceRoot : public IOSurfaceRoot {
  };
  
  OSDefineMetaClassAndStructors(IOS7LabSurfaceClient, IOUserClient);
@@ -631,7 +653,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
  OSDefineMetaClassAndStructors(IOSurfaceRoot, IOService);
  OSDefineMetaClassAndStructors(IOCoreSurfaceRoot, IOSurfaceRoot);
  
-@@ -289,6 +484,7 @@ bool IOS7LabSurfaceClient::initWithTask(task_t task, void *security, UInt32 type
+@@ -289,6 +485,7 @@ bool IOS7LabSurfaceClient::initWithTask(task_t task, void *security, UInt32 type
      ownerTask = 0;
      mappingLock = 0;
      pixelsMap = controlMap = 0;
@@ -639,7 +661,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      bzero(offscreenMaps, sizeof(offscreenMaps));
      if (!task || !IOUserClient::initWithTask(task, security, type, properties)) return false;
      mappingLock = IOLockAlloc();
-@@ -304,31 +500,30 @@ void IOS7LabSurfaceClient::releaseMaps(void)
+@@ -304,31 +501,30 @@ void IOS7LabSurfaceClient::releaseMaps(void)
      if (controlMap) { controlMap->release(); controlMap = 0; }
  }
  
@@ -680,7 +702,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
              bzero(surface, sizeof(*surface));
          }
          break;
-@@ -336,13 +531,112 @@ void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
+@@ -336,13 +532,112 @@ void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
      IOLockUnlock(primaryLock);
      if (kernelPixels) kernelPixels->release();
      if (kernelControl) kernelControl->release();
@@ -797,7 +819,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
  IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
      IOExternalMethodArguments *args, bool acquireReference)
  {
-@@ -359,6 +653,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+@@ -359,6 +654,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
      IOMemoryDescriptor *pixels = 0;
      IOMemoryDescriptor *control = 0;
      IOMemoryMap *kernelControl = 0;
@@ -805,7 +827,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      IOS7LabSimpleSurfaceRequest geometry;
      bzero(&geometry, sizeof(geometry));
      IOLockLock(primaryLock);
-@@ -367,12 +662,17 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+@@ -367,12 +663,17 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
          pixels = offscreenSurfaces[i].pixels;
          control = offscreenSurfaces[i].control;
          kernelControl = offscreenSurfaces[i].kernelControl;
@@ -824,7 +846,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
          break;
      }
      IOLockUnlock(primaryLock);
-@@ -382,7 +682,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+@@ -382,7 +683,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
      ClientOffscreenMap *mapping = &offscreenMaps[mapIndex];
      if (!mapping->id) mapping->id = id;
      if (!mapping->pixels)
@@ -833,7 +855,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      if (!mapping->control)
          mapping->control = control->createMappingInTask(ownerTask, 0, kIOMapAnywhere | kIOMapCopybackCache);
      if (!mapping->pixels || !mapping->control || !mapping->pixels->getAddress() ||
-@@ -424,7 +724,10 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
+@@ -424,7 +725,10 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
          (args->structureInputSize != sizeof(ios7lab_fullscreen_surface_request) ||
           memcmp(args->structureInput, ios7lab_fullscreen_surface_request, sizeof(ios7lab_fullscreen_surface_request)))) {
          IOS7LabSimpleSurfaceRequest request, geometry;
@@ -844,7 +866,16 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      }
  #endif
      if (args->scalarInputCount || !args->structureInput ||
-@@ -455,8 +758,35 @@ IOReturn IOS7LabSurfaceClient::createSimple(IOExternalMethodArguments *args)
+@@ -434,7 +738,7 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
+         !args->structureOutput || args->structureOutputSize < 0x548 ||
+         args->scalarOutputCount) return kIOReturnUnsupported;
+ 
+-    IOS7LabSimpleSurfaceRequest geometry = {0, 0, 640, 960, 0x42475241U, 4, 2560, offscreenPixelBytes};
++    IOS7LabSimpleSurfaceRequest geometry = {0, 0, 640, galaxys_ios_height(), 0x42475241U, 4, 2560, offscreenPixelBytes};
+     return createSurface(&geometry, args);
+ }
+ 
+@@ -455,12 +759,39 @@ IOReturn IOS7LabSurfaceClient::createSimple(IOExternalMethodArguments *args)
      return createSurface(&geometry, args);
  }
  
@@ -881,7 +912,12 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
  {
      uint32_t id = 0;
      bool userBuffer = geometry->memoryAddressLow != 0;
-@@ -473,41 +803,35 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+-    bool fullFrame = !userBuffer && geometry->width == 640 && geometry->height == 960 &&
++    bool fullFrame = !userBuffer && geometry->width == 640 && geometry->height == galaxys_ios_height() &&
+         geometry->bytesPerRow == 2560 && geometry->pixelFormat == 0x42475241U &&
+         geometry->allocationSize <= offscreenControlOffset;
+     IOLockLock(primaryLock);
+@@ -473,41 +804,35 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
                  if (offscreenSurfaces[j].id && offscreenSurfaces[j].scanoutPhysical == candidate) busy = true;
              if (!busy) { physical = candidate; break; }
          }
@@ -936,7 +972,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
          bzero((void *)kernelControl->getAddress(), 4096);
          ((uint32_t *)kernelControl->getAddress())[2] = 1;
          do { ++nextOffscreenSurfaceID; } while (nextOffscreenSurfaceID <= primarySurfaceID);
-@@ -520,12 +844,29 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+@@ -520,12 +845,29 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
          offscreenSurfaces[i].allocationSize = geometry->allocationSize;
          offscreenSurfaces[i].pixelFormat = geometry->pixelFormat;
          offscreenSurfaces[i].scanoutPhysical = physical;
@@ -968,7 +1004,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
          if (userBuffer)
              IOLog("IOS7LAB surface wraps client image id=%u width=%u height=%u row=%u bytes=%u\n",
                    id, geometry->width, geometry->height, geometry->bytesPerRow, geometry->allocationSize);
-@@ -602,6 +943,7 @@ IOReturn IOS7LabSurfaceClient::describe(IOExternalMethodArguments *args)
+@@ -602,6 +944,7 @@ IOReturn IOS7LabSurfaceClient::describe(IOExternalMethodArguments *args)
  IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
      IOExternalMethodDispatch *, OSObject *, void *)
  {
@@ -976,7 +1012,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      static unsigned int logs;
      if (!args) return kIOReturnBadArgument;
      if (logs++ < 96)
-@@ -629,13 +971,30 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
+@@ -629,13 +972,30 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
      } else if (selector == 25 && args->scalarInputCount == 1 && args->scalarInput &&
                 !args->structureInputSize && args->scalarOutputCount == 1 &&
                 args->scalarOutput && !args->structureOutputSize) {
@@ -1009,7 +1045,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      } else if ((selector == 6 || selector == 1) && args->scalarInputCount == 1 &&
                 args->scalarInput && !args->structureInputSize) {
          uint32_t id = (uint32_t)args->scalarInput[0];
-@@ -697,10 +1056,13 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
+@@ -697,10 +1057,13 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
  IOReturn IOSurfaceRoot::newUserClient(task_t task, void *security, UInt32 type,
      OSDictionary *properties, IOUserClient **handler)
  {
@@ -1026,7 +1062,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      if (!client) return kIOReturnNoMemory;
      if (!client->initWithTask(task, security, type, properties)) { client->release(); return kIOReturnNoMemory; }
      if (!client->attach(this)) { client->release(); return kIOReturnError; }
-@@ -742,6 +1104,11 @@ class IOS7LabFramebufferClient : public IOUserClient {
+@@ -742,6 +1105,11 @@ class IOS7LabFramebufferClient : public IOUserClient {
      io_user_reference_t vsyncRefcon;
      bool vsyncEnabled;
      uint64_t vsyncCount;
@@ -1038,7 +1074,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      static void vsyncTimerFired(OSObject *owner, IOTimerEventSource *sender);
      void emitVsync(IOTimerEventSource *sender);
      void stopVsync(void);
-@@ -789,6 +1156,14 @@ bool IOS7LabFramebufferClient::initWithTask(task_t task, void *security,
+@@ -789,6 +1157,14 @@ bool IOS7LabFramebufferClient::initWithTask(task_t task, void *security,
      vsyncCallback = vsyncRefcon = 0;
      vsyncEnabled = false;
      vsyncCount = 0;
@@ -1053,7 +1089,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      if (!IOUserClient::initWithTask(task, security, type, properties))
          return false;
      transactionLock = IOLockAlloc();
-@@ -810,6 +1185,92 @@ void IOS7LabFramebufferClient::stopVsync(void)
+@@ -810,6 +1186,92 @@ void IOS7LabFramebufferClient::stopVsync(void)
      IOLockUnlock(transactionLock);
  }
  
@@ -1146,7 +1182,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
  void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
      IOTimerEventSource *sender)
  {
-@@ -820,12 +1281,11 @@ void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
+@@ -820,12 +1282,11 @@ void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
  void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
  {
      OSAsyncReference64 reference;
@@ -1163,7 +1199,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
          (uint32_t)now, (uint32_t)(now >> 32),
          (uint32_t)interval, (uint32_t)(interval >> 32)
      };
-@@ -838,6 +1298,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+@@ -838,6 +1299,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
      setAsyncReference64(reference, vsyncPort, vsyncCallback, vsyncRefcon);
      uint64_t emittedCount = ++vsyncCount;
      IOLockUnlock(transactionLock);
@@ -1171,7 +1207,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      IOReturn result = sendAsyncResult64(reference, kIOReturnSuccess, values, 6);
      static unsigned int logs;
      if (logs++ < 24)
-@@ -855,7 +1316,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+@@ -855,7 +1317,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
                    (unsigned long long)now, (unsigned long long)interval);
      }
      IOLockLock(transactionLock);
@@ -1180,7 +1216,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      else vsyncEnabled = false;
      IOLockUnlock(transactionLock);
  }
-@@ -972,6 +1433,7 @@ void IOS7LabFramebufferClient::noteWaitMetadata(uint32_t reason, uint32_t known,
+@@ -972,6 +1434,7 @@ void IOS7LabFramebufferClient::noteWaitMetadata(uint32_t reason, uint32_t known,
  IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
      IOExternalMethodArguments *args, IOExternalMethodDispatch *, OSObject *, void *)
  {
@@ -1188,7 +1224,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      static unsigned int logs;
      if (!args)
          return kIOReturnBadArgument;
-@@ -981,6 +1443,50 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -981,6 +1444,50 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
                args->scalarOutputCount, args->structureOutputSize);
      if (args->structureInputDescriptor || args->structureOutputDescriptor)
          return kIOReturnUnsupported;
@@ -1239,7 +1275,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      if (selector == 5) {
          /* Original SwapEnd submits 0x138 bytes beginning at handle+0x10;
           * SwapBegin's ID at handle+0x28 therefore occupies offset0x18.
-@@ -1132,7 +1638,7 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1132,7 +1639,7 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          vsyncEnabled = vsyncPort && vsyncCallback;
          bool enable = vsyncEnabled;
          IOLockUnlock(transactionLock);
@@ -1248,7 +1284,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
          else stopVsync();
          IOLog("IOS7LAB framebuffer vsync %s callback=%llx refcon=%llx\n",
                enable ? "enabled" : "disabled", vsyncCallback, vsyncRefcon);
-@@ -1163,6 +1669,12 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1163,6 +1670,12 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          args->scalarOutput[1] = PE_state.video.v_height;
          return kIOReturnSuccess;
      }
@@ -1261,7 +1297,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      /* Original GetMainDisplay filters selector18 for the primary display. */
      if (selector == 18 && args->scalarOutput && args->scalarOutputCount == 1) {
          args->scalarOutput[0] = 1;
-@@ -1212,7 +1724,8 @@ void ios7lab_register_display(IOService *platform)
+@@ -1212,7 +1725,8 @@ void ios7lab_register_display(IOService *platform)
      if (!PE_state.video.v_baseAddr || !PE_state.video.v_width || !PE_state.video.v_height)
          return;
      primaryLock = IOLockAlloc();
@@ -1271,7 +1307,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..1ed02ef0a9b7c7e5eb3b5bc6e03ea658
      IOSurfaceRoot *surfaces = new IOCoreSurfaceRoot;
      if (surfaces) {
          bool initialized = surfaces->init();
-@@ -1232,6 +1745,23 @@ void ios7lab_register_display(IOService *platform)
+@@ -1232,6 +1746,23 @@ void ios7lab_register_display(IOService *platform)
      }
      display->setName("IOS7LabPL111");
      display->setProperty("IOS7LabBackend", "QEMU RealView PL111");
@@ -1634,7 +1670,7 @@ index 0000000000000000000000000000000000000000..d7b6af53689105cc69de8b0f4f250467
 +}
 +#endif /* GALAXYS_PANEL_H */
 diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
-index f38e0073d74f479e6a4526e64316ca38400ad24a..7e5236796a705d473c1088c74c70c1c9a42c6345 100644
+index 09439e4e2ba3440f9c11ef466e22f1ffaa8ebbcd..b128d6769705e5d3f2050d840f8edc646df8ffa0 100644
 --- a/pexpert/arm/pe_s5pv210_galaxys.c
 +++ b/pexpert/arm/pe_s5pv210_galaxys.c
 @@ -134,6 +134,35 @@ static void GalaxyS_ramlog_putc(char c)

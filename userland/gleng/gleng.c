@@ -93,6 +93,7 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     gx_pool = !(level & 256);
     gx_direct = !(level & 512);
     gx_small = gl_role() == 1 && (level & 4096);
+    if (level & 8192) gx_large_h = 1064;                /* set by the kernel for galaxys_tall=1, D-074 */
     gx_windows = gl_role() == 2;
     if (gl_role() != 1) gx_pool_bytes = 4u << 20;
     gx_lag = level & 1024 || gl_role() != 1 ? 1 : 2;    /* only the display knows of renders that are not finished */

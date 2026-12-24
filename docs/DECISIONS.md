@@ -887,3 +887,11 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Way back**: if three connections in a row break or the chip fails within two minutes while the radio rests, it stays on. `galaxys_wifi` bit 64 keeps it on from the start.
 - **What it saves** the chip cannot tell: this firmware has no counter for it. Only the battery shows it.
 - **DMA put off**: in phone run 0152 the processor was busy about half a millisecond per frame, and a quarter of a percent of the time without traffic. DMA would help downloads, not the battery at rest.
+
+## D-074 · 2026-12-24 · iOS on the whole panel, with a taller screen instead of a stretched picture
+- **Before**: iOS draws 640x960, the panel shows it at 480x720, so 40 rows above and below stay black. The panel has the proportions 3:5, the iPhone 4 has 2:3.
+- **Wish of the owner**: use the whole panel, without stretching.
+- **Decision**: with `galaxys_tall=1` iOS is told of a screen of 640x1064 (320x532 points). Three quarters of that are 480x798: the same proportions, the same speed of the small frame buffers (D-061), one black row above and below. Everything takes the height from one function, `galaxys_ios_height()`: display, scan-out, GPU copy, CPU copy, touch, and the GL plugin through bit 8192 of the level that the kernel reports to it.
+- **Why iOS 6 can do that**, read from its code: GraphicsServices takes any size from MobileGestalt, the factor 2 comes from `display-scale` in the device tree. SpringBoard does not ask for the 568 points of the iPhone 5 but whether the screen is higher than 480: then the home screen has five rows instead of four, and system applications count as made for a high screen. Applications from outside without a start picture for the iPhone 5 would be shown at 480 points with bars.
+- **Not covered**: MobileGestalt knows no screen class for this size and leaves `main-screen-class` out; MediaPlayer and HomeSharing ask for it. The Camera has pictures for 480 and 568 points only.
+- **Off by default**, so that the known state is one boot argument away.

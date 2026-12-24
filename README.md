@@ -34,7 +34,9 @@ not something for daily use.
 | OpenGL ES in applications | OpenGL ES 2.0 works in Apple's Maps, other applications are not tried; no OpenGL ES 1.1 |
 | Wi-Fi (BCM4329, our own driver) | works: the network is chosen in Settings, iOS joins it by itself after a restart, Safari opens pages; the radio rests between the frames |
 | Light sensor (GP2AP002) | works: automatic brightness |
-| Proximity sensor, compass, USB, sleep | not yet |
+| Compass (YAS529) | works after calibration; sometimes the arrow stops or iOS reports interference until it is calibrated again |
+| Proximity sensor (GP2AP002) | iOS switches it on and gets near and far; its real use comes with phone calls |
+| USB, sleep | not yet |
 | Bluetooth, cameras, phone calls | not yet; far down the list |
 
 Setup Assistant is skipped in the SD image, and there is no App Store or activation.

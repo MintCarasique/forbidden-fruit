@@ -2987,3 +2987,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Does not work in QEMU yet**: in 110 s an application got no heading, also with a phone that really turns, where field and gravity fit together. The reason is open. It is not a wait for a gyroscope: without one locationd takes its other calibration.
 - **Not known**: whether the real chip answers, and how it sits on the board. The first run on the phone writes pairs of field and gravity into the log for that; until they are evaluated the direction may be wrong.
 - **Next**: phone run 0165 (compass, proximity on the lock screen); find out why the heading is missing in QEMU.
+
+## 2026-12-24 — Compass, phone runs 0165 and 0166: the arrow moves
+- **Phone run 0165** (`966250fa…`, 128 s, no panic, complete shutdown): the chip answers at 2E with the number 40. 1760 values, none lost, no errors. The owner: the arrow does not move.
+  The values are good: they lie on a sphere of 40 uT, spread 2.6 uT, around an offset of about 590 uT that belongs to the phone and the chip. The pairs of field and gravity give position 8.
+  The proximity sensor was switched on by iOS and told near and far, 10 values.
+- **Why no arrow, a correction**: the entry before this one says that iOS does not wait for a gyroscope. That was wrong. With its own log switched on, locationd says `gyro (1)`: it takes that from a table by model, not from the sensors. One byte changed in its memory, then `gyro (0)`.
+- **Ran in QEMU with the change** and with the offset measured in the phone: after 45 s of tumbling iOS is calibrated to 10 degrees, takes the offset away completely, and the heading follows the turning phone.
+- **Phone run 0166** (`eae112f596a98fc9f29673809113ef15532f517028d1379c588e0a5385edc28a`, 88 s, no panic, complete shutdown): position 8, 1075 values in 28 s, none lost, no errors. The owner: the arrow moves; a few times it fell into "interference" and came back after calibrating; in between it stopped.
+- **Known fault, left open on the owner's word**: the stops and the interference. The large offset alone is not the reason, with it the calibration works in QEMU. Whether the arrow points exactly north was not compared.
+- **Next**: USB.

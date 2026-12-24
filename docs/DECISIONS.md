@@ -954,7 +954,8 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Apple's filter stays out**: the plug-in CompassPlugIn steers an amplifier that only the chip AKM8973 has. It takes a service by the property `IONameMatch`; ours has none.
 - **Coarse offsets**: the window of the chip is narrow and is moved in steps. The driver adds the steps to the value, so a moved window makes no jump that would spoil the calibration of iOS.
 - **Outside of the window** (a magnet, a loudspeaker): a pulse through the coil of the chip and new coarse offsets, at most once a second; no value in between.
-- **How the chip sits on the board** is known only to Samsung's closed library. There are eight ways. The driver writes the field beside the direction of gravity into the log while the compass runs; the angle between the two is the same in every position of the phone only
-  for the right way. Until that is evaluated, `galaxys_compass=1` to `8` chooses one, and the directions of the first run may be wrong. For the pairs the accelerometer runs along with the compass.
+- **How the chip sits on the board** is known only to Samsung's closed library. There are eight ways. The driver writes the field beside the direction of gravity into the log; the angle between the two is the same in every position of the phone only
+  for the right way. Phone run 0165 gave number 8, on the back: smallest error, the field points 70 degrees down, and the centre agrees with the one from a sphere through all values. `galaxys_compass=1` to `8` chooses by hand.
+- **No gyroscope**: locationd takes the answer from a table by model, an iPhone 4 always has one, and then waits for its values without end. The kernel changes one byte in the memory of locationd (`bsd/kern/kern_exec.c`, checked by a checksum); it then calibrates with the accelerometer.
 - **Power**: nothing between the measurements, the chip measures only on command.
 - **Way back**: `galaxys_compass=0`.

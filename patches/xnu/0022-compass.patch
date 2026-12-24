@@ -1,8 +1,66 @@
 Subject: The magnetic sensor YAS529 as a HID service for CoreMotion and locationd; iOS calibrates it by itself (D-081). The accelerometer runs along with it, for finding out how the chip sits on the board.
 ---
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index ccbdc0021a4de14b8f3f8d24b2d17c14f5b0e10b..73e8f20e158689062a088c84c7d32490b5501b7b 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -706,7 +706,7 @@ bad:
+ static const struct galaxys_tall_change {
+ 	const char *name;
+ 	uint32_t at, crc;		/* from the header on; of the <len> bytes there */
+-	uint8_t len, first, count, code[90];
++	uint8_t len, first, count, code[90], always;	/* always: has nothing to do with the screen */
+ } galaxys_tall_changes[] = {
+ 	/* applications without a start picture for this height: on the whole screen all the same (cmp r2, #255: the flag is 0 or 1) */
+ 	{ "SpringBoard", 0x3213c, 0xb1120c26, 24, 16, 1, { 0xff } },
+@@ -726,6 +726,8 @@ static const struct galaxys_tall_change {
+ 	    0xbf } },
+ 	/* arrow and compass 16 points down, as the background */
+ 	{ "Compass", 0x2f18, 0x255cbd8f, 8, 0, 8, { 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00, 0x9e, 0xc2 } },
++	/* an iPhone 4 always has a gyroscope, says a table there, and the compass would wait for its values for ever (D-081) */
++	{ "locationd", 0x12a456, 0x66099898, 10, 6, 1, { 0x00 }, 1 },
+ };
+ 
+ static void
+@@ -736,21 +738,21 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+ 	int tall = 0, done = 0, all = 0;
+ 	unsigned i;
+ 
+-	if (!PE_parse_boot_argn("galaxys_tall", &tall, sizeof(tall)) || !tall || !name)
++	if (!name)
+ 		return;
+-	if (!strncmp(imgp->ip_strings, "/Applications/", 14)) {		/* SpringBoard says it to the application in its environment */
++	if (!PE_parse_boot_argn("galaxys_tall", &tall, sizeof(tall)))
++		tall = 0;
++	if (tall && !strncmp(imgp->ip_strings, "/Applications/", 14)) {		/* SpringBoard says it to the application in its environment */
+ 		for (s = imgp->ip_endargv; s < imgp->ip_endenvv && strncmp(s, "CLASSIC", 7); s += strlen(s) + 1)
+ 			;
+ 		printf("galaxys: %s starts %s\n", name, s < imgp->ip_endenvv ? "between bars" : "on the whole screen");
+ 	}
+-	if (tall == 2)
+-		return;
+ 	for (i = 0; i < sizeof(galaxys_tall_changes) / sizeof(galaxys_tall_changes[0]); i++) {
+ 		uint8_t there[sizeof(c->code)];
+ 		vm_offset_t at, page, end;
+ 
+ 		c = &galaxys_tall_changes[i];
+-		if (strcmp(name, c->name))
++		if ((tall != 1 && !c->always) || strcmp(name, c->name))
+ 			continue;
+ 		all++;
+ 		at = header + c->at;
+@@ -769,7 +771,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+ 		(void) vm_map_protect(map, trunc_page(at), end, VM_PROT_READ | VM_PROT_EXECUTE, FALSE);
+ 	}
+ 	if (all)
+-		printf("galaxys: %s for the high screen: %d of %d changes made\n", name, done, all);
++		printf("galaxys: %s: %d of %d changes made in its memory\n", name, done, all);
+ }
+ #endif
+ 
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCompass.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCompass.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..dc7499cab00f4010b5032449afb4f70af65ede82
+index 0000000000000000000000000000000000000000..d8d040e6225cb22bf7f3cb420995c39d7efccc67
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCompass.cpp
 @@ -0,0 +1,255 @@
@@ -132,14 +190,14 @@ index 0000000000000000000000000000000000000000..dc7499cab00f4010b5032449afb4f70a
 +}
 +#else
 +bool GalaxySCompass::find(void) { return true; }
-+/* 20 uT to the north and 44 down, along the axes of a phone that tumbles and then turns on the table (GalaxySMotion.cpp), and the phone's own magnetism. */
++/* 20 uT to the north and 44 down, along the axes of a phone that tumbles and then turns on the table (GalaxySMotion.cpp), and the offset measured in the phone. */
 +int GalaxySCompass::sample(int32_t field[3])
 +{
 +    static const int32_t earth[3] = { 0, 20000, -44000 };
 +    static unsigned said;
 +    unsigned heading;
 +    galaxys_motion_tumble(earth, field, &heading);
-+    field[0] += 60000; field[1] -= 30000; field[2] += 20000;
++    field[0] += 510000; field[1] += 146000; field[2] -= 256000;
 +    if (heading < 360 && heading / 30 != said) { said = heading / 30; IOLog("[galaxys-compass] the upper edge points to %u\n", heading); }
 +    return 1;
 +}
@@ -150,7 +208,7 @@ index 0000000000000000000000000000000000000000..dc7499cab00f4010b5032449afb4f70a
 +void GalaxySCompass::pair(const int32_t field[3])
 +{
 +    int32_t now[6]; int g[3];
-+    if (pairs >= 250 || !galaxys_motion_last(g)) return;
++    if (pairs >= 60 || !galaxys_motion_last(g)) return;
 +    unsigned far = 0;
 +    for (unsigned i = 0; i < 6; ++i) {
 +        now[i] = i < 3 ? field[i] / 100 : g[i - 3];
@@ -248,7 +306,7 @@ index 0000000000000000000000000000000000000000..dc7499cab00f4010b5032449afb4f70a
 +static void galaxys_register_compass(IOService *platform)
 +{
 +#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
-+    int on = 1;
++    int on = 8;                             /* measured: phone run 0165 */
 +#else
 +    int on = 0;
 +#endif
@@ -262,7 +320,7 @@ index 0000000000000000000000000000000000000000..dc7499cab00f4010b5032449afb4f70a
 +    service->release();
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp
-index 563748db8f6950def31b7caa0feaf01ecf07cb92..b592a2afb8ea955754ff24968c87eef7dafa6d4d 100644
+index 563748db8f6950def31b7caa0feaf01ecf07cb92..ed463bb1e40deafd4399c03b4ff9e1c27553e4d1 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp
 @@ -18,6 +18,8 @@ class GalaxySMotion : public IOHIDEventService {
@@ -274,7 +332,7 @@ index 563748db8f6950def31b7caa0feaf01ecf07cb92..b592a2afb8ea955754ff24968c87eef7
  #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
      IOMemoryDescriptor *pinsMem;
      IOMemoryMap *pinsMap;
-@@ -34,6 +36,26 @@ public:
+@@ -34,6 +36,32 @@ public:
  };
  OSDefineMetaClassAndStructors(GalaxySMotion, IOHIDEventService)
  
@@ -282,11 +340,17 @@ index 563748db8f6950def31b7caa0feaf01ecf07cb92..b592a2afb8ea955754ff24968c87eef7
 +static GalaxySMotion *gmoOne;
 +static int gmoLast[3];
 +static volatile uint32_t gmoCount;
++#if !defined(BOARD_CONFIG_S5PV210_GALAXYS)
++static volatile UInt64 gmoBegin;           /* the simulated movement begins again with every start of the compass */
++#endif
 +void galaxys_motion_also(bool on);
 +void galaxys_motion_also(bool on)
 +{
 +    if (!gmoOne) return;
 +    gmoOne->also = on;
++#if !defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    if (on) gmoBegin = 0;
++#endif
 +    gmoOne->timer->setTimeoutMS(1);
 +}
 +/* false: nothing new since the last call */
@@ -301,7 +365,7 @@ index 563748db8f6950def31b7caa0feaf01ecf07cb92..b592a2afb8ea955754ff24968c87eef7
  #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
  bool GalaxySMotion::find(void)
  {
-@@ -67,9 +89,41 @@ bool GalaxySMotion::sample(int raw[3])
+@@ -67,9 +95,40 @@ bool GalaxySMotion::sample(int raw[3])
  }
  #else
  bool GalaxySMotion::find(void) { return true; }
@@ -310,11 +374,10 @@ index 563748db8f6950def31b7caa0feaf01ecf07cb92..b592a2afb8ea955754ff24968c87eef7
 +static void galaxys_motion_tumble(const int32_t world[3], int32_t phone[3], unsigned *heading)
 +{
 +    static const int16_t s[17] = { 0, 383, 707, 924, 1000, 924, 707, 383, 0, -383, -707, -924, -1000, -924, -707, -383, 0 };
-+    static UInt64 begin;
 +    AbsoluteTime t; UInt64 ns;
 +    clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
-+    if (!begin) begin = ns;
-+    const unsigned ms = (unsigned) ((ns - begin) / 1000000ULL);
++    if (!gmoBegin) gmoBegin = ns;
++    const unsigned ms = (unsigned) ((ns - gmoBegin) / 1000000ULL);
 +    const bool flat = ms > 45000;
 +    const unsigned turn[3] = { flat ? (ms - 45000) / 60 * 16 / 10 : ms * 16 / 200, flat ? 0 : ms * 16 / 130, flat ? 0 : ms * 16 / 310 };        /* 1600 are once around */
 +    int32_t c[3], n[3], v[3] = { world[0], world[1], world[2] };
@@ -343,7 +406,7 @@ index 563748db8f6950def31b7caa0feaf01ecf07cb92..b592a2afb8ea955754ff24968c87eef7
      static const int8_t way[5][3] = { { 0, 1, 0 }, { 1, 0, 0 }, { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } };
      AbsoluteTime t; UInt64 ns;
      clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
-@@ -97,7 +151,7 @@ void GalaxySMotion::turn(OSObject *owner, IOTimerEventSource *)
+@@ -97,7 +156,7 @@ void GalaxySMotion::turn(OSObject *owner, IOTimerEventSource *)
  }
  void GalaxySMotion::work(void)
  {
@@ -352,7 +415,7 @@ index 563748db8f6950def31b7caa0feaf01ecf07cb92..b592a2afb8ea955754ff24968c87eef7
      if (want != running) {
          bool ok = true;
  #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
-@@ -108,13 +162,15 @@ void GalaxySMotion::work(void)
+@@ -108,13 +167,15 @@ void GalaxySMotion::work(void)
          if (logs++ < 40) IOLog("[galaxys-motion] every %u ms%s; so far %u sent, %u lost, %u errors\n", (unsigned) want / 1000, ok ? "" : ", the chip refuses", sent, lost, failed);
          const bool woken = !running;
          running = want;
@@ -369,7 +432,7 @@ index 563748db8f6950def31b7caa0feaf01ecf07cb92..b592a2afb8ea955754ff24968c87eef7
      GalaxySMotionPacket p;
      gmo_packet(&p, mach_absolute_time(), raw);
      IOLockLock(lock);
-@@ -161,6 +217,7 @@ bool GalaxySMotion::start(IOService *provider)
+@@ -161,6 +222,7 @@ bool GalaxySMotion::start(IOService *provider)
      for (unsigned i = 0; i < 4; ++i) plugins->setObject(kind[i], path);
      setProperty("IOCFPlugInTypes", plugins);
      page->release(); usage->release(); pair->release(); pairs->release(); path->release(); plugins->release();

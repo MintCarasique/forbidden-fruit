@@ -3088,3 +3088,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Corrected**: weak reception or trouble from Wi-Fi, which I had suspected, is not needed to explain the empty list. One laptop was heard only twice in 54 rounds, it may be far away.
 - **Booter 0176** `1a3d70a99ac269285c9114dd15afcc87ccb6bd68e4b693653fdcd54fe4531be6`: BlueTool gets more than its 10 s, so that the first attempt can succeed; the log gives class and loudness of what is found. Built, all 16 host tests 0 failed, run nowhere yet.
 - **Next**: headphones, a loudspeaker or a keyboard in pairing mode; pairing begun by the other phone.
+
+## 2026-12-24 — Bluetooth, phone run 0175: headphones are found, pair and connect
+- **Ran on the phone**: with headphones in pairing mode iOS says "found device" 13 s after the page was opened. Tapped at 896.2 s, paired at 901.5 s, all four services connected by 902.8 s: hands-free, music, remote control, accessory. This confirms what was read in BTServer: a device that fits a service is listed. No panic.
+- **iOS moves the sound over**: at 903.4 s mediaserverd mutes the loudspeaker, and gives it its voice back when the headphones go. They went at 916.3 s because the owner switched them off.
+- **Not checked**: whether music is heard in the headphones. It goes over the same serial line as the commands, so nothing should be missing for it. Only the sound of calls (SCO) uses separate lines, which are not wired.
+- **Booter 0177** `74361960a0854a2bdddd18c32613fb066ab8cd60ab37c5ba91b5bc7b5a986e0f`: as 0176, and the log no longer goes blind. Searches are left out of it; it tells why a link closed and every 10 s how much data went through and what is piling up. Built, all 16 host tests 0 failed, not run yet.
+- **Next**: play something with the headphones connected; connect again after a restart.

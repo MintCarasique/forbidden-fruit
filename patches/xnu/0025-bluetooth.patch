@@ -17,10 +17,10 @@ index c8d05ce298a9145f2b8c8ab99001de539e046c5e..75d243957004e3e2193f3c5b5db17065
  static void
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBluetooth.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBluetooth.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..80a61b97c0502a6b371d6ab9b3f96e985354f158
+index 0000000000000000000000000000000000000000..a8fed051d7253575aa5abbde865a93149f6ccf74
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBluetooth.cpp
-@@ -0,0 +1,417 @@
+@@ -0,0 +1,423 @@
 +/*
 + * Bluetooth of the Galaxy S (D-084): the Bluetooth half of the BCM4329, on UART0 with flow control in hardware, for iOS the way an
 + * iPhone 4 has it. BTServer and BlueTool look for a service "bluetooth" (address, speed of the line), talk HCI through a kernel control
@@ -399,6 +399,7 @@ index 0000000000000000000000000000000000000000..80a61b97c0502a6b371d6ab9b3f96e98
 +    uint32_t in_n = 0, in_at = 0, out_n = 0, ios_n = 0, ios_at = 0;
 +    uint8_t ios[512];
 +    bool complained = false;
++    uint32_t told_at = 0, told_out = 0, told_in = 0;
 +    for (;;) {
 +        bool moved = false;
 +        if (gbtFlush) { gbt_reset(&gbt); in_n = in_at = out_n = ios_n = ios_at = 0; gbtFlush = false; gbtSpeedNow = 0; complained = false; }
@@ -416,6 +417,11 @@ index 0000000000000000000000000000000000000000..80a61b97c0502a6b371d6ab9b3f96e98
 +            if (in_at < in_n) { const uint32_t k = gbt_from_chip(&gbt, in + in_at, in_n - in_at, now); in_at += k; if (k) moved = true; }
 +            gbt_tick(&gbt, now);
 +            if (!complained && gbt.waiting && now - gbt.asked_at > 2000) { complained = true; gbt_log("command %04x: no answer for 2 s\n", gbt.asked); gbt_line_state(); }
++        }
++        if (gbtUp && now - told_at >= 10000) {                  /* sound to headphones goes this way: is it flowing, does anything pile up? */
++            const uint32_t o = gbt.data_out - (gbt.data_out < told_out ? 0 : told_out), i = gbt.data_in - (gbt.data_in < told_in ? 0 : told_in);
++            if (o + i > 200) gbt_log("data in %u s: %u bytes out, %u in; waiting: %u bytes for the chip, %u for iOS\n", (unsigned) ((now - told_at) / 1000), o, i, gbt_used(&gbt.chip), gbt_used(&gbt.ios));
++            told_at = now; told_out = gbt.data_out; told_in = gbt.data_in;
 +        }
 +        if (gbtSilent && now - gbtOpened > 5000) { gbtSilent = false; gbt_log("BTServer has opened the port and says nothing: where is it?\n"); galaxys_stuck_program("BTServer"); }
 +        if (!out_n) out_n = gbt_take(&gbt.ios, out, sizeof(out));
@@ -499,10 +505,10 @@ index c0cea689951d0d4826a254a408a1a4d899a3ae71..ae00b32e4cc3636ae80b27fae97ee203
      if (good && (stages & 4)) {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_bt.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_bt.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..2f4d3fe478b98f11aaebf129ff9847d90479fcc3
+index 0000000000000000000000000000000000000000..aca5140fa082262b3a1cf2139077c2dabb34926b
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_bt.h
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,238 @@
 +/*
 + * Bluetooth between iOS and the chip (D-084), the part without hardware: HCI packets over a serial line ("H4").
 + *
@@ -604,10 +610,10 @@ index 0000000000000000000000000000000000000000..2f4d3fe478b98f11aaebf129ff9847d9
 +    }
 +    if (g->firmware && gbt_for_the_board(op)) {
 +        ++g->swallowed; gbt_answer(g, op, 0);
-+        if (g->lines++ < 200) gbt_log("command %04x, %u bytes: not for this board, answered here\n", op, l->b[3]);
++        if (g->lines++ < 1200) gbt_log("command %04x, %u bytes: not for this board, answered here\n", op, l->b[3]);
 +        return;
 +    }
-+    if (g->waiting && now - g->asked_at > 1000 && g->lines++ < 200) gbt_log("command %04x: no answer\n", g->asked);
++    if (g->waiting && now - g->asked_at > 1000 && g->lines++ < 1200) gbt_log("command %04x: no answer\n", g->asked);
 +    g->asked = op; g->asked_n = l->b[3]; g->asked_at = now; g->waiting = true;
 +    gbt_put(&g->chip, l->b, l->have);
 +}
@@ -683,12 +689,15 @@ index 0000000000000000000000000000000000000000..2f4d3fe478b98f11aaebf129ff9847d9
 +    }
 +    if (complete || status) {
 +        if (g->waiting && op == g->asked) g->waiting = false;
-+        if (op && (g->lines < 160 || result) && g->lines++ < 200)
++        if (op && op != 0x0401 && (g->lines < 1000 || result) && g->lines++ < 1200)     /* 0401: a search, every 5 s */
 +            gbt_log("command %04x, %u bytes: %s %02x after %u ms\n", op, op == g->asked ? g->asked_n : 0, complete ? "answer" : "status", result, (unsigned) (now - g->asked_at));
-+    } else if (e[1] != 0x13 && g->others++ < 60)            /* 0x13: packets that have gone out. What an event says stays out of the log: names, addresses */
++    } else if (e[1] != 0x13 && e[1] != 0x01 && g->others++ < 400) {     /* 0x13: packets that have gone out, 0x01: a search has ended. What an event says stays out of the log: names, addresses */
 +        /* a device that was found: its kind and how loud it is, never its address or name */
 +        if (e[1] == 0x2F && e[2] >= 15) gbt_log("found: class %06x, %d dBm, name %s\n", e[12] | e[13] << 8 | e[14] << 16, (int8_t) e[17], gbt_has_name(e + 18, e[2] - 15u) ? "yes" : "no");
++        else if (e[1] == 0x03 && e[2] >= 11) gbt_log("link open: result %02x\n", e[3]);
++        else if (e[1] == 0x05 && e[2] >= 4) gbt_log("link closed: result %02x, reason %02x\n", e[3], e[6]);
 +        else gbt_log("event %02x, %u bytes\n", e[1], e[2]);
++    }
 +    gbt_put(&g->ios, l->b, l->have);
 +}
 +static uint32_t gbt_from_chip(GBt *g, const uint8_t *d, uint32_t n, uint32_t now)

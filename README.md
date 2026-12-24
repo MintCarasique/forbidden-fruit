@@ -38,7 +38,7 @@ not something for daily use.
 | Proximity sensor (GP2AP002) | iOS switches it on and gets near and far; its real use comes with phone calls |
 | USB (usbmux) | works: Windows takes the phone for an iPhone, iOS answers through Apple's service, the kernel's log can be read live over the cable; iTunes sees an iPhone but stops at the activation (no modem yet); no pictures (PTP) |
 | Sleep | not yet |
-| Bluetooth (the other half of the BCM4329) | the switch in Settings works, a computer finds the phone as "iPhone"; pairing is not tried yet, no sound over Bluetooth |
+| Bluetooth (the other half of the BCM4329) | headphones are found, pair and connect; whether music plays in them is not checked yet, calls cannot |
 | Cameras, phone calls | not yet; far down the list |
 
 Setup Assistant is skipped in the SD image, and there is no App Store or activation.

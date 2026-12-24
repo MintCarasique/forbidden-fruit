@@ -1143,7 +1143,7 @@ index 0000000000000000000000000000000000000000..f7b6eab61ee5e6888525a88566f23363
 +    galaxys_publish_stub(platform, dev, "IOAudio2Device");
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..e78fa45c305d8e02cd3a4e8b30e795e87a234237 100644
+index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..e053bde2085024a548eb74b0da83d0cef7e0e971 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
 @@ -40,9 +40,29 @@ static void galaxys_publish_stub(IOService *platform, IOService *svc, const char
@@ -1206,18 +1206,22 @@ index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..e78fa45c305d8e02cd3a4e8b30e795e8
  void galaxys_register_stubs(IOService *platform)
  {
      int enabled = 1;
-@@ -116,7 +148,9 @@ void galaxys_register_stubs(IOService *platform)
+@@ -116,7 +148,13 @@ void galaxys_register_stubs(IOService *platform)
      galaxys_publish_stub(platform, dda, "AppleDiagnosticDataAccess");
  
      static const uint32_t one = 1;
 -    OSData *nosdio = OSData::withBytes(&one, sizeof(one));
 +    int air = 0;
-+    (void) PE_parse_boot_argn("galaxys_air", &air, sizeof(air));                        /* D-069: there is Wi-Fi */
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)                /* D-069: is there Wi-Fi? On the phone whenever its driver stays on */
++    if (PE_parse_boot_argn("galaxys_wifi", &air, sizeof(air))) air &= 16;
++#else
++    (void) PE_parse_boot_argn("galaxys_air", &air, sizeof(air));
++#endif
 +    OSData *nosdio = air ? 0 : OSData::withBytes(&one, sizeof(one));
      if (nosdio) {
          IORegistryEntry *root = IORegistryEntry::fromPath("/", gIODTPlane);
          if (root) { root->setProperty("no-sdio-devices", nosdio); root->release(); }
-@@ -148,4 +182,7 @@ void galaxys_register_stubs(IOService *platform)
+@@ -148,4 +186,7 @@ void galaxys_register_stubs(IOService *platform)
      AppleKeyStore *aks = new AppleKeyStore;
      if (aks && !aks->init()) { aks->release(); aks = 0; }
      galaxys_publish_stub(platform, aks, "AppleKeyStore");

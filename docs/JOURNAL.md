@@ -2776,3 +2776,11 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built, not yet run on the phone**: booter 0150, SHA-256 `f4aba119fed7124b74873b90de636ded49fcfad95291d2e41a7ac50894aa880d`.
 - **To look at in the phone log**: `keystore: selector 10 from securityd (wrap a key)`, `wifid asks: set 20`, `[galaxys-air] iOS wants it so`, then what the chip says to it and whether `en0` gets an address.
 - **Perhaps next**: `wifid` also asks whether the phone was unlocked since the start (selector 7, still refused); joining a known network by itself after a restart may depend on it.
+
+## 2026-12-24 — Phone run 0150: no Wi-Fi in Settings, a mistake of ours (booter 0151)
+- **Phone run 0150**, log `docs/hw/logs/phone-ios6-0150.log`, no panic: Wi-Fi is missing in Settings, so joining could not be tried. The chip, `en0` and `wifid` work as in run 0149, `wifid` gets four networks.
+- **Cause**: with `wifi.txt` the boot-arg `galaxys_air=1` was dropped from the phone. A second place still read it (`GalaxySStubs.cpp`) and told iOS "no-sdio-devices", which means "this device has no Wi-Fi". QEMU was started with the boot-arg and could not show it.
+- **Done** (patch 0010): on the phone that place looks at `galaxys_wifi` (bit 16, the driver stays on).
+- **Checked**: the ten host tests, none failed; the name `galaxys_air` is not in the phone kernel any more, so nothing else there depends on it.
+- **Built, not yet run on the phone**: booter 0151, SHA-256 `a5087f062f0dea9d061da48a52bf007d21131cc2c120575ffd36c8aa2c6b8fb3`.
+- **To look at**: no line `no-sdio-devices = 1` near the start of the log; then as for 0150, joining with the password.

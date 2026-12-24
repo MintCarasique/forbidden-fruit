@@ -2934,3 +2934,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not this cause**: longer pauses in gestures 1 (136 ms), 12 (389 ms) and 17 (332 ms); in 12 and 17 SpringBoard itself worked for 219 and 119 ms.
 - **Booter 0162**: `f258d80730da2ef36082bef858cad9397c3170892d05e6dcadfb456f9a304e44`. 11 host tests, 0 failed. Not run on the phone.
 - **Next**: phone run 0162: the pauses after a release should go from about 50 to about 35 ms.
+
+## 2026-12-24 — Phone run 0162: the pause after a release is shorter
+- **Ran on the phone**, booter 0162, 136 s, 38 gestures, no panic, first picture at 30.5 s (`docs/hw/logs/phone-ios6-0162.log`, addresses masked). The owner finds the system more responsive.
+- **Result**, 0161 -> 0162: longest gap between two pictures after the release, median of the gestures, 47 -> 34 ms; gestures with a pause over 37 ms right after the release 22 of 29 -> 7 of 38.
+  The backboardd tick now follows within about 1 ms when a picture had begun meanwhile. The share of frames up to 20 ms did not change (80.7 -> 79.8 %), up to 37 ms 96.8 -> 98.3 %.
+- **What is left of it** is mostly the late report of the touch chip (40 to 45 ms after the last one, see run 0161).
+- **Long gaps of 100 to 400 ms**: 7 in 5 gestures. In the four longest SpringBoard itself worked for 61 to 196 ms; in one of them locationd took 113 ms more. That is processor work, not waiting.
+- **Shutdown, open**: the log ends 2.9 s after backboardd, without "power off"; 0158 (0.4 s) and 0160 (1.6 s) likewise, and the starts after those two had to replay the journal of the data partition. A complete shutdown takes 4.3 to 5.1 s
+  after backboardd (0155, 0156, 0159, 0161), with the screen already black. The log goes to the card every 5 s, so either the power was taken away in that time or the kernel stood still; the log cannot tell which. The start of 0162 was clean:
+  "unclean shutdown" from locationd alone is no proof, the message also came after the complete shutdown of 0161, no journal was replayed.
+- **Next**: the owner waits half a minute after the screen goes black and says whether the phone goes off by itself; then the processor clock of 1 GHz.

@@ -2834,3 +2834,11 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **What was that download?** Roughly 75 MB, judging by the number of frames. Not an update: those services are not there. Most likely a voice for VoiceServices: `vsassetd`, which fetches voices over Wi-Fi by itself, was started at 32 s. The log does not name the file.
 - **Not seen in this log**: a wrong password, the router off and on again, the battery without a cable for an hour.
 - **Next**: phone run 0155 (the radio rests), smoothness and start time.
+
+## 2026-12-24 — Phone run 0155: the radio rests, the connection holds
+- **Phone run 0155**, log `docs/hw/logs/phone-ios6-0155.log`, 374 s, no panic, ends with a normal power off.
+- **The radio rests** (D-073): `mode 2, answer 0` 5 s after joining. The connection held from 24 s until the power off, 344 s, without a break, a bad frame or a new join; signal around -75 dBm.
+- **With the screen off** twice, for 63 and 111 s: the connection stayed, and a page was fetched in Safari a few seconds after the screen came back.
+- **What the driver itself costs**: 361 ms of work in 344 s.
+- **Not seen in this log**: whether the battery lasts longer (the charger was connected until the end), a quarter of an hour with the screen off, the router off and on again.
+- **Next**: the whole panel without black bars (D-074).

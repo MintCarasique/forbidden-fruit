@@ -440,7 +440,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
    1. power, identification, start of the firmware, a search for networks, in the log (done: phone run 0136 found four);
    2. join a network whose name and password the owner puts on the card (D-065); WPA is done by the firmware (done: phone run 0144);
    3. a network interface `en0` (D-066); iOS gets its address by DHCP, Safari gets data (done: phone run 0145, Safari opens a page). Maps is no test for it: according to the owner it has not worked on iOS 6 for a long time, on any phone;
-   4. interrupts instead of polling (D-068; done: phone run 0147), then the sleep of the radio (D-073, in booter 0155, not yet run) and perhaps DMA;
+   4. interrupts instead of polling (D-068; done: phone run 0147), then the sleep of the radio (D-073; works: phone run 0155; what it saves is not measured) and perhaps DMA;
    5. what `wifid` and Settings ask for (Apple80211), so that networks are chosen in Settings (D-069; phone run 0149: Settings list the networks; joining failed for want of a keychain, since 0150 there is one (D-070). Phone run 0151: the chip joins, iOS did not know in which network it is; booter 0152 tells it, and in phone run 0152 iOS joined by itself after a restart; 0153 reports a wrong password as such, not yet run).
    Then BMA023 accelerometer (D-071; done: phone run 0154); USB gadget.
 6. Known faults: one mediaserverd ends itself early in every boot.

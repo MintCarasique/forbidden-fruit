@@ -2980,3 +2980,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **A guard**: iOS drops all touches while something is near. "Near" is now believed only after the sensor has once said "far". Built and tested on the host, not run on the phone yet.
 - **Shutdown**: the log ends 2 s after backboardd, without "power off", like 0158, 0160 and 0162. The probable reason comes from the owner: the card was taken out too early. A complete shutdown needs 4 to 5 s after the screen goes dark. Not a fault of the port, closed.
 - **Next**: magnetic compass (Yamaha YAS529). The booter with it also brings the corrected proximity sensor.
+
+## 2026-12-24 — Magnetic compass (booter 0165): built, iOS gets the field in QEMU, no heading there yet
+- **Built** (D-081, new patch 0022): the chip YAS529 as a HID service. Booter 0165 `966250fabcc2058e7fce486dbb1b422978d04953202c4f668e50d26883b1b3ac`, written to the card on the owner's word. It also brings the corrected proximity sensor with its guard. Host test `compass-test`, 4146 checks; all 13 host tests 0 failed.
+- **Ran in QEMU** with a simulated field: CoreMotion gives an application the values exactly as they were sent. locationd starts the sensor for a heading and takes all values, 0 lost, 0 errors, and starts the accelerometer beside it.
+- **Does not work in QEMU yet**: in 110 s an application got no heading, also with a phone that really turns, where field and gravity fit together. The reason is open. It is not a wait for a gyroscope: without one locationd takes its other calibration.
+- **Not known**: whether the real chip answers, and how it sits on the board. The first run on the phone writes pairs of field and gravity into the log for that; until they are evaluated the direction may be wrong.
+- **Next**: phone run 0165 (compass, proximity on the lock screen); find out why the heading is missing in QEMU.

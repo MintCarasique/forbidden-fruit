@@ -1,0 +1,589 @@
+Subject: The magnetic sensor YAS529 as a HID service for CoreMotion and locationd; iOS calibrates it by itself (D-081). The accelerometer runs along with it, for finding out how the chip sits on the board.
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCompass.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCompass.cpp
+new file mode 100755
+index 0000000000000000000000000000000000000000..dc7499cab00f4010b5032449afb4f70af65ede82
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCompass.cpp
+@@ -0,0 +1,255 @@
++/*
++ * Galaxy S: the magnetic sensor for iOS (D-081). A HID event service on usage page 0xFF00, usage 10, which CoreMotion and locationd look
++ * for; events of type 21, the field along the axes of the phone in uT. iOS finds the magnetism of the phone itself and takes it away,
++ * so the values go out as they are. Its plug-in CompassPlugIn is made for another chip and leaves this service alone.
++ *
++ * Included behind GalaxySLight.cpp, see GalaxySMotion.cpp. Boot argument galaxys_compass: 0 off, 1-8 on, how the chip sits on the
++ * board (galaxys_compass.h, position 0-7). In QEMU a field that turns.
++ */
++#include "galaxys_compass.h"
++
++class GalaxySCompass : public IOHIDEventService {
++    OSDeclareDefaultStructors(GalaxySCompass)
++    volatile uint32_t wanted;               /* us */
++    uint32_t running;
++    unsigned position;
++    unsigned sent, lost, failed, over, logs, pairs;
++    int32_t shown[6];                       /* the last pair in the log */
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    IOMemoryDescriptor *pinsMem;
++    IOMemoryMap *pinsMap;
++    GalaxySBitBang bus;
++    GalaxySCompassChip chip;
++    int coarse[3];
++    bool ready;                             /* the coarse offsets are set */
++    uint32_t again;                         /* s: not before this time after a failure */
++    void reset(bool run);
++    bool prepare(void);
++#endif
++    bool find(void);
++    int sample(int32_t field[3]);           /* 1 a value, 0 none this time, -1 the chip does not answer */
++    void pair(const int32_t field[3]);
++    void work(void);
++    static void turn(OSObject *owner, IOTimerEventSource *source);
++public:
++    bool initPosition(unsigned p);
++    virtual bool start(IOService *provider);
++    virtual IOReturn setProperties(OSObject *properties);
++    virtual void free(void);
++};
++OSDefineMetaClassAndStructors(GalaxySCompass, IOHIDEventService)
++
++bool GalaxySCompass::initPosition(unsigned p) { position = p; return init(); }
++
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++static uint32_t gcm_seconds(void)
++{
++    AbsoluteTime t; UInt64 ns;
++    clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
++    return (uint32_t) (ns / 1000000000ULL);
++}
++void GalaxySCompass::reset(bool run)
++{
++    volatile uint32_t *con = bus.gpio + 0x040 / 4;                          /* GPB-1, low: reset */
++    GBB_IRQ_OFF();
++    con[1] = run ? con[1] | 2U : con[1] & ~2U;
++    con[0] = (con[0] & ~0xF0U) | 0x10U;
++    GBB_IRQ_ON();
++}
++bool GalaxySCompass::find(void)
++{
++    pinsMem = IOMemoryDescriptor::withPhysicalAddress(0xE0200000U, 4096, kIODirectionInOut);
++    pinsMap = pinsMem ? pinsMem->map(kIOMapInhibitCache) : 0;
++    if (!pinsMap) return false;
++    bzero(&bus, sizeof(bus));
++    bus.gpio = (volatile uint32_t *) pinsMap->getVirtualAddress(); bus.bank = 0x240; bus.sda = 1; bus.scl = 0;      /* GPJ0 */
++    IOLog("[galaxys-compass] before: GPJ0CON %08x DAT %02x, GPBCON %08x DAT %02x\n", bus.gpio[0x240 / 4], bus.gpio[0x244 / 4] & 0xFF, bus.gpio[0x040 / 4], bus.gpio[0x044 / 4] & 0xFF);
++    GBB_IRQ_OFF();
++    bus.gpio[0x248 / 4] = bus.gpio[0x248 / 4] & ~0xFU;                      /* pulled up outside */
++    GBB_IRQ_ON();
++    uint8_t id[2] = { 0, 0 }, d[9];
++    bool there = false;
++    for (unsigned i = 0; i < 3 && !(there && id[1] == GCM_NUMBER); ++i) {
++        reset(false); IOSleep(2); reset(true); IOSleep(i ? 10 : 2);
++        gbb_stop(&bus);
++        there = gcm_number(&bus, id);
++    }
++    IOLog("[galaxys-compass] chip at 2e: %s, number %02x %02x\n", there ? "answers" : "no answer", id[0], id[1]);
++    if (!there || id[1] != GCM_NUMBER) return false;
++    /* the calibration values can be read after a measurement, and right only the second time */
++    if (!gcm_command(&bus, 0x01)) return false;
++    IOSleep(3);
++    if (!gcm_command(&bus, 0xC8) || !gcm_receive(&bus, d, 9) || !gcm_receive(&bus, d, 9)) { IOLog("[galaxys-compass] no calibration values\n"); return false; }
++    gcm_calibration(d, &chip);
++    IOLog("[galaxys-compass] calibration %02x %02x %02x %02x %02x %02x %02x %02x %02x: %d %d %d / %d %d %d / %d %d %d, warmth %d %d %d\n", d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8],
++          chip.m[0], chip.m[1], chip.m[2], chip.m[3], chip.m[4], chip.m[5], chip.m[6], chip.m[7], chip.m[8], chip.t[0], chip.t[1], chip.t[2]);
++    return true;
++}
++/* The coil, then the coarse offsets. */
++bool GalaxySCompass::prepare(void)
++{
++    uint8_t d[6]; int c[3];
++    ready = false; again = gcm_seconds() + 1;
++    if (!gcm_coil(&bus) || !gcm_command(&bus, 0xC0) || !gcm_command(&bus, 0x01)) return false;
++    IOSleep(3);
++    if (!gcm_receive(&bus, d, 6)) return false;
++    if (gcm_busy(d)) { if (logs++ < 60) IOLog("[galaxys-compass] still busy with the coarse offsets\n"); return true; }
++    gcm_unpack(d, c);
++    ready = gcm_coarse_ok(c);
++    if (logs++ < 60) IOLog("[galaxys-compass] coarse offsets %d %d %d%s\n", c[0], c[1], c[2], ready ? "" : ": the field is too strong");
++    if (!ready) return true;
++    for (unsigned i = 0; i < 3; ++i) { coarse[i] = c[i]; if (!gcm_command(&bus, gcm_coarse_command(i, c[i]))) { ready = false; return false; } }
++    return true;
++}
++int GalaxySCompass::sample(int32_t field[3])
++{
++    uint8_t d[8]; int raw[3];
++    if (!ready) {
++        if ((int32_t) (gcm_seconds() - again) < 0) return 0;
++        if (!prepare()) return -1;
++        if (!ready) return 0;
++    }
++    if (!gcm_command(&bus, 0xC0) || !gcm_command(&bus, 0x02)) return -1;
++    unsigned ms = 0;
++    do { IOSleep(ms ? 1 : 8); ms = ms ? ms + 1 : 8; if (!gcm_receive(&bus, d, 8)) return -1; } while (gcm_busy(d) && ms < 25);
++    if (gcm_busy(d)) return -1;
++    gcm_unpack(d, raw);
++    if (!gcm_raw_ok(raw)) {                                                 /* outside of the window: a magnet, or the phone was turned */
++        if (over++ < 10) IOLog("[galaxys-compass] outside of the window: %d %d %d\n", raw[0], raw[1], raw[2]);
++        ready = false;
++        return 0;
++    }
++    gcm_field(&chip, raw, gcm_temperature(d), coarse, field);
++    return 1;
++}
++#else
++bool GalaxySCompass::find(void) { return true; }
++/* 20 uT to the north and 44 down, along the axes of a phone that tumbles and then turns on the table (GalaxySMotion.cpp), and the phone's own magnetism. */
++int GalaxySCompass::sample(int32_t field[3])
++{
++    static const int32_t earth[3] = { 0, 20000, -44000 };
++    static unsigned said;
++    unsigned heading;
++    galaxys_motion_tumble(earth, field, &heading);
++    field[0] += 60000; field[1] -= 30000; field[2] += 20000;
++    if (heading < 360 && heading / 30 != said) { said = heading / 30; IOLog("[galaxys-compass] the upper edge points to %u\n", heading); }
++    return 1;
++}
++#endif
++
++/* For finding out how the chip sits: the field along the axes of the chip (0.1 uT) beside what the accelerometer says, whenever the phone was turned.
++ * Whichever position is right, the angle between the two does not change. */
++void GalaxySCompass::pair(const int32_t field[3])
++{
++    int32_t now[6]; int g[3];
++    if (pairs >= 250 || !galaxys_motion_last(g)) return;
++    unsigned far = 0;
++    for (unsigned i = 0; i < 6; ++i) {
++        now[i] = i < 3 ? field[i] / 100 : g[i - 3];
++        const int32_t d = now[i] - shown[i];
++        if ((d < 0 ? -d : d) > (i < 3 ? 60 : 50)) far = 1;
++    }
++    if (!far && pairs) return;
++    ++pairs; bcopy(now, shown, sizeof(shown));
++    IOLog("[galaxys-compass] pair %d %d %d | %d %d %d\n", (int) now[0], (int) now[1], (int) now[2], (int) now[3], (int) now[4], (int) now[5]);
++}
++
++void GalaxySCompass::free(void)
++{
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    if (pinsMap) pinsMap->release();
++    if (pinsMem) pinsMem->release();
++#endif
++    IOHIDEventService::free();
++}
++void GalaxySCompass::turn(OSObject *owner, IOTimerEventSource *)
++{
++    GalaxySCompass *me = OSDynamicCast(GalaxySCompass, owner);
++    if (me) me->work();
++}
++void GalaxySCompass::work(void)
++{
++    const uint32_t want = wanted;
++    if (want != running) {
++        if (!want || !running) galaxys_motion_also(want != 0);
++        if (logs++ < 60) IOLog("[galaxys-compass] every %u ms; so far %u sent, %u lost, %u errors, %u times outside\n", (unsigned) want / 1000, sent, lost, failed, over);
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++        if (!running) { ready = false; again = gcm_seconds(); }             /* a magnet may have been near in between */
++#endif
++        running = want;
++        if (!want) { if (wanted) timer->setTimeoutMS(1); return; }
++    }
++    if (!running) return;
++    timer->setTimeoutUS(running);
++    int32_t chipField[3], field[3];
++    const int got = sample(chipField);
++    if (got < 0) { if (failed++ < 5) IOLog("[galaxys-compass] the chip does not answer\n"); return; }
++    if (!got) return;
++    pair(chipField);
++    gcm_turn(position, chipField, field);
++    GalaxySCompassPacket p;
++    gcm_packet(&p, mach_absolute_time(), field);
++    IOLockLock(lock);
++    const bool taken = opened && consumer && queue->sane() && queue->enqueue(&p, sizeof(p));
++    IOLockUnlock(lock);
++    if (taken) { if (!sent++) IOLog("[galaxys-compass] first value for iOS: %d %d %d nT\n", (int) field[0], (int) field[1], (int) field[2]); }
++    else lost++;
++}
++
++IOReturn GalaxySCompass::setProperties(OSObject *properties)
++{
++    OSDictionary *d = OSDynamicCast(OSDictionary, properties);
++    OSNumber *n = d ? OSDynamicCast(OSNumber, d->getObject("ReportInterval")) : 0;
++    if (!n) return kIOReturnUnsupported;
++    wanted = gcm_interval(n->unsigned32BitValue());
++    setProperty("ReportInterval", n->unsigned32BitValue(), 32);
++    timer->setTimeoutMS(1);
++    return kIOReturnSuccess;
++}
++
++bool GalaxySCompass::start(IOService *provider)
++{
++    if (!IOService::start(provider)) return false;
++    lock = IOLockAlloc(); queue = new GMO_QUEUE;
++    if (!lock || !queue || !queue->initWithCapacity(4096)) return false;
++    queueMemory = queue->getMemoryDescriptor();
++    loop = IOWorkLoop::workLoop();
++    timer = IOTimerEventSource::timerEventSource(this, turn);
++    if (!queueMemory || !loop || !timer || loop->addEventSource(timer) != kIOReturnSuccess || !find()) return false;
++    setName("GalaxySCompass");
++    setProperty("HIDServiceSupport", true);
++    setProperty("PrimaryUsagePage", 0xFF00, 32); setProperty("PrimaryUsage", 10, 32);
++    setProperty("Built-In", true); setProperty("Transport", "I2C"); setProperty("Product", "Yamaha YAS529 (Galaxy S)");
++    setProperty("Manufacturer", "galaxys"); setProperty("VendorID", (unsigned long long) 0, 32); setProperty("ProductID", 529, 32);
++    setProperty("ReportInterval", (unsigned long long) 0, 32); setProperty("QueueSize", 4096, 32);
++    OSDictionary *pairOf = OSDictionary::withCapacity(2), *plugins = OSDictionary::withCapacity(4);
++    OSArray *usages = OSArray::withCapacity(1);
++    OSNumber *page = OSNumber::withNumber(0xFF00, 32), *usage = OSNumber::withNumber(10, 32);
++    OSString *path = OSString::withCString("IOHIDFamily.kext/PlugIns/IOHIDLib.plugin");
++    if (!pairOf || !plugins || !usages || !page || !usage || !path) return false;
++    pairOf->setObject("DeviceUsagePage", page); pairOf->setObject("DeviceUsage", usage); usages->setObject(pairOf);
++    setProperty("DeviceUsagePairs", usages);
++    static const char *const kind[4] = { "7DDEECA8-A7B4-11DA-8A0E-0014519758EF", "FA12FA38-6F1A-11D4-BA0C-0005028F18D5", "0516B563-B15B-11DA-96EB-0014519758EF", "40A57A4E-26A0-11D8-9295-000A958A2C78" };
++    for (unsigned i = 0; i < 4; ++i) plugins->setObject(kind[i], path);
++    setProperty("IOCFPlugInTypes", plugins);
++    page->release(); usage->release(); pairOf->release(); usages->release(); path->release(); plugins->release();
++    IOLog("[galaxys-compass] ready, position %u\n", position);
++    return true;
++}
++
++static void galaxys_register_compass(IOService *platform)
++{
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    int on = 1;
++#else
++    int on = 0;
++#endif
++    PE_parse_boot_argn("galaxys_compass", &on, sizeof(on));
++    if (on < 1 || on > 8) return;
++    GalaxySCompass *service = new GalaxySCompass;
++    if (!service) return;
++    const bool attached = service->initPosition((unsigned) on - 1) && service->attach(platform);
++    if (attached && service->start(platform)) service->registerService();
++    else if (attached) service->detach(platform);
++    service->release();
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp
+index 563748db8f6950def31b7caa0feaf01ecf07cb92..b592a2afb8ea955754ff24968c87eef7dafa6d4d 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp
+@@ -18,6 +18,8 @@ class GalaxySMotion : public IOHIDEventService {
+     volatile uint32_t wanted;               /* us */
+     uint32_t running;                       /* what the chip is set to; 0: asleep */
+     unsigned sent, failed, lost, logs;
++    volatile bool also;                     /* the compass wants to know which way is down (D-081) */
++    friend void galaxys_motion_also(bool on);
+ #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+     IOMemoryDescriptor *pinsMem;
+     IOMemoryMap *pinsMap;
+@@ -34,6 +36,26 @@ public:
+ };
+ OSDefineMetaClassAndStructors(GalaxySMotion, IOHIDEventService)
+ 
++/* For GalaxySCompass.cpp: while it asks, the chip runs even if iOS does not want its values. */
++static GalaxySMotion *gmoOne;
++static int gmoLast[3];
++static volatile uint32_t gmoCount;
++void galaxys_motion_also(bool on);
++void galaxys_motion_also(bool on)
++{
++    if (!gmoOne) return;
++    gmoOne->also = on;
++    gmoOne->timer->setTimeoutMS(1);
++}
++/* false: nothing new since the last call */
++static bool galaxys_motion_last(int raw[3])
++{
++    static uint32_t seen;
++    if (gmoCount == seen) return false;
++    seen = gmoCount; bcopy(gmoLast, raw, sizeof(gmoLast));
++    return true;
++}
++
+ #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+ bool GalaxySMotion::find(void)
+ {
+@@ -67,9 +89,41 @@ bool GalaxySMotion::sample(int raw[3])
+ }
+ #else
+ bool GalaxySMotion::find(void) { return true; }
++/* For the compass: the phone tumbles for 45 s, then it lies on the table and turns by 6 degrees a second. A direction of the world (x east,
++ * y north, z up) along the axes of the phone; heading: where its upper edge points, in degrees. */
++static void galaxys_motion_tumble(const int32_t world[3], int32_t phone[3], unsigned *heading)
++{
++    static const int16_t s[17] = { 0, 383, 707, 924, 1000, 924, 707, 383, 0, -383, -707, -924, -1000, -924, -707, -383, 0 };
++    static UInt64 begin;
++    AbsoluteTime t; UInt64 ns;
++    clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
++    if (!begin) begin = ns;
++    const unsigned ms = (unsigned) ((ns - begin) / 1000000ULL);
++    const bool flat = ms > 45000;
++    const unsigned turn[3] = { flat ? (ms - 45000) / 60 * 16 / 10 : ms * 16 / 200, flat ? 0 : ms * 16 / 130, flat ? 0 : ms * 16 / 310 };        /* 1600 are once around */
++    int32_t c[3], n[3], v[3] = { world[0], world[1], world[2] };
++    for (unsigned i = 0; i < 6; ++i) {
++        const unsigned a = (turn[i % 3] + (i < 3 ? 0 : 400)) % 1600, k = a / 100;
++        (i < 3 ? n : c)[i % 3] = s[k] + (s[k + 1] - s[k]) * (int32_t) (a % 100) / 100;
++    }
++    for (unsigned i = 0; i < 3; ++i) {                                                      /* about z, about x, about y */
++        const unsigned p = i, q = (i + 1) % 3;
++        const int32_t a = v[p], b = v[q];
++        v[p] = (int32_t) (((int64_t) c[i] * a + (int64_t) n[i] * b) / 1000); v[q] = (int32_t) (((int64_t) c[i] * b - (int64_t) n[i] * a) / 1000);
++    }
++    for (unsigned i = 0; i < 3; ++i) phone[i] = v[i];
++    if (heading) *heading = flat ? (360 - turn[0] % 1600 * 360 / 1600) % 360 : 999;
++}
+ /* upright, on its left side, on its right side, upside down, on the table: 6 s each */
+ bool GalaxySMotion::sample(int raw[3])
+ {
++    if (also) {
++        static const int32_t up[3] = { 0, 0, 256 };
++        int32_t v[3];
++        galaxys_motion_tumble(up, v, 0);
++        for (unsigned i = 0; i < 3; ++i) raw[i] = v[i];
++        return true;
++    }
+     static const int8_t way[5][3] = { { 0, 1, 0 }, { 1, 0, 0 }, { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } };
+     AbsoluteTime t; UInt64 ns;
+     clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
+@@ -97,7 +151,7 @@ void GalaxySMotion::turn(OSObject *owner, IOTimerEventSource *)
+ }
+ void GalaxySMotion::work(void)
+ {
+-    const uint32_t want = wanted;
++    const uint32_t want = wanted ? wanted : also ? 200000 : 0;
+     if (want != running) {
+         bool ok = true;
+ #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+@@ -108,13 +162,15 @@ void GalaxySMotion::work(void)
+         if (logs++ < 40) IOLog("[galaxys-motion] every %u ms%s; so far %u sent, %u lost, %u errors\n", (unsigned) want / 1000, ok ? "" : ", the chip refuses", sent, lost, failed);
+         const bool woken = !running;
+         running = want;
+-        if (!want) { if (wanted) timer->setTimeoutMS(1); return; }
++        if (!want) { if (wanted || also) timer->setTimeoutMS(1); return; }
+         if (woken) { timer->setTimeoutMS(40); return; }                     /* the first value needs a moment */
+     }
+     if (!running) return;
+     timer->setTimeoutUS(running);
+     int raw[3];
+     if (!sample(raw)) { if (failed++ < 5) IOLog("[galaxys-motion] the chip does not answer\n"); return; }
++    bcopy(raw, gmoLast, sizeof(gmoLast)); ++gmoCount;
++    if (!wanted) return;
+     GalaxySMotionPacket p;
+     gmo_packet(&p, mach_absolute_time(), raw);
+     IOLockLock(lock);
+@@ -161,6 +217,7 @@ bool GalaxySMotion::start(IOService *provider)
+     for (unsigned i = 0; i < 4; ++i) plugins->setObject(kind[i], path);
+     setProperty("IOCFPlugInTypes", plugins);
+     page->release(); usage->release(); pair->release(); pairs->release(); path->release(); plugins->release();
++    gmoOne = this;
+     IOLog("[galaxys-motion] ready\n");
+     return true;
+ }
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+index 54a0d910e0cac7fb876ad8c7f57d51e52589a456..291d774a5b8132bbd9bd5ae001d2147f01638361 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -101,6 +101,8 @@ class IOHIDEventService : public IOService {
+     OSDeclareDefaultStructors(IOHIDEventService)
+     friend class GalaxySMotion;
+     friend class GalaxySLight;
++    friend class GalaxySCompass;
++    friend void galaxys_motion_also(bool on);
+     IOMemoryDescriptor *i2cMem, *gpioMem, *clockMem, *queueMemory;
+     IOMemoryMap *i2cMap, *gpioMap, *clockMap;
+     volatile uint32_t *i2c, *gpio, *clock;
+@@ -705,12 +707,14 @@ IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 ty
+     *handler = client; return kIOReturnSuccess;
+ }
+ 
++static void galaxys_register_compass(IOService *platform);  /* GalaxySCompass.cpp */
+ static void galaxys_register_light(IOService *platform);    /* GalaxySLight.cpp */
+ static void galaxys_register_motion(IOService *platform);   /* GalaxySMotion.cpp */
+ void galaxys_register_touch(IOService *platform)
+ {
+     galaxys_register_motion(platform);
+     galaxys_register_light(platform);
++    galaxys_register_compass(platform);
+     int enabled = 1;
+     if (PE_parse_boot_argn("galaxys_touch", &enabled, sizeof(enabled)) && enabled == 0) return;
+     IOHIDEventService *service = new IOHIDEventService;
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+index 03c3b101891b6f9efaa31163ca3321d43ddf5cf4..e18ac3e876601c4e3a3d73aef579bd4bbe257963 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+@@ -65,6 +65,8 @@ class IOHIDEventService : public IOService {
+     OSDeclareDefaultStructors(IOHIDEventService)
+     friend class GalaxySMotion;
+     friend class GalaxySLight;
++    friend class GalaxySCompass;
++    friend void galaxys_motion_also(bool on);
+     IOMemoryDescriptor *device,*queueMemory;
+     IOMemoryMap *mapping;
+     IOLock *lock;
+@@ -505,12 +507,14 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
+ void galaxys_register_sgx(IOService *platform); /* 0084: GalaxySSGX.cpp, against GalaxySSGXStub.c */
+ #endif
+ void galaxys_register_battery(IOService *platform); /* 0090: GalaxySBattery.cpp with galaxys_battery_sim=1 */
++static void galaxys_register_compass(IOService *platform);  /* GalaxySCompass.cpp */
+ static void galaxys_register_light(IOService *platform);    /* GalaxySLight.cpp */
+ static void galaxys_register_motion(IOService *platform);  /* GalaxySMotion.cpp with galaxys_motion=1 */
+ void ios7lab_register_hid_touch(IOService *platform)
+ {
+     galaxys_register_motion(platform);
+     galaxys_register_light(platform);
++    galaxys_register_compass(platform);
+     galaxys_register_battery(platform);
+ #if defined(GALAXYS_SGX_DDK)
+     galaxys_register_sgx(platform);
+@@ -532,6 +536,7 @@ void ios7lab_register_hid_touch(IOService *platform)
+ #include "GalaxySBattery.cpp"   /* 0090: QEMU lab, chip model */
+ #include "GalaxySMotion.cpp"    /* D-071: accelerometer */
+ #include "GalaxySLight.cpp"     /* D-080: light and proximity */
++#include "GalaxySCompass.cpp"   /* D-081: compass */
+ #endif /* RealView transport is not active in Leo entry-only image. */
+ #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+ #include "GalaxySTouch.cpp"     /* M9.1: mXT224 touchscreen */
+@@ -539,4 +544,5 @@ void ios7lab_register_hid_touch(IOService *platform)
+ #include "GalaxySSGX.cpp"       /* M8 (b): SGX540 bring-up probe */
+ #include "GalaxySMotion.cpp"    /* D-071: accelerometer */
+ #include "GalaxySLight.cpp"     /* D-080: light and proximity */
++#include "GalaxySCompass.cpp"   /* D-081: compass */
+ #endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_compass.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_compass.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..de2c6569f21897f8f221a4e84aeafe5960a87b93
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_compass.h
+@@ -0,0 +1,134 @@
++/*
++ * Galaxy S: the magnetic sensor Yamaha YAS529 on two GPIO pins (GPJ0-1 data, GPJ0-0 clock, reset GPB-1), and its events for iOS 6.
++ * Used by GalaxySCompass.cpp and tools/tests/compass-test.cpp. The includer brings galaxys_i2c.h.
++ *
++ * Facts about the chip as in the driver of the aries kernel (drivers/input/misc/yas529.c, Yamaha, GPL-2.0). It has no registers, only
++ * commands of one byte: D0 choose the number of the chip (second byte 40), C8 choose the calibration values, C0 choose the results,
++ * 01 measure the coarse offsets, 02 measure, 20/40/60 + n set a coarse offset, 80-97 currents through the coil that brings the sensor
++ * back after a strong magnet. A result has 10 bits for each of the three slanted axes x, y1, y2, then the temperature; the coarse offsets
++ * move the narrow window of the measurement, one step of them is 226 steps of the result.
++ */
++#ifndef GALAXYS_COMPASS_H
++#define GALAXYS_COMPASS_H
++
++#define GCM_ADDRESS     0x2E
++#define GCM_NUMBER      0x40
++#define GCM_COARSE_STEP 226
++#define GCM_COARSE_ZERO 16              /* the offset in the middle; the field is told as if it were always set, so a new offset makes no jump */
++#define GCM_FASTEST     20000U          /* us; a measurement takes up to 13 ms */
++#define GCM_SLOWEST     1000000U
++
++struct GalaxySCompassChip { int16_t m[9]; int8_t t[3]; };       /* per cent; what a degree does to each axis */
++
++static inline bool gcm_command(const GalaxySBitBang *b, uint8_t c)
++{
++    gbb_start(b);
++    const bool ok = gbb_write(b, GCM_ADDRESS << 1) && gbb_write(b, c);
++    gbb_stop(b);
++    return ok;
++}
++static inline bool gcm_receive(const GalaxySBitBang *b, uint8_t *out, unsigned n)
++{
++    gbb_start(b);
++    const bool ok = gbb_write(b, GCM_ADDRESS << 1 | 1);
++    for (unsigned i = 0; ok && i < n; ++i) out[i] = gbb_read(b, i + 1 < n);
++    gbb_stop(b);
++    return ok;
++}
++static inline bool gcm_number(const GalaxySBitBang *b, uint8_t id[2])
++{
++    bool ok = false;
++    gbb_start(b);
++    if (gbb_write(b, GCM_ADDRESS << 1) && gbb_write(b, 0xD0)) {
++        gbb_start(b);
++        if (gbb_write(b, GCM_ADDRESS << 1 | 1)) { id[0] = gbb_read(b, true); id[1] = gbb_read(b, false); ok = true; }
++    }
++    gbb_stop(b);
++    return ok;
++}
++static inline bool gcm_coil(const GalaxySBitBang *b)
++{
++    static const uint8_t c[16] = { 0x90, 0x81, 0x91, 0x82, 0x92, 0x83, 0x93, 0x84, 0x94, 0x85, 0x95, 0x86, 0x96, 0x87, 0x97, 0x80 };
++    for (unsigned i = 0; i < 16; ++i) if (!gcm_command(b, c[i])) return false;
++    return true;
++}
++
++static inline void gcm_calibration(const uint8_t d[9], GalaxySCompassChip *c)
++{
++    c->m[0] = 100;
++    c->m[1] = (d[0] >> 2) - 32;
++    c->m[2] = ((d[0] & 3) << 2 | d[1] >> 6) - 8;
++    c->m[3] = (d[1] & 0x3F) - 32;
++    c->m[4] = (d[2] >> 2) + 38;
++    c->m[5] = ((d[2] & 3) << 4 | d[3] >> 4) - 32;
++    c->m[6] = ((d[3] & 15) << 2 | d[4] >> 6) - 32;
++    c->m[7] = (d[4] & 0x3F) - 32;
++    c->m[8] = (d[5] >> 1) + 66;
++    for (unsigned i = 0; i < 3; ++i) c->t[i] = (int8_t) (d[6 + i] - 128);
++}
++
++static inline bool gcm_busy(const uint8_t *d) { return d[0] & 0x80; }
++/* y2 comes first, then y1, then x */
++static inline void gcm_unpack(const uint8_t d[6], int v[3])
++{
++    for (unsigned i = 0; i < 3; ++i) v[2 - i] = (d[2 * i] & 7) << 8 | d[2 * i + 1];
++}
++static inline int gcm_temperature(const uint8_t d[8]) { return (d[6] & 7) << 8 | d[7]; }
++static inline bool gcm_coarse_ok(const int c[3]) { return c[0] > 0 && c[0] < 33 && c[1] > 0 && c[1] < 33 && c[2] > 0 && c[2] < 33; }
++static inline bool gcm_raw_ok(const int r[3]) { return r[0] > 1 && r[0] < 1024 && r[1] > 1 && r[1] < 1024 && r[2] > 1 && r[2] < 1024; }
++static inline uint8_t gcm_coarse_command(unsigned axis, int c) { return (uint8_t) (0x20 * (axis + 1) | (c > 5 ? c - 5 : 0)); }
++
++/* The field along the axes of the chip in nT. */
++static inline void gcm_field(const GalaxySCompassChip *c, const int raw[3], int temperature, const int coarse[3], int32_t out[3])
++{
++    int32_t v[3], a[3];
++    for (unsigned i = 0; i < 3; ++i) {
++        /* a degree is worth t * 3 / 100 sixteenths of a step; as in the chip's driver, rounded towards 0 */
++        const int64_t warm = (int64_t) (temperature - 256) * c->t[i] * 0x7AE1 / 65536;
++        v[i] = (raw[i] - 512 + GCM_COARSE_STEP * (coarse[i] - GCM_COARSE_ZERO)) * 16 - (int32_t) warm;
++    }
++    a[0] = -v[0]; a[1] = v[2] - v[1]; a[2] = v[2] + v[1];
++    for (unsigned i = 0; i < 3; ++i) out[i] = (c->m[3 * i] * a[0] + c->m[3 * i + 1] * a[1] + c->m[3 * i + 2] * a[2]) / 4;    /* 1600 of these are 400 nT */
++}
++
++/* How the chip can sit on the board: 0-3 on the front, turned by quarters, 4-7 on the back. From the axes of the chip to those of the
++ * phone, which are the same in Android and iOS: x to the right, y up, z out of the screen. */
++static inline void gcm_turn(unsigned position, const int32_t in[3], int32_t out[3])
++{
++    static const int8_t way[8][4] = { { 0, 1, -1, 0 }, { -1, 0, 0, -1 }, { 0, -1, 1, 0 }, { 1, 0, 0, 1 }, { 0, -1, -1, 0 }, { 1, 0, 0, -1 }, { 0, 1, 1, 0 }, { -1, 0, 0, 1 } };
++    const int8_t *w = way[position & 7];
++    out[0] = w[0] * in[0] + w[1] * in[1];
++    out[1] = w[2] * in[0] + w[3] * in[1];
++    out[2] = position & 4 ? -in[2] : in[2];
++}
++
++/* What iOS asks for, in us; 0: nothing. */
++static inline uint32_t gcm_interval(uint32_t wanted)
++{
++    return !wanted ? 0 : wanted < GCM_FASTEST ? GCM_FASTEST : wanted > GCM_SLOWEST ? GCM_SLOWEST : wanted;
++}
++
++/* One event in the queue format of iOS 6 (see galaxys_motion.h), type 21: x y z in uT, 16.16, and a word that stays 0.
++ * __IOHIDEventCreate of 10B329 complains about less than 48 bytes. */
++struct __attribute__((packed)) GalaxySCompassPacket {
++    uint64_t timeStamp;
++    uint32_t options, eventCount;
++    uint32_t size, type;
++    uint64_t eventTime;
++    uint32_t eventOptions;
++    uint8_t depth, reserved[3];
++    uint32_t base2[2];
++    int32_t field[3];
++    uint32_t kind;
++};
++typedef char GalaxySCompassMustBe64[sizeof(GalaxySCompassPacket) == 64 ? 1 : -1];
++typedef char GalaxySCompassFieldOffset[__builtin_offsetof(GalaxySCompassPacket, field) == 0x30 ? 1 : -1];
++
++static inline void gcm_packet(GalaxySCompassPacket *p, uint64_t now, const int32_t nT[3])
++{
++    bzero(p, sizeof(*p));
++    p->timeStamp = p->eventTime = now; p->eventCount = 1;
++    p->size = 48; p->type = 21;
++    for (unsigned i = 0; i < 3; ++i) p->field[i] = (int32_t) ((int64_t) nT[i] * 65536 / 1000);
++}
++#endif

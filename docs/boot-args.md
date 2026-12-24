@@ -115,6 +115,13 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | `galaxys_offtest=N` | after N seconds: shut down |
 | `galaxys_faulttest=N` | a process that faults for ever; bits: 1 make backupd do it, 2 without the first remedy, 4 without the second |
 
+## Compass (D-081)
+
+| `galaxys_compass` | |
+| --- | --- |
+| 0 | the sensor is left alone, iOS has none (default in QEMU) |
+| 1 to 8 | the sensor serves iOS (default on the phone: 1); the number says how the chip sits on the board: 1 to 4 on the front, turned by quarters, 5 to 8 on the back. In QEMU a field that turns |
+
 ## Light and proximity sensor (D-080)
 
 | `galaxys_light` | |

@@ -3095,3 +3095,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not checked**: whether music is heard in the headphones. It goes over the same serial line as the commands, so nothing should be missing for it. Only the sound of calls (SCO) uses separate lines, which are not wired.
 - **Booter 0177** `74361960a0854a2bdddd18c32613fb066ab8cd60ab37c5ba91b5bc7b5a986e0f`: as 0176, and the log no longer goes blind. Searches are left out of it; it tells why a link closed and every 10 s how much data went through and what is piling up. Built, all 16 host tests 0 failed, not run yet.
 - **Next**: play something with the headphones connected; connect again after a restart.
+
+## 2026-12-24 — Bluetooth, phone run 0177: Voice Memos does not play in the headphones
+- **Ran on the phone**, booter 0177, 142 s in the log over the cable. BlueTool goes through at the first attempt, BTServer has the port at 41.3 s instead of 53.6 s. Still slow: 20 s of that is BlueTool while everything else starts. No panic.
+- **The headphones came back by themselves** and were taken, but only as a hands-free set; the music service was not connected this time. When iOS had begun the connection (run 0175), all four were. Why is open.
+- **Voice Memos**: the owner heard nothing, the slider stopped after a second and went back. mediaserverd waits 3 s for the sound line of the hands-free set, gives up ("error setting kBluetoothAudioDevicePropertySCOIsEnabled") and does not start playing; three attempts, the same each time.
+  An application that may use the microphone gets the channel of calls, not that of music. BTServer did not even ask the chip for such a line.
+- **Ahead**: the channel of calls needs the sound lines between chip and codec, or BTServer's other way: it can carry this sound over the serial line ("Set audio path to sco over hci"). Belongs to the calls.
+- **Corrected**: Voice Memos was the wrong thing to test music with; I had proposed it. Whether music plays is still not known.
+- **Next**: with all four services connected, play something without a microphone in it.

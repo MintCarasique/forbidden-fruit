@@ -2824,3 +2824,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Checked on the host**: eleven tests, none failed (`wifi-test` 10905 checks, new ones for the rest: not before 5 s, off for joining, not at all after three broken connections). QEMU has no such chip, so it was not run there.
 - **Built, not yet run on the phone**: booter 0155, SHA-256 `c565bfc491fce6b29f5c877944a9be5710c54123e3f93a4f2cd9eda421065dad`. It contains everything of 0154.
 - **To look at**: `the radio rests between the frames: mode 2, answer 0`; whether the connection holds for a quarter of an hour with the screen off, whether pages still open quickly, and how many percent of the battery an hour takes compared with 0154.
+
+## 2026-12-24 — Phone run 0154: the accelerometer works, backupd does not crash
+- **Phone run 0154**, log `docs/hw/logs/phone-ios6-0154.log`, 351 s, no panic, ends with a normal power off. At least the second start with this booter: the list against updates was there already.
+- **Accelerometer**: the chip answers at 0x38 (number 02, version 12). iOS asks every 100 ms while it needs it, then 0, and the chip sleeps: 364 values, none lost, no error. The owner reports that it works, so the axes are as assumed in D-071.
+- **Updates of iOS**: neither of the two update services was started.
+- **backupd**: request 23 answered "no such key bag", ends once with status 0 at 62 s and is not started again. No crash of it, fud or tccd.
+- **Wi-Fi**: joined by itself 23 s after the start, in 0.43 s, and held until the power off, 322 s. No bad frame, no missed interrupt. About 53 thousand frames came in between 84 and 134 s, more than a thousand a second; the driver needed about 0.3 ms per frame.
+- **What was that download?** Roughly 75 MB, judging by the number of frames. Not an update: those services are not there. Most likely a voice for VoiceServices: `vsassetd`, which fetches voices over Wi-Fi by itself, was started at 32 s. The log does not name the file.
+- **Not seen in this log**: a wrong password, the router off and on again, the battery without a cable for an hour.
+- **Next**: phone run 0155 (the radio rests), smoothness and start time.

@@ -871,7 +871,7 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **The sensor** is a Bosch BMA023 on a bit-banged I2C of its own (GPJ3-6 data, GPJ3-7 clock, address 0x38). Registers as in Linux (`bma150.c`, and `bma023.c` of the Android kernel for this phone).
 - **Decision**: a HID event service of usage page 0xFF00, usage 3, beside the touch screen; that is what CoreMotion looks for, in backboardd and in the applications. It sends events of type 13, x y z in g.
 - **How often**: iOS sets the property `ReportInterval`. The driver reads the chip in that rhythm (10 ms to 1 s) and puts it to sleep at 0, when nobody asks.
-- **Axes**: the Android driver of the GT-I9000 passes x, y and z on as the chip gives them, so they are the axes of Android: +1 g on the one that points up. iOS has the opposite sign on all three. No source says how the chip lies on the board; the first run on the phone has to confirm it.
+- **Axes**: the Android driver of the GT-I9000 passes x, y and z on as the chip gives them, so they are the axes of Android: +1 g on the one that points up. iOS has the opposite sign on all three. No source says how the chip lies on the board; phone run 0154 confirmed it.
 - **Writes** go to two registers only, sleep and range with bandwidth; the bits of the maker beside them are kept.
 - **Checked without the phone** by `tools/tests/motion-test.sh`, against a model of the chip on its two wires.
 

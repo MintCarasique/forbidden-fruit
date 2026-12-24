@@ -29,7 +29,7 @@ daily use.
 | Battery gauge and charging (MAX17040, MAX8998) | work |
 | Power off | works |
 | Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (iOS follows the jack and sets the level of each output) and the volume slider; ringtones play in both at once |
-| Accelerometer (BMA023), so that the picture turns with the phone | built, not yet run on the phone |
+| Accelerometer (BMA023), so that the picture turns with the phone | works |
 | Microphone, OpenGL ES in applications | not yet |
 | Wi-Fi (BCM4329, our own driver) | works: the network is chosen in Settings, iOS joins it by itself after a restart, Safari opens pages; saving power is built but not yet run on the phone |
 | Sleep, USB | not yet |

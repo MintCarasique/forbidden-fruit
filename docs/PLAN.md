@@ -162,7 +162,7 @@ M8 (GPU investigation): in parallel with M5–M7, decision before M9
 | M8 GPU | done for the system UI: our own SGX540 driver and GL plugin (D-038, D-039, D-041, D-043, D-046) |
 | M9 touch, buttons, battery | done (D-025, D-026, D-042); several fingers built, D-051 |
 | M9 sound | works on the phone: speaker, headphones, volume, jack told to iOS, ringtones to both outputs (D-047, run 0119) |
-| M9 accelerometer | built (D-071, booter 0154), not yet run on the phone |
+| M9 accelerometer | works on the phone (D-071, run 0154) |
 | M9 USB | not started |
 
 ### M0. Preparation: done (2026-12-19)
@@ -442,5 +442,5 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
    3. a network interface `en0` (D-066); iOS gets its address by DHCP, Safari gets data (done: phone run 0145, Safari opens a page). Maps is no test for it: according to the owner it has not worked on iOS 6 for a long time, on any phone;
    4. interrupts instead of polling (D-068; done: phone run 0147), then the sleep of the radio (D-073, in booter 0155, not yet run) and perhaps DMA;
    5. what `wifid` and Settings ask for (Apple80211), so that networks are chosen in Settings (D-069; phone run 0149: Settings list the networks; joining failed for want of a keychain, since 0150 there is one (D-070). Phone run 0151: the chip joins, iOS did not know in which network it is; booter 0152 tells it, and in phone run 0152 iOS joined by itself after a restart; 0153 reports a wrong password as such, not yet run).
-   Then BMA023 accelerometer (D-071, in booter 0154); USB gadget.
-6. Known faults: backupd crashed twice in every start (corrected in booter 0154, not yet run on the phone); one mediaserverd ends itself early in every boot.
+   Then BMA023 accelerometer (D-071; done: phone run 0154); USB gadget.
+6. Known faults: one mediaserverd ends itself early in every boot.

@@ -2900,3 +2900,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Booter 0160**: `5c8ed172d336fc118b0b8c9b3a8f54c615d0a88232b8d1d880b936bc1c4145a8`. 11 host tests, 0 failed. On the card, not run yet.
 - **Start time**: SpringBoard starts at 15.6 s and the first picture comes at 33 s; in between it shares a full processor with the services that start. The same change should help there; the next run will tell.
 - **Next**: phone run 0160: the "galaxys wait" lines, the gaps, the time of the first picture (33.1 s in run 0159), and whether any service starves.
+
+## 2026-12-24 — Phone run 0160: the priorities were not what held the frames up
+- **Ran on the phone**, 115 s, 37 gestures, no panic (`docs/hw/logs/phone-ios6-0160.log`, addresses and names of web sites masked). Both programs got the limit of 33. Wi-Fi joined.
+- **No gain in the swipes.** Home screen swipes with a full processor (picked by a rule of thumb: SpringBoard at work, 20 frames or more, finger down for less than 350 ms), share of frames up to 20 ms: 84.8 % (0157), 78.5 % (0158), 84.1 % (0159), 77.0 % (0160). That is within the spread of the runs before, at its lower end.
+- **No clear gain in the start.** First picture at 31.8 s; before 30.8, 31.8 and 33.1 s.
+- **Why.** 68 gaps; in 41 of them the interface was ready and not run for less than 5 ms, while other programs ran for some 30 ms. So it was asleep, waiting for something, and the services filled the time. The entry before this one blamed the services from the 0159 log, which could not tell the two cases apart.
+- **The new number is too high**: "ready and not run" also counts threads of SpringBoard that are in the background (priority 4). It is an upper bound.
+- **A pause when the finger lifts**: in 19 of 37 gestures a gap of about 50 ms starts within 40 ms of the release (0159: 6 of 13). Six of them have 12 to 34 ms of idle processor, so more speed alone does not remove these. In nine backboardd does not begin before 26 to 28 ms. What it waits for is not known.
+- **In Settings** the gaps are about 51 ms with no idle time: backboardd and SpringBoard 20 ms, everything else 29, a good part of it Settings itself. That is processor work.
+- **The end of the log is missing**: it stops 1.6 s after backboardd ended, without "power off". Run 0158 ended the same way, and the start after it (0159) replayed the journal of the file system and locationd spoke of an unclean shutdown; 0159 has the line and the start after it was clean. So the shutdown of 0160 was probably not finished either. Whether it hung or the power was cut early is open.
+- **Next**: the processor at its rated 1 GHz instead of the 800 MHz that U-Boot leaves (voltage first), and who wakes backboardd after the finger lifts.

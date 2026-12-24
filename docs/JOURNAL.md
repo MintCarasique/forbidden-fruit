@@ -2661,3 +2661,11 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Found on the way, not changed**: `pmap_set_cache_attributes` takes a lock with a number that is never set.
 - **Booter 0142** (the fix only) was not used. **Booter 0143**, same settings: `e33eb03016d7a8ed2a024312d955696464583d9c985e6441b8d1b9b73047b42f`. Built, eight host tests: 0 failed; not run on the phone.
 - **Next**: run 0143 on the phone the same way (lock screen, new wallpaper, Home), then joining a Wi-Fi network.
+
+## 2026-12-24 — Phone run 0143: a new wallpaper and Home without a hang or a respring
+- **Log**: `docs/hw/logs/phone-ios6-0143.log`, 79 s, no panic, clean power off. The owner: the hangs seem to be gone.
+- **Same steps as in 0140 and 0141**: a new wallpaper, then Home at 57.8 s. backboardd and SpringBoard live until the power off. Of the crashes only the known ones are left (backupd twice, CommCenterClassic at the shutdown).
+- **D-064 is not what made the difference here**: `looked at to free 0` in every `galaxys mem` line. Memory was never short, at least 21928 pages (86 MiB) free, much the same as when backboardd died in 0141. So the band and that crash had another cause, and it is not known. One good run does not show that it is gone: 0140 had no respring either.
+- **Watched pictures**: no page became zeros. Pages "zeros when wrapped" are all the second page of a picture, most likely empty rows at its top. "Another page in the program" for surface 22: iOS replaced the picture by surface 23 and gave its memory back a moment before the surface; harmless. "The GPU was given another page" for surface 25 is a false alarm of the same kind: the address belongs to surface 185 by then.
+- **Another guess tested and dropped**: that changes made to a file through mmap got lost without the mark of D-064. In QEMU they reach the disk with the kernel before and after it.
+- **Next**: keep the watch in the coming booters; if the band or a respring comes again, its lines tell which way to look. Then joining a Wi-Fi network.

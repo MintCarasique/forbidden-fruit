@@ -902,3 +902,10 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Decision**: when SpringBoard starts, the kernel compares 24 bytes of its code with those of 10B329 and changes one comparison (`cmp r2, #0` to `cmp r2, #255`), so that the exception SpringBoard makes for applications that lend views to others holds for all. The page is a private copy of that process; nothing on the card changes. If the code is a different one, nothing is touched.
 - **Consequence**: an application from outside that knows only 480 points is not protected by bars any more. None can be installed at present.
 - **Way back**: `galaxys_tall=2` keeps the bars, 0 or no argument is the old screen.
+
+## D-076 · 2026-12-24 · Programs that know only 480 and 568 points: a table of changes in memory
+- **Before**: some programs of iOS 6.1.3 take every screen above 480 points for the one of an iPhone 5, or know exactly 568. The pictures they then ask for are not in the system of an iPhone 4.
+- **Decision**: the way of D-075, as a table in the kernel: program, place, checksum of the code there, new bytes. A place is changed only if the checksum is right. No Apple code is in the table.
+- **Entries**: SpringBoard (applications without bars; the pictures of folders and of the notification list that exist), Reminders (the background that exists, first size from the screen), Compass (background and compass moved together, nothing white behind them).
+- **Not covered**: the camera screens and the Voice Memos microphone also have pictures only for 568 points in their libraries. Those libraries are shared by all programs, so this way does not reach them. The camera does not work yet anyway.
+- **Way back**: `galaxys_tall=2` makes none of the changes.

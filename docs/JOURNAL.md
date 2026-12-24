@@ -2865,3 +2865,16 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not checked**: no application was opened, the taps of the test hit no icon. Whether the applications fill the screen is for the phone to show. The start picture may be cut or shifted for a moment, because it is still the one for 480 points.
 - **Host tests**: eleven, 0 failed. Booter 0157, SHA-256 `d8daf4966f145142e2507dc817888d00f9e723b12436d3aef14cf86865886520`.
 - **Next**: phone run 0157.
+
+## 2026-12-24 — Phone run 0157: applications fill the screen, two are wrong
+- **Phone run 0157**, log `docs/hw/logs/phone-ios6-0157.log`, 210 s, no panic; the log stops without a power off.
+- **Bars gone**: the owner opened many applications and almost all look normal. The log has fourteen of them, each "on the whole screen".
+- **Reminders is broken**: black, with a title cut off at the right edge. Above 480 points it loads `background_2only_-568h.png`, which an iPhone 4 does not have, and takes the size of its whole view from that picture.
+- **Compass**: the wooden background is shifted against the compass, with white above and below. The background is centred, the compass is tied to the top, and it is moved only if the screen has exactly 568 points.
+
+## 2026-12-24 — Reminders and Compass on the high screen (booter 0158, D-076)
+- **Change**: a table of changes in memory, each with a checksum of the code it expects: four places in SpringBoard, two in Reminders, two in Compass.
+- **Checked in QEMU** with a small program that lets SpringBoard open both: every change was made (4 of 4, 2 of 2, 2 of 2), no panic. A picture of Compass is right: background and compass fit, nothing white. The missing pictures of folders and of the notification list are no longer reported.
+- **Not shown**: Reminders started, but the picture taken of it was completely black, without the status bar too, so it says nothing about the application. backboardd ended it later, when Compass had been opened, for taking too long to go to the background; the emulator is slow, so the phone has to show whether that means anything.
+- **Host tests**: eleven, 0 failed. Booter 0158, SHA-256 `cc03e538443d67c5fcc2cbd50a6d695fe07bcb5d07f47639f55d760ff8178820`, is on the card.
+- **Next**: phone run 0158; then smoothness and start time.

@@ -4,32 +4,53 @@ Entitlement lookup of AppleMobileFileIntegrity, Sandbox calls without Sandbox.ke
 syscfg and SDIO services; no system sleep, because this port cannot wake up.
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index fc71733050c59837917eaff720caffec27ce509a..0f5379008b551e0416cd9ff9c448c27c4ad863a3 100644
+index fc71733050c59837917eaff720caffec27ce509a..5b58fbffb54d2bdc425cdc033f2e01603491c8ca 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -695,6 +695,53 @@ bad:
+@@ -695,6 +695,84 @@ bad:
  	return (error);
  }
  
 +#if BOARD_CONFIG_ARMPBA8
 +/*
-+ * galaxys_tall=1, not 2 (D-074, D-075): with a screen higher than 480 points SpringBoard shows an application without a start picture for
-+ * that height ("Default-532h@2x.png") at 480 points between two bars. The ones of an iPhone 4 have none. It makes one exception,
-+ * for applications that lend views to others; the comparison behind it is changed so that it holds for all. Only in the memory of
-+ * SpringBoard, and only if the code there is the one of 10B329. The map of the new program is the current one.
++ * galaxys_tall=1, not 2 (D-074 to D-076): with a screen higher than 480 points SpringBoard shows an application without a start
++ * picture for that height ("Default-532h@2x.png") at 480 points between two bars, and the ones of an iPhone 4 have none. Some
++ * programs of the system know a high screen only as the 568 points of an iPhone 5, with pictures that are not here. These places
++ * are changed in the memory of the new program, each only if the code there is the one of 10B329. The card is not touched. The
++ * map of the new program is the current one.
 + */
++static const struct galaxys_tall_change {
++	const char *name;
++	uint32_t at, crc;		/* from the header on; of the <len> bytes there */
++	uint8_t len, first, count, code[90];
++} galaxys_tall_changes[] = {
++	/* applications without a start picture for this height: on the whole screen all the same (cmp r2, #255: the flag is 0 or 1) */
++	{ "SpringBoard", 0x3213c, 0xb1120c26, 24, 16, 1, { 0xff } },
++	/* background of folders and of the switcher, linen of the notification list: the pictures that are there */
++	{ "SpringBoard", 0x10ef20, 0xf492a0c7, 6, 2, 4, { 0xaf, 0xf3, 0x00, 0x80 } },
++	{ "SpringBoard", 0x135bba, 0x36595bbd, 6, 2, 4, { 0xaf, 0xf3, 0x00, 0x80 } },
++	{ "SpringBoard", 0x135f7e, 0x542155cc, 6, 2, 4, { 0xaf, 0xf3, 0x00, 0x80 } },
++	/* the background that is there, not "background_2only_-568h.png" */
++	{ "Reminders", 0x14f88, 0xd353701f, 14, 13, 1, { 0xe7 } },
++	/* the first size: that of the screen, not of the picture */
++	{ "Reminders", 0x150d6, 0xaa62c60d, 4, 0, 4, { 0x0a, 0x9e, 0x0b, 0x9d } },
++	/* the background 10 points up, so that the bars cover its ends; nothing white behind it */
++	{ "Compass", 0x2da6, 0x2efe0ce3, 90, 0, 90, { 0x00, 0x20, 0xc4, 0xf2, 0xa0, 0x30, 0x00, 0x21, 0xc4, 0xf2, 0x05, 0x41, 0xcd, 0xe9, 0x00, 0x01, 0x00,
++	    0x23, 0xcc, 0xf2, 0x20, 0x13, 0x47, 0xf6, 0x24, 0x26, 0xc0, 0xf2, 0x00, 0x06, 0x7e, 0x44, 0x31, 0x68, 0x28, 0x46, 0x00, 0x22, 0x06, 0xf0, 0x10,
++	    0xe9, 0x47, 0xf6, 0x1c, 0x16, 0xc0, 0xf2, 0x00, 0x06, 0x7e, 0x44, 0x31, 0x68, 0x20, 0x46, 0x06, 0xf0, 0x08, 0xe9, 0x47, 0xf6, 0x3a, 0x26, 0xc0,
++	    0xf2, 0x00, 0x06, 0x7e, 0x44, 0x31, 0x68, 0x00, 0x22, 0x06, 0xf0, 0xfe, 0xe8, 0x04, 0xe0, 0x00, 0xbf, 0x00, 0xbf, 0x00, 0xbf, 0x00, 0xbf, 0x00,
++	    0xbf } },
++	/* arrow and compass 16 points down, as the background */
++	{ "Compass", 0x2f18, 0x255cbd8f, 8, 0, 8, { 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00, 0x9e, 0xc2 } },
++};
++
 +static void
 +galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params *imgp)
 +{
-+	/* bne; movw r2; movt r2; add r2, pc; ldr r2, [r2]; ldrb r2, [r4, r2]; cmp r2, #0; itt ne; orrne r1, r1, #4 */
-+	static const uint8_t code[] = { 0x0b, 0xd1, 0x4a, 0xf6, 0x0e, 0x22, 0xc0, 0xf2, 0x23, 0x02, 0x7a, 0x44, 0x12, 0x68, 0xa2, 0x5c,
-+	    0x00, 0x2a, 0x1c, 0xbf, 0x41, 0xf0, 0x04, 0x01 };
-+	const vm_offset_t at = header + 0x3213c, page = trunc_page(at + 16);
-+	const uint8_t never = 0xff;	/* cmp r2, #255: the flag is 0 or 1 */
-+	uint8_t there[sizeof(code)];
 +	const char *name = imgp->ip_vp->v_name, *s;
-+	kern_return_t kr;
-+	int err, tall = 0;
++	const struct galaxys_tall_change *c;
++	int tall = 0, done = 0, all = 0;
++	unsigned i;
 +
 +	if (!PE_parse_boot_argn("galaxys_tall", &tall, sizeof(tall)) || !tall || !name)
 +		return;
@@ -38,30 +59,40 @@ index fc71733050c59837917eaff720caffec27ce509a..0f5379008b551e0416cd9ff9c448c27c
 +			;
 +		printf("galaxys: %s starts %s\n", name, s < imgp->ip_endenvv ? "between bars" : "on the whole screen");
 +	}
-+	if (tall == 2 || strcmp(name, "SpringBoard"))
++	if (tall == 2)
 +		return;
-+	err = copyin(at, there, sizeof(there));
-+	if (err || memcmp(there, code, sizeof(code))) {
-+		printf("galaxys: SpringBoard is not the known one (%d), applications keep their bars\n", err);
-+		return;
-+	}
-+	kr = vm_map_protect(map, page, page + PAGE_SIZE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY, FALSE);
-+	if (kr == KERN_SUCCESS) {
-+		err = copyout(&never, at + 16, 1);
-+		if (!err) {
-+			flush_dcache(trunc_page(at + 16), PAGE_SIZE, FALSE);
-+			invalidate_icache(trunc_page(at + 16), PAGE_SIZE, FALSE);
++	for (i = 0; i < sizeof(galaxys_tall_changes) / sizeof(galaxys_tall_changes[0]); i++) {
++		uint8_t there[sizeof(c->code)];
++		vm_offset_t at, page, end;
++
++		c = &galaxys_tall_changes[i];
++		if (strcmp(name, c->name))
++			continue;
++		all++;
++		at = header + c->at;
++		if (copyin(at, there, c->len) || crc32(0, there, c->len) != c->crc)
++			continue;
++		page = trunc_page(at);
++		end = round_page(at + c->len);
++		if (vm_map_protect(map, page, end, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY, FALSE) == KERN_SUCCESS &&
++		    copyout(c->code, at + c->first, c->count) == 0) {
++			for (; page < end; page += PAGE_SIZE) {
++				flush_dcache(page, PAGE_SIZE, FALSE);
++				invalidate_icache(page, PAGE_SIZE, FALSE);
++			}
++			done++;
 +		}
-+		(void) vm_map_protect(map, page, page + PAGE_SIZE, VM_PROT_READ | VM_PROT_EXECUTE, FALSE);
++		(void) vm_map_protect(map, trunc_page(at), end, VM_PROT_READ | VM_PROT_EXECUTE, FALSE);
 +	}
-+	printf("galaxys: applications %s (%d, %d)\n", kr || err ? "keep their bars" : "get the whole screen", kr, err);
++	if (all)
++		printf("galaxys: %s for the high screen: %d of %d changes made\n", name, done, all);
 +}
 +#endif
 +
  /*
   * exec_mach_imgact
   *
-@@ -948,6 +995,10 @@ grade:
+@@ -948,6 +1026,10 @@ grade:
  		old_map = vm_map_switch(get_task_map(task));
  	}
  
@@ -72,7 +103,7 @@ index fc71733050c59837917eaff720caffec27ce509a..0f5379008b551e0416cd9ff9c448c27c
  	if (load_result.unixproc) {
  		user_addr_t	ap;
  
-@@ -1737,6 +1788,76 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
+@@ -1737,6 +1819,76 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
   *		Handle posix_spawnattr_t
   *		Handle posix_spawn_file_actions_t
   */
@@ -149,7 +180,7 @@ index fc71733050c59837917eaff720caffec27ce509a..0f5379008b551e0416cd9ff9c448c27c
  int
  posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  {
-@@ -2054,6 +2175,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+@@ -2054,6 +2206,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  		       (unsigned)imgp->ip_flags, ios7lab_spawn_path);
  		ios7lab_spawn_reported = TRUE;
  	}

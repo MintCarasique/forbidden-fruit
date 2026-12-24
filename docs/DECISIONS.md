@@ -909,3 +909,8 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Entries**: SpringBoard (applications without bars; the pictures of folders and of the notification list that exist), Reminders (the background that exists, first size from the screen), Compass (background and compass moved together, nothing white behind them).
 - **Not covered**: the camera screens and the Voice Memos microphone also have pictures only for 568 points in their libraries. Those libraries are shared by all programs, so this way does not reach them. The camera does not work yet anyway.
 - **Way back**: `galaxys_tall=2` makes none of the changes.
+
+## D-077 · 2026-12-24 · The touch panel is a multiple point digitizer (usage 13/12)
+- **Before**: `PrimaryUsage` was 4 (touch screen). Ordinary touches do not depend on it, but SpringBoard finds the panel for its system gestures by 13/12.
+- **Decision**: `PrimaryUsage` is 12, as SpringBoard of 10B329 expects. The pair 13/4 stays in `DeviceUsagePairs`, and 13/12 is added. The driver of the QEMU lab says the same.
+- **Consequence**: SpringBoard now sees every touch a second time in a thread of its own, as on an iPhone.

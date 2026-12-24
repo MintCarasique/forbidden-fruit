@@ -205,7 +205,7 @@ index 0000000000000000000000000000000000000000..563748db8f6950def31b7caa0feaf01e
 +    service->release();
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-index 0727711533b16fc072cb8094011b68fe26ed166e..961ffbf3ab711ee6b0756f1bc145eb2479f42623 100644
+index 16807a652d1f1aece52ff8a62508044f2fff8bc4..e84b0645879afa92cd27e036ab78cc448c8c2c6d 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 @@ -99,6 +99,7 @@ public:
@@ -216,7 +216,7 @@ index 0727711533b16fc072cb8094011b68fe26ed166e..961ffbf3ab711ee6b0756f1bc145eb24
      IOMemoryDescriptor *i2cMem, *gpioMem, *clockMem, *queueMemory;
      IOMemoryMap *i2cMap, *gpioMap, *clockMap;
      volatile uint32_t *i2c, *gpio, *clock;
-@@ -694,8 +695,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 ty
+@@ -703,8 +704,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 ty
      *handler = client; return kIOReturnSuccess;
  }
  
@@ -228,7 +228,7 @@ index 0727711533b16fc072cb8094011b68fe26ed166e..961ffbf3ab711ee6b0756f1bc145eb24
      if (PE_parse_boot_argn("galaxys_touch", &enabled, sizeof(enabled)) && enabled == 0) return;
      IOHIDEventService *service = new IOHIDEventService;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
-index 9f1fe84ca38fd74d24e7ac04068a362823c60d19..cd8915cb796710514a6066d95605008a61ca58a8 100644
+index 9f1fe84ca38fd74d24e7ac04068a362823c60d19..25fb69339c2ab4402e0180a04b9a22f53278d498 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
 @@ -30,13 +30,14 @@ extern int proc_selfpid(void);
@@ -256,7 +256,26 @@ index 9f1fe84ca38fd74d24e7ac04068a362823c60d19..cd8915cb796710514a6066d95605008a
      IOMemoryDescriptor *device,*queueMemory;
      IOMemoryMap *mapping;
      IOLock *lock;
-@@ -233,7 +235,7 @@ void IOHIDEventService::swipe(void)
+@@ -163,7 +165,7 @@ bool IOHIDEventService::start(IOService *provider)
+     setName("IOS7LabPL050Touch");
+     setProperty("HIDServiceSupport",true);
+     setProperty("IOS7LabBackend","RealView PL050 native HID queue");
+-    setProperty("PrimaryUsagePage",13,32);setProperty("PrimaryUsage",4,32);
++    setProperty("PrimaryUsagePage",13,32);setProperty("PrimaryUsage",12,32);    /* as on the phone, see GalaxySTouch.cpp */
+     setProperty("Built-In",true);setProperty("DisplayIntegrated",true);
+     setProperty("Transport","PS2");setProperty("Product","RealView PL050 touch adapter");
+     setProperty("Manufacturer","HD2 legacy lab");setProperty("VendorID",(unsigned long long)0,32);setProperty("ProductID",1,32);
+@@ -174,6 +176,9 @@ bool IOHIDEventService::start(IOService *provider)
+     if(!pair||!pairs||!page||!usage){if(pair)pair->release();if(pairs)pairs->release();if(page)page->release();if(usage)usage->release();return false;}
+     pair->setObject("DeviceUsagePage",page);pair->setObject("DeviceUsage",usage);
+     pairs->setObject(pair);setProperty("DeviceUsagePairs",pairs);
++    OSDictionary *mpair=OSDictionary::withCapacity(2);OSNumber *musage=OSNumber::withNumber(12,32);
++    if(mpair&&musage){mpair->setObject("DeviceUsagePage",page);mpair->setObject("DeviceUsage",musage);pairs->setObject(mpair);}
++    if(mpair)mpair->release();if(musage)musage->release();
+     page->release();usage->release();pair->release();pairs->release();
+     OSDictionary *plugins=OSDictionary::withCapacity(4);
+     /* Original iOS7 IOCFPlugIn unconditionally prepends /System/Library/Extensions/. */
+@@ -233,7 +238,7 @@ void IOHIDEventService::swipe(void)
      unsigned part=ms>400?400:ms;
      bool unlock=swipeCount<3,left=!(swipeCount&1);
      bzero(&at,sizeof(at));
@@ -265,16 +284,39 @@ index 9f1fe84ca38fd74d24e7ac04068a362823c60d19..cd8915cb796710514a6066d95605008a
      at.buttons=ms<=400;
      if(!galaxys_make_mouse_packet(&at,swipeDown,now,&packet)||!queue->sane()||
         !queue->enqueue(&packet,galaxys_packet_size(&packet)))return;
-@@ -271,7 +273,7 @@ void IOHIDEventService::application(void)
+@@ -243,7 +248,7 @@ void IOHIDEventService::swipe(void)
+     galaxys_mark('Q',swipeDown,0);
+ }
+ /* 0122: QEMU test, from appTest s after iOS opened the service: unlock, then twelve times: open the application whose icon is at
+- * galaxys_apptap (x * 1000 + y), leave it with Home after 12 s, or galaxys_appslow times as long. Called with the lock held. */
++ * galaxys_apptap (x * 1000 + y; 0: pull down the notification list), leave it with Home after 12 s, or galaxys_appslow times as long. Called with the lock held. */
+ void IOHIDEventService::application(void)
+ {
+     static const struct { unsigned at,length;char what; } step[]={
+@@ -261,6 +266,7 @@ void IOHIDEventService::application(void)
+         return;
+     }
+     unsigned part=ms-at,length=step[appStep].length;char what=step[appStep].what;
++    if(what=='T'&&!appTap){what='N';length=1500;}
+     bool down=part<length;
+     if(!queue->sane())return;
+     if(what=='H'){
+@@ -271,11 +277,12 @@ void IOHIDEventService::application(void)
          span=now-swipeLast;absolutetime_to_nanoseconds(*(AbsoluteTime *)&span,&ns);
          if(appDown&&down&&ns<14000000ULL)return;
          IOS7LabPS2State at;GalaxySHIDPacket packet;bzero(&at,sizeof(at));
 -        at.x=what=='S'?100+(down?part:length)*500/length:appTap/1000;at.y=what=='S'?870:appTap%1000;at.buttons=down;
-+        at.x=what=='S'?100+(down?part:length)*500/length:appTap/1000;at.y=what=='S'?galaxys_ios_height()-90:appTap%1000;at.buttons=down;
++        at.x=what=='S'?100+(down?part:length)*500/length:what=='N'?320:appTap/1000;
++        at.y=what=='S'?galaxys_ios_height()-90:what=='N'?4+(down?part:length)*800/length:appTap%1000;at.buttons=down;
          if(!galaxys_make_mouse_packet(&at,appDown,now,&packet)||!queue->enqueue(&packet,galaxys_packet_size(&packet)))return;
          swipeLast=now;
      }
-@@ -306,7 +308,7 @@ void IOHIDEventService::hands(void)
+-    if(down&&!appDown)IOLog("galaxys apptest: %u %s\n",appStep,what=='H'?"Home":what=='S'?"unlock":"tap");
++    if(down&&!appDown)IOLog("galaxys apptest: %u %s\n",appStep,what=='H'?"Home":what=='S'?"unlock":what=='N'?"pull":"tap");
+     if(!down)++appStep;
+     appDown=down;
+ }
+@@ -306,7 +313,7 @@ void IOHIDEventService::hands(void)
          GalaxySFinger &f=hand[step[i].finger];int part=ms-step[i].at,length=step[i].length;
          f.down=true;
          f.x=(uint32_t)(step[i].x0+(step[i].x1-step[i].x0)*part/length)*65536U/639U;
@@ -283,7 +325,7 @@ index 9f1fe84ca38fd74d24e7ac04068a362823c60d19..cd8915cb796710514a6066d95605008a
      }
      int news=galaxys_touch_news(hand);
      if(news!=GALAXYS_TOUCH_NOTHING){
-@@ -363,7 +365,7 @@ void IOHIDEventService::poll(void)
+@@ -363,7 +370,7 @@ void IOHIDEventService::poll(void)
          uint8_t rawByte=(uint8_t)registers[2];
          unsigned countBefore=state.count,phaseBefore=pollState.phase,errorsBefore=state.errors;
          uint32_t xBefore=state.x,yBefore=state.y,buttonsBefore=state.buttons;
@@ -292,7 +334,7 @@ index 9f1fe84ca38fd74d24e7ac04068a362823c60d19..cd8915cb796710514a6066d95605008a
          if(decoded==IOS7LAB_PS2_COMMAND_ACK && pollState.acknowledgements<=4)
              IOLog("IOS7LAB PS2 AUX_POLL ACK command=%u phase=%u count=%u\n",
                  pollState.commands,pollState.phase,state.count);
-@@ -497,8 +499,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
+@@ -497,8 +504,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
  void galaxys_register_sgx(IOService *platform); /* 0084: GalaxySSGX.cpp, against GalaxySSGXStub.c */
  #endif
  void galaxys_register_battery(IOService *platform); /* 0090: GalaxySBattery.cpp with galaxys_battery_sim=1 */
@@ -303,7 +345,7 @@ index 9f1fe84ca38fd74d24e7ac04068a362823c60d19..cd8915cb796710514a6066d95605008a
      galaxys_register_battery(platform);
  #if defined(GALAXYS_SGX_DDK)
      galaxys_register_sgx(platform);
-@@ -518,9 +522,11 @@ void ios7lab_register_hid_touch(IOService *platform)
+@@ -518,9 +527,11 @@ void ios7lab_register_hid_touch(IOService *platform)
  #include "GalaxySSGX.cpp"       /* 0084: QEMU lab, galaxys_sgx=3 */
  #endif
  #include "GalaxySBattery.cpp"   /* 0090: QEMU lab, chip model */

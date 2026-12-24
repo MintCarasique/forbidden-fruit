@@ -26,10 +26,10 @@ index e07437ae664f27a51595983ef79b9c457c966377..99d3be5688514e5fe30ac6f01afd4804
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..0727711533b16fc072cb8094011b68fe26ed166e
+index 0000000000000000000000000000000000000000..16807a652d1f1aece52ff8a62508044f2fff8bc4
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,708 @@
+@@ -0,0 +1,717 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -569,7 +569,9 @@ index 0000000000000000000000000000000000000000..0727711533b16fc072cb8094011b68fe
 +    if (!loop || !timer || loop->addEventSource(timer) != kIOReturnSuccess) return false;
 +    setName("GalaxySTouch");
 +    setProperty("HIDServiceSupport", true);
-+    setProperty("PrimaryUsagePage", 13, 32); setProperty("PrimaryUsage", 4, 32);
++    /* A multiple point digitizer, as the panel of an iPhone. With 4 (touch screen) SpringBoard, which looks for 13/12, gets no
++     * events for its system gestures, and the notification list cannot be pulled down. */
++    setProperty("PrimaryUsagePage", 13, 32); setProperty("PrimaryUsage", 12, 32);
 +    setProperty("Built-In", true); setProperty("DisplayIntegrated", true);
 +    setProperty("Transport", "I2C"); setProperty("Product", "Atmel mXT224 (Galaxy S)");
 +    setProperty("Manufacturer", "galaxys"); setProperty("VendorID", (unsigned long long) 0, 32);
@@ -591,6 +593,13 @@ index 0000000000000000000000000000000000000000..0727711533b16fc072cb8094011b68fe
 +        pairs->setObject(cpair);
 +    }
 +    if (cpair) cpair->release(); if (cpage) cpage->release(); if (cusage) cusage->release();
++    OSDictionary *mpair = OSDictionary::withCapacity(2);
++    OSNumber *musage = OSNumber::withNumber(12, 32);
++    if (mpair && musage) {
++        mpair->setObject("DeviceUsagePage", page); mpair->setObject("DeviceUsage", musage);
++        pairs->setObject(mpair);
++    }
++    if (mpair) mpair->release(); if (musage) musage->release();
 +    setProperty("DeviceUsagePairs", pairs);
 +    page->release(); usage->release(); pair->release(); pairs->release();
 +    OSDictionary *plugins = OSDictionary::withCapacity(4);

@@ -2878,3 +2878,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not shown**: Reminders started, but the picture taken of it was completely black, without the status bar too, so it says nothing about the application. backboardd ended it later, when Compass had been opened, for taking too long to go to the background; the emulator is slow, so the phone has to show whether that means anything.
 - **Host tests**: eleven, 0 failed. Booter 0158, SHA-256 `cc03e538443d67c5fcc2cbd50a6d695fe07bcb5d07f47639f55d760ff8178820`, is on the card.
 - **Next**: phone run 0158; then smoothness and start time.
+
+## 2026-12-24 — Phone run 0158: Reminders and Compass work, the notification list never opened
+- **Phone run 0158**, log `docs/hw/logs/phone-ios6-0158.log`, 95 s, no panic, ends with a normal power off. All changes in memory made: SpringBoard 4 of 4, Reminders 2 of 2, Compass 2 of 2.
+- **Reminders and Compass** work, as the owner reports.
+- **The notification list** cannot be pulled down, and never could, also before the high screen.
+- **Cause**: SpringBoard takes the touches for its system gestures not from the usual events but from its own connection to the HID system, where it asks for a device with the usage 13/12 (multiple point digitizer). Our panel called itself 13/4 (touch screen), so SpringBoard got nothing.
+- **Change** (D-077): the panel is now 13/12, in the phone driver (patch 0008) and in the lab driver (patch 0019).
+- **Booter 0159**: `b3c4766a736fec2c5d3e2f83b6a0a2c6f59376b0294398d1e714dd822209d04b`. 11 host tests, 0 failed. In QEMU no panic, but the pictures taken there still showed the text console, so they say nothing about the notification list.
+- **Phone run 0159**, log `docs/hw/logs/phone-ios6-0159.log`, 62 s, no panic, normal power off. The owner reports that the notification list opens.
+- **Not checked**: whether the second path of touches costs smoothness. The log has 13 gestures, too few and too different from the earlier ones to compare.
+- **Next**: smoothness (long first frames of a gesture) and the time to the first picture, 33 s in this run.

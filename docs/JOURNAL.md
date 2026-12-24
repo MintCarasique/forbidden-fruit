@@ -2756,3 +2756,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Known only**: backupd twice, CommCenterClassic at the shutdown; backboardd restarted SpringBoard once at 18 s because it was up first (also in run 0136).
 - **Not tried**: a lost connection (none in the log).
 - **Next**: what `wifid` asks of a driver (Apple80211), so that Settings show Wi-Fi.
+
+## 2026-12-24 — Settings show Wi-Fi (D-069, booters 0148 and 0149)
+- **Done** (patches 0010, 0017, 0018): `wifid` finds a Wi-Fi interface, asks it for a search and gets the networks of the chip; it can order to join and to leave. New host test `air-test` (24051 checks); `wifi-test` now also ends a connection on request and joins on (10894 checks); the eight others, none failed.
+- **Ran in QEMU** with invented networks: `wifid` searches and reads the list, Settings show the line "Wi-Fi, Not Connected". The page with the list was never reached there: the emulated finger is unreliable. Several runs went into that for nothing; the phone is the quicker test.
+- **Ran on the phone**, booter 0148, SHA-256 `2d55d490316ab3b3ef8617883ac84b2acab01959fb213e69a7d4053abcc684b6`, log `docs/hw/logs/phone-ios6-0148.log`: Wi-Fi is in Settings, but the list stays empty, although every search of the chip finds 3 to 5 networks (-66 to -88 dBm) and `wifid` fetches them. No panic. Joining could not be tried.
+- **Probable cause**, from the log and the code of iOS, not yet proven: request 106, the limits of the signal, was answered "not supported"; Settings then take +10 as the least signal and drop every network.
+- **Built, not yet run on the phone**: booter 0149 with an answer to 106 (shown from -90 dBm), SHA-256 `cb00589726a42f811640517eb6d3f1be5d6c40b3fb1633f4457e16d5b5a7ca4d`.
+- **To look at**: the list in Settings; then `[galaxys-air] join`, `[galaxys-wifi] joined` and an address for `en0`.
+- **Next**: the phone run of 0149.

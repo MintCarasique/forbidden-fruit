@@ -121,10 +121,10 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..8ef3c9dd9ced501d78f52936f584dd87
          return false;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..001d642e5a7d1dd9b8bf10909d793f9c96c3a476
+index 0000000000000000000000000000000000000000..b6f46445143b5e87cd5df5e96b5615a19590f839
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,319 @@
 +/*
 + * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). Power, identification, firmware, a search for networks,
 + * joining the one whose name and password are in wifi.txt on the card, 
@@ -167,6 +167,8 @@ index 0000000000000000000000000000000000000000..001d642e5a7d1dd9b8bf10909d793f9c
 +static unsigned gw_frame_out(uint8_t *frame, unsigned size) { return galaxys_net_output(frame, size); }
 +static void gw_frame_in(const uint8_t *frame, unsigned length) { galaxys_net_input(frame, length); }
 +static int gw_rest(unsigned ms, int card);
++static int gw_stop(void) { return galaxys_air_wanted() & (GALAXYS_AIR_JOIN | GALAXYS_AIR_LEAVE); }
++static void gw_signal(int dbm) { galaxys_air_signal(dbm); }
 +#include "galaxys_wifi_chip.h"
 +
 +/* The interrupt of the card (D-068): SDHCI1 is number 59 (VIC1, 27). The line is a level: it is let through only while the thread rests,
@@ -262,6 +264,62 @@ index 0000000000000000000000000000000000000000..001d642e5a7d1dd9b8bf10909d793f9c
 +}
 +
 +static unsigned stages;
++
++/* iOS decides (D-069): searches when wifid asks for one, goes into the network it names and out again. Returns false when the chip fails.
++ * wifi.txt is not looked at: iOS does not ask for an address in a network that wifid has not chosen itself. */
++static bool serve_wifid(GW *g, uint8_t *data, unsigned size)
++{
++    static GWNet net;                   /* the network we should be in; no name: none. Outlives a fresh start of the chip */
++    unsigned again = 0, found;
++    galaxys_air_found(data, size);
++    for (;;) {
++        const int want = galaxys_air_wanted();
++        if (want & GALAXYS_AIR_LEAVE) { bzero(&net, sizeof net); galaxys_air_left(false); galaxys_air_leave_done(); }
++        if (want & GALAXYS_AIR_JOIN) {
++            again = 0;
++            if (!galaxys_air_wish(net.name, &net.name_length, net.password, &net.password_length)) {
++                IOLog("[galaxys-wifi] the chip cannot do this kind of network\n");
++                bzero(&net, sizeof net); galaxys_air_left(true);
++            }
++        }
++        if ((want & GALAXYS_AIR_SEARCH) || again) {
++            const bool alive = said(g, "search", gw_scan(g, data, size, &found));
++            galaxys_air_found(alive ? data : 0, size);
++            if (!alive) return false;
++            if (galaxys_air_wanted()) continue;
++        }
++        if (!net.name_length) {
++            galaxys_net_wait(200);
++            while (unsigned n = gw_frame_out(g->buffer + 16, 1514)) (void) n;       /* nobody to send it to */
++            const int r = gw_listen(g);
++            if (r != GW_OK) return said(g, "waiting", r);
++            continue;
++        }
++        unsigned offered = 0, joined = 0;
++        if (!said(g, "joining", gw_connect(g, data, size, &net, &offered, &joined))) { galaxys_air_left(true); return false; }
++        if (joined) {
++            again = 0;
++            galaxys_net_link(true);
++            galaxys_air_joined(net.name, net.name_length);
++            if (stages & 32) g->polled = 1;
++            g->measure = 1;
++            GalaxyS_irq_attach(GW_IRQ, gw_card_calls);
++            const bool alive = said(g, "traffic", gw_serve(g));
++            gw_wr32(GW_SIGEN, 0);
++            GalaxyS_irq_attach(GW_IRQ, 0);
++            const bool ours = alive && g->linked;                   /* wifid wants something else */
++            galaxys_air_left(false);
++            if (!alive || (ours && !said(g, "leaving", gw_leave(g)))) return false;
++            if (ours) continue;
++        } else {
++            galaxys_air_left(true);
++            if (++again > 3) { bzero(&net, sizeof net); again = 0; continue; }      /* wifid asks again if it wants to */
++        }
++        if (!again) again = 1;                                      /* lost or refused: a look around, then once more */
++        for (unsigned i = 0; i < 25 && !galaxys_air_wanted(); ++i) IOSleep(200);
++    }
++}
++
 +static void work(void *argument)
 +{
 +    IOService *platform = (IOService *) argument;
@@ -333,9 +391,10 @@ index 0000000000000000000000000000000000000000..001d642e5a7d1dd9b8bf10909d793f9c
 +    if (good && (stages & 4)) {
 +        unsigned found = 0;
 +        good = said(g, "search", gw_scan(g, data, 8000, &found));
-+        if (good && (stages & 8) && have == GW_NET_GOOD) {
++        if (good && (stages & 16)) (void) galaxys_net_attach(platform, g->mac);
++        if (good && galaxys_air()) good = serve_wifid(g, data, 8000);
++        else if (good && (stages & 8) && have == GW_NET_GOOD) {
 +            unsigned offered = 0, joined = 0, again = 0;
-+            if (stages & 16) (void) galaxys_net_attach(platform, g->mac);
 +            for (;;) {
 +                uint32_t t1 = now_ms();
 +                bool alive = said(g, "joining", gw_connect(g, data, 8000, &net, &offered, &joined));    /* another way of the clocks would not help here */
@@ -397,10 +456,10 @@ index 7389d3aa68cd317d35515b50e200d942e1546cf5..3b88812781f1554eef03081d980c3906
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..2cc26a9da3275242c0ff1250943b6c347ea3e049
+index 0000000000000000000000000000000000000000..8caf2024e7ebf41f6f6f80f03efbe9f3683b727a
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
-@@ -0,0 +1,1099 @@
+@@ -0,0 +1,1117 @@
 +/*
 + * BCM4329 (Wi-Fi) behind an SD host controller of the S5PV210: identify the chip, start its firmware, talk to it (D-063).
 + * No kernel in here: whoever includes this gives gw_rd32/gw_wr32 (registers of the controller), gw_us (a pause) and gw_log. The
@@ -463,6 +522,7 @@ index 0000000000000000000000000000000000000000..2cc26a9da3275242c0ff1250943b6c34
 +    uint8_t  polled;                    /* look all the time instead of waiting for the interrupt */
 +    uint32_t calls, empty, late, deaf;  /* interrupts; those that brought nothing; frames without the line; the line without an interrupt */
 +    uint32_t awake;                     /* us we did not rest */
++    uint8_t  measure;                   /* tell gw_signal() the strength every 5 s */
 +    uint8_t  buffer[8192 + 512] __attribute__((aligned(4)));
 +} GW;
 +
@@ -1415,6 +1475,16 @@ index 0000000000000000000000000000000000000000..2cc26a9da3275242c0ff1250943b6c34
 +    return GW_OK;
 +}
 +
++static int gw_leave(GW *g)
++{
++    int answer;
++    GW_TRY(gw_ask(g, 52, 1, g->mac, 0, &answer));
++    gw_us(100000);
++    GW_TRY(gw_listen(g));
++    g->linked = g->keyed = 0;
++    return GW_OK;
++}
++
 +/* ---- seventh part: iOS talks to the network. Returns when the connection is gone or the chip fails.
 + * The card keeps its line up as long as it has something for us, so we rest until the controller announces that (D-068). Every 200 ms
 + * we look all the same. If the line proves unreliable, three times in a row, we look all the time, as in the booters before 0147. */
@@ -1426,7 +1496,7 @@ index 0000000000000000000000000000000000000000..2cc26a9da3275242c0ff1250943b6c34
 +}
 +static int gw_serve(GW *g)
 +{
-+    uint32_t last = gw_now(), report = last, told = 0, seen[2] = { 0, 0 }, looked = last, woke = last;
++    uint32_t last = gw_now(), report = last, told = 0, seen[2] = { 0, 0 }, looked = last, woke = last, measured = last;
 +    unsigned bad = 0, called = 0, in_vain = 0, late = 0, deaf = 0, timer = 0;
 +    int r = GW_OK;
 +    g->step = 70;
@@ -1435,7 +1505,14 @@ index 0000000000000000000000000000000000000000..2cc26a9da3275242c0ff1250943b6c34
 +    g->open = 1; g->more = 1; g->odd = g->looks = g->forced = g->missed = 0;
 +    g->calls = g->empty = g->late = g->deaf = g->awake = 0;
 +    gw_log("traffic: %s\n", g->polled ? "looking all the time" : "waiting for the interrupt of the card");
-+    while (g->linked) {
++    while (g->linked && !gw_stop()) {
++        if (g->measure && gw_now() - measured >= 5000000U) {        /* for the sign in the status bar */
++            uint8_t d[12] __attribute__((aligned(4))) = { 0 };
++            int answer;
++            measured = gw_now();
++            if (gw_ask(g, 127, 0, d, 4, &answer) != GW_OK) { gw_log("traffic: no answer about the signal, not asked again\n"); g->measure = 0; }
++            else if (!answer) gw_signal((int) gw_le32(d));
++        }
 +        unsigned n, start, channel, line = gw_rd32(GW_INTSTAT) >> 8 & 1, did = 0, k;
 +        const unsigned sure = line | called | g->more;      /* there should be something */
 +        if (called) deaf = 0;
@@ -1496,7 +1573,7 @@ index 0000000000000000000000000000000000000000..2cc26a9da3275242c0ff1250943b6c34
 +        }
 +    }
 +    g->open = 0;
-+    gw_log("the connection is gone: %s\n", r == GW_OK ? "the network ended it" : "the chip does not answer");
++    gw_log("the connection is gone: %s\n", r != GW_OK ? "the chip does not answer" : g->linked ? "iOS wants it so" : "the network ended it");
 +    if (r == GW_OK) g->step = 0;
 +    return r;
 +}

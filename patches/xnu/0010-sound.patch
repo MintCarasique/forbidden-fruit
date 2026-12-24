@@ -1143,7 +1143,7 @@ index 0000000000000000000000000000000000000000..f7b6eab61ee5e6888525a88566f23363
 +    galaxys_publish_stub(platform, dev, "IOAudio2Device");
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..cbba9cecb8d438d7bf2d0b7fdd587a4946ee8a8b 100644
+index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..95a7fe6b925b36ae9b9c6a38b1a57350ea2b7c95 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
 @@ -100,6 +100,9 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
@@ -1156,7 +1156,18 @@ index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..cbba9cecb8d438d7bf2d0b7fdd587a49
  void galaxys_register_stubs(IOService *platform)
  {
      int enabled = 1;
-@@ -148,4 +151,7 @@ void galaxys_register_stubs(IOService *platform)
+@@ -116,7 +119,9 @@ void galaxys_register_stubs(IOService *platform)
+     galaxys_publish_stub(platform, dda, "AppleDiagnosticDataAccess");
+ 
+     static const uint32_t one = 1;
+-    OSData *nosdio = OSData::withBytes(&one, sizeof(one));
++    int air = 0;
++    (void) PE_parse_boot_argn("galaxys_air", &air, sizeof(air));                        /* D-069: there is Wi-Fi */
++    OSData *nosdio = air ? 0 : OSData::withBytes(&one, sizeof(one));
+     if (nosdio) {
+         IORegistryEntry *root = IORegistryEntry::fromPath("/", gIODTPlane);
+         if (root) { root->setProperty("no-sdio-devices", nosdio); root->release(); }
+@@ -148,4 +153,7 @@ void galaxys_register_stubs(IOService *platform)
      AppleKeyStore *aks = new AppleKeyStore;
      if (aks && !aks->init()) { aks->release(); aks = 0; }
      galaxys_publish_stub(platform, aks, "AppleKeyStore");

@@ -16,6 +16,8 @@ static unsigned long long clock_us; static long checks, failed; static std::stri
 struct Model; static Model *M;
 static uint32_t gw_rd32(unsigned o); static void gw_wr32(unsigned o, uint32_t v); static void gw_us(unsigned us); static uint32_t gw_now(void); static void gw_log(const char *f, ...);
 static unsigned gw_frame_out(uint8_t *frame, unsigned size); static void gw_frame_in(const uint8_t *frame, unsigned length); static int gw_rest(unsigned ms, int card);
+static unsigned stop_after, signals; static int signal_dbm;
+static int gw_stop(void); static void gw_signal(int dbm) { signals++; signal_dbm = dbm; }
 #include "galaxys_wifi_chip.h"
 
 struct Model {
@@ -200,6 +202,7 @@ static std::vector<uint8_t> ios_frame(unsigned i) { std::vector<uint8_t> f(14 + 
 static unsigned gw_frame_out(uint8_t *f, unsigned size) { if (went >= waiting.size()) return 0; std::vector<uint8_t> &w = waiting[went++]; if (w.size() > size) wrong_frame = true; memcpy(f, w.data(), w.size()); return w.size(); }
 static void gw_frame_in(const uint8_t *f, unsigned n) { if (came >= waiting.size() || n != waiting[came].size() || memcmp(f + 12, &waiting[came][12], n - 12)) wrong_frame = true; came++; }
 static int inject;
+static int gw_stop(void) { return stop_after && came >= stop_after; }
 // A rest: ends at once when iOS has a frame, early when the card calls and the controller passes that on. "inject" frames of the network arrive in the middle of a rest.
 static int gw_rest(unsigned ms, int card)
 {
@@ -280,6 +283,10 @@ static void joining(bool show)
         CHECK(text.find("the network ended it") != string::npos && text.find("2000 out") != string::npos); CHECK(clock_us - t0 < 60000000ull); if (show && bdc == 1) printf("%s", text.c_str()); }
     { Model m; CHECK(join(m, &g, file, &offered) == GW_OK); waiting.clear(); went = came = 0; for (unsigned i = 0; i < 400; i++) waiting.push_back(ios_frame(i)); m.serving = true; rests = 0; wrong_frame = false;       // one command fails in between
       m.spoil = m.commands + 700; m.kind = 1; CHECK(gw_serve(&g) == GW_OK); CHECK(went == 400 && m.breach == 0); }
+    // iOS wants out: the traffic ends, the chip leaves and can join again; the signal is measured meanwhile
+    { Model m; CHECK(join(m, &g, file, &offered) == GW_OK); waiting.clear(); went = came = 0; rests = 0; wrong_frame = false; inject = 300; m.serving = true; text.clear(); stop_after = 200; signals = 0; g.measure = 1;
+      CHECK(gw_serve(&g) == GW_OK); CHECK(came >= 200 && came < 210 && g.linked && !wrong_frame && m.breach == 0 && g.bad == 0); CHECK(text.find("iOS wants it so") != string::npos); CHECK(signals >= 1 && signal_dbm == -50);
+      stop_after = 0; inject = 0; CHECK(gw_leave(&g) == GW_OK); CHECK(!g.linked && !g.keyed && !m.on && m.breach == 0); }
     // waiting for the interrupt of the card, with everything that can be wrong with it
     for (int k = 0; k < 6; k++) {
         Model m; CHECK(join(m, &g, file, &offered) == GW_OK); waiting.clear(); went = came = 0; rests = 0; wrong_frame = false; inject = 300; m.serving = true; text.clear();

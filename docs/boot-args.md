@@ -127,6 +127,12 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 The bits add up. Without 16: 40 s after the start of the kernel, once; the chip is switched off afterwards. With 16: 4 s after the start, for good. Names and addresses of networks are not logged, nor the password.
 `wifi.txt` lies next to `galaxys-xnulog.bin`: the name in the first line, the password in the second.
 
+| `galaxys_air` | |
+| --- | --- |
+| 0 | iOS takes `en0` for a cable, the driver joins the network of `wifi.txt` (default) |
+| 1 | iOS sees Wi-Fi and chooses the network in Settings (D-069; on the phone needs `galaxys_wifi=31`); `wifi.txt` is not used |
+| 2 | with 1, QEMU only: begins inside the first of the invented networks |
+
 Network, for tests:
 
 | | |

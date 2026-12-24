@@ -850,3 +850,12 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Safety**: every 200 ms the driver looks all the same. It goes back to polling for the rest of the connection if three frames in a row come without the line, if the line is up three times in a row without an interrupt, or after 1000 calls for nothing. The log says which.
 - **Other news of the chip** (for instance "awake") are confirmed now even when no frame comes with them; before, the line would have stayed up.
 - **Not part of this**: DMA for the frames and the sleep of the chip's radio. First the interrupt has to prove itself on the phone.
+
+## D-069 · 2026-12-24 · Wi-Fi: iOS decides, through Apple80211
+- **Before**: the driver joined the network of `wifi.txt` by itself; iOS saw a cable. Settings had no Wi-Fi.
+- **Decision**: `en0` is an `IO80211Interface` below an `IO80211Controller`, and answers the two ioctls through which `wifid` asks and orders (search, join, leave, power, signal). What the requests look like was read from `wifid` itself. `galaxys_air.h` holds the answers, has no kernel in it and is tested on the host.
+- **The chip** is served by its own thread as before; it takes the wishes of `wifid` between two frames. `wifid` hands over the finished WPA key; the firmware does the rest. WEP and company networks are refused.
+- **`wifi.txt` is not used then**: iOS does not ask for an address in a network that `wifid` has not chosen (seen in QEMU).
+- **While connected** a search repeats the last list: a real one would stop the traffic for 4 s.
+- **Limits of the signal** (request 106) must be answered: without them `wifid` names no threshold of its own from the driver, and Settings fall back to +10, which no signal in dBm reaches. Ours: a network is shown from -90 dBm.
+- **Switch**: `galaxys_air=1`; without it everything is as in booter 0147.

@@ -11,30 +11,30 @@ Inspired by [xnu-hd2](https://github.com/Garysss123/xnu-hd2) (iOS 7 on the HTC H
 > **There is no ready image here, and there will not be one.** The repository holds only our own patches, code, scripts and
 > notes. Apple's files and the PowerVR driver sources are not included; see [What is not included](#what-is-not-included).
 
-## Status (2026-12-23)
+## Status (2026-12-24)
 
 The phone boots from a microSD card to the lock screen and the Home screen, reacts to touch and buttons, draws its UI with
-the GPU, plays sound through the speaker or headphones, and shuts down properly. It is an experiment, not something for
-daily use.
+the GPU, joins Wi-Fi, plays sound through the speaker or headphones and records with the microphone. It is an experiment,
+not something for daily use.
 
 | Part | State |
 | --- | --- |
 | Boot: U-Boot → our booter → XNU, root on microSD | works |
-| Display 480×800 (iOS draws 640×960, the GPU scales it) | works; not locked to the panel's refresh |
+| Display 480×800 | works: iOS draws 640×1064 and the GPU scales it to the whole panel (640×960 with black bars without `galaxys_tall=1`); almost all applications look right at that size |
 | Touchscreen (MXT224) | works; the driver follows up to five fingers, and the owner confirms multitouch on the phone |
 | Brightness (S6E63M0 panel) | iOS sets it on the phone: slider, dimming, screen off and on; how true the dark levels look is not confirmed yet |
 | Vibration | works |
 | Buttons: Home, Power, volume | Home and Power work; the volume keys change the level of a sound that is playing |
 | GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
 | Battery gauge and charging (MAX17040, MAX8998) | work |
-| Power off | works |
+| Power off | works; in three of the recent runs the log ends before the power goes off, not explained yet |
 | Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (iOS follows the jack and sets the level of each output) and the volume slider; ringtones play in both at once |
 | Accelerometer (BMA023), so that the picture turns with the phone | works |
-| Microphone (the main one) | works |
-| OpenGL ES in applications | not yet |
-| Wi-Fi (BCM4329, our own driver) | works: the network is chosen in Settings, iOS joins it by itself after a restart, Safari opens pages; saving power is built but not yet run on the phone |
-| Sleep, USB | not yet |
-| Phone calls, Bluetooth, cameras | not planned |
+| Microphone | works: the main one, checked with Voice Memos; the one of a headset is not used |
+| OpenGL ES in applications | OpenGL ES 2.0 works in Apple's Maps, other applications are not tried; no OpenGL ES 1.1 |
+| Wi-Fi (BCM4329, our own driver) | works: the network is chosen in Settings, iOS joins it by itself after a restart, Safari opens pages; the radio rests between the frames |
+| Light and proximity sensor, compass, USB, sleep | not yet |
+| Bluetooth, cameras, phone calls | not yet; far down the list |
 
 Setup Assistant is skipped in the SD image, and there is no App Store or activation.
 

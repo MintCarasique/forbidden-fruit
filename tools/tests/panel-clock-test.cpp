@@ -34,6 +34,45 @@ static int begin(gpk_clock *k, const Panel &p, double *t)
     return 0;
 }
 
+/* a program that switches its ticks on and off as backboardd does: which pictures is it told of, and how late? */
+struct Program {
+    uint64_t sent, planned; bool on;
+    uint64_t last(double t) const { return (uint64_t) (t / 16.0); }             /* a picture every 16 ms, the first is number 0 */
+    void arm(double t, bool first) { planned = gpk_next(last(t), sent, first); }
+    /* the ticks that fall into t..until; returns the time of the first, or -1 */
+    double run(double t, double until) {
+        double when = -1, at;
+        while (on && (at = planned * 16.0 > t ? planned * 16.0 : t) < until) {
+            CHECK(planned > sent); CHECK(planned >= last(t));                   /* none twice, none of the past but the last */
+            if (when < 0) when = at;
+            sent = planned; t = at; arm(t, false);
+        }
+        return when;
+    }
+};
+
+static void ticks(void)
+{
+    Program p = { 100, 0, true };                                               /* phone run 0161: off right after a tick, on 2 ms later */
+    p.arm(1601, false); CHECK(p.run(1601, 1616.2) == 1616);
+    p.on = false; p.on = true; p.arm(1618, true); CHECK(p.run(1618, 1700) == 1632);
+    p = (Program) { 100, 0, true };                                             /* off, and on after the next picture has begun: at once */
+    p.arm(1601, false); p.on = false; p.on = true; p.arm(1619, true); CHECK(p.run(1619, 1700) == 1619);
+    p = (Program) { 100, 0, true };                                             /* switched on twice: the tick stays where it was */
+    p.arm(1601, true); p.arm(1603, true); CHECK(p.run(1603, 1700) == 1616);
+    for (int round = 0; round < 20000; ++round) {
+        double t = 1600 + rand() % 4000 / 100.0, off, on, when;
+        p = (Program) { p.last(t) - (uint64_t) (rand() % 3), 0, true };
+        p.arm(t, rand() & 1);
+        off = t + rand() % 5000 / 100.0; p.run(t, off); p.on = false;
+        on = off + rand() % 5000 / 100.0; p.on = true;
+        bool had = p.sent >= p.last(on);
+        p.arm(on, true); when = p.run(on, on + 100);
+        CHECK(when >= on && when - on <= 16.0);                                 /* never later than the next picture */
+        if (!had) CHECK(when == on);                                            /* and at once if this one is not known yet */
+    }
+}
+
 int main()
 {
     static const double rates[] = { 48, 55.7, 59.9, 60, 60.1, 65.3, 72 };
@@ -75,6 +114,7 @@ int main()
         double off = (last - p.t0) / p.period; off -= (long long) (off + 0.5);
         CHECK(off * 831 < 3 && off * 831 > -3);
     }
+    ticks();
     /* a counter that stands still, and one of nonsense */
     gpk_clock k; gpk_init(&k, TCON0, TCON2);
     CHECK(!gpk_begin(&k, 1000, 2u << 13 | 5u << 16, 101000, 2u << 13 | 5u << 16, 333500, 833750));

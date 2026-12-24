@@ -2923,3 +2923,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **On trial**: "detect" is set to 1 in the chip's RAM, `galaxys_touchdi=2` leaves it as it was. Possible harm: a finger that is seen to lift for a moment in the middle of a movement.
 - **Booter 0161**: `59532a4ac815c5d9ccfc7beebd70add68ba3fb59f329fb95808e0ca77185f002`. 11 host tests, 0 failed. Not run on the phone. The chip is not in QEMU, so its new setting is untested.
 - **Next**: phone run 0161: the "galaxys lift" lines, "the release came N ms after the last report", and whether swipes break off.
+
+## 2026-12-24 — Phone run 0161: the pause when the finger lifts, one part of it ours (booter 0162)
+- **Ran on the phone**, 133 s, 29 gestures, no panic, first picture at 30.3 s, complete shutdown to "power off" (`docs/hw/logs/phone-ios6-0161.log`, addresses and names of web sites masked). The start says that the shutdown of 0160 was not clean.
+- **Cause, ours** (since 0107): backboardd switches its ticks off when nothing moves and on again 2 to 20 ms later. Our driver kept the number of the tick it had planned, not of the last one it had sent. A planned tick that was cancelled counted
+  as told, so the next picture was left out. In 9 of 10 recorded pauses of about 50 ms this cost 13 to 16 ms (calculated from the "galaxys lift" lines).
+- **This also explains the open question** of the entry before: the page does move with the second tick of SpringBoard; backboardd drew it one picture late.
+- **Fix** (patch 0007): `gpk_next` in `galaxys_panel_clock.h` counts from the last tick that went out; the numbers are now read and set under the lock. New part of `panel-clock-test`: with the old rule 13052 checks fail, with the new one none.
+- **The release itself comes late**: 40 to 45 ms after the last report of the finger in all 29 gestures. "detect" 1 instead of 2 was accepted by the chip and changed nothing, so it is out again, with `galaxys_touchdi`. What sets this time is not known.
+- **Not this cause**: longer pauses in gestures 1 (136 ms), 12 (389 ms) and 17 (332 ms); in 12 and 17 SpringBoard itself worked for 219 and 119 ms.
+- **Booter 0162**: `f258d80730da2ef36082bef858cad9397c3170892d05e6dcadfb456f9a304e44`. 11 host tests, 0 failed. Not run on the phone.
+- **Next**: phone run 0162: the pauses after a release should go from about 50 to about 35 ms.

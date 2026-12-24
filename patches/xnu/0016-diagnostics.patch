@@ -88,10 +88,10 @@ index 52814640dd0f899b03340f76d5bc5b41c6a6d889..4da1bb217a226992272da4c8a788983a
  		if (uap->signum == SIGTERM && cp->p_pid == 1 && p != cp)
  			galaxys_note_term(p);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index feef05fff6532edfe74cc8e971ab5ec04e239a2a..e6bdf06aa40d3d15cb1bb6d857b0cc9db33c68fa 100644
+index 056d876edfe10b2fd4080d9263becd8c30410004..01121aae3200ab487a1f2d9ff5bd137efe2794a6 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-@@ -1473,7 +1473,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1474,7 +1474,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          if (!valid)
              return kIOReturnBadArgument;
          IOReturn displayed = kIOReturnNotFound;

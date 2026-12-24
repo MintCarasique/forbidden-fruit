@@ -317,7 +317,7 @@ index 0000000000000000000000000000000000000000..d25d641df77c104abcae7595a24361d3
 +    }
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb8441214b 100644
+index 480b2d6b86e58a10f9c5b28a6e969e682934088a..8be60c8cccc6599b7bcf07ca32d234e9d6bfe46f 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -14,8 +14,15 @@ extern "C" {
@@ -1062,23 +1062,24 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
      if (!client) return kIOReturnNoMemory;
      if (!client->initWithTask(task, security, type, properties)) { client->release(); return kIOReturnNoMemory; }
      if (!client->attach(this)) { client->release(); return kIOReturnError; }
-@@ -742,6 +1105,11 @@ class IOS7LabFramebufferClient : public IOUserClient {
+@@ -742,6 +1105,12 @@ class IOS7LabFramebufferClient : public IOUserClient {
      io_user_reference_t vsyncRefcon;
      bool vsyncEnabled;
      uint64_t vsyncCount;
 +    uint64_t vsyncNext;     /* 0106: when the running timeout is due */
 +    uint64_t vsyncStep;     /* to the one after it */
 +    uint64_t vsyncFrame;    /* its number: of the panel's picture, see galaxys_panel_grid */
++    uint64_t vsyncSent;     /* 0162: the number of the last tick that did go out; vsyncFrame may have been cancelled */
 +    uint64_t vsyncPhase;    /* 0107: backboardd's ticks come later than those of the applications */
 +    void armVsync(bool first);
      static void vsyncTimerFired(OSObject *owner, IOTimerEventSource *sender);
      void emitVsync(IOTimerEventSource *sender);
      void stopVsync(void);
-@@ -789,6 +1157,14 @@ bool IOS7LabFramebufferClient::initWithTask(task_t task, void *security,
+@@ -789,6 +1158,14 @@ bool IOS7LabFramebufferClient::initWithTask(task_t task, void *security,
      vsyncCallback = vsyncRefcon = 0;
      vsyncEnabled = false;
      vsyncCount = 0;
-+    vsyncNext = vsyncStep = vsyncFrame = vsyncPhase = 0;
++    vsyncNext = vsyncStep = vsyncFrame = vsyncSent = vsyncPhase = 0;
 +    {
 +        char name[17] = "";
 +        AbsoluteTime phase;
@@ -1089,7 +1090,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
      if (!IOUserClient::initWithTask(task, security, type, properties))
          return false;
      transactionLock = IOLockAlloc();
-@@ -810,6 +1186,92 @@ void IOS7LabFramebufferClient::stopVsync(void)
+@@ -810,6 +1187,91 @@ void IOS7LabFramebufferClient::stopVsync(void)
      IOLockUnlock(transactionLock);
  }
  
@@ -1171,8 +1172,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
 +    AbsoluteTime due;
 +    uint64_t last, count, next;
 +    galaxys_panel_grid(mach_absolute_time() - vsyncPhase, &last, &vsyncStep, &count);
-+    next = first && count > vsyncFrame ? count : count > vsyncFrame ? count + 1 : vsyncFrame + 1;   /* none twice */
-+    if (next > count + 2) next = count + 1;     /* never wait for long, whatever the numbers say */
++    next = gpk_next(count, vsyncSent, first);
 +    vsyncFrame = next;
 +    vsyncNext = last + (next - count) * vsyncStep + vsyncPhase;
 +    *(uint64_t *)&due = vsyncNext;
@@ -1182,7 +1182,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
  void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
      IOTimerEventSource *sender)
  {
-@@ -820,12 +1282,11 @@ void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
+@@ -820,16 +1282,15 @@ void IOS7LabFramebufferClient::vsyncTimerFired(OSObject *owner,
  void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
  {
      OSAsyncReference64 reference;
@@ -1190,6 +1190,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
 -    AbsoluteTime intervalTime;
 -    clock_interval_to_absolutetime_interval(16667, NSEC_PER_USEC, &intervalTime);
 -    uint64_t interval = __OSAbsoluteTime(intervalTime);
++    IOLockLock(transactionLock);        /* 0162: before the numbers are read, a program may switch the ticks on meanwhile */
 +    uint64_t now = vsyncNext;           /* 0106: the time it was due; this runs up to a tick later */
 +    uint64_t interval = vsyncStep;
 +    uint64_t frame = vsyncFrame;        /* 0110: a counter; CADisplayLink compares it as a 32-bit number */
@@ -1199,15 +1200,21 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
          (uint32_t)now, (uint32_t)(now >> 32),
          (uint32_t)interval, (uint32_t)(interval >> 32)
      };
-@@ -838,6 +1299,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+-    IOLockLock(transactionLock);
+     if (!vsyncEnabled || !vsyncPort || !vsyncCallback) {
+         IOLockUnlock(transactionLock);
+         return;
+@@ -837,7 +1298,9 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+     bzero(reference, sizeof(reference));
      setAsyncReference64(reference, vsyncPort, vsyncCallback, vsyncRefcon);
      uint64_t emittedCount = ++vsyncCount;
++    vsyncSent = frame;
      IOLockUnlock(transactionLock);
 +    galaxys_mark('V', vsyncPhase != 0, 0);
      IOReturn result = sendAsyncResult64(reference, kIOReturnSuccess, values, 6);
      static unsigned int logs;
      if (logs++ < 24)
-@@ -855,7 +1317,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
+@@ -855,7 +1318,7 @@ void IOS7LabFramebufferClient::emitVsync(IOTimerEventSource *sender)
                    (unsigned long long)now, (unsigned long long)interval);
      }
      IOLockLock(transactionLock);
@@ -1216,7 +1223,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
      else vsyncEnabled = false;
      IOLockUnlock(transactionLock);
  }
-@@ -972,6 +1434,7 @@ void IOS7LabFramebufferClient::noteWaitMetadata(uint32_t reason, uint32_t known,
+@@ -972,6 +1435,7 @@ void IOS7LabFramebufferClient::noteWaitMetadata(uint32_t reason, uint32_t known,
  IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
      IOExternalMethodArguments *args, IOExternalMethodDispatch *, OSObject *, void *)
  {
@@ -1224,7 +1231,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
      static unsigned int logs;
      if (!args)
          return kIOReturnBadArgument;
-@@ -981,6 +1444,50 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -981,6 +1445,50 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
                args->scalarOutputCount, args->structureOutputSize);
      if (args->structureInputDescriptor || args->structureOutputDescriptor)
          return kIOReturnUnsupported;
@@ -1275,17 +1282,20 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
      if (selector == 5) {
          /* Original SwapEnd submits 0x138 bytes beginning at handle+0x10;
           * SwapBegin's ID at handle+0x28 therefore occupies offset0x18.
-@@ -1132,7 +1639,8 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1131,9 +1639,10 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+         vsyncRefcon = (io_user_reference_t)args->scalarInput[1];
          vsyncEnabled = vsyncPort && vsyncCallback;
          bool enable = vsyncEnabled;
-         IOLockUnlock(transactionLock);
--        if (enable) vsyncTimer->setTimeoutUS(16667);
 +        galaxys_mark(enable ? 'E' : 'D', vsyncPhase != 0, 0);   /* 0161 */
 +        if (enable) armVsync(true);
-         else stopVsync();
+         IOLockUnlock(transactionLock);
+-        if (enable) vsyncTimer->setTimeoutUS(16667);
+-        else stopVsync();
++        if (!enable) stopVsync();
          IOLog("IOS7LAB framebuffer vsync %s callback=%llx refcon=%llx\n",
                enable ? "enabled" : "disabled", vsyncCallback, vsyncRefcon);
-@@ -1163,6 +1671,12 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+         return kIOReturnSuccess;
+@@ -1163,6 +1672,12 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          args->scalarOutput[1] = PE_state.video.v_height;
          return kIOReturnSuccess;
      }
@@ -1298,7 +1308,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
      /* Original GetMainDisplay filters selector18 for the primary display. */
      if (selector == 18 && args->scalarOutput && args->scalarOutputCount == 1) {
          args->scalarOutput[0] = 1;
-@@ -1212,7 +1726,8 @@ void ios7lab_register_display(IOService *platform)
+@@ -1212,7 +1727,8 @@ void ios7lab_register_display(IOService *platform)
      if (!PE_state.video.v_baseAddr || !PE_state.video.v_width || !PE_state.video.v_height)
          return;
      primaryLock = IOLockAlloc();
@@ -1308,7 +1318,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
      IOSurfaceRoot *surfaces = new IOCoreSurfaceRoot;
      if (surfaces) {
          bool initialized = surfaces->init();
-@@ -1232,6 +1747,23 @@ void ios7lab_register_display(IOService *platform)
+@@ -1232,6 +1748,23 @@ void ios7lab_register_display(IOService *platform)
      }
      display->setName("IOS7LabPL111");
      display->setProperty("IOS7LabBackend", "QEMU RealView PL111");
@@ -1334,10 +1344,10 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb
          return;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_panel_clock.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_panel_clock.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..02dcb5022cd5d7f333b493968090834d797079bd
+index 0000000000000000000000000000000000000000..9772b6b7bd09121bb4549ec9b2f2b1fba7c48435
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_panel_clock.h
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,147 @@
 +/*
 + * Galaxy S (D-057): when does the panel begin a picture? iOS draws to a tick 60 times a second. A tick of our own drifts
 + * against the panel, and each time it has drifted by one picture, one is shown twice or not at all.
@@ -1472,6 +1482,17 @@ index 0000000000000000000000000000000000000000..02dcb5022cd5d7f333b493968090834d
 +        *last = k->start - (n * k->period >> 8);
 +        *count = k->count - n;
 +    }
++}
++
++/*
++ * Which picture the next tick for a program belongs to. count: the picture that has begun last, sent: the last one the program was told
++ * of, first: the program has just switched its ticks on. No picture is told twice. <sent> must not be a tick that was only planned: iOS
++ * switches the ticks off when nothing moves, and with such a one the first pictures after the next beginning were left out (0162).
++ */
++static uint64_t gpk_next(uint64_t count, uint64_t sent, int first)
++{
++    if (count > sent) return first ? count : count + 1;
++    return sent + 1 > count + 2 ? count + 1 : sent + 1;         /* never wait for long, whatever the numbers say */
 +}
 +#endif /* GALAXYS_PANEL_CLOCK_H */
 diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c

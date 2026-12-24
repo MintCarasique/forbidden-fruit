@@ -26,10 +26,10 @@ index e07437ae664f27a51595983ef79b9c457c966377..99d3be5688514e5fe30ac6f01afd4804
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..bed377551573cfd697e90f48cb9cb104684d1ae9
+index 0000000000000000000000000000000000000000..16807a652d1f1aece52ff8a62508044f2fff8bc4
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-@@ -0,0 +1,728 @@
+@@ -0,0 +1,717 @@
 +/*
 + * Galaxy S (GT-I9000) touchscreen for XNU + iOS 6 (M9.1): Atmel mXT224 on S5PV210 I2C2.
 + *
@@ -416,17 +416,6 @@ index 0000000000000000000000000000000000000000..bed377551573cfd697e90f48cb9cb104
 +        if (readReg(t9Addr, c, sizeof(c)))
 +            IOLog("[galaxys-touch] T9 blen %02x threshold %u detect %u merge %u hysteresis %u/%u filter %02x touches %u jump %u\n",
 +                  c[6], c[7], c[8], c[10], c[11], c[12], c[13], c[14], c[30]);
-+        /*
-+         * 0161: how many scans more than one have to agree (TCHDI). A scan takes 16 ms, and with the 2 of the chip's own memory the
-+         * release came 41 ms after the last report of the finger: the page stood still that long. Only in the chip's RAM.
-+         */
-+        int agree = 1;
-+        uint8_t set = 0;
-+        PE_parse_boot_argn("galaxys_touchdi", &agree, sizeof(agree));
-+        if (readReg(t9Addr + 8, &set, 1) && agree >= 0 && agree < set) {
-+            uint8_t less = (uint8_t) agree;
-+            IOLog("[galaxys-touch] T9 detect %u -> %u: %s\n", set, less, writeReg(t9Addr + 8, &less, 1) ? "ok" : "failed");
-+        }
 +        if (t8Addr && readReg(t8Addr, c, 8))
 +            IOLog("[galaxys-touch] T8 charge %u drift %u/%u autocal %u sync %u anti-touch %u/%u\n",
 +                  c[0], c[2], c[3], c[4], c[5], c[6], c[7]);

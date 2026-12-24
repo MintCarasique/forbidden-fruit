@@ -20,23 +20,23 @@ not something for daily use.
 | Part | State |
 | --- | --- |
 | Boot: U-Boot → our booter → XNU, root on microSD | works |
-| Display 480×800 | works: iOS draws 640×1064 and the GPU scales it to the whole panel (640×960 with black bars without `galaxys_tall=1`); almost all applications look right at that size |
-| Touchscreen (MXT224) | works; the driver follows up to five fingers, and the owner confirms multitouch on the phone |
-| Brightness (S6E63M0 panel) | iOS sets it on the phone: slider, dimming, screen off and on; how true the dark levels look is not confirmed yet |
+| Display 480×800 | works |
+| Touchscreen (MXT224) | works |
+| Brightness (S6E63M0 panel) | works; how true the dark levels look is not confirmed yet |
 | Vibration | works |
-| Buttons: Home, Power, volume | Home and Power work; the volume keys change the level of a sound that is playing |
-| GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
-| Battery gauge and charging (MAX17040, MAX8998) | work |
-| Power off | works; it takes 4 to 5 s after the screen goes dark |
-| Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (iOS follows the jack and sets the level of each output) and the volume slider; ringtones play in both at once |
+| Buttons: Home, Power, volume | works |
+| GPU (SGX540): system UI through our own GL plugin | works |
+| Battery gauge and charging (MAX17040, MAX8998) | works |
+| Power off | works |
+| Sound (WM8994 codec, I2S, DMA) | works |
 | Accelerometer (BMA023), so that the picture turns with the phone | works |
-| Microphone | works: the main one, checked with Voice Memos; the one of a headset is not used |
+| Microphone | the main one works; the one of a headset is not used |
 | OpenGL ES in applications | OpenGL ES 2.0 works in Apple's Maps, other applications are not tried; no OpenGL ES 1.1 |
-| Wi-Fi (BCM4329, our own driver) | works: the network is chosen in Settings, iOS joins it by itself after a restart, Safari opens pages; the radio rests between the frames |
-| Light sensor (GP2AP002) | works: automatic brightness |
+| Wi-Fi (BCM4329, our own driver) | works |
+| Light sensor (GP2AP002) | works |
 | Compass (YAS529) | works after calibration; sometimes the arrow stops or iOS reports interference until it is calibrated again |
 | Proximity sensor (GP2AP002) | iOS switches it on and gets near and far; its real use comes with phone calls |
-| USB (usbmux) | works: Windows takes the phone for an iPhone, iOS answers through Apple's service, the kernel's log can be read live over the cable; iTunes sees an iPhone but stops at the activation (no modem yet); no pictures (PTP) |
+| USB (usbmux) | Windows takes the phone for an iPhone and the kernel's log can be read over the cable; iTunes stops at the activation (no modem yet); no pictures (PTP) |
 | Sleep | not yet |
 | Bluetooth (the other half of the BCM4329) | headphones pair, connect by themselves and play music, their volume buttons work, pause from them does not hold; calls and Voice Memos have no sound there |
 | Cameras, phone calls | not yet; far down the list |

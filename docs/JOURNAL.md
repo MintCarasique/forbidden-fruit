@@ -3009,3 +3009,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not run on the phone.** The I2C and the pins of the real chips are only covered by the host tests with models.
 - **Booter 0167**: `ef997db21280d1e9e9e202ae24e664ed0e2f710d073f51a903ba1cd107934d75`, boot arguments as in 0166. Written to the card on the owner's word, not run on the phone yet.
 - **Next**: phone run 0167: sensors, battery, sound, Wi-Fi, shutdown.
+
+## 2026-12-24 — Phone run 0167: the refactored kernel works
+- **Ran on the phone**, booter 0167, 91 s on battery, no panic, no crash report, complete shutdown to "power off" (`docs/hw/logs/phone-ios6-0167.log`, one name of a web site masked).
+- **From the log, as before the refactoring**: all four sensor chips answer. iOS switched on light (2 to 3 lux in the lines), proximity ("far") and the accelerometer (59 values, none lost, no errors). Battery 68 %, temperature 37 C. Sound played for 5.6 s, not clipped.
+  24 gestures, pictures through the GPU. SpringBoard started at 14.7 s; in the runs 0157 to 0166 it was between 11.6 and 15.6 s, so that says nothing about faster or slower.
+- **New**: the Wi-Fi network refused the first try (greeting, status 2) after 670 ms; the second try joined, address and router good. Not seen in the saved logs 0140 to 0166. The signal was -74 dBm, -65 in run 0166; that is the likely reason, not proven.
+  The refactoring changed only how that driver reads the clock.
+- **Not exercised in this run**: compass (the chip answered, iOS did not ask for it), "near" of the proximity sensor, recording, headphones, charging.
+- **Next**: these five in one of the next runs; USB.

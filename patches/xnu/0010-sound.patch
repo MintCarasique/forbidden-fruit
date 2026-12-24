@@ -1143,10 +1143,60 @@ index 0000000000000000000000000000000000000000..f7b6eab61ee5e6888525a88566f23363
 +    galaxys_publish_stub(platform, dev, "IOAudio2Device");
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..95a7fe6b925b36ae9b9c6a38b1a57350ea2b7c95 100644
+index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..e78fa45c305d8e02cd3a4e8b30e795e87a234237 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
-@@ -100,6 +100,9 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
+@@ -40,9 +40,29 @@ static void galaxys_publish_stub(IOService *platform, IOService *svc, const char
+ /*
+  * 0076 (D-034): AppleKeyStore answers the device lock state only. MobileKeyBag MKBGetDeviceLockState
+  * (10B329) = IOConnectCallScalarMethod(conn, 17, 0 in, 1 out); without the service it returns -1 and
+- * SpringBoard shows "Enter Passcode". 3 = kMobileKeyBagDisabled (no passcode set). Every other selector
+- * gets kIOReturnError, the code clients already get now: no key bags, no protection classes.
++ * SpringBoard shows "Enter Passcode". 3 = kMobileKeyBagDisabled (no passcode set).
++ * 0150 (D-070): selectors 10 and 11, with which securityd has the key of every keychain item wrapped and unwrapped: scalars key bag
++ * and protection class, the key in, the wrapped key out (72 bytes of room), and back. Without them nothing could be saved in the
++ * keychain, no Wi-Fi password either. THIS PROTECTS NOTHING: there is no secret of the device behind it, whoever has the card can
++ * read the keychain. Every other selector gets kIOReturnError: no key bags, no protection classes for files.
+  */
++enum { kGalaxysWrapped = 40 };                  /* mark, class, key */
++static const uint32_t kGalaxysWrapMark = 0x31534B47;    /* "GKS1" */
++
++static IOReturn galaxys_keystore_wrap(bool wrap, IOExternalMethodArguments *args)
++{
++    const uint32_t in = wrap ? 32 : kGalaxysWrapped, out = wrap ? kGalaxysWrapped : 32;
++    if (!args || args->scalarInputCount != 2 || !args->structureInput || !args->structureOutput || args->structureInputSize != in ||
++        args->structureOutputSize < out) return kIOReturnBadArgument;
++    const uint8_t *from = (const uint8_t *) args->structureInput;
++    uint8_t *to = (uint8_t *) args->structureOutput;
++    uint32_t head[2] = { kGalaxysWrapMark, (uint32_t) args->scalarInput[1] };
++    if (wrap) { memcpy(to, head, 8); memcpy(to + 8, from, 32); }
++    else if (memcmp(from, head, 8)) return kIOReturnBadArgument;        /* not ours, or another class */
++    else memcpy(to, from + 8, 32);
++    args->structureOutputSize = out;
++    return kIOReturnSuccess;
++}
+ class AppleKeyStoreUserClient : public IOUserClient {
+     OSDeclareDefaultStructors(AppleKeyStoreUserClient);
+ public:
+@@ -62,7 +82,16 @@ IOReturn AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMe
+                      args->scalarOutput;
+     if (selector < 40 && logs[selector]++ < 3)
+         IOLog("galaxys keystore: selector %u from %s%s\n", selector, who,
+-              lockState ? " (lock state -> 3, no passcode)" : selector == 0 ? " (open)" : " -> unsupported");
++              lockState ? " (lock state -> 3, no passcode)" : selector == 0 ? " (open)" : selector == 10 ? " (wrap a key)" :
++              selector == 11 ? " (unwrap a key)" : " -> unsupported");
++    if (selector == 10 || selector == 11) {
++        IOReturn r = galaxys_keystore_wrap(selector == 10, args);
++        static unsigned refused;
++        if (r != kIOReturnSuccess && refused++ < 5)
++            IOLog("galaxys keystore: %s for %s refused: %u scalars, %u bytes in, room for %u\n", selector == 10 ? "wrap" : "unwrap", who,
++                  args ? (unsigned) args->scalarInputCount : 0, args ? (unsigned) args->structureInputSize : 0, args ? (unsigned) args->structureOutputSize : 0);
++        return r;
++    }
+     /* 0078: selector 0 without arguments is MobileKeyBag initUserClient's open call */
+     if (selector == 0 && args && !args->scalarInputCount && !args->scalarOutputCount &&
+         !args->structureInputSize && !args->structureOutputSize)
+@@ -100,6 +129,9 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
      return kIOReturnSuccess;
  }
  
@@ -1156,7 +1206,7 @@ index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..95a7fe6b925b36ae9b9c6a38b1a57350
  void galaxys_register_stubs(IOService *platform)
  {
      int enabled = 1;
-@@ -116,7 +119,9 @@ void galaxys_register_stubs(IOService *platform)
+@@ -116,7 +148,9 @@ void galaxys_register_stubs(IOService *platform)
      galaxys_publish_stub(platform, dda, "AppleDiagnosticDataAccess");
  
      static const uint32_t one = 1;
@@ -1167,7 +1217,7 @@ index dca101b0e051c2cbdd83294cbe1a3ad70efcf386..95a7fe6b925b36ae9b9c6a38b1a57350
      if (nosdio) {
          IORegistryEntry *root = IORegistryEntry::fromPath("/", gIODTPlane);
          if (root) { root->setProperty("no-sdio-devices", nosdio); root->release(); }
-@@ -148,4 +153,7 @@ void galaxys_register_stubs(IOService *platform)
+@@ -148,4 +182,7 @@ void galaxys_register_stubs(IOService *platform)
      AppleKeyStore *aks = new AppleKeyStore;
      if (aks && !aks->init()) { aks->release(); aks = 0; }
      galaxys_publish_stub(platform, aks, "AppleKeyStore");

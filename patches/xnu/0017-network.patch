@@ -73,16 +73,16 @@ index 38f45d1a2dba75d7a822efe2e921e3d4f0cf7cb4..45c755abcef3fcae5b00b823ce5023ec
      galaxys_register_sd(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..3ffbf388e8b25fafe512167c72c8cada0b0be120
+index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8eaf03ad114
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
-@@ -0,0 +1,457 @@
+@@ -0,0 +1,462 @@
 +/*
 + * en0 (D-066): the interface between iOS and whoever moves the frames. On the phone that is GalaxySWiFi.cpp, in the QEMU lab the
 + * LAN9118 of the emulated board, below. The carrier has one thread of its own: it takes frames with galaxys_net_output(), hands in
 + * frames with galaxys_net_input() and sleeps in galaxys_net_wait() until there is something to send.
-+ * With galaxys_air=1 the interface answers wifid (Apple80211, D-069, galaxys_air.h) and iOS takes it for Wi-Fi; without it configd sees
-+ * an ordinary Ethernet. No addresses and no names of networks go into the log.
++ * The interface answers wifid (Apple80211, D-069, galaxys_air.h) and iOS takes it for Wi-Fi; on the emulated board only with
++ * galaxys_air=1, without it configd sees an ordinary Ethernet there. No addresses and no names of networks go into the log.
 + */
 +#include <IOKit/IOLib.h>
 +#include <IOKit/IOLocks.h>
@@ -400,7 +400,12 @@ index 0000000000000000000000000000000000000000..3ffbf388e8b25fafe512167c72c8cada
 +    GalaxySEthernet *n = new GalaxySEthernet;
 +    if (!n || !n->init(0)) return false;
 +    memcpy(n->address.bytes, mac, 6);
-+    if (PE_parse_boot_argn("galaxys_air", &air_on, sizeof(air_on)) && air_on) {
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    air_on = 1;                         /* on the phone the interface is Wi-Fi, always; the emulated board can be either */
++#else
++    (void) PE_parse_boot_argn("galaxys_air", &air_on, sizeof(air_on));
++#endif
++    if (air_on) {
 +        air = (Air *) IOMalloc(sizeof(Air)); air_lock = IOLockAlloc(); air_later = thread_call_allocate(air_ready, 0);
 +        if (!air || !air_lock || !air_later) return false;
 +        bzero(air, sizeof(Air));

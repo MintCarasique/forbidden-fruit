@@ -120,18 +120,17 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | 1 | power and identification of the chip |
 | 2 | start the firmware, ask for its version |
 | 4 | search for networks (needs 2) |
-| 8 | join the network of `wifi.txt` (needs 4; D-065) and ask it for an address |
-| 16 | stay in the network and serve `en0` (needs 8; D-066): iOS gets its address itself; joins again when the connection is lost |
+| 8 | nothing any more (until booter 0149: join the network of `wifi.txt`) |
+| 16 | stay on and serve `en0` (needs 4; D-066): iOS chooses the network in Settings (D-069) |
 | 32 | look into the chip all the time instead of waiting for its interrupt (D-068), as before booter 0147 |
 
 The bits add up. Without 16: 40 s after the start of the kernel, once; the chip is switched off afterwards. With 16: 4 s after the start, for good. Names and addresses of networks are not logged, nor the password.
-`wifi.txt` lies next to `galaxys-xnulog.bin`: the name in the first line, the password in the second.
 
-| `galaxys_air` | |
+| `galaxys_air` | QEMU only; on the phone `en0` is always Wi-Fi |
 | --- | --- |
-| 0 | iOS takes `en0` for a cable, the driver joins the network of `wifi.txt` (default) |
-| 1 | iOS sees Wi-Fi and chooses the network in Settings (D-069; on the phone needs `galaxys_wifi=31`); `wifi.txt` is not used |
-| 2 | with 1, QEMU only: begins inside the first of the invented networks |
+| 0 | iOS takes `en0` for a cable (default) |
+| 1 | iOS sees Wi-Fi with invented networks (D-069) |
+| 2 | with 1: begins inside the first of the invented networks |
 
 Network, for tests:
 

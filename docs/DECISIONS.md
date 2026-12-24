@@ -859,3 +859,10 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **While connected** a search repeats the last list: a real one would stop the traffic for 4 s.
 - **Limits of the signal** (request 106) must be answered: without them `wifid` names no threshold of its own from the driver, and Settings fall back to +10, which no signal in dBm reaches. Ours: a network is shown from -90 dBm.
 - **Switch**: `galaxys_air=1`; without it everything is as in booter 0147.
+
+## D-070 · 2026-12-24 · The keychain works, without protection; `wifi.txt` is gone
+- **Before** (D-034): AppleKeyStore answered only the lock state. securityd has the key of every keychain item wrapped by it, so nothing could be saved. `wifid` takes the password of a network from the keychain, not from the text field: without it Settings say "incorrect password" and no order to join ever reaches the driver (phone run 0149).
+- **Decision**: selectors 10 (wrap) and 11 (unwrap) work. The "wrapped" key is a mark, the protection class and the key itself.
+- **This protects nothing**: whoever has the card can read the passwords in the keychain. On an iPhone a secret inside the processor stands behind it; the S5PV210 has nothing we could use in the same way. A number of the chip could at least tie the card to this phone; left for later.
+- **Other selectors** (key bags, backup) are still refused.
+- **`wifi.txt` (D-065) is removed** on the word of the owner, with the code that read it and joined by it: networks are chosen in Settings only. On the phone `en0` is always Wi-Fi, `galaxys_air` is for QEMU.

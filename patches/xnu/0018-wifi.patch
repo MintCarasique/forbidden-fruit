@@ -22,29 +22,19 @@ index 45c755abcef3fcae5b00b823ce5023ecd0bc74b9..01b8bed0eeffbe78a10c1a038da599a2
  #if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..8ef3c9dd9ced501d78f52936f584dd87c3f17477 100644
+index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..dce525556bb32632d942c3822fc612abf4004657 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-@@ -154,6 +154,9 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
+@@ -154,6 +154,8 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
      volatile uint8_t *logVa;
      IOWorkLoop *logLoop;
      IOTimerEventSource *logTimer;
 +    struct RootFile { uint32_t p1, p1n, fat, data, spc, first, size; };
 +    bool findInRoot(const char *want, RootFile *f);
-+    void readWifiFile(void);
      bool findLogFile(void);
      void flushLog(void);
      void flushLogLocked(void);
-@@ -727,6 +730,8 @@ bool GalaxySSDHCI::start(IOService *provider)
-     int live = 1;
-     (void) PE_parse_boot_argn("galaxys_livelog", &live, sizeof(live));
-     live = live && writable && !csdProtected ? (findLogFile() ? 2 : 1) : live ? 1 : 0;
-+    int wifi = 0;
-+    if (PE_parse_boot_argn("galaxys_wifi", &wifi, sizeof(wifi)) && (wifi & 8)) readWifiFile();
-     highSpeed();
-     if (live == 2) {
-         logMem = IOMemoryDescriptor::withPhysicalAddress(kLogPa, kLogBytes, kIODirectionInOut);
-@@ -750,13 +755,10 @@ bool GalaxySSDHCI::start(IOService *provider)
+@@ -750,13 +752,10 @@ bool GalaxySSDHCI::start(IOService *provider)
      return true;
  }
  
@@ -61,7 +51,7 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..8ef3c9dd9ced501d78f52936f584dd87
      uint32_t p1 = 0, p1n = 0;
      if (transfer(0, 1, bounce, false) != kIOReturnSuccess || bounce[510] != 0x55 || bounce[511] != 0xAA) return false;
      for (int i = 0; i < 4 && !p1; ++i) {
-@@ -796,7 +798,15 @@ bool GalaxySSDHCI::findLogFile(void)
+@@ -796,7 +795,15 @@ bool GalaxySSDHCI::findLogFile(void)
                      }
                      continue;
                  }
@@ -78,32 +68,12 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..8ef3c9dd9ced501d78f52936f584dd87
                      first = (gsd_le16(e + 20) << 16) | gsd_le16(e + 26);
                      size = gsd_le32(e + 28);
                  }
-@@ -808,6 +818,40 @@ bool GalaxySSDHCI::findLogFile(void)
+@@ -808,6 +815,20 @@ bool GalaxySSDHCI::findLogFile(void)
          if (transfer(fat + (cluster * 4) / 512, 1, bounce, false) != kIOReturnSuccess) return false;
          cluster = gsd_le32(bounce + (cluster * 4) % 512) & 0x0FFFFFFFU;
      }
 +    f->p1 = p1; f->p1n = p1n; f->fat = fat; f->data = data; f->spc = spc; f->first = first; f->size = size;
 +    return true;
-+}
-+
-+/* D-065: name and password of the Wi-Fi network, for GalaxySWiFi.cpp. Nothing of it goes into the log. */
-+uint8_t galaxys_wifi_text[512];
-+int galaxys_wifi_text_length = -1;
-+
-+void GalaxySSDHCI::readWifiFile(void)
-+{
-+    static const char *const names[2] = { "wifi.txt", "wifi.txt.txt" };     /* the second: Windows hides the end of a name */
-+    RootFile f;
-+    for (unsigned i = 0; i < 2; ++i) {
-+        if (!findInRoot(names[i], &f)) return;
-+        if (!f.first && !f.size) continue;
-+        uint32_t lba = f.data + (f.first - 2) * f.spc;
-+        if (f.size > 512 || f.first < 2 || lba < f.data || lba >= f.p1 + f.p1n || transfer(lba, 1, bounce, false) != kIOReturnSuccess) return;
-+        memcpy(galaxys_wifi_text, bounce, f.size);
-+        bzero(bounce, 512);
-+        galaxys_wifi_text_length = f.size;
-+        return;
-+    }
 +}
 +
 +/*
@@ -121,16 +91,16 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..8ef3c9dd9ced501d78f52936f584dd87
          return false;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..b6f46445143b5e87cd5df5e96b5615a19590f839
+index 0000000000000000000000000000000000000000..d2e5c396c8deb1ec953df61cc344bf259259f8fc
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-@@ -0,0 +1,319 @@
+@@ -0,0 +1,282 @@
 +/*
-+ * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). Power, identification, firmware, a search for networks,
-+ * joining the one whose name and password are in wifi.txt on the card, 
-+ * and carrying the frames of iOS (en0, GalaxySNet.cpp) from then on. Without 16 in the boot-arg it only tries and switches the chip off again. There is no network interface yet. If it does not work, it
-+ * is tried again in other ways, each from power off, so that one run on the phone tells as much as possible.
-+ * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search, 8 join, 16 stay and serve en0,
++ * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). Power, identification, firmware, a search for networks, and
++ * from then on the network that iOS chooses (D-069) and its frames (en0, GalaxySNet.cpp). Without 16 in the boot-arg it only tries
++ * and switches the chip off again. If it does not work, it is tried again in other ways, each from power off, so that one run on the
++ * phone tells as much as possible.
++ * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search, 16 stay and serve en0,
 + * 32 without the interrupt of the card. The pins are from the device tree of
 + * the Galaxy S in Linux. Not GPH3-5: the device tree of the whole family has it as "wake the Wi-Fi chip", but on the GT-I9000 it is
 + * the Home button (0133 pulled it low: Home was held for ever). The firmware comes from the owner's own Android (tools/wifi-prep.sh) and is not in git; without it the
@@ -148,8 +118,6 @@ index 0000000000000000000000000000000000000000..b6f46445143b5e87cd5df5e96b5615a1
 +void GalaxyS_irq_arm(uint32_t irq);
 +}
 +#include "GalaxySNet.h"
-+extern uint8_t galaxys_wifi_text[512];      /* wifi.txt, read by GalaxySSDHCI.cpp */
-+extern int galaxys_wifi_text_length;
 +
 +namespace galaxys_wifi {
 +
@@ -265,8 +233,7 @@ index 0000000000000000000000000000000000000000..b6f46445143b5e87cd5df5e96b5615a1
 +
 +static unsigned stages;
 +
-+/* iOS decides (D-069): searches when wifid asks for one, goes into the network it names and out again. Returns false when the chip fails.
-+ * wifi.txt is not looked at: iOS does not ask for an address in a network that wifid has not chosen itself. */
++/* iOS decides (D-069): searches when wifid asks for one, goes into the network it names and out again. Returns false when the chip fails. */
 +static bool serve_wifid(GW *g, uint8_t *data, unsigned size)
 +{
 +    static GWNet net;                   /* the network we should be in; no name: none. Outlives a fresh start of the chip */
@@ -323,8 +290,6 @@ index 0000000000000000000000000000000000000000..b6f46445143b5e87cd5df5e96b5615a1
 +static void work(void *argument)
 +{
 +    IOService *platform = (IOService *) argument;
-+    GWNet net;
-+    int have = GW_NET_EMPTY;
 +    IOSleep((stages & 16 ? 4 : 40) * 1000);         /* the card is read by then, configd not yet there; else: iOS is up and the log quiet */
 +    GW *g = (GW *) IOMalloc(sizeof(GW));
 +    uint8_t *data = (uint8_t *) IOMalloc(8000);
@@ -341,16 +306,6 @@ index 0000000000000000000000000000000000000000..b6f46445143b5e87cd5df5e96b5615a1
 +    gw_regs = va[0]; gw_card = va[1]; gw_gpio = va[2];
 +    IOLog("[galaxys-wifi] stages %u; pins before: GPB %08x %02x, GPG1 %08x %02x\n", stages, (unsigned) look(gw_gpio + GPB), (unsigned) look(gw_gpio + GPB + 4),
 +          (unsigned) look(gw_gpio + GPG1), (unsigned) look(gw_gpio + GPG1 + 4));
-+    if (stages & 8) {
-+        static const char *const how[] = { "good", "empty", "the name is not usable (1 to 32 letters)", "the password is not usable (8 to 63 letters)" };
-+        if (galaxys_wifi_text_length < 0) IOLog("[galaxys-wifi] wifi.txt: not on the card or not readable\n");
-+        else {
-+            have = gw_parse_net(galaxys_wifi_text, galaxys_wifi_text_length, &net);
-+            IOLog("[galaxys-wifi] wifi.txt: %s; name of %u letters, %s\n", how[have], net.name_length, net.password_length ? "with a password" : "no password");
-+            if (have != GW_NET_GOOD) have = GW_NET_EMPTY;
-+        }
-+        bzero(galaxys_wifi_text, sizeof(galaxys_wifi_text));
-+    }
 +    uint32_t t0 = now_ms();
 +    volatile uint8_t *c = (volatile uint8_t *) gGalaxySClockBase;
 +    lines_before = look(gw_gpio + GPG1);
@@ -391,30 +346,8 @@ index 0000000000000000000000000000000000000000..b6f46445143b5e87cd5df5e96b5615a1
 +    if (good && (stages & 4)) {
 +        unsigned found = 0;
 +        good = said(g, "search", gw_scan(g, data, 8000, &found));
-+        if (good && (stages & 16)) (void) galaxys_net_attach(platform, g->mac);
-+        if (good && galaxys_air()) good = serve_wifid(g, data, 8000);
-+        else if (good && (stages & 8) && have == GW_NET_GOOD) {
-+            unsigned offered = 0, joined = 0, again = 0;
-+            for (;;) {
-+                uint32_t t1 = now_ms();
-+                bool alive = said(g, "joining", gw_connect(g, data, 8000, &net, &offered, &joined));    /* another way of the clocks would not help here */
-+                IOLog("[galaxys-wifi] %s; %u ms\n", offered ? "THE NETWORK ANSWERS: an address was offered" : "no address was offered", (unsigned) (now_ms() - t1));
-+                if (!(stages & 16)) break;
-+                if (alive && joined) {
-+                    galaxys_net_link(true);
-+                    if (stages & 32) g->polled = 1;
-+                    GalaxyS_irq_attach(GW_IRQ, gw_card_calls);
-+                    alive = said(g, "traffic", gw_serve(g));
-+                    gw_wr32(GW_SIGEN, 0);
-+                    GalaxyS_irq_attach(GW_IRQ, 0);
-+                    galaxys_net_link(false);
-+                    again = 0;
-+                }
-+                if (!alive) { good = false; break; }                    /* once more from power off */
-+                if (++again > 20) break;                                /* a wrong password does not get better */
-+                IOSleep(again < 5 ? 5000 : 30000);
-+                (void) gw_scan(g, data, 8000, &found);
-+            }
++        if (good && (stages & 16)) {
++            if (galaxys_net_attach(platform, g->mac)) good = serve_wifid(g, data, 8000);
 +        }
 +    }
 +#else
@@ -431,7 +364,7 @@ index 0000000000000000000000000000000000000000..b6f46445143b5e87cd5df5e96b5615a1
 +    IOSleep(500);
 +    }
 +    IOLog("[galaxys-wifi] %s\n", k < count ? "done: it works" : "done: no way worked");
-+    bzero(&net, sizeof net); bzero(g, sizeof(GW));
++    bzero(g, sizeof(GW));
 +    IOFree(data, 8000); IOFree(g, sizeof(GW));
 +    for (unsigned i = 0; i < 3; ++i) { map[i]->release(); m[i]->release(); }
 +}
@@ -456,10 +389,10 @@ index 7389d3aa68cd317d35515b50e200d942e1546cf5..3b88812781f1554eef03081d980c3906
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..8caf2024e7ebf41f6f6f80f03efbe9f3683b727a
+index 0000000000000000000000000000000000000000..e2157d7c8f7070a19f7c9f3a9364c8bb03bfae17
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
-@@ -0,0 +1,1117 @@
+@@ -0,0 +1,1091 @@
 +/*
 + * BCM4329 (Wi-Fi) behind an SD host controller of the S5PV210: identify the chip, start its firmware, talk to it (D-063).
 + * No kernel in here: whoever includes this gives gw_rd32/gw_wr32 (registers of the controller), gw_us (a pause) and gw_log. The
@@ -1159,32 +1092,6 @@ index 0000000000000000000000000000000000000000..8caf2024e7ebf41f6f6f80f03efbe9f3
 +
 +/* ---- fifth part: joining a network. The firmware does the WPA part itself ("sup_wpa"). */
 +typedef struct { char name[33], password[65]; uint8_t name_length, password_length; } GWNet;
-+enum { GW_NET_GOOD = 0, GW_NET_EMPTY, GW_NET_NAME, GW_NET_PASSWORD };
-+
-+/* The file from the card: the name in the first line, the password in the second. As an editor of Windows writes it: a mark in front, two characters at the end of a line, perhaps two bytes a letter. */
-+static int gw_parse_net(const uint8_t *text, unsigned length, GWNet *net)
-+{
-+    unsigned i = 0, step = 1, line = 0, n[2] = { 0, 0 }, k;
-+    uint8_t *z = (uint8_t *) net;
-+    for (k = 0; k < sizeof *net; k++) z[k] = 0;
-+    if (length >= 2 && text[0] == 0xFF && text[1] == 0xFE) { i = 2; step = 2; }
-+    else if (length >= 3 && text[0] == 0xEF && text[1] == 0xBB && text[2] == 0xBF) i = 3;
-+    for (; i + step <= length && line < 2; i += step) {
-+        uint8_t c = text[i];
-+        if (step == 2 && text[i + 1]) return line ? GW_NET_PASSWORD : GW_NET_NAME;      /* not a letter we could turn into one byte */
-+        if (c == '\r' || !c) continue;
-+        if (c == '\n') { if (line || n[0]) line++; continue; }
-+        if (n[line] == (line ? 64U : 32U)) { if (c == ' ' || c == '\t') continue; return line ? GW_NET_PASSWORD : GW_NET_NAME; }
-+        (line ? net->password : net->name)[n[line]++] = (char) c;
-+    }
-+    while (n[0] && (net->name[n[0] - 1] == ' ' || net->name[n[0] - 1] == '\t')) net->name[--n[0]] = 0;
-+    while (n[1] && (net->password[n[1] - 1] == ' ' || net->password[n[1] - 1] == '\t')) net->password[--n[1]] = 0;
-+    net->name_length = n[0]; net->password_length = n[1];
-+    if (!n[0]) return GW_NET_EMPTY;
-+    if (n[1] && n[1] < 8) return GW_NET_PASSWORD;
-+    if (n[1] == 64) for (k = 0; k < 64; k++) { char c = net->password[k]; if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return GW_NET_PASSWORD; }
-+    return GW_NET_GOOD;
-+}
 +
 +/* The key out of password and name, as IEEE 802.11i has it: PBKDF2 with HMAC-SHA1, 4096 rounds. */
 +static void gw_sha1(uint32_t h[5], const uint8_t *p)
@@ -1448,10 +1355,10 @@ index 0000000000000000000000000000000000000000..8caf2024e7ebf41f6f6f80f03efbe9f3
 +    *offered = *joined_ = 0;
 +    g->offer = g->arps = 0;
 +    gw_sort(found, size, net, &s);
-+    if (!s.found) gw_log("the network of the card: not in the list, tried all the same\n");
-+    else gw_log("the network of the card: channel %u, %d dBm, %s%s%s%s%s%s%s%s%s%s%s\n", s.channel, s.dbm, s.closed ? "closed" : "open", s.wpa ? ", WPA" : "", s.wpa2 ? ", WPA2" : "",
++    if (!s.found) gw_log("the network: not in the list, tried all the same\n");
++    else gw_log("the network: channel %u, %d dBm, %s%s%s%s%s%s%s%s%s%s%s\n", s.channel, s.dbm, s.closed ? "closed" : "open", s.wpa ? ", WPA" : "", s.wpa2 ? ", WPA2" : "",
 +                s.tkip ? ", TKIP" : "", s.aes ? ", AES" : "", s.psk ? ", password" : "", s.sae ? ", WPA3 password" : "", s.other ? ", other kinds" : "",
-+                s.must_protect ? ", wants protected management" : "", s.more ? ", list at the end" : "", s.closed && !net->password_length ? ", BUT NO PASSWORD ON THE CARD" : "");
++                s.must_protect ? ", wants protected management" : "", s.more ? ", list at the end" : "", s.closed && !net->password_length ? ", BUT NO PASSWORD" : "");
 +    if (s.found && s.wpa2 && s.sae && !s.psk) gw_log("this network takes WPA3 only, the chip cannot do that\n");
 +    for (how = 0; how < 3 && !joined; how++) {
 +        GW_TRY(gw_join(g, net, &s, how, &joined));

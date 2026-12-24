@@ -19,6 +19,7 @@ static unsigned gw_frame_out(uint8_t *frame, unsigned size); static void gw_fram
 static unsigned stop_after, signals; static int signal_dbm;
 static int gw_stop(void); static void gw_signal(int dbm) { signals++; signal_dbm = dbm; }
 #include "galaxys_wifi_chip.h"
+static void fill(const std::string &t, GWNet *n);
 
 struct Model {
     // controller
@@ -82,7 +83,7 @@ struct Model {
         if (!sup || auth != (uint32_t) wants || !(wants_tkip ? wsec & 2 : wsec & 4) || pmk.size() != 68) return false;
         unsigned n = pmk[0] | pmk[1] << 8, kind = pmk[2]; for (unsigned i = 4 + n; i < 68; i++) if (pmk[i]) bad("rubbish behind the key");
         if (kind == 1) return !only_key && std::string((char *) &pmk[4], n) == pass;
-        GWNet net; std::string text_ = ssid + "\n" + pass; if (gw_parse_net((const uint8_t *) text_.data(), text_.size(), &net)) return false;
+        GWNet net; fill(ssid + "\n" + pass, &net);
         uint8_t key[32]; gw_key(&net, key); return n == 32 && !memcmp(key, &pmk[4], 32);
     }
     void data_in(const std::vector<uint8_t> &f) {                       // a frame for the network
@@ -234,32 +235,32 @@ static int all(GW *g, unsigned *found, std::string *version)
 }
 
 // joins as the kernel does; returns what gw_connect returns
+static void fill(const std::string &t0, GWNet *n)         // "name\npassword"
+{
+    std::string t; for (char c : t0) if (c != '\r') t += c;
+    while (!t.empty() && t.back() == '\n') t.pop_back();
+    size_t k = t.find('\n'); std::string a = t.substr(0, k), b = k == std::string::npos ? "" : t.substr(k + 1);
+    memset(n, 0, sizeof *n); memcpy(n->name, a.data(), a.size()); memcpy(n->password, b.data(), b.size()); n->name_length = a.size(); n->password_length = b.size();
+}
 static int join(Model &m, GW *g, const char *file, unsigned *offered)
 {
     unsigned found; std::string version; GWNet net; unsigned joined = 9; m.firmware = fw; m.settings = nv; M = &m; *offered = 9;
     int r = all(g, &found, &version); if (r) return r;
     uint8_t mac[6] = { 2, 0, 0, 0, 0, 1 }; memcpy(g->mac, mac, 6); text.clear();
-    CHECK(gw_parse_net((const uint8_t *) file, strlen(file), &net) == GW_NET_GOOD);
+    fill(file, &net);
     r = gw_connect(g, listing.data(), listing.size(), &net, offered, &joined); CHECK((joined > 0) == m.on);
     CHECK(text.find("SECRET") == std::string::npos && text.find("MyNet") == std::string::npos && text.find("horse") == std::string::npos && text.find("wrong pass") == std::string::npos);
     std::string all_((char *) g, sizeof *g); CHECK(all_.find("horse") == std::string::npos);
     return r;
 }
 static std::string hex(const uint8_t *p, unsigned n) { std::string s; char b[3]; while (n--) { snprintf(b, 3, "%02x", *p++); s += b; } return s; }
-static int parse(const std::string &t, GWNet *n) { std::vector<uint8_t> v(t.begin(), t.end()); return gw_parse_net(v.data(), v.size(), n); }
 
 static void joining(bool show)
 {
     static GW g; unsigned offered; GWNet n; uint8_t key[32]; using std::string;
-    CHECK(parse("name\npassword", &n) == 0 && n.name_length == 4 && n.password_length == 8 && !strcmp(n.name, "name") && !strcmp(n.password, "password"));
-    CHECK(parse("\xEF\xBB\xBF\r\nMy Net \r\npass word1  \r\n\r\nmore", &n) == 0 && !strcmp(n.name, "My Net") && !strcmp(n.password, "pass word1"));
-    CHECK(parse(string("\xFF\xFEn\0e\0\r\0\n\0" "12345678", 10) + string("1\0" "2\0" "3\0" "4\0" "5\0" "6\0" "7\0" "8\0", 16), &n) == 0 && !strcmp(n.name, "ne") && !strcmp(n.password, "12345678"));
-    CHECK(parse("open", &n) == 0 && n.password_length == 0); CHECK(parse("", &n) == GW_NET_EMPTY); CHECK(parse("\r\n\n", &n) == GW_NET_EMPTY); CHECK(parse("a\n1234567", &n) == GW_NET_PASSWORD);
-    CHECK(parse(string(32, 'x') + "  \n" + string(63, 'y') + " ", &n) == 0 && n.name_length == 32 && n.password_length == 63); CHECK(parse(string(33, 'x') + "\n12345678", &n) == GW_NET_NAME);
-    CHECK(parse("a\n" + string(64, 'f'), &n) == 0); CHECK(parse("a\n" + string(64, 'g'), &n) == GW_NET_PASSWORD); CHECK(parse("a\n" + string(65, 'f'), &n) == GW_NET_PASSWORD);
     // the examples of IEEE 802.11i, annex H.4
-    parse("IEEE\npassword", &n); gw_key(&n, key); CHECK(hex(key, 32) == "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e");
-    parse("ThisIsASSID\nThisIsAPassword", &n); gw_key(&n, key); CHECK(hex(key, 32) == "0dc0d6eb90555ed6419756b9a15ec3e3209b63df707dd508d14581f8982721af");
+    fill("IEEE\npassword", &n); gw_key(&n, key); CHECK(hex(key, 32) == "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e");
+    fill("ThisIsASSID\nThisIsAPassword", &n); gw_key(&n, key); CHECK(hex(key, 32) == "0dc0d6eb90555ed6419756b9a15ec3e3209b63df707dd508d14581f8982721af");
     const char *file = "MyNet 5\r\ncorrect horse\r\n";
     for (int bdc = 1; bdc < 3; bdc++) { Model m; m.bdc = bdc; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1); CHECK(m.breach == 0 && m.joins == 1 && m.dhcps == 1 && g.bdc == bdc); CHECK(g.to_us == 5 && g.to_all == 3 && g.arps == 5 && m.arps == 5); CHECK(text.find("router: 5 answers") != string::npos);
       CHECK(text.find("channel 11, -50 dBm, closed, WPA2, AES, password\n") != string::npos); CHECK(text.find("event 46 (keys), status 6") != string::npos); CHECK(text.find("speed 54.5") != string::npos); if (show && bdc == 1) printf("%s", text.c_str()); }

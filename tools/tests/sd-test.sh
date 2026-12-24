@@ -33,9 +33,9 @@ f.seek((fat + 32) * 512); f.write(struct.pack('<%dI' % len(table), *table))
 name = 'galaxys-xnulog.bin'.encode('utf-16le') + b'\0\0'; name += b'\xff' * (52 - len(name)); d = b''
 for i in (1, 0): n = name[i * 26:][:26]; d += bytes([i + 1 | (i << 6)]) + n[:10] + b'\x0f\0\0' + n[10:22] + b'\0\0' + n[22:]
 d += b'GALAXY~1BIN' + b'\x20' + bytes(8) + struct.pack('<HHHHI', 0, 0, 0, 3, 1 << 20)
-# wifi.txt as Windows writes it: a short name only, with a mark for small letters; in the cluster behind the log
-wifi = b'My Net\r\npassword1\r\n'; d += b'WIFI    TXT' + b'\x20\x18' + bytes(7) + struct.pack('<HHHHI', 0, 0, 0, 3 + 2048, len(wifi))
-f.seek((fat + 32 + spf + 1 + 2048) * 512); f.write(wifi.ljust(512, b'\xEE'))
+# note.txt as Windows writes it: a short name only, with a mark for small letters; in the cluster behind the log
+note = b'Some text\r\nand more'; d += b'NOTE    TXT' + b'\x20\x18' + bytes(7) + struct.pack('<HHHHI', 0, 0, 0, 3 + 2048, len(note))
+f.seek((fat + 32 + spf + 1 + 2048) * 512); f.write(note.ljust(512, b'\xEE'))
 f.seek((fat + 32 + spf) * 512); f.write(d)
 f.seek(2048 * 512); f.write(b''.join(pattern(b) for b in range(2048, 2048 + 60000)))
 PY

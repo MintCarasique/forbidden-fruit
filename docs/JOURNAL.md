@@ -2765,3 +2765,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built, not yet run on the phone**: booter 0149 with an answer to 106 (shown from -90 dBm), SHA-256 `cb00589726a42f811640517eb6d3f1be5d6c40b3fb1633f4457e16d5b5a7ca4d`.
 - **To look at**: the list in Settings; then `[galaxys-air] join`, `[galaxys-wifi] joined` and an address for `en0`.
 - **Next**: the phone run of 0149.
+
+## 2026-12-24 — Phone run 0149: the networks are there, the password is "incorrect"; the keychain (D-070, booter 0150)
+- **Phone run 0149**, log `docs/hw/logs/phone-ios6-0149.log`, no panic: Settings list the networks, so the missing limits of the signal were the cause of the empty list. Joining ends with "incorrect password".
+- **Cause**: no order to join (request 20) ever reached the driver, so neither the chip nor the network refused anything. `wifid` saves the password in the keychain and reads it from there. Our AppleKeyStore refused to wrap the key of the item, nothing was saved, and `wifid` had no password to join with. Read from the log and the code of `wifid` and securityd.
+- **Done** (patch 0010): AppleKeyStore wraps and unwraps the keys of keychain items. It protects nothing, see D-070.
+- **Removed** (patches 0017, 0018) on the word of the owner: `wifi.txt` and joining by it. On the phone `en0` is always Wi-Fi; boot-arg `galaxys_wifi=23` now.
+- **Checked on the host**: all ten tests, none failed (`wifi-test` 10858 checks: those of the text file are gone).
+- **Ran in QEMU**: a test program saves a password as `wifid` does, reads it, changes it, reads it again. The log shows securityd wrapping and unwrapping in just that order, no request refused. The program's own lines did not get into the log, so that the text read back is the same was not seen directly. No panic.
+- **Built, not yet run on the phone**: booter 0150, SHA-256 `f4aba119fed7124b74873b90de636ded49fcfad95291d2e41a7ac50894aa880d`.
+- **To look at in the phone log**: `keystore: selector 10 from securityd (wrap a key)`, `wifid asks: set 20`, `[galaxys-air] iOS wants it so`, then what the chip says to it and whether `en0` gets an address.
+- **Perhaps next**: `wifid` also asks whether the phone was unlocked since the start (selector 7, still refused); joining a known network by itself after a restart may depend on it.

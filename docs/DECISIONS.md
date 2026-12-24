@@ -974,6 +974,7 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Three files**: `galaxys_usb.h` runs the controller (DWC2) and answers the requests of the computer, `galaxys_usbmux.h` is the protocol without any hardware, `GalaxySUSB.cpp` joins them to sockets inside the phone. The first two run in host tests.
   The facts about the chip come from the register use of Samsung's GPL kernel, those about the protocol from libimobiledevice's usbmuxd; the code is ours.
 - **Connections go from the kernel to 127.0.0.1.** lockdownd takes a connection for the cable only if its other end is process 0 (`TCP_PEER_PID`); Apple's own driver does it the same way. The service is called `AppleUSBDeviceMux`, and lockdownd gets the message it waits for when a computer comes or goes.
+- **The question for the preferred configuration** (C0 45, one byte) is answered with 3: Apple's driver for Windows asks it every 5 s and resets the port if it does not like the answer.
 - **Without DMA**: the processor moves the data. Simpler, and nothing to do with caches; enough for the log and lockdownd. DMA only if large transfers need it.
 - **Three equal configurations**: Apple's driver on Windows picks the third one of a phone, others the first.
 - **The kernel's log on port 5140**: it can be read live over the cable, without taking the card out. `tools/galaxys-usb.py`.

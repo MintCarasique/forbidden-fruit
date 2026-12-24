@@ -180,6 +180,52 @@ def lockdown(sock, message):
     return plistlib.loads(exactly(sock, struct.unpack('>I', exactly(sock, 4))[0]))
 
 
+def reach(way, port, patient):
+    """Connects; patient: waits up to a minute for the phone to come back."""
+    end = time.time() + (60 if patient else 0)
+    while True:
+        try:
+            return way.connect(port)
+        except (SystemExit, OSError):
+            if time.time() >= end:
+                raise
+            time.sleep(0.5)
+
+
+def read_log(way, follow):
+    """The log of the phone in pieces. After a break (cable, reset by the computer) the phone sends it from its start again: what we have is left out."""
+    total, last = 0, b''
+    while True:
+        sock, skip, again = reach(way, LOG_PORT, total), total, b''
+        sock.settimeout(2)
+        while True:
+            try:
+                piece = sock.recv(65536)
+            except TimeoutError:
+                if follow and not skip:
+                    continue
+                sock.close()
+                if skip:
+                    sys.exit('the phone has started anew; the log up to there is complete')
+                return
+            except OSError:
+                piece = b''
+            if not piece:
+                break
+            if skip:
+                again = (again + piece[:skip])[-len(last):]
+                piece, skip = piece[skip:], max(0, skip - len(piece))
+                if not skip and again != last:
+                    sys.exit('the phone has started anew; the log up to there is complete')
+            if piece:
+                total += len(piece)
+                last = (last + piece)[-200:]
+                yield piece
+        sock.close()
+        print('the connection broke, connecting again', file=sys.stderr)
+        time.sleep(0.5)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--lab', metavar='HOST:PORT')
@@ -210,16 +256,14 @@ def main():
             print(f"{key}: {r.get('Value', 'error ' + str(r.get('Error')))}")
         sock.close()
     elif a.command == 'log':
-        sock = way.connect(LOG_PORT)
-        sock.settimeout(None if a.f else 2)
         to = open(a.o, 'wb') if a.o else sys.stdout.buffer
         total = 0
         try:
-            while piece := sock.recv(65536):
+            for piece in read_log(way, a.f):
                 total += len(piece)
                 to.write(piece)
                 to.flush()
-        except (TimeoutError, KeyboardInterrupt):
+        except KeyboardInterrupt:
             pass
         if a.o:
             print(total, 'bytes in', a.o)

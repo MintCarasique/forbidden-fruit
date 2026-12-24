@@ -1,7 +1,7 @@
 Subject: The USB device controller of the S5PV210 as an iPhone 4 with usbmux: a computer at the cable reaches the ports of iOS and the log of the kernel. Power only while a computer is there (D-083).
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-index 3a423e0b34540b00a02c0e87fd1129801b7b29f8..ba71ac38071e3ed5876e741f0e8072427e1d6899 100644
+index 3a423e0b34540b00a02c0e87fd1129801b7b29f8..72a925d2c568e578cc2795a3721b1186145b3604 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 @@ -70,6 +70,8 @@ static void gbb_read_vddint(const GalaxySBitBang *b)
@@ -85,17 +85,17 @@ index 3a423e0b34540b00a02c0e87fd1129801b7b29f8..ba71ac38071e3ed5876e741f0e807242
 +    }
 +    if (usbState == USB_ENDING) { usbState = USB_ON; galaxys_usb_cable(true); }                  /* back within two seconds */
 +    if (usbState != USB_OFF) return;
-+    uint8_t type[2] = { 0, 0 }, c[1] = { 0 }, manual[2] = { 0, 0 }, volt[6] = { 0 }, on[2] = { 0, 0 };
++    uint8_t type[2] = { 0, 0 }, c[1] = { 0 }, manual[2] = { 0, 0 }, volt[2] = { 0, 0 }, on[2] = { 0, 0 };
 +    const bool fsa = gbb_read_regs(&usb, GBAT_FSA9480, 0x0A, type, 2);
 +    ++usbTicks;
 +    if (!type[0] && !type[1] && usbTicks < 3) return;            /* it needs up to a second to find out; then try without it */
 +    gbb_read_regs(&usb, GBAT_FSA9480, 0x02, c, 1); gbb_read_regs(&usb, GBAT_FSA9480, 0x13, manual, 2);
 +    const bool computer = !(type[0] & 0x5B);                     /* not a wall charger, a car kit, a serial cable, headphones */
 +    const unsigned bad = computer ? gpm_usb(&pmic, true) : 0;
-+    gbb_read_regs(&pmic, GBAT_MAX8998, GPM_LDO2_LDO3, volt, 6); gbb_read_regs(&pmic, GBAT_MAX8998, GPM_ONOFF1, on, 2);
++    gbb_read_regs(&pmic, GBAT_MAX8998, GPM_LDO2_LDO3, volt, 1); gbb_read_regs(&pmic, GBAT_MAX8998, GPM_LDO8_LDO9, volt + 1, 1); gbb_read_regs(&pmic, GBAT_MAX8998, GPM_ONOFF1, on, 2);
 +    IOLog("[galaxys-battery] cable: %s (FSA %s type %02x %02x, control %02x, by hand %02x %02x), USB power %s; LDO2/3 %02x, LDO8/9 %02x, ONOFF %02x %02x\n",
 +          computer ? "a computer" : "no computer", fsa ? "says" : "SILENT,", type[0], type[1], c[0], manual[0], manual[1], !computer ? "stays off" : bad ? "FAILED" : "on",
-+          volt[0], volt[5], on[0], on[1]);
++          volt[0], volt[1], on[0], on[1]);
 +    if (bad) IOLog("[galaxys-battery] USB power: step %u refused\n", bad);
 +    if (!computer || bad) { usbState = USB_NOT; return; }
 +    IOSleep(5);
@@ -123,10 +123,10 @@ index 7ebc211db0a16b520d4860a430ab8ff8e881c373..c66fee40762ba0c42fb5fb811bd50779
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..e18f080a479af23680858425d6c881eb36d60fc0
+index 0000000000000000000000000000000000000000..d9c51a906a62bd0f50795f57164ee47a4555816d
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp
-@@ -0,0 +1,300 @@
+@@ -0,0 +1,315 @@
 +/*
 + * USB to a computer (D-083): the phone shows itself as an iPhone 4 and carries usbmux, so that a computer reaches the ports of iOS over
 + * the cable, lockdownd at 62078 first of all, and the kernel's log at GUSB_LOG_PORT.
@@ -279,6 +279,7 @@ index 0000000000000000000000000000000000000000..e18f080a479af23680858425d6c881eb
 +#define gusb_rd(u, reg)         (((volatile uint32_t *) (u)->regs)[(reg) / 4])
 +#define gusb_wr(u, reg, value)  (((volatile uint32_t *) (u)->regs)[(reg) / 4] = (value))
 +#define gusb_wait(us)           gusb_pause(us)
++#define gusb_now(u)             ((uint32_t) (galaxys_uptime_ns() / 1000000))
 +static void gusb_pause(unsigned us) { if (us >= 1000) IOSleep(us / 1000); else IODelay(us); }
 +#include "galaxys_usb.h"
 +extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
@@ -319,6 +320,19 @@ index 0000000000000000000000000000000000000000..e18f080a479af23680858425d6c881eb
 +          gusb_rd(u, GUSB_GOTGCTL), gusb_rd(u, GUSB_DSTS), gusb_rd(u, GUSB_DCTL), gusb_rd(u, GUSB_GINTSTS), gusb_rd(u, GUSB_GUSBCFG),
 +          gusbPhy[0], gusbPhy[1], gusbPhy[2], gusbPhy[9], gusbPhyControl[0x80C / 4]);
 +}
++/* The computer has reset a phone that worked: what it had asked before. */
++static void gusb_history(void)
++{
++    const uint32_t now = gusb_now(&gusb);
++    for (unsigned i = gusb.setups > GUSB_LAST ? gusb.setups - GUSB_LAST : 0; i < gusb.setups; ++i) {
++        const GUsbRequest *r = &gusb.last[i % GUSB_LAST];
++        const uint8_t *s = r->setup;
++        IOLog("[galaxys-usb] request %u, %u ms before: %02x %02x %02x%02x %02x%02x %02x%02x -> %s%u; stage %u, CTL %08x, SIZE %08x, INT %08x\n", i, now - r->at,
++              s[0], s[1], s[3], s[2], s[5], s[4], s[7], s[6], r->answer == 0xFFFF ? "refused " : "", r->answer == 0xFFFF ? 0 : r->answer, r->stage, r->ctl, r->size, r->in0);
++    }
++    IOLog("[galaxys-usb] now: endpoint 0 CTL %08x, SIZE %08x, INT %08x, FIFO %08x; IN pipe %s, CTL %08x\n", gusb_rd(&gusb, GUSB_DIEPCTL(0)), gusb_rd(&gusb, GUSB_DIEPTSIZ(0)),
++          gusb.in0, gusb_rd(&gusb, GUSB_DTXFSTS(0)), gusb.inBusy ? "busy" : "idle", gusb_rd(&gusb, GUSB_DIEPCTL(GUSB_IN)));
++}
 +static bool gusb_up(void)
 +{
 +    gusb_clock(true); gusb_phy(true);
@@ -348,7 +362,7 @@ index 0000000000000000000000000000000000000000..e18f080a479af23680858425d6c881eb
 +    gusbPhy = gusb_map(0xEC100000U, 4096); gusbClock = gusb_map(0xE0100000U, 4096); gusbPhyControl = gusb_map(0xE010E000U, 4096);
 +    if (!in || !out || !gusb.regs || !gusbPhy || !gusbClock || !gusbPhyControl || !gmux_init(&gusbMux)) { IOLog("[galaxys-usb] no memory\n"); return; }
 +    bool up = false;
-+    unsigned failures = 0, resets = 0, lines = 0;
++    unsigned failures = 0, resets = 0, lines = 0, histories = 0;
 +    UInt64 since = 0;                       /* on the bus without a word from a computer; 0: heard it, or said so */
 +    for (;;) {
 +        const bool cable = gusbCable;
@@ -362,6 +376,7 @@ index 0000000000000000000000000000000000000000..e18f080a479af23680858425d6c881eb
 +        if (up) {
 +            unsigned events = 0;
 +            for (unsigned i = 0; i < 64 && !gusb_quiet(&gusb); ++i) events |= gusb_service(&gusb);
++            if (events & GUSB_EV_RESET && gusbMux.version && histories++ < 6) gusb_history();
 +            if (events & (GUSB_EV_RESET | GUSB_EV_GONE | GUSB_EV_CONFIGURED)) gmux_forget(&gusbMux);
 +            if (events & GUSB_EV_RESET && resets++ < 4) IOLog("[galaxys-usb] reset by the computer\n");
 +            if (events & GUSB_EV_GONE) gusb_state("the session has ended");
@@ -516,16 +531,16 @@ index bc214bbb8f4dab9f92a07875a00666a4e6150cd7..c68689ff4f799a7cacccd70eb837f7fa
          } else if (s->bit >= 9) {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_usb.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_usb.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec630bfc5960
+index 0000000000000000000000000000000000000000..2185d786d56eef4a397f404345810e11914a8c7a
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_usb.h
-@@ -0,0 +1,466 @@
+@@ -0,0 +1,490 @@
 +/*
 + * Galaxy S: the USB device controller of the S5PV210, a Synopsys DWC2 core, and the descriptors of an iPhone 4 (D-083).
 + * No DMA: one thread moves the data through the FIFOs and calls gusb_service() when the interrupt has woken it, so nothing here needs a
 + * lock. Register facts: Linux dwc2 (hw.h) and Samsung's s3c_udc_otg.c. The host test usb-test runs this file against a model of the core.
 + *
-+ * The includer defines gusb_rd(u, reg), gusb_wr(u, reg, value) and gusb_wait(us).
++ * The includer defines gusb_rd(u, reg), gusb_wr(u, reg, value), gusb_wait(us) and gusb_now(u), milliseconds.
 + */
 +#ifndef GALAXYS_USB_H
 +#define GALAXYS_USB_H
@@ -592,6 +607,10 @@ index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec63
 +enum { GUSB_OUT = 4, GUSB_IN = 5, GUSB_IN_FIFO = 1, GUSB_CONFIGS = 3 };          /* endpoint numbers of the iPhone */
 +enum { GUSB_EV_RESET = 1, GUSB_EV_CONFIGURED = 2, GUSB_EV_OUT = 4, GUSB_EV_IN = 8, GUSB_EV_SUSPEND = 16, GUSB_EV_WAKE = 32, GUSB_EV_GONE = 64 };
 +
++/* A request as it came: when, what endpoint 0 was doing, its interrupts since the one before, and our answer: bytes, 0xFFFF refused. */
++enum { GUSB_LAST = 8 };
++struct GUsbRequest { uint32_t at, ctl, size, in0; uint16_t answer; uint8_t setup[8], stage; };
++
 +struct GalaxySUsb {
 +    void *regs;
 +    uint32_t hw[4];                         /* GHWCFG1 to 4 */
@@ -610,6 +629,8 @@ index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec63
 +    bool inBusy, inZero;
 +    unsigned resets, setups, stalls, suspends, errors;
 +    uint8_t lastStall[8];
++    GUsbRequest last[GUSB_LAST];            /* the newest one is setups - 1 */
++    uint32_t in0; uint8_t stageWas;
 +};
 +enum { GUSB_ST_IDLE, GUSB_ST_DATA_IN, GUSB_ST_STATUS_OUT, GUSB_ST_STATUS_IN };
 +
@@ -644,6 +665,16 @@ index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec63
 +    }
 +    gusb_flush_tx(u, fifo);
 +    gusb_wr(u, GUSB_DIEPINT(ep), 0xFFFFFFFFU & ~GUSB_X_EMPTY);
++}
++
++/* The last requests of the computer, for the log when it resets us without a visible reason. */
++static void gusb_remember(GalaxySUsb *u)
++{
++    GUsbRequest *r = &u->last[u->setups % GUSB_LAST];
++    memcpy(r->setup, u->setup, 8);
++    r->at = gusb_now(u); r->stage = u->stageWas; r->in0 = u->in0; r->answer = 0xFFFF;
++    r->ctl = gusb_rd(u, GUSB_DIEPCTL(0)); r->size = gusb_rd(u, GUSB_DIEPTSIZ(0));
++    u->in0 = 0;
 +}
 +
 +/* ---- endpoint 0 ---- */
@@ -755,7 +786,8 @@ index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec63
 +    const unsigned type = s[0], request = s[1], value = s[2] | s[3] << 8, index = s[4] | s[5] << 8, length = s[6] | s[7] << 8;
 +    unsigned events = 0;
 +    int answer = -1;                        /* bytes in ctl, 0: only the status */
-+    ++u->setups;
++    gusb_remember(u);
++    uint16_t *said = &u->last[u->setups++ % GUSB_LAST].answer;
 +    if (type & 0x80) {
 +        if (!(type & 0x60)) switch (request) {
 +        case 0:                             /* GET_STATUS */
@@ -770,10 +802,15 @@ index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec63
 +        case 8: u->ctl[0] = u->config; answer = 1; break;
 +        case 10: if (u->config && index < 2) { u->ctl[0] = 0; answer = 1; } break;
 +        }
++        /*
++         * Apple's driver for Windows asks every 5 seconds which configuration we prefer, one byte, and resets the port if it is not the
++         * one it has chosen. It takes 3 for a refusal, but on the phone some refusals reached it as something else (run 0168).
++         */
++        else if (type == 0xC0 && request == 0x45 && length == 1) { u->ctl[0] = GUSB_CONFIGS; answer = 1; }
 +        if (answer < 0 || !length) { gusb_ctl_stall(u); return 0; }
 +        u->ctlZero = (unsigned) answer < length && !(answer & 63);
 +        u->ctlLen = (uint16_t) ((unsigned) answer < length ? (unsigned) answer : length); u->ctlAt = 0;
-+        u->stage = GUSB_ST_DATA_IN;
++        *said = u->ctlLen; u->stage = GUSB_ST_DATA_IN;
 +        gusb_ctl_packet(u);
 +        return 0;
 +    }
@@ -801,7 +838,7 @@ index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec63
 +    case 11: if (u->config && index < 2 && value == 0) answer = 0; break;
 +    } else if (type == 0x40 && request == 0x40) answer = 0;     /* Apple: so much current is allowed. The charger has its own rules. */
 +    if (answer < 0) { gusb_ctl_stall(u); return 0; }
-+    u->ctlLen = u->ctlAt = 0; u->ctlZero = false; u->stage = GUSB_ST_STATUS_IN;
++    *said = 0; u->ctlLen = u->ctlAt = 0; u->ctlZero = false; u->stage = GUSB_ST_STATUS_IN;
 +    gusb_ctl_packet(u);
 +    return events;
 +}
@@ -950,6 +987,7 @@ index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec63
 +    if (eps & 1) {
 +        const uint32_t x = gusb_rd(u, GUSB_DIEPINT(0));
 +        gusb_wr(u, GUSB_DIEPINT(0), x & ~GUSB_X_EMPTY);
++        u->in0 |= x;
 +        if ((x & GUSB_X_DONE) && u->stage == GUSB_ST_DATA_IN) {
 +            if (u->ctlAt < u->ctlLen) gusb_ctl_packet(u);
 +            else if (u->ctlZero) { u->ctlZero = false; gusb_ctl_packet(u); }
@@ -965,6 +1003,7 @@ index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec63
 +        gusb_wr(u, GUSB_DOEPINT(0), x);
 +        if ((x & GUSB_X_DONE) && u->stage == GUSB_ST_STATUS_OUT) gusb_want_setup(u);
 +        if (x & GUSB_X_SETUP) {
++            u->stageWas = u->stage;
 +            if (u->stage != GUSB_ST_IDLE) { gusb_stop_in(u, 0, 0); gusb_want_setup(u); }         /* the host gave up on the old one */
 +            events |= gusb_control(u);
 +        }

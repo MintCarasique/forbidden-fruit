@@ -3038,3 +3038,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **A fault in a log line**: it shows LDO8 as 00. The driver switches the power on only after the register read 3.3 V, one register at a time; the line reads six registers in one go, and the chip probably does not count on through them. To be read singly in the next booter.
 - **Not tried**: pulling the cable out and in, pairing, iTunes, large transfers, shutdown with the cable in.
 - **Next**: unplug and plug in again on the phone; then Bluetooth.
+
+## 2026-12-24 — USB: the cable out and in works; Windows resets the phone now and then, a remedy is built (booter 0169)
+- **Ran on the phone**, 0168, the same start, 870 s in the log: the cable pulled and put back 8 s later. The phone notices it at once, stops the controller, takes the power away 2 s later, and is back on the bus 0.3 s after the power returns. iOS answers again. No panic.
+- **Found in the log**: with the cable in, the computer reset the phone 11 times in 14 minutes. It is back after a quarter of a second, but every connection breaks; one log came over cut off after its first packet, without a word about it.
+- **Where it comes from**: all 11 lie on a grid of 5 s since the configuration. Apple's driver for Windows (`AppleLowerFilter.sys`) asks every 5 s which configuration the phone prefers (request C0 45, one byte) and resets the port if the answer is not the one it has chosen.
+  A refusal counts as 3, which is right. We refused each time, and about one refusal in fourteen seems to have reached it as something else. Why is not known.
+- **Remedy, built**: the phone answers 3. If a reset still comes, the log shows the last eight requests with the state of endpoint 0. The log line of the USB power reads LDO8 singly.
+- **The computer's program**: `log` goes on after a break where it stopped, and says so if the phone has started anew. Checked with 300 logs cut at random places.
+- **Booter 0169**: `bdd5f775cfc92109010c292c53c356ab701fcc3965a9a164b171cebc4caaf80d`, boot arguments as before, written to the card on the owner's word. All 15 host tests 0 failed. Ran in QEMU: iOS starts, no panic, the USB power goes on, off and on with the simulated cable.
+  The answer itself is only checked against the model of the controller: QEMU has none. Not run on the phone yet.
+- **End of phone run 0168** (log from the card): cable out at 905 s, complete shutdown to "power off" at 920 s, no panic. Shutting down with the cable in is still not tried.
+- **Next**: 0169 at the computer for some minutes; then Bluetooth.

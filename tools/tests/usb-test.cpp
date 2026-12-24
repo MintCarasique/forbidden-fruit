@@ -15,6 +15,7 @@ static void wr(uint32_t reg, uint32_t v);
 #define gusb_rd(u, reg)     rd(reg)
 #define gusb_wr(u, reg, v)  wr(reg, v)
 #define gusb_wait(us)       ((void) 0)
+#define gusb_now(u)         0U
 #include "galaxys_usb.h"
 
 static unsigned checks, failed;
@@ -236,6 +237,7 @@ static void enumerate(unsigned configuration)
     CHECK(request(0x80, 6, 0x3EE, 0, 18) == STALL);                          // Microsoft asks for this one
     CHECK(request(0x80, 6, 0x203, 0, 9) == STALL);
     CHECK(request(0xC0, 0x45, 0, 0, 4) == STALL);
+    CHECK(request(0xC0, 0x45, 0, 0, 1, &a) == 1 && a[0] == 3 && u.last[(u.setups - 1) % GUSB_LAST].answer == 1);      // as Apple's driver asks
     CHECK(request(0x40, 0x40, 500, 500, 0) == 0);
     CHECK(request(0x00, 9, (uint16_t) configuration, 0, 0) == 0); hostIn = hostOut = false;
     CHECK(request(0x80, 8, 0, 0, 1, &a) == 1 && a[0] == configuration);

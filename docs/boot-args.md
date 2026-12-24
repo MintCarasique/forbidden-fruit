@@ -38,7 +38,7 @@ itself; a value that is not given is the default.
 | `galaxys_battery_ac=0` | 1 | do not tell iOS about a connected cable |
 | `galaxys_charge=0` | 1 | never write to the power chip: the charger stays as U-Boot left it |
 | `galaxys_stubs=0` | 1 | without the replacements for iPhone hardware that daemons ask for |
-| `galaxys_sleep=N` | 0 | bit 0: iOS may put the whole phone to sleep when no cable is in; Home or Power wake it (D-086). Bits 8 and up: wake after so many seconds, for tests (`5121` = 1 + 20 × 256: 20 s) |
+| `galaxys_sleep=N` | 0 | bit 0: iOS may put the whole phone to sleep when no cable is in; Home or Power wake it (D-086). Bit 1: the processor has no power meanwhile (D-087). Bits 8 and up: wake after so many seconds, for tests (`5121` = 1 + 20 × 256: 20 s) |
 | `galaxys_time=N` | build date | seconds since 1970 for the clock at the start, if later than the build date |
 | `galaxys_pclk_hz=N` | read from the chip | clock of the timers |
 

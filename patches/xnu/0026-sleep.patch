@@ -1,17 +1,17 @@
-Subject: The sleep of the whole phone, first step (D-086, only with galaxys_sleep=1): iOS goes to sleep, the uptime stands still, and the processor waits for Home, Power, the power chip or the USB switch. The chip stays in its normal mode.
+Subject: The sleep of the whole phone (only with galaxys_sleep=1): iOS goes to sleep, the uptime stands still, and the processor waits for Home, Power, the power chip or the USB switch (D-086). With galaxys_sleep=3 the processor has no power meanwhile and looks at the buttons once a second (D-087).
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp
-index 1e3d035540ca72052fa9a1f389b058f8a42a317c..7296c0bc84d99e33cba18b756c2ade4da1913ad3 100644
+index 1e3d035540ca72052fa9a1f389b058f8a42a317c..7bd17386903ec61ab4c4985582ac88a48572e399 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp
-@@ -107,10 +107,49 @@ kern_return_t AppleARMCPU::startCPU(vm_offset_t start_paddr, vm_offset_t parg_ad
+@@ -107,10 +107,61 @@ kern_return_t AppleARMCPU::startCPU(vm_offset_t start_paddr, vm_offset_t parg_ad
      return KERN_FAILURE;
  }
  
 +#if BOARD_CONFIG_ARMPBA8
 +/*
 + * galaxys (D-086): IOKit has put everything to sleep and halts the last processor. It goes on from here when something wakes the phone.
-+ * Boot argument galaxys_sleep: bit 0 sleep allowed, bits 8 and up a limit in seconds (for tests: QEMU has no button).
++ * Boot argument galaxys_sleep: bit 0 sleep allowed, bit 1 the processor without power (D-087), bits 8 and up a limit in seconds (for tests: QEMU has no button).
 + */
 +extern "C" uint64_t rtclock_sleep(uint32_t (*halt)(uint64_t until), uint32_t limit, uint32_t *why);
 +extern "C" void clock_galaxys_slept(uint64_t ns);
@@ -19,16 +19,27 @@ index 1e3d035540ca72052fa9a1f389b058f8a42a317c..7296c0bc84d99e33cba18b756c2ade4d
 +#if BOARD_CONFIG_S5PV210_GALAXYS
 +extern "C" uint32_t GalaxyS_sleep_halt(uint64_t until);
 +extern "C" void GalaxyS_sleep_report(void);
++extern "C" void GalaxyS_sleep_tell(void);
 +extern "C" uint32_t gGalaxySWokeKey, gGalaxySSleepMoved;
 +#else
 +extern "C" uint64_t pe_arm_get_timebase(void *args);
 +static uint32_t gGalaxySWokeKey, gGalaxySSleepMoved;
++static uint32_t lab_naps;
++extern "C" uint32_t galaxys_cpu_nap(int pretend);
 +static void GalaxyS_sleep_report(void) {}
 +static uint32_t GalaxyS_sleep_halt(uint64_t until)
 +{
-+    while (until && pe_arm_get_timebase(NULL) < until) {}
++    uint32_t v = 0;
++    PE_parse_boot_argn("galaxys_sleep", &v, sizeof(v));
++    lab_naps = 0;
++    while (until && pe_arm_get_timebase(NULL) < until)
++        if (v & 2) {                        /* QEMU cannot switch the processor off: its registers are spoiled and it comes back all the same */
++            lab_naps += galaxys_cpu_nap(1);
++            for (uint64_t next = pe_arm_get_timebase(NULL) + 100000; pe_arm_get_timebase(NULL) < next; ) {}
++        }
 +    return 1;
 +}
++static void GalaxyS_sleep_tell(void) { IOLog("galaxys-sleep: the way back was taken %u times\n", lab_naps); }
 +#endif
 +
 +void AppleARMCPU::haltCPU(void)
@@ -44,6 +55,7 @@ index 1e3d035540ca72052fa9a1f389b058f8a42a317c..7296c0bc84d99e33cba18b756c2ade4d
 +    IOLog("galaxys-sleep: awake after %u.%03u s by %08x (%s), pins that moved %08x\n", (uint32_t) (ns / 1000000000ULL),
 +          (uint32_t) (ns / 1000000ULL % 1000), why, gGalaxySWokeKey & 1 ? "Home" : gGalaxySWokeKey & 2 ? "Power" : why == 1 ? "time limit" :
 +          "power chip or USB switch", gGalaxySSleepMoved);
++    GalaxyS_sleep_tell();
 +}
 +#else
  void AppleARMCPU::haltCPU(void)
@@ -282,6 +294,280 @@ index db8d3bc93d7a781b72bd0a0df94af5a211097f47..bc2164c2dc45d455414a45b50ebe2ac2
          }
  #endif
  
+diff --git a/osfmk/arm/armv/galaxys_cpu_off.s b/osfmk/arm/armv/galaxys_cpu_off.s
+new file mode 100644
+index 0000000000000000000000000000000000000000..96ab59f306805ba92937bb60389e295cb7573a89
+--- /dev/null
++++ b/osfmk/arm/armv/galaxys_cpu_off.s
+@@ -0,0 +1,268 @@
++/*
++ * The processor without power (D-087). galaxys_cpu_off() writes down everything the processor alone knows, empties the caches and waits; the
++ * power manager of the chip then switches it off. At the wake-up the boot ROM jumps to galaxys_cpu_resume, at its physical address, with the
++ * MMU off and all registers lost. For the caller the function just returns: 1 it was off, 0 it was not.
++ */
++
++#include <platforms.h>
++#include <arm/arch.h>
++#include <arm/asm_help.h>
++
++#if BOARD_CONFIG_ARMPBA8
++
++/* the save area, 0x200 bytes */
++#define S_SP        0x00
++#define S_FPEXC     0x04
++#define S_FPSCR     0x08
++#define S_TABLE     0x0C
++#define S_CP15      0x10    /* 18 words */
++#define S_MODES     0x80    /* sp, lr, spsr of irq, abort, undefined, fiq; sp, lr of system */
++#define S_VFP       0x100
++
++.macro save_mode            /* mode, offset */
++    cps     #$0
++    mov     r0, sp
++    mov     r1, lr
++    mrs     r2, spsr
++    cps     #0x13
++    add     r3, r4, #$1
++    stmia   r3, {r0-r2}
++.endmacro
++.macro load_mode
++    add     r3, r4, #$1
++    ldmia   r3, {r0-r2}
++    cps     #$0
++    mov     sp, r0
++    mov     lr, r1
++    msr     spsr_cxsf, r2
++    cps     #0x13
++.endmacro
++
++/* int galaxys_cpu_off(uint32_t *save, uint32_t table, uint32_t pretend)
++ * table: physical address of a page table of 16 KB like the one of the kernel, with galaxys_cpu_resume at its physical address too.
++ * pretend: 0, or the physical address of galaxys_cpu_resume: spoil the registers and jump there (QEMU). Interrupts are masked. */
++EnterARM(galaxys_cpu_off)
++    stmfd   sp!, {r3-r11, lr}
++    mov     r4, r0
++    mov     r5, r1
++    mov     r6, r2
++    str     sp, [r4, #S_SP]
++    str     r5, [r4, #S_TABLE]
++
++    vmrs    r2, fpexc
++    str     r2, [r4, #S_FPEXC]
++    mov     r1, #0x40000000
++    vmsr    fpexc, r1
++    vmrs    r1, fpscr
++    str     r1, [r4, #S_FPSCR]
++    add     r3, r4, #S_VFP
++    vstmia  r3!, {d0-d15}
++    vstmia  r3!, {d16-d31}
++    vmsr    fpexc, r2
++
++    add     r3, r4, #S_CP15
++    mrc     p15, 0, r0, c1, c0, 0       /* control */
++    mrc     p15, 0, r1, c1, c0, 1       /* auxiliary control */
++    mrc     p15, 0, r2, c1, c0, 2       /* coprocessor access */
++    mrc     p15, 1, r7, c9, c0, 2       /* second cache: its timing */
++    mrc     p15, 0, r8, c3, c0, 0       /* domains */
++    mrc     p15, 0, r9, c2, c0, 0       /* tables */
++    mrc     p15, 0, r10, c2, c0, 1
++    mrc     p15, 0, r11, c2, c0, 2
++    stmia   r3!, {r0-r2, r7-r11}
++    mrc     p15, 0, r0, c10, c2, 0      /* memory types */
++    mrc     p15, 0, r1, c10, c2, 1
++    mrc     p15, 0, r2, c12, c0, 0      /* vectors */
++    mrc     p15, 0, r7, c13, c0, 1      /* address space */
++    mrc     p15, 0, r8, c13, c0, 2      /* thread */
++    mrc     p15, 0, r9, c13, c0, 3
++    mrc     p15, 0, r10, c13, c0, 4
++    mrc     p15, 0, r11, c9, c12, 0     /* counters */
++    stmia   r3!, {r0-r2, r7-r11}
++    mrc     p15, 0, r0, c9, c12, 1
++    mrc     p15, 0, r1, c9, c14, 0
++    stmia   r3!, {r0-r1}
++
++    save_mode 0x12, 0x80
++    save_mode 0x17, 0x8C
++    save_mode 0x1B, 0x98
++    save_mode 0x11, 0xA4
++    cps     #0x1F
++    mov     r0, sp
++    mov     r1, lr
++    cps     #0x13
++    add     r3, r4, #0xB0
++    stmia   r3, {r0-r1}
++
++    /* From here on nothing may be written to memory. */
++    bl      _arm_dcache_wbinv_all
++    dsb     sy
++    isb     sy
++    cmp     r6, #0
++    bne     pretend_off
++    wfi
++
++    /* Still here: it was woken before the power went. The power manager may still be at it, so stay out of the memory for about 40 ms. */
++    mov     r0, #0x1000000
++1:  subs    r0, r0, #1
++    bne     1b
++    mov     r0, #0
++    ldmfd   sp!, {r3-r11, pc}
++
++pretend_off:
++    mov     r0, #0
++    mcr     p15, 0, r0, c2, c0, 2
++    orr     r1, r5, #0x18
++    mcr     p15, 0, r1, c2, c0, 0
++    isb     sy
++    mcr     p15, 0, r0, c8, c7, 0
++    dsb     sy
++    isb     sy
++    LoadConstantToReg(_galaxys_cpu_resume, r1)
++    adr     r2, pretend_physical
++    sub     r2, r2, r1
++    add     r2, r2, r6
++    bx      r2
++pretend_physical:
++    mrc     p15, 0, r1, c1, c0, 0
++    bic     r1, r1, #0x1800
++    bic     r1, r1, #5
++    mcr     p15, 0, r1, c1, c0, 0
++    isb     sy
++    mov     r1, #0x40000000
++    vmsr    fpexc, r1
++    vmov.i8 q0, #0xA5
++    vmov.i8 q4, #0xA5
++    vmov.i8 q15, #0xA5
++    vmsr    fpexc, r0
++    mcr     p15, 0, r0, c2, c0, 0
++    mcr     p15, 0, r0, c2, c0, 1
++    mcr     p15, 0, r0, c3, c0, 0
++    mcr     p15, 0, r0, c10, c2, 0
++    mcr     p15, 0, r0, c10, c2, 1
++    mcr     p15, 0, r0, c12, c0, 0
++    mcr     p15, 0, r0, c13, c0, 1
++    mcr     p15, 0, r0, c13, c0, 2
++    mcr     p15, 0, r0, c13, c0, 3
++    mcr     p15, 0, r0, c13, c0, 4
++    mcr     p15, 0, r0, c1, c0, 2
++    mvn     r0, #0x5A
++    cps     #0x12
++    mov     sp, r0
++    cps     #0x17
++    mov     sp, r0
++    cps     #0x1B
++    mov     sp, r0
++    cps     #0x1F
++    mov     sp, r0
++    mov     lr, r0
++    cps     #0x13
++    mov     sp, r0
++    mov     lr, r0
++    mov     r3, r0
++    mov     r4, r0
++    mov     r5, r0
++    mov     r7, r0
++    mov     r8, r0
++    mov     r9, r0
++    mov     r10, r0
++    mov     r11, r0
++    bx      r6
++
++/* Physical address, MMU off, nothing known. */
++EnterARM(galaxys_cpu_resume)
++    cpsid   aif, #0x13
++    mrc     p15, 0, r0, c1, c0, 0       /* whatever the boot ROM has left on: caches and MMU off */
++    bic     r0, r0, #0x1800
++    bic     r0, r0, #5
++    mcr     p15, 0, r0, c1, c0, 0
++    mrc     p15, 0, r0, c1, c0, 1
++    bic     r0, r0, #2                  /* the second cache as well */
++    mcr     p15, 0, r0, c1, c0, 1
++    isb     sy
++    bl      _arm_dcache_inv_all         /* both were empty when the power went; what they hold now is by chance */
++    mov     r0, #0
++    mcr     p15, 0, r0, c8, c7, 0
++    mcr     p15, 0, r0, c7, c5, 0
++    mcr     p15, 0, r0, c7, c5, 6
++    dsb     sy
++    isb     sy
++
++resume_here:
++    adr     r12, resume_here
++    LoadConstantToReg(resume_here, r5)
++    sub     r5, r12, r5                 /* physical minus virtual */
++    LoadConstantToReg(_galaxys_cpu_saved, r4)
++    add     r4, r4, r5
++
++    add     r3, r4, #S_CP15
++    ldmia   r3!, {r0-r2, r7-r11}
++    mcr     p15, 1, r7, c9, c0, 2
++    mcr     p15, 0, r1, c1, c0, 1
++    mcr     p15, 0, r2, c1, c0, 2
++    mcr     p15, 0, r8, c3, c0, 0
++    mcr     p15, 0, r10, c2, c0, 1
++    mov     r6, r0                      /* control, r9 table 0, r11 which table when: last */
++    ldmia   r3!, {r0-r2, r7, r8, r10, r12}
++    mcr     p15, 0, r0, c10, c2, 0
++    mcr     p15, 0, r1, c10, c2, 1
++    mcr     p15, 0, r2, c12, c0, 0
++    mcr     p15, 0, r7, c13, c0, 1
++    mcr     p15, 0, r8, c13, c0, 2
++    mcr     p15, 0, r10, c13, c0, 3
++    mcr     p15, 0, r12, c13, c0, 4
++    ldmia   r3!, {r0-r2}
++    mcr     p15, 0, r0, c9, c12, 0
++    mcr     p15, 0, r1, c9, c12, 1
++    mcr     p15, 0, r2, c9, c14, 0
++    ldr     r1, [r4, #S_TABLE]
++    orr     r1, r1, #0x18
++    mov     r0, #0
++    mcr     p15, 0, r0, c2, c0, 2
++    mcr     p15, 0, r1, c2, c0, 0
++    isb     sy
++    mcr     p15, 0, r0, c8, c7, 0
++    dsb     sy
++    isb     sy
++    LoadConstantToReg(resume_virtual, r2)
++    mcr     p15, 0, r6, c1, c0, 0
++    isb     sy
++    bx      r2
++resume_virtual:
++    mcr     p15, 0, r11, c2, c0, 2      /* first who is responsible for the kernel, then the table of the program */
++    isb     sy
++    mcr     p15, 0, r9, c2, c0, 0
++    isb     sy
++    mcr     p15, 0, r0, c8, c7, 0
++    mcr     p15, 0, r0, c7, c5, 0
++    mcr     p15, 0, r0, c7, c5, 6
++    dsb     sy
++    isb     sy
++
++    sub     r4, r4, r5
++    load_mode 0x12, 0x80
++    load_mode 0x17, 0x8C
++    load_mode 0x1B, 0x98
++    load_mode 0x11, 0xA4
++    add     r3, r4, #0xB0
++    ldmia   r3, {r0-r1}
++    cps     #0x1F
++    mov     sp, r0
++    mov     lr, r1
++    cps     #0x13
++
++    mov     r1, #0x40000000
++    vmsr    fpexc, r1
++    add     r3, r4, #S_VFP
++    vldmia  r3!, {d0-d15}
++    vldmia  r3!, {d16-d31}
++    ldr     r1, [r4, #S_FPSCR]
++    vmsr    fpscr, r1
++    ldr     r1, [r4, #S_FPEXC]
++    vmsr    fpexc, r1
++
++    ldr     sp, [r4, #S_SP]
++    mov     r0, #1
++    ldmfd   sp!, {r3-r11, pc}
++
++#endif
 diff --git a/osfmk/arm/rtclock.c b/osfmk/arm/rtclock.c
 index cd40bd6c99fc43f570d29f753d9491c6fcf8f8c8..3f3fb97161cf943ebcb85a2d6beda2fd87b3d4ac 100644
 --- a/osfmk/arm/rtclock.c
@@ -325,6 +611,18 @@ index cd40bd6c99fc43f570d29f753d9491c6fcf8f8c8..3f3fb97161cf943ebcb85a2d6beda2fd
  
      /* nanoseconds = (((rdtsc - rnt_tsc_base) * 10e9) / tscFreq) - rnt_ns_base; */
      if(!tscFreq)
+diff --git a/osfmk/conf/files.arm b/osfmk/conf/files.arm
+index 5964ab106604b2b7f72e3d4623d77f6bef135bb1..eae26993370b8b80177057b204a15eb30304cd04 100644
+--- a/osfmk/conf/files.arm
++++ b/osfmk/conf/files.arm
+@@ -53,6 +53,7 @@ osfmk/arm/armv/cache.s		standard
+ osfmk/arm/armv/cpufunc-v6.s	standard
+ osfmk/arm/armv/cpufunc-v7.s	standard
+ osfmk/arm/armv/vfp.s		standard
++osfmk/arm/armv/galaxys_cpu_off.s	standard
+ 
+ osfmk/arm/crt/divdi3.s		standard
+ osfmk/arm/crt/divsi3.s		standard
 diff --git a/osfmk/kern/clock.c b/osfmk/kern/clock.c
 index 3de50656a39962987bc2f0c94d8d12a9e4b4c13b..519e3d0cd74e1f8433d111089269138263c2ea08 100644
 --- a/osfmk/kern/clock.c
@@ -371,11 +669,32 @@ index 3de50656a39962987bc2f0c94d8d12a9e4b4c13b..519e3d0cd74e1f8433d1110892691382
  		/*
  		 *	Initialize the boot time based on the platform clock.
  		 */
+diff --git a/pexpert/arm/galaxys_panel.h b/pexpert/arm/galaxys_panel.h
+index d7b6af53689105cc69de8b0f4f2504678fc25a31..95da9297baa9a9a6ca4f7e8ef375f375c8f1fd0f 100644
+--- a/pexpert/arm/galaxys_panel.h
++++ b/pexpert/arm/galaxys_panel.h
+@@ -54,6 +54,16 @@ static void gpn_send(uint32_t data, uint32_t value)
+     }
+ }
+ 
++static inline void gpn_command(uint32_t command)
++{
++    GPN_PIN(GPN_CS, 1);
++    GPN_DELAY();
++    GPN_PIN(GPN_CS, 0);
++    GPN_DELAY();
++    gpn_send(0, command);
++    GPN_PIN(GPN_CS, 1);
++}
++
+ static void gpn_write(const uint8_t *gamma)
+ {
+     int i;
 diff --git a/pexpert/arm/galaxys_s5pv210_timer.c b/pexpert/arm/galaxys_s5pv210_timer.c
-index 802d3e8559fde84a48c59015ac862543e22dd4a5..fb76769f195ff1f0fe86e767188a4b700d62bbff 100644
+index 802d3e8559fde84a48c59015ac862543e22dd4a5..5c3c29f8e8a06297a8f2fe973e51edf76d456d33 100644
 --- a/pexpert/arm/galaxys_s5pv210_timer.c
 +++ b/pexpert/arm/galaxys_s5pv210_timer.c
-@@ -233,6 +233,15 @@ uint64_t GalaxyS_timer_value(void)
+@@ -233,6 +233,23 @@ uint64_t GalaxyS_timer_value(void)
      return rd(pwm, PWM_TCNTO(GALAXYS_TICK_TIMER));
  }
  
@@ -388,31 +707,65 @@ index 802d3e8559fde84a48c59015ac862543e22dd4a5..fb76769f195ff1f0fe86e767188a4b70
 +    (void) sample_counter_locked();
 +}
 +
++/* D-087: the processor was off; the timebase goes on from here. */
++void GalaxyS_sleep_went(uint64_t now)
++{
++    if (now > extended_ticks)
++        extended_ticks = now;
++    last_count = rd(pwm, PWM_TCNTO(GALAXYS_TIMEBASE_TIMER));
++}
++
  /* Returns 1 if the IRQ was the tick and has been handled. */
  int GalaxyS_timer_handle_irq(void *context, uint32_t irq)
  {
 diff --git a/pexpert/arm/galaxys_sleep.c b/pexpert/arm/galaxys_sleep.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..2834892f9928ae311bcb3f205f7954b8e9c9ae6c
+index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9c389358f
 --- /dev/null
 +++ b/pexpert/arm/galaxys_sleep.c
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,329 @@
 +/*
-+ * The sleep of the whole phone (D-086), first step: iOS has gone to sleep, the processor waits for a button with everything else masked.
-+ * The chip itself stays in its normal mode, so no driver has anything to restore.
++ * The sleep of the whole phone. iOS has gone to sleep and the processor waits for a button with everything else masked (D-086); with bit 1 of
++ * galaxys_sleep it has no power meanwhile (D-087). The rest of the chip keeps its power and its registers, so no driver has anything to restore.
 + */
-+#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
-+
 +#include <mach/mach_types.h>
 +#include <pexpert/pexpert.h>
 +#include <pexpert/arm/protos.h>
 +#include <machine/machine_routines.h>
 +
++#if BOARD_CONFIG_ARMPBA8
++extern unsigned long gPhysBase, gVirtBase, gTopOfKernel;
++extern int galaxys_cpu_off(uint32_t *save, uint32_t table, uint32_t pretend);       /* galaxys_cpu_off.s */
++extern void galaxys_cpu_resume(void);
++extern uint64_t pe_arm_get_timebase(void *args);
++uint32_t galaxys_cpu_saved[128] __attribute__((aligned(64)));
++uint32_t galaxys_cpu_nap(int pretend);
++
++#define TO_PHYSICAL(v) ((uint32_t) (v) - (uint32_t) gVirtBase + (uint32_t) gPhysBase)
++#define TO_VIRTUAL(p)  ((uint32_t) (p) - (uint32_t) gPhysBase + (uint32_t) gVirtBase)
++
++/* The page table the kernel was started with is free since then and at the right place. It becomes a copy of the one in use, in which the way
++ * back is found at its physical address as well. Interrupts are masked. */
++uint32_t galaxys_cpu_nap(int pretend)
++{
++    uint32_t ttbr1, *table = (uint32_t *) TO_VIRTUAL(gTopOfKernel), back = TO_PHYSICAL(galaxys_cpu_resume), i;
++
++    __asm__ volatile("mrc p15, 0, %0, c2, c0, 1" : "=r"(ttbr1));
++    bcopy((void *) TO_VIRTUAL(ttbr1 & ~0x3FFFU), table, 0x4000);
++    for (i = 0; i < 2; i++)
++        table[(back >> 20) + i] = ((back & 0xFFF00000U) + (i << 20)) | 0x40E;       /* as at the start of the kernel: 1 MB, for the kernel */
++    return galaxys_cpu_off(galaxys_cpu_saved, (uint32_t) gTopOfKernel, pretend ? back : 0);
++}
++#endif
++
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++
 +#include "pe_s5pv210_galaxys.h"
 +#include "galaxys_sleep.h"
 +
 +extern void GalaxyS_sleep_tick(void);           /* galaxys_s5pv210_timer.c */
-+extern uint64_t pe_arm_get_timebase(void *args);
++extern void GalaxyS_sleep_went(uint64_t now);
++extern void GalaxyS_panel_rest(int on);          /* pe_s5pv210_galaxys.c */
 +
 +uint32_t gGalaxySWokeKey;                       /* for the driver of the buttons: 1 Home, 2 Power */
 +uint32_t gGalaxySSleepMoved;                    /* pins of GPH0..3 that changed during the last sleep */
@@ -455,32 +808,246 @@ index 0000000000000000000000000000000000000000..2834892f9928ae311bcb3f205f7954b8
 +        printf("galaxys-sleep: VIC%d on %08x, waiting %08x\n", i, rd(gGalaxySVicBase[i], VICINTENABLE), rd(gGalaxySVicBase[i], VICRAWINTR));
 +}
 +
++/* ---- the processor without power: deep idle of the S5PV210 with the rest of the chip on. The order and the registers follow what a community
++ * kernel for the same phones does (cpuidle.c, "deep idle"; GPL, read for the facts). */
++#define P_NORMAL    0x010
++#define P_IDLE      0x020
++#define P_BLOCKS    0x204
++#define UNUSED      0x32U                       /* power of video decoder, TV and camera: nobody uses them yet */
++#define PINS_WAKE   GSL_WAKE
++
++static vm_offset_t pmu, others, inform, rtc, card[4], dmac[2];
++static struct {
++    uint32_t why_not, naps, stayed, woke_by, clock, pwm, blocks, failed, longest;
++} deep;
++static uint32_t kept_rtc, kept_normal, kept_mask[4], kept_kind[4], kept_con[4], kept_card;
++
++static uint32_t hz(void) { return (uint32_t) gPEClockFrequencyInfo.timebase_frequency_hz; }
++static void wait_us(uint32_t us)
++{
++    uint64_t end = pe_arm_get_timebase(NULL) + (uint64_t) us * hz() / 1000000U;
++    while (pe_arm_get_timebase(NULL) < end) {}
++}
++static uint32_t rtc_counter(void)
++{
++    uint32_t a, b = rd(rtc, 0x90);
++    do { a = b; b = rd(rtc, 0x90); } while (a != b);
++    return a;
++}
++static void rtc_begin(void)
++{
++    wr(rtc, 0x40, 1);                           /* writable, 32768 Hz, the tick stands */
++    wr(rtc, 0x44, GSL_SECOND - 1);
++    wr(rtc, 0x30, 1);
++    wr(rtc, 0x40, 0x101);
++}
++static int blocks(uint32_t want)                /* power of the unused parts; 1: they do not follow */
++{
++    int ms;
++    wr(pmu, P_NORMAL, want);
++    for (ms = 0; ms < 20; ms++) {
++        if (!((rd(pmu, P_BLOCKS) ^ want) & UNUSED))
++            return 0;
++        wait_us(100);
++    }
++    return 1;
++}
++
++/* Can the processor go? Nobody may be using the memory, and the slow clock has to run: it ends the naps and tells the time. */
++static uint32_t deep_begin(void)
++{
++    vm_offset_t c = gGalaxySClockBase, g = gGalaxySGpioBase;
++    uint32_t no = 0, i, k, from, to;
++
++    if (!pmu) pmu = ml_io_map(S5PV210_CLOCK_BASE + 0xC000, PAGE_SIZE);
++    if (!others) others = ml_io_map(S5PV210_CLOCK_BASE + 0xE000, PAGE_SIZE);
++    if (!inform) inform = ml_io_map(S5PV210_CLOCK_BASE + 0xF000, PAGE_SIZE);
++    if (!rtc) rtc = ml_io_map(0xE2800000U, PAGE_SIZE);
++    for (i = 0; i < 4; i++) if (!card[i]) card[i] = ml_io_map(0xEB000000U + (i << 20), PAGE_SIZE);
++    for (i = 0; i < 2; i++) if (!dmac[i]) dmac[i] = ml_io_map(0xE0900000U + (i << 20), PAGE_SIZE);
++    if (!pmu || !others || !inform || !rtc || !card[0] || !card[1] || !card[2] || !card[3] || !dmac[0] || !dmac[1])
++        return 1;
++
++    if (rd(pmu, P_BLOCKS) & 4)
++        no |= 2;                                                                    /* the GPU is on */
++    for (i = 0; i < 2; i++)
++        for (k = 0; k < 8 && (rd(c, 0x460) >> (3 + i) & 1); k++)
++            if (rd(dmac[i], 0x100 + 8 * k) & 0xF)
++                no |= 4;                                                            /* sound is running */
++    for (i = 0; i < 4; i++) {
++        if (!(rd(c, 0x468) >> (16 + i) & 1))
++            continue;
++        for (k = 0; k < 1000 && (rd(card[i], 0x24) & 0x303); k++)
++            wait_us(100);
++        if (k == 1000)
++            no |= 0x10U << i;                                                       /* a transfer to a card or to Wi-Fi */
++    }
++    if (no)
++        return no;
++
++    kept_rtc = rd(rtc, 0x40);
++    rtc_begin();
++    wait_us(5000);
++    from = rtc_counter(); wait_us(20000); to = rtc_counter();
++    deep.clock = from - to;                                                         /* 655 */
++    if (deep.clock < 600 || deep.clock > 710) {
++        wr(rtc, 0x40, kept_rtc);
++        return 8;
++    }
++
++    GalaxyS_panel_rest(1);
++    kept_card = 0;
++    for (i = 0; i < 4; i++)
++        if ((rd(c, 0x468) >> (16 + i) & 1) && (*(volatile uint16_t *) (card[i] + 0x2C) & 4)) {
++            *(volatile uint16_t *) (card[i] + 0x2C) &= (uint16_t) ~4U;              /* the clock of the card */
++            kept_card |= 1U << i;
++        }
++    kept_normal = rd(pmu, P_NORMAL);
++    deep.failed = blocks(kept_normal & ~UNUSED);
++    deep.blocks = rd(pmu, P_BLOCKS);
++
++    for (i = 0; i < 4; i++) {                                                       /* the four pins become interrupts, on their way down */
++        uint32_t pins = PINS_WAKE >> (8 * i) & 0xFF, nibbles = 0, two = 0;
++        for (k = 0; k < 8; k++)
++            if (pins >> k & 1) { nibbles |= 0xFU << (4 * k); two |= 2U << (4 * k); }
++        kept_con[i] = rd(g, 0xC00 + 0x20 * i); kept_kind[i] = rd(g, 0xE00 + 4 * i); kept_mask[i] = rd(g, 0xF00 + 4 * i);
++        if (!pins)
++            continue;
++        wr(g, 0xE00 + 4 * i, (kept_kind[i] & ~nibbles) | two);
++        wr(g, 0xC00 + 0x20 * i, kept_con[i] | nibbles);
++        wr(g, 0xF00 + 4 * i, kept_mask[i] & ~pins);
++        wr(g, 0xF40 + 4 * i, pins);
++    }
++    return 0;
++}
++
++static void deep_end(void)
++{
++    vm_offset_t g = gGalaxySGpioBase;
++    uint32_t i;
++    for (i = 0; i < 4; i++) {
++        uint32_t pins = PINS_WAKE >> (8 * i) & 0xFF;
++        if (!pins)
++            continue;
++        wr(g, 0xF00 + 4 * i, kept_mask[i]);
++        wr(g, 0xC00 + 0x20 * i, kept_con[i]);
++        wr(g, 0xE00 + 4 * i, kept_kind[i]);
++        wr(g, 0xF40 + 4 * i, pins);
++    }
++    deep.failed |= (uint32_t) blocks(kept_normal) << 1;
++    for (i = 0; i < 4; i++)
++        if (kept_card >> i & 1)
++            *(volatile uint16_t *) (card[i] + 0x2C) |= 4;
++    wr(rtc, 0x40, kept_rtc);
++    wr(rtc, 0x30, 1);
++    GalaxyS_panel_rest(0);
++}
++
++/* One second without power at most. Returns the pins that have gone down meanwhile. */
++static uint32_t deep_nap(void)
++{
++    vm_offset_t g = gGalaxySGpioBase;
++    uint32_t cfg = rd(pmu, 0), idle = rd(pmu, P_IDLE), eint = rd(pmu, 4), mask = rd(pmu, 8), other = rd(others, 0), was = rd(inform, 0);
++    uint32_t went = 0, i, off, counter, fired, gone;
++    uint64_t from;
++
++    wr(inform, 0, TO_PHYSICAL(galaxys_cpu_resume));
++    wr(pmu, 4, ~PINS_WAKE);
++    wr(pmu, 8, ~4U);                                                                /* and the tick of the slow clock */
++    wr(pmu, P_IDLE, (idle & ~(0x3FU << 26)) | 2U << 30 | 2U << 28 | 1U << 26 | 1);  /* the chip on, the second cache held, the processor off */
++    wr(pmu, 0, (cfg & ~0x300U) | 0x100);
++    wr(others, 0, other | 1);
++    wr(pmu, 0x200, rd(pmu, 0x200));
++    rtc_begin();
++    from = pe_arm_get_timebase(NULL);
++    __asm__ volatile("dsb sy" ::: "memory");
++
++    off = galaxys_cpu_nap(0);
++
++    counter = rtc_counter();
++    if ((fired = rd(rtc, 0x30) & 1))
++        counter = rtc_counter();
++    gone = galaxys_sleep_length(counter, (int) fired);
++    if (!deep.naps)
++        deep.pwm = (uint32_t) ((pe_arm_get_timebase(NULL) - from) * 1000 / hz());  /* does the timer of the timebase go on? */
++    GalaxyS_sleep_went(from + galaxys_sleep_ticks(gone, hz()));
++    if (gone > deep.longest)
++        deep.longest = gone;
++    if (off) deep.naps++; else deep.stayed++;
++    deep.woke_by |= rd(pmu, 0x200);
++    wr(pmu, P_IDLE, idle);
++    wr(pmu, 0, cfg);
++    wr(pmu, 4, eint);
++    wr(pmu, 8, mask);
++    wr(others, 0, rd(others, 0) & ~1U);
++    wr(inform, 0, was);
++    for (i = 0; i < 4; i++) {
++        uint32_t pins = rd(g, 0xF40 + 4 * i) & (PINS_WAKE >> (8 * i)) & 0xFF;
++        if (pins) wr(g, 0xF40 + 4 * i, pins);
++        went |= pins << (8 * i);
++    }
++    return went;
++}
++
++void GalaxyS_sleep_tell(void);
++void GalaxyS_sleep_tell(void)
++{
++    uint32_t v = 0;
++    (void) PE_parse_boot_argn("galaxys_sleep", &v, sizeof(v));
++    if (!(v & 2))
++        return;
++    if (deep.why_not)
++        printf("galaxys-sleep: the processor kept its power: %x (2 GPU, 4 sound, 8 slow clock %u, 10 to 80 cards)\n", deep.why_not, deep.clock);
++    else
++        printf("galaxys-sleep: the processor was off %u times, stayed on %u times; woke by %08x, longest %u/32768 s, slow clock %u, timer in the first nap %u ms, blocks %08x (%u)\n",
++               deep.naps, deep.stayed, deep.woke_by, deep.longest, deep.clock, deep.pwm, deep.blocks, deep.failed);
++}
++
 +/* Interrupts of the processor are masked. until: timebase, 0 no limit. Returns what woke us (GSL_...). */
 +uint32_t GalaxyS_sleep_halt(uint64_t until)
 +{
 +    struct galaxys_sleep_watch w;
-+    uint32_t enabled[S5PV210_VIC_COUNT], woke;
-+    int v;
++    uint32_t enabled[S5PV210_VIC_COUNT], woke = 0, v = 0, went, look = 0, i;
++    const uint32_t tick = 1U << (GALAXYS_TICK_IRQ % 32);
++    int off;
 +
-+    for (v = 0; v < S5PV210_VIC_COUNT; v++) {
-+        enabled[v] = rd(gGalaxySVicBase[v], VICINTENABLE);
-+        wr(gGalaxySVicBase[v], VICINTENCLEAR, 0xFFFFFFFFU);
++    (void) PE_parse_boot_argn("galaxys_sleep", &v, sizeof(v));
++    for (i = 0; i < S5PV210_VIC_COUNT; i++) {
++        enabled[i] = rd(gGalaxySVicBase[i], VICINTENABLE);
++        wr(gGalaxySVicBase[i], VICINTENCLEAR, 0xFFFFFFFFU);
 +    }
-+    wr(gGalaxySVicBase[GALAXYS_TICK_IRQ / 32], VICINTENABLE, 1U << (GALAXYS_TICK_IRQ % 32));    /* only the tick ends a wfi */
++    memset(&deep, 0, sizeof(deep));
++    if (v & 2)
++        deep.why_not = deep_begin();
++    off = (v & 2) && !deep.why_not;
 +
 +    galaxys_sleep_begin(&w, wake_pins());
 +    do {
-+        GalaxyS_sleep_tick();
-+        woke = galaxys_sleep_step(&w, wake_pins());
++        if (off && !look) {
++            went = deep_nap();
++            woke = went & w.armed & (GSL_HOME_KEY | GSL_POWER_KEY);                 /* a button that is up again counts, too */
++            if (went || (w.armed & ~wake_pins() & GSL_WAKE))
++                look = 2 * GSL_STEPS;
++            if (!deep.naps && deep.stayed >= 3)
++                look = ~0U;                                                         /* it does not work here: wait as in the first step */
++        } else {
++            wr(gGalaxySVicBase[GALAXYS_TICK_IRQ / 32], VICINTENABLE, tick);         /* only the tick ends a wfi */
++            GalaxyS_sleep_tick();
++            wr(gGalaxySVicBase[GALAXYS_TICK_IRQ / 32], VICINTENCLEAR, tick);
++            woke = galaxys_sleep_step(&w, wake_pins());
++            if (look && look != ~0U)
++                look--;
++        }
 +        if (!woke && until && pe_arm_get_timebase(NULL) >= until)
 +            woke = GSL_LIMIT;
 +    } while (!woke);
 +
++    if (off)
++        deep_end();
 +    gGalaxySSleepMoved = w.moved;
 +    gGalaxySWokeKey = (woke & GSL_HOME_KEY ? 1 : 0) | (woke & GSL_POWER_KEY ? 2 : 0);
-+    wr(gGalaxySVicBase[GALAXYS_TICK_IRQ / 32], VICINTENCLEAR, 1U << (GALAXYS_TICK_IRQ % 32));
-+    for (v = 0; v < S5PV210_VIC_COUNT; v++)
-+        wr(gGalaxySVicBase[v], VICINTENABLE, enabled[v]);
++    for (i = 0; i < S5PV210_VIC_COUNT; i++)
++        wr(gGalaxySVicBase[i], VICINTENABLE, enabled[i]);
 +    __asm__ volatile("dsb sy" ::: "memory");
 +    return woke;
 +}
@@ -488,10 +1055,10 @@ index 0000000000000000000000000000000000000000..2834892f9928ae311bcb3f205f7954b8
 +#endif
 diff --git a/pexpert/arm/galaxys_sleep.h b/pexpert/arm/galaxys_sleep.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..79d431a003f4d1eacfe6c5e83b8f6254ef7d9244
+index 0000000000000000000000000000000000000000..059593da834d252bf903cfa95de4fe700a1a3b55
 --- /dev/null
 +++ b/pexpert/arm/galaxys_sleep.h
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,68 @@
 +/*
 + * What ends the sleep (D-086). Called once per tick with the levels of the 32 pins of GPH0..3 (one byte each, GPH0 lowest), the part of the
 + * chip that stays awake. No other header needed: tools/tests/sleep-test.sh builds it on the host.
@@ -543,7 +1110,62 @@ index 0000000000000000000000000000000000000000..79d431a003f4d1eacfe6c5e83b8f6254
 +    return woke;
 +}
 +
++/*
++ * The length of one nap (D-087) by the clock of 32768 Hz: its tick counter runs from GSL_SECOND - 1 down to 0 and begins again. fired: the tick
++ * has come, so the counter is in its next round. A nap ends with the tick at the latest, it never lasts two rounds.
++ */
++#define GSL_SECOND          32768U
++static inline unsigned int galaxys_sleep_length(unsigned int counter, int fired)
++{
++    unsigned int gone = counter < GSL_SECOND ? GSL_SECOND - 1 - counter : 0;
++    return fired ? GSL_SECOND + gone : gone;
++}
++/* The same in ticks of the timebase, which runs at hz. */
++static inline unsigned long long galaxys_sleep_ticks(unsigned int gone, unsigned int hz)
++{
++    return (unsigned long long) gone * hz / GSL_SECOND;
++}
++
 +#endif
+diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
+index db8108baa1b2d1b8ceb2987ebe2e59318f0e8b7d..9f8b5f5177bfcced4e567278d9099acbb92becf3 100644
+--- a/pexpert/arm/pe_s5pv210_galaxys.c
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -568,6 +568,34 @@ static void GalaxyS_panel_pin(uint32_t bank, uint32_t pin, uint32_t high)
+ #define GPN_DELAY()     delay(1)
+ #include "galaxys_panel.h"
+ 
++/* D-087: while the processor is off nobody may read the memory, so the panel goes to standby and the controller stops. Interrupts are masked. */
++void GalaxyS_panel_rest(int on);
++void GalaxyS_panel_rest(int on)
++{
++    static uint32_t was;
++    uint32_t i;
++
++    if (!gGalaxySFimdBase)
++        return;
++    if (on) {
++        was = HwReg(gGalaxySFimdBase) & 3U;
++        if (!was)
++            return;
++        gpn_command(0x10);                                      /* standby; it wants some more pictures for that */
++        for (i = 0; i < 120; i++) delay(1000);
++        HwReg(gGalaxySFimdBase) &= ~1U;                         /* off after this picture */
++        for (i = 0; i < 20; i++) delay(1000);
++        HwReg(gGalaxySFimdBase) &= ~3U;
++    } else if (was) {
++        HwReg(gGalaxySFimdBase) |= was;
++        for (i = 0; i < 20; i++) delay(1000);
++        gpn_command(0x11);                                      /* out of standby */
++        for (i = 0; i < 120; i++) delay(1000);
++        gpn_command(0x29);                                      /* the picture on */
++        was = 0;
++    }
++}
++
+ /* for sgx/GalaxySSGXTQ.c: pool address, size, panel address, row bytes, width, height, first row of the picture */
+ int galaxys_present_target(uint32_t *t);
+ int galaxys_present_target(uint32_t *t)
 diff --git a/pexpert/conf/files.arm b/pexpert/conf/files.arm
 index 938cb33a14453b587f14b8872110cd8b4fa5104a..febfbf3991a4619a45e9532f841030ec66d5044d 100644
 --- a/pexpert/conf/files.arm

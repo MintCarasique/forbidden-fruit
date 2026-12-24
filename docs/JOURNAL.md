@@ -3154,3 +3154,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 ## 2026-12-24 — Sleep, step 1 done: Wi-Fi comes back by itself (phone run 0181)
 - **Ran on the phone** (`7fdd3413…`), two sleeps: 48.9 s ended by Power, 14.3 s ended by the cable. Both times the driver was out of the network before the sleep and in it again about 0.6 s after the wake-up, with an address 0.3 s later. wifid ordered the same network a second later, was told that we are in it, and the connection stayed. No panic. Log: `docs/hw/logs/phone-ios6-0181-sleep.log`.
 - **Next**: step 2 of D-086, the processor without power.
+
+## 2026-12-24 — Sleep, step 2: the processor without power (booter 0182, not run on the phone yet)
+- **Done** (D-087, patch `sleep`, `galaxys_sleep=3`): `galaxys_cpu_off.s` saves and restores the processor; the kernel naps in deep idle for a
+  second at a time, with the slow clock (RTC) as alarm and as clock; buttons as interrupts; panel in standby, display controller stopped, cards'
+  clocks off, video decoder, TV and camera parts without power. `sleep-test` checks the arithmetic of the slow clock. All 17 host tests pass.
+- **Ran in QEMU** (`galaxys_sleep=5123`): three sleeps of 20 s. 600 times the registers of the processor were spoiled on purpose and the way back
+  was taken through the physical address; iOS went on each time, no panic. QEMU has none of the power hardware, so what the phone does is open.
+- **Built** for the phone: `be3ef19d…`.
+- **What to look at in the log**: "the processor was off N times", what woke it, whether the timer of the timebase went on, or the reason why it
+  kept its power.
+- **Possible faults**: the phone does not come back (hold Power until it restarts), the panel stays dark after the standby.
+- **Next**: phone run 0182, then the battery: how much a long sleep takes.

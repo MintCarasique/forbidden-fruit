@@ -46,6 +46,12 @@ int main()
         moved |= levels ^ last; last = levels;
         CHECK(w.moved == moved);
     }
+    // the length of a nap (D-087): the counter as the chip shows it after every number of its ticks
+    for (unsigned t = 0; t < 2 * GSL_SECOND; t += t < 100 || t > 2 * GSL_SECOND - 100 || (t > GSL_SECOND - 100 && t < GSL_SECOND + 100) ? 1 : 7) {
+        CHECK(galaxys_sleep_length(GSL_SECOND - 1 - t % GSL_SECOND, t >= GSL_SECOND) == t);
+    }
+    CHECK(galaxys_sleep_length(~0U, 0) == 0);                   // nonsense from the counter must not move the time by hours
+    CHECK(galaxys_sleep_ticks(GSL_SECOND, 33350000) == 33350000 && galaxys_sleep_ticks(2 * GSL_SECOND, 70000000) == 140000000ULL);
     printf("sleep: %u checks, %u failed\n", checks, failed);
     return failed != 0;
 }

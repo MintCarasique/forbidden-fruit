@@ -1021,3 +1021,22 @@ the next steps, once it is confirmed that iOS accepts the events.
   memory to the disk (hibernation) is left out: it caused the panic of D-032.
 - **No sleep with a cable in**: the kernel decides about the charger every 2 s (D-042), and the log over USB would stop.
 - **Not covered yet**: alarms (nothing wakes the phone at a set time), Wi-Fi and Bluetooth across a sleep, music that iOS does not protect.
+
+## D-087 · 2026-12-24 · Sleep, step 2: the processor off, the rest of the chip on; the slow clock looks after it every second
+- **Context.** The S5PV210 has "deep idle" in two kinds: the processor alone loses its power, or the rest of the chip is held as well. A
+  community kernel for the same phones uses both (`cpuidle.c`, `didle.S`; GPL, read for the facts). It enters them only when nobody else
+  uses the memory: display, GPU, DMA and cards at rest. After the first kind no register outside of the processor is lost.
+- **Decision.** The first kind first (`galaxys_sleep=3`; 1 stays the sleep of D-086). The second only after a measurement of the battery.
+- **How.**
+  - `galaxys_cpu_off.s` writes down the registers of the processor, empties the caches and waits. The boot ROM comes back to the address in
+    INFORM0, with the MMU off. The page table the kernel was started with serves as the bridge: a copy of the one in use, plus the way
+    back at its physical address.
+  - The timer behind the timebase wraps after about 2 minutes, and nobody counts the wraps while the processor is off. So the clock of
+    32768 Hz (RTC) tells how long it was, and wakes the processor every second. That look at the buttons also means that the phone wakes
+    up even if the button itself does not end the deep idle.
+  - Home, Power, the power chip and the USB switch become interrupts for the time of the sleep, on their way down, and inputs again after it.
+  - The panel goes to standby and the display controller stops: until now it went on reading the memory for a black picture. The parts for
+    video, TV and camera, which nothing uses yet, lose their power for the time of the sleep.
+  - If the GPU, sound or a card is busy, or the slow clock does not run, the phone sleeps as in D-086 and the log says why.
+- **Tested in QEMU** in a way of its own: the registers of the processor are spoiled on purpose and the way back is taken for real. That
+  proves the way back, not the hardware.

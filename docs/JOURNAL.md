@@ -2795,3 +2795,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Checked on the host**: the ten tests, none failed (`air-test` 24070 checks, new ones for request 103, the event and the x's).
 - **Built, not yet run on the phone**: booter 0152, SHA-256 `56612b2e56abbfe97ae9af170f0d81d188d7fcd5df00d5d9b72c1ac5c53ad094`.
 - **To look at**: `wifid asks: get 103 ... -> 0` after joining, an address for `en0`, whether the network is joined again after a restart.
+
+## 2026-12-24 — Phone run 0152: iOS joins the network by itself after a restart (booter 0153)
+- **Phone run 0152, first log** `docs/hw/logs/phone-ios6-0152-wrong-password.log`: Settings say "unable to join". The router took the phone in and turned the key down, five times out of five, always after 3.9 s (event 46 status 8 reason 14, then event 6 reason 15). The keychain replaced a saved password in this run, which Settings only do when the typed one differs, so most likely a slip in typing; the second log agrees with that.
+- **Phone run 0152, second log** `docs/hw/logs/phone-ios6-0152.log`, no panic: after a restart, without Settings being opened, `wifid` reads the password out of the keychain, orders the driver to join 23 s after the start, and is in the network 0.44 s later (WPA2/AES, 54 Mbit/s). The router answers and frames go both ways: 1091 out, 1397 in within 30 s. The log does not cover the joining from Settings before that restart, and Safari was not opened in it.
+- **Two mistakes of ours seen in the first log**, both corrected (patches 0017, 0018):
+  - a key turned down was reported as 2, "failed"; now as 8, which `wifid` turns into -3912, and Settings ask for the password again;
+  - after telling iOS "failed" the driver went on trying the same key by itself. Now an order that failed is over; only a connection that was there and got lost is tried again. A wrong key gets two tries instead of three.
+- **Ran in QEMU**, without the screen: the test program joins with a wrong password (error -3912, in no network), then with the right one (error 0, in the network for the 10 s it looked).
+- **Checked on the host**: the ten tests, none failed (`wifi-test` 10864 checks, new ones for a key turned down as the phone saw it).
+- **Built, not yet run on the phone**: booter 0153, SHA-256 `6b142843705905bc822f850ffc81476f787646156bc575aa80059584bee2b016`.
+- **Seen, not looked into**: once there is a network and the charger is connected, `softwareupdateservicesd` starts and something asks appldnld.apple.com; perhaps iOS fetches its own update. It must not be installed on this phone.

@@ -33,7 +33,7 @@ struct Model {
     std::vector<uint8_t> firmware, settings; bool radio = false, searched = false; unsigned long long search_at = 0;
     long commands = 0, spoil = -1; int breach = 0, kind = 0; bool absent = false, dead = false; long reads = 0;
     // the network: what it is called, what opens it, how the chip behaves
-    std::string ssid = "MyNet 5", pass = "correct horse"; int bdc = 1, wants = 0x80; bool quiet_keys = false, deaf_dhcp = false, only_key = false, wants_tkip = false, listed = true, open_net = false, no_credit = false; uint8_t sent = 0;
+    std::string ssid = "MyNet 5", pass = "correct horse"; int bdc = 1, wants = 0x80; bool quiet_keys = false, late_no = false, deaf_dhcp = false, only_key = false, wants_tkip = false, listed = true, open_net = false, no_credit = false; uint8_t sent = 0;
     uint32_t wsec = 0, auth = 0, infra = 0, greeting = 1, sup = 0; std::vector<uint8_t> pmk; bool on = false; uint8_t mask[16] = { 0 }; bool one_for_us = true, helps = false, serving = false; uint32_t promisc = 9; int arps = 0; long carried = 0, silent = 0; int joins = 0, dhcps = 0; std::string iovars; int busy = 0; int deaf = 0; uint32_t number = 0x00034329;
 
     Model() { memset(r, 0, sizeof r); memset(cccr, 0, sizeof cccr); memset(f1, 0, sizeof f1); cccr[0] = 0x11; cccr[1] = 1; cccr[8] = 0x1F; cccr[9] = 0x00; cccr[10] = 0x10; cccr[19] = 1;
@@ -128,7 +128,7 @@ struct Model {
         else if (cmd == 268) pmk.assign(d, d + len); else if (cmd == 52) on = false; else if (cmd == 127) p32(d, (uint32_t) -50); else if (cmd == 12) p32(d, 109);
         else if (cmd == 26) { joins++; if (len != 36 || infra != 1 || greeting != 0 || !radio) bad("order of joining");
             if (std::string((char *) d + 4, gw32(d)) != ssid) event(0, 3, 0, 0);
-            else { event(3, 0, 0, 0); event(7, 0, 0, 0); event(16, 0, 0, 1); event(1, 0, 0, 0); event(0, 0, 0, 0); on = true; if (!open_net) { if (opens()) { if (!quiet_keys) event(46, 6, 0, 0); } else { event(46, 8, 15, 0); event(6, 0, 2, 0); on = false; } } } }
+            else { event(3, 0, 0, 0); event(7, 0, 0, 0); event(16, 0, 0, 1); event(1, 0, 0, 0); event(0, 0, 0, 0); on = true; if (!open_net) { if (opens()) { if (!quiet_keys) event(46, 6, 0, 0); } else { event(46, 8, late_no ? 14 : 15, 0); event(6, 0, late_no ? 15 : 2, 0); on = false; } } } }
         else err = -23;
         if (err) { a[8] = f[20] | 1; p32(&a[12], (uint32_t) err); }
         (void) flags;
@@ -264,14 +264,15 @@ static void joining(bool show)
     const char *file = "MyNet 5\r\ncorrect horse\r\n";
     for (int bdc = 1; bdc < 3; bdc++) { Model m; m.bdc = bdc; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1); CHECK(m.breach == 0 && m.joins == 1 && m.dhcps == 1 && g.bdc == bdc); CHECK(g.to_us == 5 && g.to_all == 3 && g.arps == 5 && m.arps == 5); CHECK(text.find("router: 5 answers") != string::npos);
       CHECK(text.find("channel 11, -50 dBm, closed, WPA2, AES, password\n") != string::npos); CHECK(text.find("event 46 (keys), status 6") != string::npos); CHECK(text.find("speed 54.5") != string::npos); if (show && bdc == 1) printf("%s", text.c_str()); }
-    { Model m; m.only_key = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 2 && m.breach == 0); }       // the firmware cannot make the key itself
+    { Model m; m.only_key = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 2 && !g.bad_key && m.breach == 0); }       // the firmware cannot make the key itself
     { Model m; m.quiet_keys = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 1 && m.breach == 0); CHECK(text.find("no word about the keys") != string::npos); }
     { Model m; m.wants = 4; m.wants_tkip = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 1 && m.breach == 0); CHECK(text.find("closed, WPA, TKIP, password") != string::npos); }
     { Model m; m.listed = false; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 1 && m.breach == 0); CHECK(text.find("not in the list") != string::npos); }
     { Model m; m.open_net = true; CHECK(join(m, &g, "MyNet 5", &offered) == GW_OK && offered == 1 && m.joins == 1 && m.breach == 0); }
+    { Model m; m.late_no = true; CHECK(join(m, &g, "MyNet 5\nwrong password", &offered) == GW_OK && offered == 0 && m.joins == 2 && g.bad_key && !g.linked && m.breach == 0); CHECK(text.find("the key is wrong") != string::npos); }      // as the phone saw it (0152)
     unsigned long long t = clock_us;
-    { Model m; CHECK(join(m, &g, "MyNet 5\nwrong password", &offered) == GW_OK && offered == 0 && m.joins == 3 && m.breach == 0 && m.dhcps == 0); CHECK(text.find("refused") != string::npos); if (show) printf("%s", text.c_str()); }
-    { Model m; CHECK(join(m, &g, "Other\ncorrect horse", &offered) == GW_OK && offered == 0 && m.joins == 3 && m.breach == 0); CHECK(text.find("not in the list") != string::npos); }
+    { Model m; CHECK(join(m, &g, "MyNet 5\nwrong password", &offered) == GW_OK && offered == 0 && m.joins == 2 && g.bad_key && m.breach == 0 && m.dhcps == 0); CHECK(text.find("refused") != string::npos); if (show) printf("%s", text.c_str()); }
+    { Model m; CHECK(join(m, &g, "Other\ncorrect horse", &offered) == GW_OK && offered == 0 && m.joins == 3 && !g.bad_key && m.breach == 0); CHECK(text.find("not in the list") != string::npos); }
     { Model m; m.deaf_dhcp = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 0 && m.joins == 1 && m.dhcps == 4 && m.breach == 0); }
     CHECK(clock_us - t < 120000000ull);
     { Model m; m.one_for_us = false; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.dhcps == 1 && m.arps == 10 && m.promisc == 1 && m.breach == 0); CHECK(text.find("router: 0 answers") != string::npos); }

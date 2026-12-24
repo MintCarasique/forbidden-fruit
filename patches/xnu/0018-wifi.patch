@@ -91,10 +91,10 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..dce525556bb32632d942c3822fc612ab
          return false;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..d2e5c396c8deb1ec953df61cc344bf259259f8fc
+index 0000000000000000000000000000000000000000..ce263b35cfdeef7cc467429bdaf24d9fab80431c
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,283 @@
 +/*
 + * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). Power, identification, firmware, a search for networks, and
 + * from then on the network that iOS chooses (D-069) and its frames (en0, GalaxySNet.cpp). Without 16 in the boot-arg it only tries
@@ -237,13 +237,14 @@ index 0000000000000000000000000000000000000000..d2e5c396c8deb1ec953df61cc344bf25
 +static bool serve_wifid(GW *g, uint8_t *data, unsigned size)
 +{
 +    static GWNet net;                   /* the network we should be in; no name: none. Outlives a fresh start of the chip */
++    static bool ordered;                /* wifid waits for the answer to its order */
 +    unsigned again = 0, found;
 +    galaxys_air_found(data, size);
 +    for (;;) {
 +        const int want = galaxys_air_wanted();
 +        if (want & GALAXYS_AIR_LEAVE) { bzero(&net, sizeof net); galaxys_air_left(false); galaxys_air_leave_done(); }
 +        if (want & GALAXYS_AIR_JOIN) {
-+            again = 0;
++            again = 0; ordered = true;
 +            if (!galaxys_air_wish(net.name, &net.name_length, net.password, &net.password_length)) {
 +                IOLog("[galaxys-wifi] the chip cannot do this kind of network\n");
 +                bzero(&net, sizeof net); galaxys_air_left(true);
@@ -265,7 +266,7 @@ index 0000000000000000000000000000000000000000..d2e5c396c8deb1ec953df61cc344bf25
 +        unsigned offered = 0, joined = 0;
 +        if (!said(g, "joining", gw_connect(g, data, size, &net, &offered, &joined))) { galaxys_air_left(true); return false; }
 +        if (joined) {
-+            again = 0;
++            again = 0; ordered = false;
 +            galaxys_net_link(true);
 +            galaxys_air_joined(net.name, net.name_length);
 +            if (stages & 32) g->polled = 1;
@@ -279,8 +280,8 @@ index 0000000000000000000000000000000000000000..d2e5c396c8deb1ec953df61cc344bf25
 +            if (!alive || (ours && !said(g, "leaving", gw_leave(g)))) return false;
 +            if (ours) continue;
 +        } else {
-+            galaxys_air_left(true);
-+            if (++again > 3) { bzero(&net, sizeof net); again = 0; continue; }      /* wifid asks again if it wants to */
++            galaxys_air_left(true, g->bad_key);
++            if (ordered || g->bad_key || ++again > 3) { bzero(&net, sizeof net); again = 0; continue; }     /* wifid has its answer and orders again if it wants to */
 +        }
 +        if (!again) again = 1;                                      /* lost or refused: a look around, then once more */
 +        for (unsigned i = 0; i < 25 && !galaxys_air_wanted(); ++i) IOSleep(200);
@@ -389,10 +390,10 @@ index 7389d3aa68cd317d35515b50e200d942e1546cf5..3b88812781f1554eef03081d980c3906
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..e2157d7c8f7070a19f7c9f3a9364c8bb03bfae17
+index 0000000000000000000000000000000000000000..3012c28f5062c5ce3f597430c134e46669aeb3ed
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
-@@ -0,0 +1,1091 @@
+@@ -0,0 +1,1094 @@
 +/*
 + * BCM4329 (Wi-Fi) behind an SD host controller of the S5PV210: identify the chip, start its firmware, talk to it (D-063).
 + * No kernel in here: whoever includes this gives gw_rd32/gw_wr32 (registers of the controller), gw_us (a pause) and gw_log. The
@@ -446,6 +447,7 @@ index 0000000000000000000000000000000000000000..e2157d7c8f7070a19f7c9f3a9364c8bb
 +    uint32_t commands;
 +    uint8_t  mac[6], bdc;               /* our address; kind of the 4 bytes before data, as the chip last sent it */
 +    uint8_t  linked, keyed, refused;    /* what the events said */
++    uint8_t  bad_key;                   /* the router took us in and then turned the key down */
 +    uint32_t asked, offer;              /* number of our question for an address; is there an answer */
 +    uint32_t data, to_us, to_all, with_keys, odd, sent;         /* frames of the network, counted */
 +    uint8_t  router[4];                 /* who offered the address, or the router it named */
@@ -979,6 +981,7 @@ index 0000000000000000000000000000000000000000..e2157d7c8f7070a19f7c9f3a9364c8bb
 +    if (n < at + 40 || b[12] != 0x88 || b[13] != 0x6C) { g->odd++; return; }
 +    kind = b[30] << 8 | b[31]; status = b[34] << 8 | b[35]; reason = b[38] << 8 | b[39];
 +    if (kind == 16) { g->linked = b[27] & 1; if (!g->linked) g->keyed = 0; }
++    if (g->linked && !g->keyed && ((kind == 46 && status != 6 && (reason == 14 || reason == 15)) || (kind == 6 && reason == 15))) g->bad_key = g->refused = 1;
 +    if (kind == 46) { if (status == 6) g->keyed = 1; else if (status == 7 || (status > 11) || (reason && reason != 15)) g->refused = 1; }
 +    if ((kind == 0 || kind == 3 || kind == 7) && status && status != 5 && status != 6 && !g->linked) g->refused = kind == 0 ? 1 : g->refused;
 +    if (kind == 5 || kind == 6 || kind == 11 || kind == 12) { g->linked = g->keyed = 0; g->refused = g->refused || kind == 6; }
@@ -1258,7 +1261,7 @@ index 0000000000000000000000000000000000000000..e2157d7c8f7070a19f7c9f3a9364c8bb
 +        gw_log("key: answer %d\n", answer);
 +    }
 +    g->step = 53;
-+    g->linked = g->keyed = g->refused = 0;
++    g->linked = g->keyed = g->refused = g->bad_key = 0;
 +    for (i = 0; i < 36; i++) d[i] = 0;
 +    gw_put32(d, net->name_length);
 +    for (i = 0; i < net->name_length; i++) d[4 + i] = (uint8_t) net->name[i];
@@ -1271,7 +1274,7 @@ index 0000000000000000000000000000000000000000..e2157d7c8f7070a19f7c9f3a9364c8bb
 +        gw_us(10000);
 +    }
 +    *joined = g->linked ? g->keyed || !closed ? 2 : 1 : 0;
-+    gw_log("%s after %u ms\n", *joined == 2 ? "joined" : *joined ? "with the network, but no word about the keys" : g->refused ? "refused" : "no connection", ms);
++    gw_log("%s after %u ms\n", *joined == 2 ? "joined" : *joined ? "with the network, but no word about the keys" : g->bad_key ? "refused, the key is wrong" : g->refused ? "refused" : "no connection", ms);
 +    g->step = 0;
 +    return GW_OK;
 +}
@@ -1368,6 +1371,7 @@ index 0000000000000000000000000000000000000000..e2157d7c8f7070a19f7c9f3a9364c8bb
 +        GW_TRY(gw_ask(g, 52, 1, g->mac, 0, &answer));           /* leave, for the next try */
 +        gw_us(500000);
 +        GW_TRY(gw_listen(g));
++        if (g->bad_key && how) break;                           /* made by the firmware and by us, and wrong both times: a third try changes nothing */
 +    }
 +    *joined_ = joined;
 +    if (!joined) return GW_OK;

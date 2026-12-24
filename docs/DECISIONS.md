@@ -1037,6 +1037,7 @@ the next steps, once it is confirmed that iOS accepts the events.
   - Home, Power, the power chip and the USB switch become interrupts for the time of the sleep, on their way down, and inputs again after it.
   - The panel goes to standby and the display controller stops: until now it went on reading the memory for a black picture. The parts for
     video, TV and camera, which nothing uses yet, lose their power for the time of the sleep.
-  - If the GPU, sound or a card is busy, or the slow clock does not run, the phone sleeps as in D-086 and the log says why.
+  - The DMA of the sound, which otherwise never stops, waits during the sleep: the I2S asks it for nothing.
+  - If the GPU, a DMA channel or a card is busy, or the slow clock does not run, the phone sleeps as in D-086 and the log says why.
 - **Tested in QEMU** in a way of its own: the registers of the processor are spoiled on purpose and the way back is taken for real. That
   proves the way back, not the hardware.

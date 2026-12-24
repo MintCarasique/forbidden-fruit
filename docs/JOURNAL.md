@@ -3166,3 +3166,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   kept its power.
 - **Possible faults**: the phone does not come back (hold Power until it restarts), the panel stays dark after the standby.
 - **Next**: phone run 0182, then the battery: how much a long sleep takes.
+
+## 2026-12-24 — Phone run 0182: the processor kept its power, the sound was in the way (booter 0183)
+- **Ran on the phone** (`be3ef19d…`): two sleeps, 105.9 s ended by Power and 37.3 s ended by the cable, both as in step 1. "The processor kept
+  its power: 4": a DMA channel was busy. So deep idle itself has **not been tried** yet. Wi-Fi came back by itself both times; the first question
+  for an address got no answer once per wake-up, the second did, which took 2.5 s. Log: `docs/hw/logs/phone-ios6-0182-sleep.log`.
+- **Cause**: the DMA of the sound runs for ever by design, silence included, because iOS takes the time of the sound from it (D-047).
+- **Changed for 0183**: for the sleep the I2S stops asking, the DMA waits where it is and goes on after the wake-up; the uptime stands still in
+  between, so both stay together. The kernel then checks that no channel moves. The slow clock is no longer started anew for every nap, its tick
+  runs on. All conditions are looked at before giving up, and the log has the numbers. **Built**, `b28d178d…`; 17 host tests pass, `sleep-test`
+  covers the new arithmetic. Not run on the phone, and the new parts cannot run in QEMU.
+- **Open**: does iOS keep the phone awake while music plays with the screen dark? Not tried yet; if it does not, the sleep has to be refused then.
+- **Next**: phone run 0183, with music in it.

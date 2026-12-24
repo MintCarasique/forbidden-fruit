@@ -720,10 +720,10 @@ index 802d3e8559fde84a48c59015ac862543e22dd4a5..5c3c29f8e8a06297a8f2fe973e51edf7
  {
 diff --git a/pexpert/arm/galaxys_sleep.c b/pexpert/arm/galaxys_sleep.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9c389358f
+index 0000000000000000000000000000000000000000..1d68cd32e424819bff360e85e2571f4af21152fa
 --- /dev/null
 +++ b/pexpert/arm/galaxys_sleep.c
-@@ -0,0 +1,329 @@
+@@ -0,0 +1,381 @@
 +/*
 + * The sleep of the whole phone. iOS has gone to sleep and the processor waits for a button with everything else masked (D-086); with bit 1 of
 + * galaxys_sleep it has no power meanwhile (D-087). The rest of the chip keeps its power and its registers, so no driver has anything to restore.
@@ -816,11 +816,12 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +#define UNUSED      0x32U                       /* power of video decoder, TV and camera: nobody uses them yet */
 +#define PINS_WAKE   GSL_WAKE
 +
-+static vm_offset_t pmu, others, inform, rtc, card[4], dmac[2];
++static vm_offset_t pmu, others, inform, rtc, card[4], dmac[2], i2s;
 +static struct {
-+    uint32_t why_not, naps, stayed, woke_by, clock, pwm, blocks, failed, longest;
++    uint32_t why_not, naps, stayed, woke_by, clock, clock_from, pwm, pwm_gone, blocks, failed, longest, sound, sound_at, busy[4];
 +} deep;
-+static uint32_t kept_rtc, kept_normal, kept_mask[4], kept_kind[4], kept_con[4], kept_card;
++static uint32_t kept_rtc, kept_normal, kept_mask[4], kept_kind[4], kept_con[4], kept_card, kept_sound;
++static int counts_up;
 +
 +static uint32_t hz(void) { return (uint32_t) gPEClockFrequencyInfo.timebase_frequency_hz; }
 +static void wait_us(uint32_t us)
@@ -832,7 +833,7 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +{
 +    uint32_t a, b = rd(rtc, 0x90);
 +    do { a = b; b = rd(rtc, 0x90); } while (a != b);
-+    return a;
++    return counts_up ? GSL_SECOND - 1 - a : a;
 +}
 +static void rtc_begin(void)
 +{
@@ -853,6 +854,44 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +    return 1;
 +}
 +
++/*
++ * The DMA of the sound runs for ever, iOS takes the time of the sound from it (GalaxySAudio.cpp). For the sleep the I2S asks for nothing more,
++ * so the DMA waits where it is; the uptime stands still meanwhile, both go on together. Returns 0 if all channels stand.
++ */
++static uint32_t dma_place(void)
++{
++    uint32_t sum = 0, i, k;
++    for (i = 0; i < 2; i++)
++        for (k = 0; k < 8 && (rd(gGalaxySClockBase, 0x460) >> (3 + i) & 1); k++)
++            if (rd(dmac[i], 0x100 + 8 * k) & 0xF)
++                sum = sum * 31 + rd(dmac[i], 0x104 + 8 * k) + 3 * rd(dmac[i], 0x400 + 0x20 * k) + 7 * rd(dmac[i], 0x404 + 0x20 * k);
++    return sum;
++}
++static int sound_pause(void)
++{
++    uint32_t i, k, at;
++    kept_sound = 0;
++    for (i = 0; i < 2; i++)
++        for (k = 0; k < 8 && (rd(gGalaxySClockBase, 0x460) >> (3 + i) & 1); k++)
++            if (rd(dmac[i], 0x100 + 8 * k) & 0xF)
++                deep.sound |= 1U << (8 * i + k);
++    if (!deep.sound)
++        return 0;                                   /* and the I2S may have no clock: the first access would hang */
++    kept_sound = rd(i2s, 0) | 1U << 31;
++    wr(i2s, 0, rd(i2s, 0) | 0x78);                  /* no requests, no channels, out and in */
++    wait_us(1000);
++    at = dma_place();
++    wait_us(3000);                                  /* 132 frames */
++    deep.sound_at = rd(dmac[deep.sound & 0xFF ? 0 : 1], 0x100 + 8 * (uint32_t) __builtin_ctz(deep.sound & 0xFF ? deep.sound : deep.sound >> 8));
++    return dma_place() != at;
++}
++static void sound_go(void)
++{
++    if (kept_sound)
++        wr(i2s, 0, (rd(i2s, 0) & ~0x78U) | (kept_sound & 0x78));
++    kept_sound = 0;
++}
++
 +/* Can the processor go? Nobody may be using the memory, and the slow clock has to run: it ends the naps and tells the time. */
 +static uint32_t deep_begin(void)
 +{
@@ -864,35 +903,39 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +    if (!inform) inform = ml_io_map(S5PV210_CLOCK_BASE + 0xF000, PAGE_SIZE);
 +    if (!rtc) rtc = ml_io_map(0xE2800000U, PAGE_SIZE);
 +    for (i = 0; i < 4; i++) if (!card[i]) card[i] = ml_io_map(0xEB000000U + (i << 20), PAGE_SIZE);
++    if (!i2s) i2s = ml_io_map(0xEEE30000U, PAGE_SIZE);
 +    for (i = 0; i < 2; i++) if (!dmac[i]) dmac[i] = ml_io_map(0xE0900000U + (i << 20), PAGE_SIZE);
-+    if (!pmu || !others || !inform || !rtc || !card[0] || !card[1] || !card[2] || !card[3] || !dmac[0] || !dmac[1])
++    if (!pmu || !others || !inform || !rtc || !card[0] || !card[1] || !card[2] || !card[3] || !dmac[0] || !dmac[1] || !i2s)
 +        return 1;
 +
 +    if (rd(pmu, P_BLOCKS) & 4)
 +        no |= 2;                                                                    /* the GPU is on */
-+    for (i = 0; i < 2; i++)
-+        for (k = 0; k < 8 && (rd(c, 0x460) >> (3 + i) & 1); k++)
-+            if (rd(dmac[i], 0x100 + 8 * k) & 0xF)
-+                no |= 4;                                                            /* sound is running */
 +    for (i = 0; i < 4; i++) {
 +        if (!(rd(c, 0x468) >> (16 + i) & 1))
 +            continue;
 +        for (k = 0; k < 1000 && (rd(card[i], 0x24) & 0x303); k++)
 +            wait_us(100);
++        deep.busy[i] = rd(card[i], 0x24);
 +        if (k == 1000)
 +            no |= 0x10U << i;                                                       /* a transfer to a card or to Wi-Fi */
 +    }
-+    if (no)
-+        return no;
 +
 +    kept_rtc = rd(rtc, 0x40);
 +    rtc_begin();
 +    wait_us(5000);
 +    from = rtc_counter(); wait_us(20000); to = rtc_counter();
-+    deep.clock = from - to;                                                         /* 655 */
-+    if (deep.clock < 600 || deep.clock > 710) {
++    deep.clock_from = from;
++    if (from - to > 0x80000000U)
++        counts_up = !counts_up;                                                     /* the kernels read for this do not say it outright */
++    deep.clock = from > to ? from - to : to - from;                                 /* 655 */
++    if (deep.clock < 600 || deep.clock > 710)
++        no |= 8;
++    if (sound_pause())
++        no |= 4;
++    if (no) {                                                                       /* everything has been looked at, for the log */
++        sound_go();
 +        wr(rtc, 0x40, kept_rtc);
-+        return 8;
++        return no;
 +    }
 +
 +    GalaxyS_panel_rest(1);
@@ -941,6 +984,7 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +    wr(rtc, 0x40, kept_rtc);
 +    wr(rtc, 0x30, 1);
 +    GalaxyS_panel_rest(0);
++    sound_go();
 +}
 +
 +/* One second without power at most. Returns the pins that have gone down meanwhile. */
@@ -948,7 +992,7 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +{
 +    vm_offset_t g = gGalaxySGpioBase;
 +    uint32_t cfg = rd(pmu, 0), idle = rd(pmu, P_IDLE), eint = rd(pmu, 4), mask = rd(pmu, 8), other = rd(others, 0), was = rd(inform, 0);
-+    uint32_t went = 0, i, off, counter, fired, gone;
++    uint32_t went = 0, i, off, begun, counter, fired, gone;
 +    uint64_t from;
 +
 +    wr(inform, 0, TO_PHYSICAL(galaxys_cpu_resume));
@@ -958,8 +1002,11 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +    wr(pmu, 0, (cfg & ~0x300U) | 0x100);
 +    wr(others, 0, other | 1);
 +    wr(pmu, 0x200, rd(pmu, 0x200));
-+    rtc_begin();
-+    from = pe_arm_get_timebase(NULL);
++    do {                                                                            /* the tick runs on; not between the two lines */
++        wr(rtc, 0x30, 1);
++        begun = rtc_counter();
++        from = pe_arm_get_timebase(NULL);
++    } while (rd(rtc, 0x30) & 1);
 +    __asm__ volatile("dsb sy" ::: "memory");
 +
 +    off = galaxys_cpu_nap(0);
@@ -967,9 +1014,11 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +    counter = rtc_counter();
 +    if ((fired = rd(rtc, 0x30) & 1))
 +        counter = rtc_counter();
-+    gone = galaxys_sleep_length(counter, (int) fired);
-+    if (!deep.naps)
++    gone = galaxys_sleep_length(begun, counter, (int) fired);
++    if (deep.naps < 2) {
++        deep.pwm_gone = gone * 1000 / GSL_SECOND;
 +        deep.pwm = (uint32_t) ((pe_arm_get_timebase(NULL) - from) * 1000 / hz());  /* does the timer of the timebase go on? */
++    }
 +    GalaxyS_sleep_went(from + galaxys_sleep_ticks(gone, hz()));
 +    if (gone > deep.longest)
 +        deep.longest = gone;
@@ -997,10 +1046,13 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +    if (!(v & 2))
 +        return;
 +    if (deep.why_not)
-+        printf("galaxys-sleep: the processor kept its power: %x (2 GPU, 4 sound, 8 slow clock %u, 10 to 80 cards)\n", deep.why_not, deep.clock);
++        printf("galaxys-sleep: the processor kept its power: %x (1 no registers, 2 GPU, 4 sound, 8 slow clock, 10 to 80 cards)\n", deep.why_not);
 +    else
-+        printf("galaxys-sleep: the processor was off %u times, stayed on %u times; woke by %08x, longest %u/32768 s, slow clock %u, timer in the first nap %u ms, blocks %08x (%u)\n",
-+               deep.naps, deep.stayed, deep.woke_by, deep.longest, deep.clock, deep.pwm, deep.blocks, deep.failed);
++        printf("galaxys-sleep: the processor was off %u times, stayed on %u times; woke by %08x, longest %u/32768 s\n", deep.naps, deep.stayed,
++               deep.woke_by, deep.longest);
++    printf("galaxys-sleep: slow clock %u from %u%s (655), a nap of %u ms was %u ms for the timer; sound channels %x, state %08x; cards %08x %08x %08x %08x; blocks %08x (%u)\n",
++           deep.clock, deep.clock_from, counts_up ? " up" : "", deep.pwm_gone, deep.pwm, deep.sound, deep.sound_at, deep.busy[0], deep.busy[1],
++           deep.busy[2], deep.busy[3], deep.blocks, deep.failed);
 +}
 +
 +/* Interrupts of the processor are masked. until: timebase, 0 no limit. Returns what woke us (GSL_...). */
@@ -1055,10 +1107,10 @@ index 0000000000000000000000000000000000000000..b99a3fb0118d5a1acc17182354b8ace9
 +#endif
 diff --git a/pexpert/arm/galaxys_sleep.h b/pexpert/arm/galaxys_sleep.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..059593da834d252bf903cfa95de4fe700a1a3b55
+index 0000000000000000000000000000000000000000..88af1f2e313e3c568257797f538a1cab01c71a51
 --- /dev/null
 +++ b/pexpert/arm/galaxys_sleep.h
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,69 @@
 +/*
 + * What ends the sleep (D-086). Called once per tick with the levels of the 32 pins of GPH0..3 (one byte each, GPH0 lowest), the part of the
 + * chip that stays awake. No other header needed: tools/tests/sleep-test.sh builds it on the host.
@@ -1111,14 +1163,15 @@ index 0000000000000000000000000000000000000000..059593da834d252bf903cfa95de4fe70
 +}
 +
 +/*
-+ * The length of one nap (D-087) by the clock of 32768 Hz: its tick counter runs from GSL_SECOND - 1 down to 0 and begins again. fired: the tick
-+ * has come, so the counter is in its next round. A nap ends with the tick at the latest, it never lasts two rounds.
++ * The length of one nap (D-087) by the clock of 32768 Hz: its tick counter runs from GSL_SECOND - 1 down to 0 and begins again, all the time.
++ * from, to: the counter before and after. fired: the tick has come in between. A nap ends with the tick at the latest, so it lasts one round and
++ * a little at most; the tick may be told a moment after the counter has begun again.
 + */
 +#define GSL_SECOND          32768U
-+static inline unsigned int galaxys_sleep_length(unsigned int counter, int fired)
++static inline unsigned int galaxys_sleep_length(unsigned int from, unsigned int to, int fired)
 +{
-+    unsigned int gone = counter < GSL_SECOND ? GSL_SECOND - 1 - counter : 0;
-+    return fired ? GSL_SECOND + gone : gone;
++    unsigned int gone = (from - to) % GSL_SECOND;
++    return fired && to <= from ? GSL_SECOND + gone : gone;
 +}
 +/* The same in ticks of the timebase, which runs at hz. */
 +static inline unsigned long long galaxys_sleep_ticks(unsigned int gone, unsigned int hz)

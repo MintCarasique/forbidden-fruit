@@ -3029,3 +3029,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   In the full run `usbmux` first did not compile, a slip in the test itself; corrected and run again with `usb` and `charge`. Twelve faults put into the two files on purpose are all noticed.
 - **Not proven**: QEMU has no such controller. Clock, PHY, regulators, interrupt and the enumeration by Windows are only checked against models made from the same facts as the driver. lockdownd's reaction to the message "a computer is there" was not looked at.
 - **Next**: phone run 0168 at the computer with a data cable. On Windows the service "Apple Mobile Device Service" must run.
+
+## 2026-12-24 — USB, phone run 0168: Windows sees an iPhone, the log comes over the cable
+- **Ran on the phone**, booter 0168, the cable at the computer from the start. The controller answers, the computer enumerates it at high speed 0.4 s after the power comes on, configuration 3, as Apple's driver wants it.
+- **Through Apple's own service on Windows**: `galaxys-usb.py info` gives iOS 6.1.3, 10B329. `galaxys-usb.py log` brings the kernel's log of the running phone, 167454 bytes, and goes on with it (`docs/hw/logs/phone-ios6-0168-usb.log`, addresses masked). No panic, battery charging meanwhile.
+- **Exclamation mark in the device manager**: only at interface 0, the empty place where an iPhone has its pictures (PTP). Windows has no driver for it (code 28). Harmless, left as it is.
+- **The service needs patience**: started 26 s after the phone had come, it said "no devices" for about 70 s; then the phone appeared by itself.
+- **A fault in a log line**: it shows LDO8 as 00. The driver switches the power on only after the register read 3.3 V, one register at a time; the line reads six registers in one go, and the chip probably does not count on through them. To be read singly in the next booter.
+- **Not tried**: pulling the cable out and in, pairing, iTunes, large transfers, shutdown with the cable in.
+- **Next**: unplug and plug in again on the phone; then Bluetooth.

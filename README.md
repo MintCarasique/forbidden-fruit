@@ -36,7 +36,7 @@ not something for daily use.
 | Light sensor (GP2AP002) | works: automatic brightness |
 | Compass (YAS529) | works after calibration; sometimes the arrow stops or iOS reports interference until it is calibrated again |
 | Proximity sensor (GP2AP002) | iOS switches it on and gets near and far; its real use comes with phone calls |
-| USB (usbmux) | built, not tried on the phone yet; in the emulator iOS answers a computer through it |
+| USB (usbmux) | works: Windows takes the phone for an iPhone, iOS answers through Apple's service, the kernel's log can be read live over the cable; no pictures (PTP), pairing not tried |
 | Sleep | not yet |
 | Bluetooth, cameras, phone calls | not yet; far down the list |
 

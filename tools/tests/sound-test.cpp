@@ -97,6 +97,63 @@ static void dma_run(const uint8_t *p, unsigned len, uint32_t ring, uint32_t word
     if ((ccr >> 1 & 7) != 2 || (ccr >> 15 & 7) != 2 || (ccr >> 4 & 15) || (ccr >> 18 & 15)) dma_wrong = 7;
 }
 
+/* 0163: the same controller, recording: every word goes from the FIFO to its own place in the ring, one for each request */
+static void dma_record(const uint8_t *p, unsigned len, uint32_t ring, uint32_t words, uint32_t fifo, unsigned peri, uint32_t stores, bool barrier)
+{
+    uint32_t sar = 0, dar = 0, ccr = 0; unsigned lc[2] = { 0, 0 }, pc = 0, waited = 0, held = 0, fresh = 0, stored = 0, settled = 0;
+    dma_steps = dma_next = dma_wrong = 0;
+    while (dma_next < stores && dma_wrong == 0) {
+        if (pc >= len || dma_steps++ > stores * 8 + 1000) { dma_wrong = 1; break; }
+        switch (p[pc]) {
+        case 0xBC: { uint32_t v; memcpy(&v, p + pc + 2, 4); (p[pc + 1] == 0 ? sar : p[pc + 1] == 1 ? ccr : dar) = v; pc += 6; break; }
+        case 0x35: if (dma_next && (!stored || (barrier && !settled))) dma_wrong = 8;
+                   fresh = p[pc + 1] == peri << 3; stored = settled = 0; pc += 2; break;
+        case 0x12: settled = 1; pc++; break;
+        case 0x20: lc[0] = p[pc + 1]; pc += 2; break;
+        case 0x22: lc[1] = p[pc + 1]; pc += 2; break;
+        case 0x30: if (p[pc + 1] != peri << 3 || !fresh || waited || held) dma_wrong = 2; waited = 1; pc += 2; break;
+        case 0x25: if (!waited || held || p[pc + 1] != peri << 3 || sar != fifo) dma_wrong = 3; held = 1; sar += (ccr & 1) ? 4 : 0; pc += 2; break;
+        case 0x08: if (!held || dar != ring + 4 * (dma_next % words)) dma_wrong = 5;
+                   dma_next++; held = waited = fresh = 0; stored = 1; dar += (ccr >> 14 & 1) ? 4 : 0; pc++; break;
+        case 0x38: if (lc[0]) { lc[0]--; pc -= p[pc + 1]; } else pc += 2; break;
+        case 0x3C: if (lc[1]) { lc[1]--; pc -= p[pc + 1]; } else pc += 2; break;
+        case 0x28: pc -= p[pc + 1]; break;
+        default: dma_wrong = 6;
+        }
+    }
+    if ((ccr >> 1 & 7) != 2 || (ccr >> 15 & 7) != 2 || (ccr >> 4 & 15) || (ccr >> 18 & 15)) dma_wrong = 7;
+}
+
+/*
+ * 0163: iOS reads the ring through the cache, the DMA writes past it. Each line remembers what was fetched when. iOS stays 256 frames
+ * behind and takes 256 to 4096 at a time, the driver looks every 40 to 90 ms. No frame may come from an earlier round.
+ */
+static unsigned old_sound(bool drop, unsigned rounds)
+{
+    enum { N = 16384, LINE = 16 };
+    static uint32_t memory[N], cache[N]; static bool valid[N / LINE];
+    memset(memory, 0, sizeof(memory)); memset(valid, 0, sizeof(valid));
+    uint32_t written = 1, read = 1, look = 1, take = 1024; unsigned old = 0;
+    while (written < N * rounds) {
+        for (int i = 0; i < 37; i++, written++) memory[written % N] = written;
+        if (written >= look) {
+            uint32_t count, from = gsnd_ahead(written % N, N, &count);
+            CHECK(from % LINE == 0 && count % LINE == 0);
+            if (drop) for (uint32_t i = 0; i < count; i += LINE) valid[(from + i) % N / LINE] = false;
+            look = written + 1764 + rand() % 2205;
+        }
+        if (written >= read + take + 256) {
+            for (uint32_t i = 0; i < take; i++, read++) {
+                uint32_t at = read % N, line = at / LINE;
+                if (!valid[line]) { memcpy(cache + line * LINE, memory + line * LINE, LINE * 4); valid[line] = true; }
+                if (cache[at] != read) old++;
+            }
+            take = 256U << rand() % 5;
+        }
+    }
+    return old;
+}
+
 int main(int argc, char **argv)
 {
     /* I2C */
@@ -172,8 +229,11 @@ int main(int argc, char **argv)
     CHECK(gsnd_path(GSND_OFF) && reg[1] == 3 && reg[3] == 0);
     for (int m = 0; m < 16; m++) {
         GSndLevel ear = { -20, (m & 1) != 0 }, speaker = { -8, (m & 2) != 0 };
-        GSndPath p = gsnd_choose((m & 8) != 0, (m & 4) != 0, ear, speaker);
+        GSndLevel receiver = { -20, true };
+        GSndPath p = gsnd_choose((m & 8) != 0, (m & 4) != 0, ear, speaker, receiver);
         CHECK(p == (!(m & 8) ? GSND_OFF : !(m & 4) ? GSND_SPEAKER : (m & 3) ? GSND_HEADPHONES : GSND_BOTH));
+        receiver.mute = false;                                      /* 0163: the receiver only instead of the speaker, never of the headphones */
+        CHECK(gsnd_choose((m & 8) != 0, (m & 4) != 0, ear, speaker, receiver) == ((m & 8) && !(m & 4) && (m & 2) ? GSND_RECEIVER : p));
     }
     /* each output has the level iOS wants, and between two mixes neither is louder than the louder of its two levels */
     GSndMix last = GSndMix(); int lastEar = 0, lastSpeaker = 0;
@@ -216,6 +276,48 @@ int main(int argc, char **argv)
         printf("DMA program, %u bytes:", n); for (unsigned i = 0; i < n; i++) printf(" %02x", prog[i]); printf("\n");
     }
 
+    /* 0163: the receiver: nothing else plays, and it is silent until the way to it is set */
+    CHECK(gsnd_path(GSND_BOTH) && reg[1] == 0x1303);
+    writes = 0;
+    CHECK(gsnd_path(GSND_RECEIVER) && reg[1] == 0x803 && reg[3] == 0xA0 && reg[0x33] == 0x10 && reg[0x1F] == 0 && reg[0x38] == 0x40 && reg[0x2D] == 1 && reg[0x2E] == 0 && reg[0x60] == 0 && reg[0x36] == 0 && reg[0x420] == 0x80);
+    for (unsigned i = 0; i < writes; i++) if (journal[i].reg == 0x420 && !(journal[i].val & 0x200)) CHECK(i == writes - 1);
+    CHECK(gsnd_path(GSND_SPEAKER) && reg[1] == 0x1003 && reg[3] == 0x100 && reg[0x33] == 0 && reg[0x38] == 0 && (reg[0x1F] & 0x20));
+    CHECK(gsnd_path(GSND_RECEIVER) && gsnd_path(GSND_OFF) && reg[1] == 3 && reg[3] == 0 && (reg[0x1F] & 0x20) && reg[0x33] == 0);
+
+    /* 0163: recording */
+    for (int barrier = 0; barrier < 2; barrier++) {
+        uint8_t prog[256]; memset(prog, 0xFF, sizeof(prog));
+        unsigned n = gsnd_dma_record(prog, 0x34570000, 16384, 0xEEE30014, 9, true, barrier);
+        CHECK(n < 128);
+        dma_record(prog, n, 0x34570000, 16384, 0xEEE30014, 9, 16384 * 3 + 77, barrier);
+        CHECK(dma_wrong == 0); if (dma_wrong) printf("dma: %u after %u\n", dma_wrong, dma_next);
+    }
+    unsigned kept = old_sound(false, 40), fresh = old_sound(true, 400);
+    printf("input: old frames without dropping the cache %u, with it %u\n", kept, fresh);
+    CHECK(kept > 0 && fresh == 0);
+    CHECK(gsnd_codec_start() && !(reg[0x300] & 0xC000));            /* both channels carry the left ADC */
+    CHECK(gsnd_path(GSND_SPEAKER));
+    uint16_t before[0x1000]; memcpy(before, reg, sizeof(before));
+    writes = 0;
+    CHECK(gsnd_mic_on(0, false) && reg[2] == 0x6240 && reg[4] == 0x202 && reg[0x18] == 0x119 && reg[0x28] == 0x30 && reg[0x29] == 0x20 && reg[0x606] == 2 && reg[0x400] == 0x1C0);
+    bool open = false;                                              /* silent until all is set, and the output is left alone */
+    for (unsigned i = 0; i < writes; i++) {
+        if (open) CHECK(journal[i].reg == 0x401);
+        if (journal[i].reg == 0x400) open = (journal[i].val & 0xFF) != 0;
+    }
+    for (unsigned r = 1; r < 0xFFF; r++) if (before[r] != reg[r]) CHECK(r == 2 || r == 4 || r == 0x18 || r == 0x28 || r == 0x29 || r == 0x400 || r == 0x401 || r == 0x410 || r == 0x606);
+    CHECK(gsnd_path(GSND_HEADPHONES) && gsnd_path(GSND_OFF) && reg[4] == 0x202 && reg[2] == 0x6240 && reg[0x18] == 0x119);     /* and the output leaves it alone */
+    CHECK(gsnd_mic_level(-12, false) && reg[0x400] == 0x100 + 0xC0 - 32 && gsnd_mic_level(0, true) && reg[0x400] == 0x100);
+    prev = -1;
+    for (int db = -128; db <= 20; db++) { int c = gsnd_mic_code(db, false); CHECK(c >= prev && c <= 0xEF); prev = c; }
+    CHECK(gsnd_mic_code(0, false) == 0xC0);
+    writes = 0;
+    CHECK(gsnd_mic_off() && reg[4] == 0 && reg[2] == 0x6000 && (reg[0x18] & 0x80) && reg[0x400] == 0x100 && journal[0].reg == 0x400);
+    GSndHeard heard = GSndHeard();
+    static const int16_t some[] = { 0, 0, -32768, 5, 7, -9, 7, 1 };
+    gsnd_hear(&heard, some, 4);
+    CHECK(heard.left == 32768 && heard.right == 9 && heard.frames == 4 && heard.same == 2);
+
     /* time: readings up to 60 us late, a rate a little off, over ten minutes */
     GSndClock c; uint64_t t0 = 5000000000ULL; const double rate = 44099.986; int64_t worst = 0; uint64_t lastWrap = 0, rounds = 0;
     gsnd_clock_start(&c, 100, t0);
@@ -228,6 +330,15 @@ int main(int argc, char **argv)
             int64_t off = (int64_t) ((double) c.wrap - real); if (llabs(off) > worst) worst = llabs(off);
             CHECK(!lastWrap || (c.wrap > lastWrap && c.wrap <= t + 60000)); lastWrap = c.wrap;
         }
+    }
+    /* 0163: looks that come up to three rounds late lose nothing */
+    GSndClock lateClock; gsnd_clock_start(&lateClock, 100, t0);
+    for (uint64_t t = t0; t < t0 + 600000000000ULL; t += 40000000 + (rand() % 20 ? 0 : rand() % 1100000000)) {
+        uint64_t whole = (uint64_t) (100 + (double) (t - t0) * rate / 1e9);
+        bool news = gsnd_clock_look(&lateClock, (uint32_t) (whole % 16384), t + rand() % 60000, 16384);
+        CHECK(lateClock.rounds == whole / 16384 || (!news && whole % 16384 < 8)); CHECK(lateClock.last == whole % 16384);
+        double real = (double) t0 + ((double) lateClock.rounds * 16384 - 100) / rate * 1e9;
+        CHECK(llabs((int64_t) ((double) lateClock.wrap - real)) < 200000);
     }
     printf("clock: %llu rounds, worst error %lld us\n", (unsigned long long) rounds, (long long) worst / 1000);
     CHECK(rounds > 1600 && worst < 120000);

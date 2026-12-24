@@ -921,3 +921,15 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Decision**: `task->galaxys_floor`. Load does not press a timeshare thread of these two programs below 33. Threads put into the background (base priority below 31) are not lifted. Sound (54) and the kernel (81 and more) still come first. Boot-arg `galaxys_uipri=N`, 0 switches it off.
 - **Risk**: if the two take the whole processor for a long time, the services get nothing meanwhile. A thread that waits for a service sleeps and does not stand in its way.
 - **Result of phone run 0160**: no gain can be shown, neither in the swipes nor in the start time (journal of 2026-12-24). The premise was too simple: in most of the gaps the interface was not waiting for the processor but asleep, and the services only filled that time. The limit stays in for now, unproven.
+
+## D-079 · 2026-12-24 · Microphone: a second endless DMA into iOS's own ring, on only while iOS uses it
+- **Before**: the input stream of the sound device was silence.
+- **Decision**: PDMA channel 1 (request 9) takes the words of I2S0 into the 64 KB ring of the input stream for ever, as channel 0 does for the output (D-047). Both are started by one write to the I2S, so the same place in both rings is
+  the same time and iOS needs only one clock; the input is up to 64 frames behind, the FIFO of the output.
+- **Cache**: the ring is ordinary cached memory of mediaserverd, and this pmap has no safe way to map it uncached. Memory is written through, so nothing dirty can be in the way: at every look the kernel drops the lines of half a ring ahead of the DMA. iOS reads only behind it, by at least
+  256 frames ("input safety offset"). Rejected: copying in the kernel, which would tie the sound to a timer that is up to 90 ms late.
+- **Who switches it on**: iOS says which streams it uses (method 6 of the user client). The microphone, its supply (GPJ4-2) and the ADC are on only while IO runs and the input stream is used. Nothing listens otherwise.
+- **Gain**: Samsung's kernel for this phone amplifies by 40.5 dB. iOS makes the microphone of an iPhone 4 ten times as loud by itself (measured in QEMU: 128 becomes 1267, 1920 becomes 18995, the shape stays), so the codec gives 20 dB less: 21 dB, all in the input stage. iOS sets its input level to 104 of 128 for the built-in microphone; that is taken as 0 dB.
+- **Only the main microphone**, on both channels. The microphone of a headset is not used yet: the driver does not tell a headset from headphones.
+- **Receiver**: while an application plays and records, iOS plays through the receiver at the ear. The driver now has that output (HPOUT2 of the codec), and only if iOS has closed the speaker and opened the receiver.
+- **Way back**: `galaxys_mic=0`. If the input DMA does not keep pace at the start, the driver goes on without input.

@@ -2945,3 +2945,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   after backboardd (0155, 0156, 0159, 0161), with the screen already black. The log goes to the card every 5 s, so either the power was taken away in that time or the kernel stood still; the log cannot tell which. The start of 0162 was clean:
   "unclean shutdown" from locationd alone is no proof, the message also came after the complete shutdown of 0161, no journal was replayed.
 - **Next**: the owner waits half a minute after the screen goes black and says whether the phone goes off by itself; then the processor clock of 1 GHz.
+
+## 2026-12-24 — The microphone (booter 0163)
+- **What it is**: the sound driver now records from the main microphone: codec path, supply, a second endless DMA into iOS's own input ring, on only while iOS uses the input (D-079, patch 0010). The driver also has the receiver at the ear, which iOS
+  chooses while an application plays and records.
+- **Ran in QEMU, with an invented input** (a triangle wave written by the driver, QEMU has no codec): a small program recorded through Audio Queue Services. Route "MicrophoneBuiltIn", the microphone went on and off by itself, the frequency was right.
+- **Too loud at first**: the recording was clipped. iOS multiplies the microphone of an iPhone 4 by ten (128 becomes 1267, 1920 becomes 18995). The codec now gives 20 dB less than in Samsung's kernel.
+- **Silence in the recordings, open**: 7 of the 8 last recordings have stretches of silence, up to two thirds of the frames; one of 11 s has none. The times of the buffers have no gaps. The driver's ring held the wave all the time, so the silence arises above it.
+  A bigger distance between iOS and the DMA (2048 frames instead of 256) did not help. Probably iOS does not keep up in the slow emulator; not proven, the phone has to show it.
+- **Fault found on the way**: when the driver looked at the DMA later than a whole round of the ring (371 ms), it lost that round and iOS's clock stayed behind. Now the time says how many rounds have passed. On the phone the longest time between two looks in the
+  logs is 89 ms, so it cannot have done harm there.
+- **Tests**: `sound-test` has an interpreter for the recording DMA program, a model of the cache (without dropping the cache iOS would read old sound, with it none), the codec settings and late looks: 71048 checks, 0 failed. All 11 host tests, 0 failed.
+- **Not checked**: the real codec, the real microphone, its loudness and the receiver. Register values follow Samsung's kernel and the Linux headers.
+- **Booter 0163**: `e185264626e16b8ba1171fcfe3d6b6f20dd24c1348ec18c9a49cdae2036ea8d4`. Built, not run on the phone.
+- **Next**: Voice Memos on the phone; the lines "galaxys mic" say how loud the input was and whether the DMA kept pace. Then the light and proximity sensor.

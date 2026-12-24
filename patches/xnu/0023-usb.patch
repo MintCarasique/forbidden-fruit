@@ -123,10 +123,10 @@ index 7ebc211db0a16b520d4860a430ab8ff8e881c373..c66fee40762ba0c42fb5fb811bd50779
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..d9c51a906a62bd0f50795f57164ee47a4555816d
+index 0000000000000000000000000000000000000000..6f3675773cad4c168e2c9976d9547b575e8eec04
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,334 @@
 +/*
 + * USB to a computer (D-083): the phone shows itself as an iPhone 4 and carries usbmux, so that a computer reaches the ports of iOS over
 + * the cable, lockdownd at 62078 first of all, and the kernel's log at GUSB_LOG_PORT.
@@ -177,41 +177,60 @@ index 0000000000000000000000000000000000000000..d9c51a906a62bd0f50795f57164ee47a
 +static AppleUSBDeviceMux *gusbService;
 +
 +/* ---- connections inside the phone ---- */
-+struct GUsbChannel { socket_t so; bool log; uint32_t at; };                  /* so 0: the log */
++struct GUsbChannel { socket_t so; bool log; uint32_t at; unsigned port; UInt64 again; };     /* so 0: the log, or not reached yet */
 +static void gusb_upcall(socket_t, void *, int) { gusb_kick(); }
 +
 +static void *gmux_alloc(unsigned n) { return IOMalloc(n); }
 +static void gmux_free(void *p, unsigned n) { IOFree(p, n); }
 +static unsigned gusbLogs;
++/* a connection of the kernel from 127.0.0.1: that is how lockdownd tells the cable from the network (TCP_PEER_PID 0) */
++static errno_t gusb_dial(GUsbChannel *c)
++{
++    struct sockaddr_in to;
++    int on = 1;
++    bzero(&to, sizeof(to));
++    to.sin_len = sizeof(to); to.sin_family = AF_INET; to.sin_port = htons(c->port); to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    errno_t e = sock_socket(PF_INET, SOCK_STREAM, 0, gusb_upcall, 0, &c->so);
++    if (e) { c->so = 0; return e; }
++    (void) sock_setsockopt(c->so, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
++    e = sock_connect(c->so, (struct sockaddr *) &to, MSG_DONTWAIT);
++    if (!e || e == EINPROGRESS) return 0;
++    (void) sock_setupcall(c->so, 0, 0); sock_close(c->so); c->so = 0;
++    return e;
++}
 +static void *gmux_open(unsigned port)
 +{
 +    GUsbChannel *c = (GUsbChannel *) IOMalloc(sizeof(*c));
 +    if (!c) return 0;
 +    bzero(c, sizeof(*c));
++    c->port = port;
 +    if (gusbLogs++ < 60) IOLog("[galaxys-usb] connection to port %u\n", port);
-+    if (port == GUSB_LOG_PORT && gusbWanted != 2) { c->log = true; return c; }
-+    /* a connection of the kernel from 127.0.0.1: that is how lockdownd tells the cable from the network (TCP_PEER_PID 0) */
-+    struct sockaddr_in to;
-+    int on = 1;
-+    bzero(&to, sizeof(to));
-+    to.sin_len = sizeof(to); to.sin_family = AF_INET; to.sin_port = htons(port); to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-+    errno_t e = sock_socket(PF_INET, SOCK_STREAM, 0, gusb_upcall, 0, &c->so);
-+    if (!e) {
-+        (void) sock_setsockopt(c->so, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
-+        e = sock_connect(c->so, (struct sockaddr *) &to, MSG_DONTWAIT);
-+        if (!e || e == EINPROGRESS) return c;
-+        sock_close(c->so);
-+    }
-+    if (gusbLogs < 60) IOLog("[galaxys-usb] port %u: error %d\n", port, e);
-+    IOFree(c, sizeof(*c));
-+    return 0;
++    if (port == GUSB_LOG_PORT && gusbWanted != 2) c->log = true;
++    return c;                               /* gmux_opened() dials */
 +}
++/*
++ * The computer is often there before iOS: Apple's service asks once, at 4 s, when 127.0.0.1 does not exist yet, and never again. So in
++ * the first minute nobody is refused, we try again until somebody listens.
++ */
 +static int gmux_opened(void *channel)
 +{
 +    GUsbChannel *c = (GUsbChannel *) channel;
 +    int error = 0, size = sizeof(error);
-+    if (c->log || sock_isconnected(c->so)) return 1;
-+    return sock_getsockopt(c->so, SOL_SOCKET, SO_ERROR, &error, &size) || error ? -1 : 0;
++    if (c->log) return 1;
++    const UInt64 now = galaxys_uptime_ns();
++    if (!c->so) {
++        if (now < c->again) return 0;
++        error = gusb_dial(c);
++    } else {
++        if (sock_isconnected(c->so)) return 1;
++        const errno_t e = sock_getsockopt(c->so, SOL_SOCKET, SO_ERROR, &error, &size);
++        if (e) error = e;
++        if (error) { (void) sock_setupcall(c->so, 0, 0); sock_close(c->so); c->so = 0; }
++    }
++    if (!error) return 0;
++    if (now < 60000000000ULL) { c->again = now + 250000000ULL; return 0; }
++    if (gusbLogs < 60) IOLog("[galaxys-usb] port %u: error %d\n", c->port, error);
++    return -1;
 +}
 +static int gmux_give(void *channel, const uint8_t *p, unsigned n)
 +{

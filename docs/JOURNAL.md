@@ -3050,3 +3050,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   The answer itself is only checked against the model of the controller: QEMU has none. Not run on the phone yet.
 - **End of phone run 0168** (log from the card): cable out at 905 s, complete shutdown to "power off" at 920 s, no panic. Shutting down with the cable in is still not tried.
 - **Next**: 0169 at the computer for some minutes; then Bluetooth.
+
+## 2026-12-24 — USB, phone run 0169: no more resets, iTunes sees an iPhone; connections wait for iOS (booter 0170)
+- **Ran on the phone**, booter 0169, the cable in from the start, 641 s in the log (`docs/hw/logs/phone-ios6-0169.log`): not one reset by the computer, in run 0168 there were 11 in 14 minutes. With about 127 questions of Apple's driver in that time this is no luck: the answer 3 was the remedy. No panic. LDO8 now reads 30, 3.3 V.
+- **iTunes**, started by the owner, shows an iPhone and stops at the activation, because there is no SIM card. In the log it talks to lockdownd in dozens of connections, and iOS starts afcd, atc, notification_proxy and backupd for it; two of the services were reached at ports of their own.
+  Activation needs the modem and is not pursued. "Restore" and "Update" in iTunes are not to be pressed: they ask iOS for a recovery mode that does not exist here.
+- **Found**: with the cable in at the start, Apple's service asks for lockdownd at 3.7 s, before 127.0.0.1 exists, was refused (error 49) and did not ask again by itself.
+- **Booter 0170** `1d5c34baf590a87af511ca5e8d43cecd775a77d78d20b7892291eecc6b85e572`: in the first minute no connection is refused, the kernel tries again every quarter of a second until somebody listens. Built, all 15 host tests 0 failed.
+  Ran in QEMU: three connections opened before iOS was up were taken after 18 s and answered once lockdownd ran; a port nobody serves is refused after the first minute. Not on the phone yet.
+- **Not tried**: shutdown with the cable in, large transfers, whether iTunes gets on without a SIM card.
+- **Next**: Bluetooth; 0170 on the way.

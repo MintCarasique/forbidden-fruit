@@ -4,10 +4,75 @@ Entitlement lookup of AppleMobileFileIntegrity, Sandbox calls without Sandbox.ke
 syscfg and SDIO services; no system sleep, because this port cannot wake up.
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index fc71733050c59837917eaff720caffec27ce509a..a69a5dea02641d33a94aaf90d8773472b9a3ec7c 100644
+index fc71733050c59837917eaff720caffec27ce509a..0f5379008b551e0416cd9ff9c448c27c4ad863a3 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -1737,6 +1737,76 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
+@@ -695,6 +695,53 @@ bad:
+ 	return (error);
+ }
+ 
++#if BOARD_CONFIG_ARMPBA8
++/*
++ * galaxys_tall=1, not 2 (D-074, D-075): with a screen higher than 480 points SpringBoard shows an application without a start picture for
++ * that height ("Default-532h@2x.png") at 480 points between two bars. The ones of an iPhone 4 have none. It makes one exception,
++ * for applications that lend views to others; the comparison behind it is changed so that it holds for all. Only in the memory of
++ * SpringBoard, and only if the code there is the one of 10B329. The map of the new program is the current one.
++ */
++static void
++galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params *imgp)
++{
++	/* bne; movw r2; movt r2; add r2, pc; ldr r2, [r2]; ldrb r2, [r4, r2]; cmp r2, #0; itt ne; orrne r1, r1, #4 */
++	static const uint8_t code[] = { 0x0b, 0xd1, 0x4a, 0xf6, 0x0e, 0x22, 0xc0, 0xf2, 0x23, 0x02, 0x7a, 0x44, 0x12, 0x68, 0xa2, 0x5c,
++	    0x00, 0x2a, 0x1c, 0xbf, 0x41, 0xf0, 0x04, 0x01 };
++	const vm_offset_t at = header + 0x3213c, page = trunc_page(at + 16);
++	const uint8_t never = 0xff;	/* cmp r2, #255: the flag is 0 or 1 */
++	uint8_t there[sizeof(code)];
++	const char *name = imgp->ip_vp->v_name, *s;
++	kern_return_t kr;
++	int err, tall = 0;
++
++	if (!PE_parse_boot_argn("galaxys_tall", &tall, sizeof(tall)) || !tall || !name)
++		return;
++	if (!strncmp(imgp->ip_strings, "/Applications/", 14)) {		/* SpringBoard says it to the application in its environment */
++		for (s = imgp->ip_endargv; s < imgp->ip_endenvv && strncmp(s, "CLASSIC", 7); s += strlen(s) + 1)
++			;
++		printf("galaxys: %s starts %s\n", name, s < imgp->ip_endenvv ? "between bars" : "on the whole screen");
++	}
++	if (tall == 2 || strcmp(name, "SpringBoard"))
++		return;
++	err = copyin(at, there, sizeof(there));
++	if (err || memcmp(there, code, sizeof(code))) {
++		printf("galaxys: SpringBoard is not the known one (%d), applications keep their bars\n", err);
++		return;
++	}
++	kr = vm_map_protect(map, page, page + PAGE_SIZE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY, FALSE);
++	if (kr == KERN_SUCCESS) {
++		err = copyout(&never, at + 16, 1);
++		if (!err) {
++			flush_dcache(trunc_page(at + 16), PAGE_SIZE, FALSE);
++			invalidate_icache(trunc_page(at + 16), PAGE_SIZE, FALSE);
++		}
++		(void) vm_map_protect(map, page, page + PAGE_SIZE, VM_PROT_READ | VM_PROT_EXECUTE, FALSE);
++	}
++	printf("galaxys: applications %s (%d, %d)\n", kr || err ? "keep their bars" : "get the whole screen", kr, err);
++}
++#endif
++
+ /*
+  * exec_mach_imgact
+  *
+@@ -948,6 +995,10 @@ grade:
+ 		old_map = vm_map_switch(get_task_map(task));
+ 	}
+ 
++#if BOARD_CONFIG_ARMPBA8
++	galaxys_tall_applications(get_task_map(task), (vm_offset_t)load_result.mach_header, imgp);
++#endif
++
+ 	if (load_result.unixproc) {
+ 		user_addr_t	ap;
+ 
+@@ -1737,6 +1788,76 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
   *		Handle posix_spawnattr_t
   *		Handle posix_spawn_file_actions_t
   */
@@ -84,7 +149,7 @@ index fc71733050c59837917eaff720caffec27ce509a..a69a5dea02641d33a94aaf90d8773472
  int
  posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  {
-@@ -2054,6 +2124,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+@@ -2054,6 +2175,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  		       (unsigned)imgp->ip_flags, ios7lab_spawn_path);
  		ios7lab_spawn_reported = TRUE;
  	}

@@ -336,10 +336,10 @@ index 0000000000000000000000000000000000000000..9907d62dc61c631f9e1fb2539be68893
 +#endif
 +#endif	/* BOARD_CONFIG_ARMPBA8 */
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index a69a5dea02641d33a94aaf90d8773472b9a3ec7c..c92410b0591f0d604c5fd94746a9299b80d9d29f 100644
+index 0f5379008b551e0416cd9ff9c448c27c4ad863a3..260dbc547087851c9244b7a5987fa874efb8a101 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -2126,6 +2126,7 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+@@ -2177,6 +2177,7 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  	}
  	if (error == 0 && ios7lab_spawn_path)
  		galaxys_preferences(ios7lab_spawn_path);

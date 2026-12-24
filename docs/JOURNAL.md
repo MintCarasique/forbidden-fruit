@@ -2851,3 +2851,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built, not yet run on the phone**: booter 0156, SHA-256 `070bdfa01cd00c6c77b4f85f613146269fa6b8384276844160a6b7d1e1623a2e`, with `galaxys_tall=1`. Back to the bars: booter 0155.
 - **Known gap**, from the log of SpringBoard in QEMU: it puts the height into the names of some pictures and does not find `FolderSwitcherBG-532h@2x` and `BulletinListLinen-532h@2x`. The linen behind folders, the row of running applications and the notification centre may be missing. Not corrected yet.
 - **To look at**: five rows of icons on the home screen; lock screen, dock, wallpaper, status bar; touch at the upper and lower edge; keyboard; applications one by one; whether it is as smooth as before (11 % more pixels).
+
+## 2026-12-24 — Phone run 0156: the whole panel works, applications still have bars
+- **Phone run 0156**, log `docs/hw/logs/phone-ios6-0156.log`, 257 s, no panic, ends with a normal power off.
+- **The whole panel** (D-074): the owner reports that the system looks right on the full screen. All compared samples right, with large and with small frame buffers (3840 of 3840). The panel showed 11754 pictures, none lost.
+- **Not right**: the stock applications are still shown at the old size between two bars. D-074 said the opposite; that was my misreading of SpringBoard's code, corrected there.
+- **Wi-Fi**: joined in 0.43 s, the radio rests, held until the power off.
+
+## 2026-12-24 — Applications on the whole screen (booter 0157, D-075)
+- **Why the bars**: SpringBoard shows an application on a high screen without bars only if it has a start picture with `-532h` in its name. The applications of an iPhone 4 have none.
+- **Change**: when SpringBoard starts, the kernel changes one comparison in its memory, after checking that the code around it is the known one. Nothing on the card changes. `galaxys_tall=2` keeps the bars. New lines in the log: `applications get the whole screen` at the start of SpringBoard, and for every application whether it starts between bars.
+- **Checked in QEMU**, `galaxys_tall=1` and `=2` side by side: with 1 the change is made at both starts of SpringBoard, which keeps running; with 2 nothing is touched; no panic. The first SpringBoard ends with signal 15 in both, as before.
+- **Not checked**: no application was opened, the taps of the test hit no icon. Whether the applications fill the screen is for the phone to show. The start picture may be cut or shifted for a moment, because it is still the one for 480 points.
+- **Host tests**: eleven, 0 failed. Booter 0157, SHA-256 `d8daf4966f145142e2507dc817888d00f9e723b12436d3aef14cf86865886520`.
+- **Next**: phone run 0157.

@@ -2725,3 +2725,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built, not yet run on the phone**: booter 0146, SHA-256 `df844d03364c5f4bb4a5dc1c8d1751991af5ed6f3f601ae83b48bdb110170b4d`.
 - **To look at in the phone log**: `imagent` in the `galaxys top` lines, `galaxys: kernel call`, and programs that used to spin unseen and now end with "usermode undefined instruction".
 - **Next**: the phone run, then interrupts instead of polling for Wi-Fi.
+
+## 2026-12-24 — Phone run 0146: imagent is quiet
+- **Log**: `docs/hw/logs/phone-ios6-0146.log`, 223 s, no panic, clean power off. Addresses of the home network are masked.
+- **imagent**: not once in the 22 `galaxys top` lines (91 % at 80 s in run 0145), and not in the gaps of the gestures, where it held the processor for 1098 ms in sum before. It did not crash.
+- **The repaired calls**: no kernel call refused because of its layout, no program ended by an undefined instruction.
+- **Gestures**: 51 with 1029 frames; 81 % of the frames within 20 ms (77 % in run 0145), the median of the longest frame of a gesture 49 ms (93 ms), other programs take 6 ms a frame (16 ms). The two runs were not used in the same way, so these numbers only show the direction. The longest frame is still 588 ms.
+- **Wi-Fi**: joined at the first try, `en0` up at 18.9 s (14.3 s in run 0145: the first address question got no answer and cost 2.5 s). 5 of 5 answers from the router to us alone. 719 frames in, 463 out, none odd, none bad; the connection held to the power off, although the firmware looked for a better station 11 times and found none.
+- **For step 4** again: the interrupt line was up in all 673 looks that found a frame, down in all 50448 others.
+- **Known crashes only**: backupd once (at 41 s), CommCenterClassic at the shutdown.
+- **Doubtful**: `galaxys top` shows 98 to 99 % idle even while applications are started; what it says about idle time cannot be right.
+- **Not tried**: a lost connection (none in the log), the speed.
+- **Next**: interrupts instead of polling for Wi-Fi.

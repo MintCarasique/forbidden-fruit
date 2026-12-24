@@ -3150,3 +3150,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Changed for 0181**: the driver leaves the network before the sleep, which also lets the radio go off, and enters it right after without a search; an order for the network we are in or going to is answered as done (patch `wifi`, `air_same`, tested on the host). **Built**, `7fdd3413…`, not run yet; the Wi-Fi part cannot run in QEMU.
 - **Not done**: the double tap for the pause; no headphones were connected in this run.
 - **Next**: phone run 0181, then step 2, the processor without power.
+
+## 2026-12-24 — Sleep, step 1 done: Wi-Fi comes back by itself (phone run 0181)
+- **Ran on the phone** (`7fdd3413…`), two sleeps: 48.9 s ended by Power, 14.3 s ended by the cable. Both times the driver was out of the network before the sleep and in it again about 0.6 s after the wake-up, with an address 0.3 s later. wifid ordered the same network a second later, was told that we are in it, and the connection stayed. No panic. Log: `docs/hw/logs/phone-ios6-0181-sleep.log`.
+- **Next**: step 2 of D-086, the processor without power.

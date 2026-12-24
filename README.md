@@ -37,7 +37,7 @@ not something for daily use.
 | Compass (YAS529) | works after calibration; sometimes the arrow stops or iOS reports interference until it is calibrated again |
 | Proximity sensor (GP2AP002) | iOS switches it on and gets near and far; its real use comes with phone calls |
 | USB (usbmux) | Windows takes the phone for an iPhone and the kernel's log can be read over the cable; iTunes stops at the activation (no modem yet); no pictures (PTP) |
-| Sleep | iOS sleeps and wakes up with Home, Power or the cable; the processor keeps its power for now, so the battery gains little; Wi-Fi after a sleep is being fixed |
+| Sleep | iOS sleeps and wakes up with Home, Power or the cable; the processor keeps its power for now, so the battery gains little |
 | Bluetooth (the other half of the BCM4329) | headphones pair, connect by themselves and play music, their volume buttons work, pause from them does not hold; calls and Voice Memos have no sound there |
 | Cameras, phone calls | not yet; far down the list |
 

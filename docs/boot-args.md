@@ -85,6 +85,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | `galaxys_diag=1` | 0 | all costly diagnostics: processor time per process, a profile of the kernel, amounts read from the card, memory, jerks of the picture, iOS's own debug messages, the trace ring. Slows the system down |
 | `galaxys_diag=2` | 0 | the light part: a line for every gesture (how far apart the frames were, what they cost), a profile of the two that draw, processor time every 10 s |
 | `galaxys_uipri=N` | 33 | the threads of backboardd and SpringBoard do not sink below this priority under load (D-078); 0: they do, as in iOS |
+| `galaxys_touchdi=N` | 1 | how many further scans of the touch chip must agree on a touch or a release; the chip's own memory says 2, which is never exceeded |
 | `galaxys_bootprof=N` | off | what the first N seconds of a start (120 at most) are spent on (D-053). Printed at the end of that time; read it with `tools/bootprof.py`. Does not need `galaxys_diag` |
 | `galaxys_livelog=0` | 1 | do not write the log to `galaxys-xnulog.bin` every 5 s |
 | `galaxys_crumbflush=1` | 0 | write the trace ring together with the log |

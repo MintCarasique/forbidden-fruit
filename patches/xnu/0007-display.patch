@@ -317,7 +317,7 @@ index 0000000000000000000000000000000000000000..d25d641df77c104abcae7595a24361d3
 +    }
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 480b2d6b86e58a10f9c5b28a6e969e682934088a..7e2045a4929a53dd919806a41395f18a2ed72140 100644
+index 480b2d6b86e58a10f9c5b28a6e969e682934088a..61b827000ef4fa3865e4bc50571fe7fb8441214b 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -14,8 +14,15 @@ extern "C" {
@@ -1203,7 +1203,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..7e2045a4929a53dd919806a41395f18a
      setAsyncReference64(reference, vsyncPort, vsyncCallback, vsyncRefcon);
      uint64_t emittedCount = ++vsyncCount;
      IOLockUnlock(transactionLock);
-+    galaxys_mark('V', 0, 0);
++    galaxys_mark('V', vsyncPhase != 0, 0);
      IOReturn result = sendAsyncResult64(reference, kIOReturnSuccess, values, 6);
      static unsigned int logs;
      if (logs++ < 24)
@@ -1275,16 +1275,17 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..7e2045a4929a53dd919806a41395f18a
      if (selector == 5) {
          /* Original SwapEnd submits 0x138 bytes beginning at handle+0x10;
           * SwapBegin's ID at handle+0x28 therefore occupies offset0x18.
-@@ -1132,7 +1639,7 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1132,7 +1639,8 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          vsyncEnabled = vsyncPort && vsyncCallback;
          bool enable = vsyncEnabled;
          IOLockUnlock(transactionLock);
 -        if (enable) vsyncTimer->setTimeoutUS(16667);
++        galaxys_mark(enable ? 'E' : 'D', vsyncPhase != 0, 0);   /* 0161 */
 +        if (enable) armVsync(true);
          else stopVsync();
          IOLog("IOS7LAB framebuffer vsync %s callback=%llx refcon=%llx\n",
                enable ? "enabled" : "disabled", vsyncCallback, vsyncRefcon);
-@@ -1163,6 +1670,12 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
+@@ -1163,6 +1671,12 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
          args->scalarOutput[1] = PE_state.video.v_height;
          return kIOReturnSuccess;
      }
@@ -1297,7 +1298,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..7e2045a4929a53dd919806a41395f18a
      /* Original GetMainDisplay filters selector18 for the primary display. */
      if (selector == 18 && args->scalarOutput && args->scalarOutputCount == 1) {
          args->scalarOutput[0] = 1;
-@@ -1212,7 +1725,8 @@ void ios7lab_register_display(IOService *platform)
+@@ -1212,7 +1726,8 @@ void ios7lab_register_display(IOService *platform)
      if (!PE_state.video.v_baseAddr || !PE_state.video.v_width || !PE_state.video.v_height)
          return;
      primaryLock = IOLockAlloc();
@@ -1307,7 +1308,7 @@ index 480b2d6b86e58a10f9c5b28a6e969e682934088a..7e2045a4929a53dd919806a41395f18a
      IOSurfaceRoot *surfaces = new IOCoreSurfaceRoot;
      if (surfaces) {
          bool initialized = surfaces->init();
-@@ -1232,6 +1746,23 @@ void ios7lab_register_display(IOService *platform)
+@@ -1232,6 +1747,23 @@ void ios7lab_register_display(IOService *platform)
      }
      display->setName("IOS7LabPL111");
      display->setProperty("IOS7LabBackend", "QEMU RealView PL111");

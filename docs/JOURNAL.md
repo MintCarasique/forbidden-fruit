@@ -2911,3 +2911,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **In Settings** the gaps are about 51 ms with no idle time: backboardd and SpringBoard 20 ms, everything else 29, a good part of it Settings itself. That is processor work.
 - **The end of the log is missing**: it stops 1.6 s after backboardd ended, without "power off". Run 0158 ended the same way, and the start after it (0159) replayed the journal of the file system and locationd spoke of an unclean shutdown; 0159 has the line and the start after it was clean. So the shutdown of 0160 was probably not finished either. Whether it hung or the power was cut early is open.
 - **Next**: the processor at its rated 1 GHz instead of the 800 MHz that U-Boot leaves (voltage first), and who wakes backboardd after the finger lifts.
+
+## 2026-12-24 — The pause when the finger lifts: what is known, and a record of every step (booter 0161)
+- **The chip reports the release late.** In all 32 timelines of runs 0108 to 0119 that contain a release and what came before it, the release comes 41 ms or more after the last report of the finger (mostly 41 or 46; reports come about
+  every 16 ms). These are only the pauses of 60 ms and more, so this need not hold for every swipe. The configuration in the chip's memory has "detect 2" (TCHDI of T9), by its name the number of further scans that must agree.
+- **What iOS does after it** (read in UIKit and QuartzCore): UIScrollView makes a new display link and notes the time; a tick whose time is not at least 1 ms later moves nothing. Our first tick after switching on carries the time of the
+  last picture, so it is always lost, by design harmless. The next one should move the page.
+- **What does not fit**: in the pauses of run 0160 with an idle processor the first movement came with the third tick, not the second. Not explained.
+- **New in `galaxys_diag=2`**: lines "galaxys lift" with every step around a release (reports of the chip, events, ticks on and off, pictures handed over, drawn, shown, who has the processor), for up to 12 gestures, some without a pause for
+  comparison. The gesture line also says how long after the last report the release came.
+- **On trial**: "detect" is set to 1 in the chip's RAM, `galaxys_touchdi=2` leaves it as it was. Possible harm: a finger that is seen to lift for a moment in the middle of a movement.
+- **Booter 0161**: `59532a4ac815c5d9ccfc7beebd70add68ba3fb59f329fb95808e0ca77185f002`. 11 host tests, 0 failed. Not run on the phone. The chip is not in QEMU, so its new setting is untested.
+- **Next**: phone run 0161: the "galaxys lift" lines, "the release came N ms after the last report", and whether swipes break off.

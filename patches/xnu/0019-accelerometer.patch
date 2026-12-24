@@ -205,7 +205,7 @@ index 0000000000000000000000000000000000000000..563748db8f6950def31b7caa0feaf01e
 +    service->release();
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
-index 16807a652d1f1aece52ff8a62508044f2fff8bc4..e84b0645879afa92cd27e036ab78cc448c8c2c6d 100644
+index bed377551573cfd697e90f48cb9cb104684d1ae9..33bb9731e311e8d72d68cce4211e208b85db9bdb 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 @@ -99,6 +99,7 @@ public:
@@ -216,7 +216,7 @@ index 16807a652d1f1aece52ff8a62508044f2fff8bc4..e84b0645879afa92cd27e036ab78cc44
      IOMemoryDescriptor *i2cMem, *gpioMem, *clockMem, *queueMemory;
      IOMemoryMap *i2cMap, *gpioMap, *clockMap;
      volatile uint32_t *i2c, *gpio, *clock;
-@@ -703,8 +704,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 ty
+@@ -714,8 +715,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 ty
      *handler = client; return kIOReturnSuccess;
  }
  

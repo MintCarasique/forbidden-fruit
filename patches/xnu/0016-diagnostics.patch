@@ -88,7 +88,7 @@ index 52814640dd0f899b03340f76d5bc5b41c6a6d889..4da1bb217a226992272da4c8a788983a
  		if (uap->signum == SIGTERM && cp->p_pid == 1 && p != cp)
  			galaxys_note_term(p);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index a3c39511684989720d0c041e35a4968867c27df7..58e4ad67205d13a0c2a17172b9fe7e2cfb2b1694 100644
+index feef05fff6532edfe74cc8e971ab5ec04e239a2a..e6bdf06aa40d3d15cb1bb6d857b0cc9db33c68fa 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -1473,7 +1473,9 @@ IOReturn IOS7LabFramebufferClient::externalMethod(uint32_t selector,
@@ -131,10 +131,10 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..ec04e55270fff805193ab6bc79509498d9f4150e
+index 0000000000000000000000000000000000000000..b9c9f12add9a095060abd10dab7bb984ac8a17b3
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,2157 @@
+@@ -0,0 +1,2252 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
@@ -656,6 +656,7 @@ index 0000000000000000000000000000000000000000..ec04e55270fff805193ab6bc79509498
 +    uint32_t start, first, last, frames, max, spread[5], idle, sb, bb, other, show, shows;      /* microseconds */
 +    uint32_t up, after, afterfirst, aftermax;   /* 0110: the release; frames after it, the first of them, the longest wait */
 +    uint32_t render, renders, lost, waited;     /* 0130: from the present to the end of the render; frames never shown, in the queue */
++    uint32_t lag;                               /* 0161: from the last report of the finger to that of its release */
 +    uint32_t gapn;                              /* 0131: the waits of more than two pictures */
 +    struct { uint32_t from, us, present, render, run[2][3], other, idle, otherus, held; char name[12]; } gaps[4];
 +} galaxys_gestures[32];
@@ -716,6 +717,82 @@ index 0000000000000000000000000000000000000000..ec04e55270fff805193ab6bc79509498
 +static struct { uint32_t slot, n, us, most; char name[13]; } galaxys_ui_woke[40];               /* who ended the wait */
 +static uint32_t galaxys_ui_ready, galaxys_ui_heldus, galaxys_ui_from;
 +static thread_t galaxys_ui_last;
++
++/*
++ * 0161: every step between the last movement of a finger and the picture after its release. T: a report of the chip (its status),
++ * Q: the event for iOS (fingers down), E, D: a program switches the ticks of the display on or off, V: a tick (b: for backboardd, s: for
++ * anybody else), P: a picture is handed over, R: it is drawn, F: it is on its way to the panel. Without a letter: who has the processor
++ * from then on, b or s with a number: a thread of backboardd or SpringBoard, "-": nobody.
++ */
++#define GALAXYS_LIFT_RING 512
++#define GALAXYS_LIFT_KEEP 240
++#define GALAXYS_LIFTS 12
++struct galaxys_step { uint32_t us, arg; char kind, who; };
++static struct galaxys_step galaxys_steps[GALAXYS_LIFT_RING];
++static struct { uint32_t gesture, up, gap, n; struct galaxys_step step[GALAXYS_LIFT_KEEP]; } galaxys_lifts[GALAXYS_LIFTS];
++static uint32_t galaxys_step_n, galaxys_lift_n, galaxys_lift_said, galaxys_lift_plain, galaxys_finger_seen;
++static int galaxys_ui_on(void);
++
++static void
++galaxys_step(int kind, int who, uint32_t arg)
++{
++    spl_t s;
++    if (!galaxys_ui_on()) return;
++    s = splclock();
++    struct galaxys_step *p = &galaxys_steps[(galaxys_step_n - 1) % GALAXYS_LIFT_RING];
++    if (kind != 'S' || p->kind != 'S' || p->who != (char) who || p->arg != arg) {
++        p = &galaxys_steps[galaxys_step_n++ % GALAXYS_LIFT_RING];
++        p->us = (uint32_t) galaxys_us(); p->arg = arg; p->kind = (char) kind; p->who = (char) who;
++    }
++    splx(s);
++}
++
++/* from: 70 ms before the picture before the pause */
++static void
++galaxys_lift_keep(uint32_t gesture, uint32_t up, uint32_t from, uint32_t gap)
++{
++    spl_t s;
++    if (galaxys_lift_n >= GALAXYS_LIFTS || (!gap && galaxys_lift_plain >= 4)) return;
++    if (galaxys_lift_n && galaxys_lifts[galaxys_lift_n - 1].gesture == gesture) return;
++    if (!gap) galaxys_lift_plain++;
++    __typeof__(&galaxys_lifts[0]) l = &galaxys_lifts[galaxys_lift_n];
++    l->gesture = gesture; l->up = up; l->gap = gap; l->n = 0;
++    s = splclock();
++    uint32_t end = galaxys_step_n, i = end > GALAXYS_LIFT_RING ? end - GALAXYS_LIFT_RING : 0;
++    while (i != end && (int) (galaxys_steps[i % GALAXYS_LIFT_RING].us - from) < 0) ++i;
++    if (end - i > GALAXYS_LIFT_KEEP) i = end - GALAXYS_LIFT_KEEP;
++    for (; i != end; ++i) l->step[l->n++] = galaxys_steps[i % GALAXYS_LIFT_RING];
++    splx(s);
++    galaxys_lift_n++;
++}
++
++static void
++galaxys_lift_report(void)
++{
++    char line[260];
++    int len;
++    unsigned i;
++    for (; galaxys_lift_said != galaxys_lift_n; ++galaxys_lift_said) {
++        __typeof__(&galaxys_lifts[0]) l = &galaxys_lifts[galaxys_lift_said];
++        len = snprintf(line, sizeof(line), "galaxys lift %u: gesture %u, %s %u ms, from the release:", galaxys_lift_said + 1, l->gesture,
++                       l->gap ? "a pause of" : "no pause,", l->gap / 1000);
++        for (i = 0; i < l->n; ++i) {
++            struct galaxys_step p = l->step[i];
++            int at = (int) (p.us - l->up);
++            if (len > 215) {
++                printf("%s\n", line);
++                len = snprintf(line, sizeof(line), "galaxys lift %u:", galaxys_lift_said + 1);
++            }
++            len += snprintf(line + len, sizeof(line) - len, " %s%d.%d", at < 0 ? "-" : "", (at < 0 ? -at : at) / 1000, (at < 0 ? -at : at) % 1000 / 100);
++            if (p.kind != 'S') len += snprintf(line + len, sizeof(line) - len, p.kind == 'T' ? " T%x" : p.kind == 'Q' ? " Q%u" : p.who ? " %c%c" : " %c",
++                                               p.kind == 'T' || p.kind == 'Q' ? p.arg : (uint32_t) p.kind, p.who);
++            else if (p.who == '-') len += snprintf(line + len, sizeof(line) - len, " -");
++            else if (p.who == 'o') len += snprintf(line + len, sizeof(line) - len, " %.4s", (const char *) &p.arg);
++            else len += snprintf(line + len, sizeof(line) - len, " %c%u", p.who, p.arg);
++        }
++        printf("%s\n", line);
++    }
++}
 +
 +static int
 +galaxys_ui_on(void)
@@ -787,6 +864,12 @@ index 0000000000000000000000000000000000000000..ec04e55270fff805193ab6bc79509498
 +    uint32_t now, i, us, first = 0;
 +    int on = galaxys_ui_on();
 +    galaxys_ui_last = th;
++    if (on) {                                           /* 0161 */
++        uint32_t what = 0;
++        u = galaxys_ui_slot(th, 1);
++        if (!u && th != current_processor()->idle_thread) strncpy((char *) &what, galaxys_ui_name(th), 4);
++        galaxys_step('S', u ? "bs"[u->who] : what ? 'o' : '-', u ? (uint32_t) (u - galaxys_ui) : what);
++    }
 +    if (!on && !galaxys_ui_ready) { galaxys_ui_from = 0; return; }
 +    now = (uint32_t) galaxys_us();
 +    if (galaxys_ui_ready && old && galaxys_ui_from && !galaxys_ui_slot(old, 0)) {
@@ -887,13 +970,14 @@ index 0000000000000000000000000000000000000000..ec04e55270fff805193ab6bc79509498
 +        if (galaxys_gesture_n - galaxys_gesture_said > 32 || g->frames < 3) continue;
 +        printf("galaxys gesture %u at %u ms: first frame after %u ms, then %u in %u ms: up to 20 ms %u, 37 ms %u, 54 ms %u, 100 ms %u, more %u; "
 +               "longest %u | a frame: SpringBoard %u us, backboardd %u, others %u, idle %u; shown in %u | "
-+               "finger down %u ms, then %u frames: first after %u ms, last after %u, longest %u | rendered in %u, never shown %u, waited %u\n",
++               "finger down %u ms, then %u frames: first after %u ms, last after %u, longest %u | rendered in %u, never shown %u, waited %u | "
++               "the release came %u ms after the last report\n",
 +               galaxys_gesture_said + 1, g->start / 1000,
 +               (g->first - g->start) / 1000, g->frames - 1, (g->last - g->first) / 1000, g->spread[0], g->spread[1], g->spread[2],
 +               g->spread[3], g->spread[4], g->max / 1000, g->sb / (g->frames - 1), g->bb / (g->frames - 1), g->other / (g->frames - 1),
 +               g->idle / (g->frames - 1), g->shows ? g->show / g->shows : 0,
 +               (g->up - g->start) / 1000, g->after, g->afterfirst / 1000, g->after ? (g->last - g->up) / 1000 : 0, g->aftermax / 1000,
-+               g->renders ? g->render / g->renders : 0, g->lost, g->waited);
++               g->renders ? g->render / g->renders : 0, g->lost, g->waited, g->lag / 1000);
 +        for (i = 0; i < g->gapn && i < 4; ++i) {        /* 0131 */
 +            __typeof__(&g->gaps[0]) p = &g->gaps[i];
 +            int up = (int) (p->from - g->up) / 1000;
@@ -905,6 +989,7 @@ index 0000000000000000000000000000000000000000..ec04e55270fff805193ab6bc79509498
 +                   p->other / 1000, p->name[0] ? p->name : "-", p->otherus / 1000, p->idle / 1000, p->held / 1000);
 +        }
 +    }
++    galaxys_lift_report();
 +    galaxys_ui_report();
 +#if BOARD_CONFIG_S5PV210_GALAXYS
 +    if (total < said + 4000 || reports >= 6) return;
@@ -957,7 +1042,9 @@ index 0000000000000000000000000000000000000000..ec04e55270fff805193ab6bc79509498
 +{
 +    if (galaxys_diag == 2 && kind == 'P') { galaxys_presented = (uint32_t) galaxys_us(); galaxys_rendered = 0; }
 +    if (kind == 'R') galaxys_rendered = (uint32_t) galaxys_us();
-+    if (galaxys_diag != 1) return;
++    if (kind == 'T' && arg < 0x100 && (arg & 0x80)) galaxys_finger_seen = (uint32_t) galaxys_us();      /* 0161: the first finger is there */
++    if (galaxys_diag == 2) galaxys_step(kind, kind == 'V' || kind == 'E' || kind == 'D' ? "sb"[arg != 0] : 0, arg);
++    if (galaxys_diag != 1 || kind == 'E' || kind == 'D') return;
 +    unsigned i;
 +    uint32_t now;
 +    spl_t s;
@@ -1163,8 +1250,11 @@ index 0000000000000000000000000000000000000000..ec04e55270fff805193ab6bc79509498
 +        bzero(g, sizeof(*g));
 +        g->start = (uint32_t) galaxys_perf_touched;
 +        galaxys_gesture_n++;
-+    } else if (!down && before && galaxys_gesture_n)
-+        galaxys_gestures[(galaxys_gesture_n - 1) % 32].up = (uint32_t) galaxys_perf_touched;    /* 0110 */
++    } else if (!down && before && galaxys_gesture_n) {
++        struct galaxys_gesture *g = &galaxys_gestures[(galaxys_gesture_n - 1) % 32];
++        g->up = (uint32_t) galaxys_perf_touched;                                                /* 0110 */
++        g->lag = galaxys_finger_seen ? g->up - galaxys_finger_seen : 0;                         /* 0161 */
++    }
 +}
 +
 +/* From the touch driver's timer. 1 = the screen stands still under a finger: look at the threads, once for each stall. */
@@ -1237,6 +1327,11 @@ index 0000000000000000000000000000000000000000..ec04e55270fff805193ab6bc79509498
 +            uint32_t d = us - g->last;
 +            g->spread[d <= 20000 ? 0 : d <= 37000 ? 1 : d <= 54000 ? 2 : d <= 100000 ? 3 : 4]++;
 +            if (d > g->max) g->max = d;
++            if (g->up && galaxys_diag == 2) {   /* 0161: a pause that begins at the release, or for comparison none in the first 100 ms */
++                int at = (int) (g->last - g->up);
++                if (d > 37000 && at > -60000 && at < 60000) galaxys_lift_keep(galaxys_gesture_n, g->up, g->last - 70000, d);
++                else if (at < 100000 && (int) (us - g->up) >= 100000 && g->max <= 37000) galaxys_lift_keep(galaxys_gesture_n, g->up, g->up - 70000, 0);
++            }
 +            if (d > 37000 && g->gapn++ < 4) {   /* 0131 */
 +                __typeof__(&g->gaps[0]) p = &g->gaps[g->gapn - 1];
 +                p->from = g->last; p->us = d; p->idle = idle; p->held = held;

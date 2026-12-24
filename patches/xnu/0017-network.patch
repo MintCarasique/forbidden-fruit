@@ -73,10 +73,10 @@ index 38f45d1a2dba75d7a822efe2e921e3d4f0cf7cb4..45c755abcef3fcae5b00b823ce5023ec
      galaxys_register_sd(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8eaf03ad114
+index 0000000000000000000000000000000000000000..136c3a61cdc8e4365312999da9c7374c9ed06d46
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
-@@ -0,0 +1,462 @@
+@@ -0,0 +1,482 @@
 +/*
 + * en0 (D-066): the interface between iOS and whoever moves the frames. On the phone that is GalaxySWiFi.cpp, in the QEMU lab the
 + * LAN9118 of the emulated board, below. The carrier has one thread of its own: it takes frames with galaxys_net_output(), hands in
@@ -190,6 +190,7 @@ index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8ea
 +static IOLock *air_lock;
 +static thread_call_t air_later;
 +static uint8_t air_events;              /* bits: what to tell once air_later runs */
++static bool air_lost;                   /* the connection went without a word from iOS */
 +static uint32_t air_seen[2][8];         /* which subjects have been in the log already */
 +
 +static void air_tell(unsigned code, const void *data = 0, unsigned length = 0)
@@ -207,16 +208,25 @@ index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8ea
 +    (void) kev_post_msg(&e);
 +}
 +
++#if !defined(BOARD_CONFIG_S5PV210_GALAXYS)
++static AirWish lab_wish;
++static uint8_t lab_join(void);
++#endif
 +static void air_ready(thread_call_param_t, thread_call_param_t)
 +{
++    uint8_t link[AIR_LINK];
 +    IOLockLock(air_lock);
 +    uint8_t what = air_events; air_events = 0;
++#if !defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    if (what & 16) what |= lab_join();
++#endif
++    air_link(link, air->joined, air->dbm, air_lost);
 +    if (what & 1) air->scanning = 0;
 +    unsigned count = air->count;
 +    IOLockUnlock(air_lock);
 +    if (what & 1) { IOLog("[galaxys-air] search ready: %u networks\n", count); air_tell(AIR_EV_SCANNED); }
 +    if (what & 2) air_tell(AIR_EV_JOINED);
-+    if (what & 4) { air_tell(AIR_EV_SSID); air_tell(AIR_EV_BSSID); air_tell(AIR_EV_LINK); }
++    if (what & 4) { air_tell(AIR_EV_SSID); air_tell(AIR_EV_BSSID); air_tell(AIR_EV_LINK, link, air_on & 4 ? 0 : sizeof link); }
 +    if (what & 8) air_tell(AIR_EV_POWER);
 +}
 +static void air_soon(uint8_t what, unsigned ms)
@@ -276,6 +286,7 @@ index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8ea
 +    IOLockLock(air_lock);
 +    bool was = air->joined;
 +    air->joined = 0;
++    air_lost = !(air_wants & (GALAXYS_AIR_JOIN | GALAXYS_AIR_LEAVE));
 +    if (tried && !(air_wants & GALAXYS_AIR_JOIN)) air->result = 2;
 +    IOLockUnlock(air_lock);
 +    galaxys_net_link(false);
@@ -297,23 +308,27 @@ index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8ea
 +}
 +void galaxys_air_signal(int dbm) { if (air && dbm < 0 && dbm > -128) air->dbm = (int8_t) dbm; }
 +#else
-+/* the lab: networks that do not exist; whoever wants into one of them is in it */
++/* the lab: networks that do not exist; whoever wants into one of them is in it a second later, as on the phone */
++static uint8_t lab_join(void)
++{
++    air->result = 2;
++    for (unsigned i = 0; i < air->count; ++i)
++        if (air->list[i].ssid_length == lab_wish.ssid_length && !memcmp(air->list[i].ssid, lab_wish.ssid, lab_wish.ssid_length)) {
++            air->now = air->list[i]; air->joined = 1; air->dbm = air->now.dbm; air->rate = 54; air->result = 1; break; }
++    bool good = air->result == 1;
++    IOLog("[galaxys-air] join: %s\n", good ? "in the list" : "not there");
++    if (good) galaxys_net_link(true);
++    return good ? 6 : 2;
++}
 +static void air_do(int todo, const AirWish *w)
 +{
 +    switch (todo) {
 +    case AIR_DO_SCAN: air_soon(1, 1500); break;
 +    case AIR_DO_POWER: air_soon(8, 10); break;
-+    case AIR_DO_JOIN: {
-+        IOLockLock(air_lock);
-+        air->result = 2;
-+        for (unsigned i = 0; i < air->count; ++i)
-+            if (air->list[i].ssid_length == w->ssid_length && !memcmp(air->list[i].ssid, w->ssid, w->ssid_length)) {
-+                air->now = air->list[i]; air->joined = 1; air->dbm = air->now.dbm; air->rate = 54; air->result = 1; break; }
-+        bool good = air->result == 1;
-+        IOLockUnlock(air_lock);
-+        IOLog("[galaxys-air] join: name of %u letters, sorts %u %u, cipher %u, key of %u: %s\n", w->ssid_length, w->lower, w->upper, (unsigned) w->cipher, w->key_length, good ? "in the list" : "not there");
-+        if (good) galaxys_net_link(true);
-+        air_soon(good ? 6 : 2, 500); break; }
++    case AIR_DO_JOIN:
++        IOLockLock(air_lock); lab_wish = *w; IOLockUnlock(air_lock);
++        IOLog("[galaxys-air] join: name of %u letters, sorts %u %u, cipher %u, key of %u\n", w->ssid_length, w->lower, w->upper, (unsigned) w->cipher, w->key_length);
++        air_soon(16, 1000); break;
 +    case AIR_DO_LEAVE:
 +        IOLockLock(air_lock); bool was = air->joined; air->joined = 0; IOLockUnlock(air_lock);
 +        IOLog("[galaxys-air] leave\n");
@@ -354,6 +369,9 @@ index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8ea
 +}
 +#endif
 +
++extern "C" void galaxys_air_mask(char *text);
++void galaxys_air_mask(char *text) { air_mask(air, text); }      /* for galaxys_diag.c; without the lock, a name that changes meanwhile does no harm */
++
 +static int air_ioctl(bool set, uint8_t *req)        /* the 32 bytes of a 32-bit program: name, subject, value, length, address */
 +{
 +    const unsigned kind = air_32(req + 16);
@@ -376,6 +394,7 @@ index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8ea
 +        if (copy) { if (!r) r = copyout(copy->ie, ie_at, copy->ie_length); IOFree(copy, sizeof *copy); }
 +        if (!r && !set) { air_put32(req + 20, value); air_put32(req + 24, length); }
 +    }
++    if (set && kind == AIR_JOIN) bzero(air_seen, sizeof air_seen);          /* what does it ask once it is in? */
 +    if (kind < 256 && !(air_seen[set][kind >> 5] >> (kind & 31) & 1)) {
 +        air_seen[set][kind >> 5] |= 1U << (kind & 31);
 +        char who[24]; proc_selfname(who, sizeof who);
@@ -515,6 +534,7 @@ index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8ea
 +    for (unsigned turn = 0; ; ++turn) {
 +        bool busy = false;
 +        for (unsigned n; (n = galaxys_net_output((uint8_t *) buffer, sizeof(buffer))) != 0; busy = true) {
++            if (air && !air->joined) continue;              /* outside every network nobody hears us */
 +            while ((lan[0x80 / 4] & 0xFFFF) < n + 16) IOSleep(1);
 +            lan[0x20 / 4] = 1U << 13 | 1U << 12 | n; lan[0x20 / 4] = n;
 +            for (unsigned i = 0; i < (n + 3) / 4; ++i) lan[0x20 / 4] = buffer[i];
@@ -523,7 +543,7 @@ index 0000000000000000000000000000000000000000..27f8174046ce387a5225a1c71172b8ea
 +        while (lan[0x7C / 4] >> 16 & 0xFF) {
 +            uint32_t st = lan[0x40 / 4], n = st >> 16 & 0x3FFF;
 +            for (unsigned i = 0; i < (n + 3) / 4; ++i) { uint32_t w = lan[0]; if (i < sizeof(buffer) / 4) buffer[i] = w; }
-+            if (!(st & 0x8000) && n > 18 && n <= sizeof(buffer)) galaxys_net_input((uint8_t *) buffer, n - 4);
++            if ((!air || air->joined) && !(st & 0x8000) && n > 18 && n <= sizeof(buffer)) galaxys_net_input((uint8_t *) buffer, n - 4);
 +            busy = true;
 +        }
 +        if (!busy) galaxys_net_wait(5);
@@ -569,10 +589,10 @@ index 0000000000000000000000000000000000000000..27cc6750c0404af152d9cf21ebc002bc
 +void galaxys_air_signal(int dbm);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_air.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_air.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..ad9f446ac51c10f90692121b1724c7f15a9bd302
+index 0000000000000000000000000000000000000000..91e75e677d9c65845c7cfefc56d039564066356f
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_air.h
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,229 @@
 +/*
 + * What wifid asks of a Wi-Fi driver (D-069): two ioctls, "get" and "set", with a number for the subject and a structure. The numbers
 + * and structures are Apple's public apple80211 headers of 2009, compared with what wifid of iOS 6.1.3 does with the answers.
@@ -584,7 +604,7 @@ index 0000000000000000000000000000000000000000..ad9f446ac51c10f90692121b1724c7f1
 +
 +enum { AIR_SSID = 1, AIR_AUTH = 2, AIR_CHANNEL = 4, AIR_POWERSAVE = 5, AIR_TXPOWER = 7, AIR_RATE = 8, AIR_BSSID = 9, AIR_SCAN = 10, AIR_FOUND = 11,
 +       AIR_CAN = 12, AIR_STATE = 13, AIR_PHY = 14, AIR_OPMODE = 15, AIR_RSSI = 16, AIR_NOISE = 17, AIR_POWER = 19, AIR_JOIN = 20, AIR_JOINED = 21,
-+       AIR_LEAVE = 22, AIR_CHANNELS = 27, AIR_DRIVER = 43, AIR_HARDWARE = 44, AIR_COUNTRY = 51, AIR_SCAN_MANY = 86, AIR_BOUNDS = 106 };
++       AIR_LEAVE = 22, AIR_CHANNELS = 27, AIR_DRIVER = 43, AIR_HARDWARE = 44, AIR_COUNTRY = 51, AIR_SCAN_MANY = 86, AIR_NOW = 103, AIR_BOUNDS = 106 };
 +enum { AIR_EV_POWER = 1, AIR_EV_SSID = 2, AIR_EV_BSSID = 3, AIR_EV_LINK = 4, AIR_EV_JOINED = 9, AIR_EV_SCANNED = 10 };
 +enum { AIR_OK = 0, AIR_NO_NETWORK = 6 /* ENXIO */, AIR_END = 5 /* EIO */, AIR_BUSY = 16, AIR_INVALID = 22, AIR_UNKNOWN = 102 /* EOPNOTSUPP */ };
 +enum { AIR_MAX = 40, AIR_IE = 256, AIR_ROOM = 4096 };
@@ -621,14 +641,50 @@ index 0000000000000000000000000000000000000000..ad9f446ac51c10f90692121b1724c7f1
 +static inline uint32_t air_16(const uint8_t *p) { return p[0] | p[1] << 8; }
 +static inline uint32_t air_channel_flags(unsigned channel) { return channel > 14 ? 0x12 : 0x0A; }     /* 20 MHz and 5 or 2.4 GHz */
 +
++/* What wifid wants to hear with AIR_EV_LINK, five numbers: 1 when the connection is gone, the signal, did we lose it (or did iOS want it),
++ * why (1 sent away, 2 the network is not heard any more, 3 our fault), and more about that. Without them it takes no notice (0151). */
++enum { AIR_LINK = 20 };
++static inline void air_link(uint8_t d[AIR_LINK], int up, int dbm, int lost)
++{
++    air_put32(d, !up); air_put32(d + 4, (uint32_t) dbm); air_put32(d + 8, !up && lost); air_put32(d + 12, !up && lost ? 2 : 0); air_put32(d + 16, 0);
++}
++
++/* For the log: names of networks, and addresses such as 1.2.3.4 and 1:2:a:b:c:d, become x's of the same length. */
++static inline void air_hide(char *t, const uint8_t *name, uint32_t n)
++{
++    if (n) for (; *t; t++) if (!strncmp(t, (const char *) name, n) && strnlen((const char *) name, n) == n) { memset(t, 'x', n); t += n - 1; }
++}
++static inline int air_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
++static inline void air_mask(const Air *a, char *text)
++{
++    for (uint32_t i = 0; a && i < a->count && i < AIR_MAX; i++) air_hide(text, a->list[i].ssid, a->list[i].ssid_length > 32 ? 32 : a->list[i].ssid_length);
++    if (a) air_hide(text, a->now.ssid, a->now.ssid_length > 32 ? 32 : a->now.ssid_length);
++    for (int kind = 0; kind < 2; kind++)                    /* four numbers with points; six with colons */
++        for (char *t = text; *t; ) {
++            char *e = t; int parts = 0;
++            const char mark = kind ? ':' : '.'; const int want = kind ? 6 : 4;
++            if (t > text && air_hex(t[-1])) { t++; continue; }
++            for (;;) {
++                int n = 0;
++                while (n < 4 && (kind ? air_hex(e[n]) : e[n] >= '0' && e[n] <= '9')) n++;
++                if (!n || n > (kind ? 2 : 3)) break;
++                e += n; parts++;
++                if (parts == want || *e != mark) break;
++                e++;
++            }
++            if (parts != want) { t++; continue; }
++            for (; t < e; t++) if (*t != mark) *t = 'x';
++        }
++}
++
 +/* "get": d is AIR_ROOM bytes and zero beyond *length, the size of the caller's structure; on success *length is the size of the answer.
-+ * AIR_FOUND: *ie says what else to copy, to the address the caller's structure names at 0x88. */
++ * AIR_FOUND and AIR_NOW: *ie says what else to copy, to the address the caller's structure names at 0x88. */
 +static int air_get(Air *a, unsigned kind, uint32_t *value, uint8_t *d, uint32_t *length, const AirNet **ie)
 +{
 +    const uint32_t room = *length;
 +    uint32_t n = 0, i;
 +    *ie = 0;
-+    if (kind != AIR_FOUND && room <= AIR_ROOM) memset(d, 0, room);
++    if (kind != AIR_FOUND && kind != AIR_NOW && room <= AIR_ROOM) memset(d, 0, room);
 +#define AIR_NEED(size) do { if (room < (size) || room > AIR_ROOM) return AIR_INVALID; n = (size); air_put32(d, 1); } while (0)
 +    switch (kind) {
 +    case AIR_SSID:
@@ -677,15 +733,16 @@ index 0000000000000000000000000000000000000000..ad9f446ac51c10f90692121b1724c7f1
 +        if (room < n || room > AIR_ROOM) return AIR_INVALID;
 +        memcpy(d, s, n); break; }
 +    case AIR_COUNTRY: if (room < 3 || room > AIR_ROOM) return AIR_INVALID; memcpy(d, "XZ", n = 3); break;      /* the whole world */
-+    case AIR_FOUND: {
++    case AIR_FOUND: case AIR_NOW: {                         /* the next of the list; the one we are in, without which iOS says "unable to join" (0151) */
 +        if (room != 0x8C) return AIR_INVALID;
-+        if (a->scanning) return AIR_BUSY;
-+        if (a->next >= a->count) { a->next = 0; return AIR_END; }
-+        const AirNet *f = &a->list[a->next++];
++        if (kind == AIR_NOW && !a->joined) return AIR_NO_NETWORK;
++        if (kind == AIR_FOUND && a->scanning) return AIR_BUSY;
++        if (kind == AIR_FOUND && a->next >= a->count) { a->next = 0; return AIR_END; }
++        const AirNet *f = kind == AIR_NOW ? &a->now : &a->list[a->next++];
 +        const uint32_t ie_room = air_16(d + 0x86), ie_at = air_32(d + 0x88);
 +        memset(d, 0, room);
 +        air_put32(d, 1); air_put32(d + 4, 1); air_put32(d + 8, f->channel); air_put32(d + 12, air_channel_flags(f->channel));
-+        air_put16(d + 0x10, (uint32_t) (int32_t) a->noise); air_put16(d + 0x12, (uint32_t) (int32_t) f->dbm);
++        air_put16(d + 0x10, (uint32_t) (int32_t) a->noise); air_put16(d + 0x12, (uint32_t) (int32_t) (kind == AIR_NOW ? a->dbm : f->dbm));
 +        air_put16(d + 0x14, f->interval); air_put16(d + 0x16, f->can);
 +        memcpy(d + 0x18, f->bssid, 6);
 +        d[0x1E] = f->nrates > 15 ? 15 : f->nrates;

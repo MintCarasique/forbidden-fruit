@@ -130,6 +130,7 @@ The bits add up. Without 16: 40 s after the start of the kernel, once; the chip 
 | --- | --- |
 | 0 | iOS takes `en0` for a cable (default) |
 | 1 | iOS sees Wi-Fi with invented networks (D-069) |
+| 4 | with 1: the event for a changed connection is empty, as before booter 0152 |
 | 2 | with 1: begins inside the first of the invented networks |
 
 Network, for tests:

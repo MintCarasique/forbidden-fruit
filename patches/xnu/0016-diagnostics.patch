@@ -131,10 +131,10 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..7752a8857c3bae771f32db7df6451f22e238c9a2
+index 0000000000000000000000000000000000000000..dd8c76aac7177c903fa00bce2c88e58a64d5980f
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,1976 @@
+@@ -0,0 +1,1983 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
@@ -527,6 +527,7 @@ index 0000000000000000000000000000000000000000..7752a8857c3bae771f32db7df6451f22
 +    }
 +}
 +
++extern void galaxys_air_mask(char *text);          /* GalaxySNet.cpp */
 +/* From ipc_kmsg_copyout_ool_descriptor: if syslogd has received a message, print its Sender and Message ("[Key value]" text). */
 +void galaxys_syslog_note(mach_vm_offset_t text, uint32_t size);
 +void galaxys_syslog_note(mach_vm_offset_t text, uint32_t size)
@@ -534,7 +535,7 @@ index 0000000000000000000000000000000000000000..7752a8857c3bae771f32db7df6451f22
 +    void *bsd = get_bsdtask_info(current_task());
 +    if (!bsd || strncmp(proc_name_address(bsd), "syslogd", 8)) return;
 +    {
-+    static unsigned galaxys_asl_notes, galaxys_asl_key;
++    static unsigned galaxys_asl_notes, galaxys_asl_key, galaxys_asl_wifi;
 +    static char asl[4097];
 +    static int galaxys_net_log = -1;            /* D-066; it may tell addresses, so not by default */
 +    if (galaxys_net_log < 0 && !PE_parse_boot_argn("galaxys_net_log", &galaxys_net_log, sizeof(galaxys_net_log))) galaxys_net_log = 0;
@@ -591,9 +592,15 @@ index 0000000000000000000000000000000000000000..7752a8857c3bae771f32db7df6451f22
 +            int noisy = !sender || !strncmp(sender, "configd", 7) || !strncmp(sender, "wifid", 5) ||
 +                      !strncmp(sender, "CommCenter", 10) || !strncmp(message, "Bug: 10B329", 11) ||
 +                      !strncmp(message, "libMobileGestalt copySystemVersion", 34);
++            int wifi = 0;
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++            /* 0152: why does iOS not want to join? Names of networks and addresses never get into the log of the phone */
++            wifi = sender && (!strncmp(sender, "wifid", 5) || !strncmp(sender, "Preferences", 11)) && galaxys_asl_wifi++ < 400;
++            galaxys_air_mask(message);
++#endif
 +            if (key)
 +                ++galaxys_asl_key;
-+            if (key || (!noisy && galaxys_asl_notes++ < 300))
++            if (key || wifi || (!noisy && galaxys_asl_notes++ < 300))
 +                printf("galaxys asl: %s: %.300s\n", sender ? sender : "?", message);
 +        }
 +    }

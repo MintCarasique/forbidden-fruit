@@ -2784,3 +2784,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Checked**: the ten host tests, none failed; the name `galaxys_air` is not in the phone kernel any more, so nothing else there depends on it.
 - **Built, not yet run on the phone**: booter 0151, SHA-256 `a5087f062f0dea9d061da48a52bf007d21131cc2c120575ffd36c8aa2c6b8fb3`.
 - **To look at**: no line `no-sdio-devices = 1` near the start of the log; then as for 0150, joining with the password.
+
+## 2026-12-24 — Phone run 0151: the phone joins, iOS says "unable to join" (booter 0152)
+- **Phone run 0151**, log `docs/hw/logs/phone-ios6-0151.log`, no panic: Wi-Fi is back in Settings, the keychain keeps the password, `wifid` orders the driver to join, and the chip is in the network after 0.45 s, twice (keys accepted, the router answers, 48 Mbit/s). Settings show "unable to join" all the same.
+- **Cause**: `wifid` asks the driver with request 103 which network it is in. Ours answered "not supported", so iOS was in no network as far as it knew.
+- **Second mistake of ours**: the event "the connection has changed" went out without its five numbers (up or down, signal, reason); `wifid` threw it away.
+- **Done** (patch 0017): request 103 is answered like an entry of the list of networks, with the signal of now; the event carries its numbers. The emulated board now behaves more like the phone: no frames outside a network, a second for joining.
+- **For the next log** (patch 0016): on the phone the messages of `wifid` and Settings go into the log. The kernel replaces names of the networks it knows and IP and MAC addresses by x's first. After each order to join the driver logs again what `wifid` asks.
+- **Ran in QEMU**, without the screen: a test program saves a password, joins an invented network through MobileWiFi as Settings do, and asks which network iOS is in. Before: joined without an error, "in no network", with the old event and with the new one. With request 103 answered: in the right network for the 10 s it looked, and `en0` gets an address. Settings themselves were not run there.
+- **Checked on the host**: the ten tests, none failed (`air-test` 24070 checks, new ones for request 103, the event and the x's).
+- **Built, not yet run on the phone**: booter 0152, SHA-256 `56612b2e56abbfe97ae9af170f0d81d188d7fcd5df00d5d9b72c1ac5c53ad094`.
+- **To look at**: `wifid asks: get 103 ... -> 0` after joining, an address for `en0`, whether the network is joined again after a restart.

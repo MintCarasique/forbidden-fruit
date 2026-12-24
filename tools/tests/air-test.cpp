@@ -125,6 +125,26 @@ int main(void)
       } }
     ok(get(106, 16) == 0 && length == 16 && (int32_t) air_32(room + 4) == -100 && (int32_t) air_32(room + 12) == -90, "how weak a network may be");
     ok(get(106, 15) == 22, "no room for that");
+    /* the network we are in, as it stands in the list, with the signal of now */
+    { static Air b; b.power = 1; b.noise = -92; b.count = 2;
+      memcpy(b.list[0].ssid, "Orchard", 7); b.list[0].ssid_length = 7; b.list[0].channel = 1; b.list[0].dbm = -48; b.list[0].can = 0x11; b.list[0].interval = 100;
+      b.list[0].nrates = 1; b.list[0].rates[0] = 0x82; b.list[0].ie_length = 3; memcpy(b.list[1].ssid, "Old Mill", 8); b.list[1].ssid_length = 8; b.list[1].dbm = -76;
+      const AirNet *ie = 0; uint32_t v = 0, n = 0x8C; static uint8_t d[AIR_ROOM], f[AIR_ROOM];
+      ok(air_get(&b, 103, &v, d, &n, &ie) == 6, "in no network");
+      b.now = b.list[0]; b.joined = 1; b.dbm = -55;
+      memset(d, 0, sizeof d); d[0x86] = 255; d[0x88] = 1; memcpy(f, d, sizeof d);
+      n = 0x8C; b.scanning = 1; ok(air_get(&b, 103, &v, d, &n, &ie) == 0 && n == 0x8C && ie == &b.now && d[0x5C] == 7 && !memcmp(d + 0x5D, "Orchard", 7) && (int8_t) d[0x12] == -55, "the network we are in, also during a search");
+      b.scanning = 0; n = 0x8C; ok(air_get(&b, 11, &v, f, &n, &ie) == 0 && (int8_t) f[0x12] == -48 && b.next == 1, "the first of the list"); f[0x12] = d[0x12];
+      ok(!memcmp(d, f, 0x8C), "the same but for the signal");
+      n = 0x8B; ok(air_get(&b, 103, &v, d, &n, &ie) == 22, "no room for it");
+      uint8_t l[AIR_LINK]; air_link(l, 1, -55, 1); ok(!air_32(l) && (int32_t) air_32(l + 4) == -55 && !air_32(l + 8) && !air_32(l + 12), "the connection is there");
+      air_link(l, 0, -80, 1); ok(air_32(l) == 1 && air_32(l + 8) == 1 && air_32(l + 12) == 2, "lost"); air_link(l, 0, -80, 0); ok(air_32(l) == 1 && !air_32(l + 8) && !air_32(l + 12), "left");
+      static const char *const pair[][2] = { { "Joined: Orchard, not Old Mill", "Joined: xxxxxxx, not xxxxxxxx" }, { "at 192.168.1.20, mask 255.255.255.0", "at xxx.xxx.x.xx, mask xxx.xxx.xxx.x" },
+          { "bssid 0:1a:2b:3:ff:C0.", "bssid x:xx:xx:x:xx:xx." }, { "version 1.2.3 at 12:30:45", "version 1.2.3 at 12:30:45" }, { "WiFi:[819763434.602635]: error -3905", "WiFi:[819763434.602635]: error -3905" },
+          { "", "" }, { "OrchardOrchard", "xxxxxxxxxxxxxx" }, { "Orchar", "Orchar" }, { "1.2.3.4.5", "x.x.x.x.5" }, { "1.2.3.", "1.2.3." } };
+      for (auto &p : pair) { char *t = strdup(p[0]); air_mask(&b, t); ok(!strcmp(t, p[1]), p[0]); free(t); }
+      b.count = 200; for (int i = 0; i < 40; i++) b.list[i].ssid_length = 255;
+      for (int i = 0; i < 20000; i++) { char *t = (char *) malloc(41); int k = rand() % 41; for (int j = 0; j < k; j++) t[j] = "0123456789abcdf.:.:Orchard "[rand() % 27]; t[k] = 0; air_mask(i & 1 ? &b : 0, t); if (strlen(t) != (size_t) k) ok(false, "the same length"); free(t); } }
     /* nonsense of every size */
     srand(1);
     for (int i = 0; i < 200000; i++) {

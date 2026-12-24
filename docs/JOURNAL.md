@@ -3123,3 +3123,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **"This accessory is not supported by iPhone"**, seen by the owner: `iapd` is the program with this message, and it starts at 260.8 s, right after the service for accessories (0x80) was connected. The headphones are much younger than iOS 6. Not looked into further; sound does not need that service.
 - **Built, not run**: booter 0179, SHA-256 `8ed004856fb7b69b8dbda2782ff85e3781b0336337e81cf1207a1d1a523c62a0`, with `galaxys_bt=9`. All 16 host tests pass, the one of Bluetooth with 316544 checks.
 - **Next**: run 0179, let the headphones connect by themselves; if music is connected, play a tune from Safari.
+
+## 2026-12-24 — Bluetooth, phone run 0179: music plays in the headphones
+- **Ran on the phone**, booter 0179, 334 s of log. No panic.
+- **The change works**: the headphones opened the link themselves (63.7 s), iOS wanted to follow, the chip asked for the lead and got it (event 12, role 0). The key was not renewed (no event 30), and all four services were connected 10 s later, without a touch on the phone. One link so far; in the two of run 0178 without the change music never came.
+- **Music**: a tune of 60 s from a computer, opened in Safari, was heard by the owner in both sides, then right, then left, which is how the tune is made: the sides are not mixed up. The volume buttons work. About 75 KB in 10 s go out, nothing piles up for the chip.
+- **Does not work: pause from the headphones.** The owner hears a stop of a fraction of a second, then the music goes on. BTServer does receive "Pause", three times, and each time "Play" about 2 s later; whether that is a second tap or sent by the headphones on their own is not known. The amount of data has a gap of about 0.4 s around two of the pauses, so iOS seems to stop and to start again by itself. Pause on the page in Safari works. Cause open.
+- **Next**: the same with the play button in the bar of running applications: does it hold there? That tells whether the fault is on the side of iOS or only on the way from the headphones.

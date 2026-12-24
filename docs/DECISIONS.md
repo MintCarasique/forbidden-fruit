@@ -992,7 +992,7 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Clock**: the line has its own, MPLL / 6 = 111 MHz. With the usual 66.7 MHz the divider for 3000000 baud is 0, and not one byte leaves the line (phone run 0172).
 - **The supply is shared with Wi-Fi**: the Wi-Fi driver does not switch it off while Bluetooth holds it.
 - **One byte of BTServer is changed in memory** (the way of D-076): its greatest common divisor never ends for two equal numbers, and our kernel's time base is 1/1. An iPhone 4 has 125/3. Changing the time base instead would touch every program.
-- **Who leads a link** (since booter 0179, not proven yet): iOS follows on a link that others open. The kernel makes the chip ask for the lead instead, because headphones went silent after the key of such a link was renewed (runs 0177, 0178). `galaxys_bt=16` turns this off.
+- **Who leads a link** (since booter 0179, worked in run 0179): iOS follows on a link that others open. The kernel makes the chip ask for the lead instead, because headphones went silent after the key of such a link was renewed (runs 0177, 0178). `galaxys_bt=16` turns this off.
 - **The log** names commands and lengths, and contents only of those about roles, encryption and power saving. Addresses, names and keys of devices stay out, except with `galaxys_bt=8`.
 - **Way back**: `galaxys_bt=0`.
 

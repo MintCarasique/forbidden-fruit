@@ -131,6 +131,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | 1 | the chip serves iOS, with the firmware of this phone, and never sleeps (default on the phone); in QEMU the chip is `tools/tests/bt-chip.py`, see `BT=` in `tools/run-lab-qemu.sh` |
 | +2 | the chip may sleep when iOS allows it |
 | +4 | the firmware iOS brings goes to the chip as it is (made for another crystal, only for experiments) |
+| +8 | BTServer's own detailed messages go into the log of the kernel (at most 4000). They hold names and addresses of devices around: only for looking for a fault, never for a log that is given away |
 
 ## Compass (D-081)
 

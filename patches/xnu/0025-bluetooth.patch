@@ -1,20 +1,118 @@
 Subject: Bluetooth: the kernel between iOS and the BCM4329 at UART0. It gives the chip the firmware of the Galaxy S, answers the commands meant for the iPhone's board, and changes one byte each of BTServer and BlueTool in memory (D-084).
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index c8d05ce298a9145f2b8c8ab99001de539e046c5e..75d243957004e3e2193f3c5b5db17065f60f234b 100644
+index c8d05ce298a9145f2b8c8ab99001de539e046c5e..94d3f8f6416db0e4f20b32f131a7f5ec0e697c94 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -728,6 +728,10 @@ static const struct galaxys_tall_change {
+@@ -706,7 +706,7 @@ bad:
+ static const struct galaxys_tall_change {
+ 	const char *name;
+ 	uint32_t at, crc;		/* from the header on; of the <len> bytes there */
+-	uint8_t len, first, count, code[90], always;	/* always: has nothing to do with the screen */
++	uint8_t len, first, count, code[90], always;	/* always: has nothing to do with the screen; 2: only with galaxys_bt, bit 8 */
+ } galaxys_tall_changes[] = {
+ 	/* applications without a start picture for this height: on the whole screen all the same (cmp r2, #255: the flag is 0 or 1) */
+ 	{ "SpringBoard", 0x3213c, 0xb1120c26, 24, 16, 1, { 0xff } },
+@@ -728,6 +728,12 @@ static const struct galaxys_tall_change {
  	{ "Compass", 0x2f18, 0x255cbd8f, 8, 0, 8, { 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00, 0x9e, 0xc2 } },
  	/* an iPhone 4 always has a gyroscope, says a table there, and the compass would wait for its values for ever (D-081) */
  	{ "locationd", 0x12a456, 0x66099898, 10, 6, 1, { 0x00 }, 1 },
 +	/* it reduces the fraction of mach_timebase_info with a loop that never ends if both numbers are equal, as here: 1/1, not 125/3 */
 +	{ "BTServer", 0xe2534, 0x5fd66f5c, 24, 3, 1, { 0xd2 }, 1 },
++	/* galaxys_bt, bit 8: its own log at level 6 instead of 2; write() brings it into the log of the kernel */
++	{ "BTServer", 0xcc2ac, 0x4b5a1beb, 32, 12, 1, { 0x06 }, 2 },
 +	/* it gives itself 10 s for the chip; while everything starts at once that is not enough, and it began anew twice */
 +	{ "BlueTool", 0xc9a4, 0x86f0dca9, 36, 32, 1, { 0x40 }, 1 },
  };
  
  static void
+@@ -735,13 +741,15 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+ {
+ 	const char *name = imgp->ip_vp->v_name, *s;
+ 	const struct galaxys_tall_change *c;
+-	int tall = 0, done = 0, all = 0;
++	int tall = 0, bt = 0, done = 0, all = 0;
+ 	unsigned i;
+ 
+ 	if (!name)
+ 		return;
+ 	if (!PE_parse_boot_argn("galaxys_tall", &tall, sizeof(tall)))
+ 		tall = 0;
++	if (!PE_parse_boot_argn("galaxys_bt", &bt, sizeof(bt)))
++		bt = 0;
+ 	if (tall && !strncmp(imgp->ip_strings, "/Applications/", 14)) {		/* SpringBoard says it to the application in its environment */
+ 		for (s = imgp->ip_endargv; s < imgp->ip_endenvv && strncmp(s, "CLASSIC", 7); s += strlen(s) + 1)
+ 			;
+@@ -752,7 +760,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+ 		vm_offset_t at, page, end;
+ 
+ 		c = &galaxys_tall_changes[i];
+-		if ((tall != 1 && !c->always) || strcmp(name, c->name))
++		if ((tall != 1 && !c->always) || (c->always == 2 && !(bt & 8)) || strcmp(name, c->name))
+ 			continue;
+ 		all++;
+ 		at = header + c->at;
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+index 393ba8fe6bbfa4ccc28623b0f6964033a8945d96..e3f32cfe288f00424a098ee1bc81b0fd46c6dbb3 100644
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -134,6 +134,7 @@
+ #include <kern/wait_queue.h>
+ #include <kern/kalloc.h>
+ #include <sys/vnode_internal.h>
++#include <pexpert/pexpert.h>
+ 
+ /* XXX should be in a header file somewhere */
+ void evsofree(struct socket *);
+@@ -456,12 +457,48 @@ write(struct proc *p, struct write_args *uap, user_ssize_t *retval)
+ 
+ }
+ 
++#if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
++/* galaxys_bt, bit 8 (D-084): what BTServer writes to its output, which leads nowhere, goes into the log. Names and addresses of
++ * other people's devices are in it: only for looking for a fault, never for a log that is given away. */
++static void
++galaxys_bt_note(struct proc *p, int fd, user_addr_t from, user_size_t n)
++{
++	static int talk = -1, lines;
++	char line[260];
++	unsigned i, k;
++
++	if ((fd != 1 && fd != 2) || talk == 0 || strcmp(p->p_comm, "BTServer"))
++		return;
++	if (talk < 0) {
++		int v = 0;
++		talk = PE_parse_boot_argn("galaxys_bt", &v, sizeof(v)) && (v & 8);
++		if (!talk)
++			return;
++	}
++	k = n < sizeof(line) - 1 ? (unsigned)n : sizeof(line) - 1;
++	if (!k || lines++ >= 4000 || copyin(from, line, k))
++		return;
++	for (i = 0; i < k; i++)
++		if (line[i] < 0x20 || line[i] > 0x7e)
++			line[i] = ' ';
++	while (k && line[k - 1] == ' ')
++		k--;
++	line[k] = 0;
++	if (k)
++		printf("BTServer: %s\n", line);
++}
++#endif
++
+ int
+ write_nocancel(struct proc *p, struct write_nocancel_args *uap, user_ssize_t *retval)
+ {
+ 	struct fileproc *fp;
+ 	int error;      
+ 	int fd = uap->fd;
++#if BOARD_CONFIG_ARMPBA8
++
++	galaxys_bt_note(p, fd, uap->cbuf, uap->nbyte);
++#endif
+ 
+ 	AUDIT_ARG(fd, fd);
+ 
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBluetooth.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBluetooth.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..a8fed051d7253575aa5abbde865a93149f6ccf74

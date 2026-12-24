@@ -3104,3 +3104,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Ahead**: the channel of calls needs the sound lines between chip and codec, or BTServer's other way: it can carry this sound over the serial line ("Set audio path to sco over hci"). Belongs to the calls.
 - **Corrected**: Voice Memos was the wrong thing to test music with; I had proposed it. Whether music plays is still not known.
 - **Next**: with all four services connected, play something without a microphone in it.
+
+## 2026-12-24 — Bluetooth: a ringtone does not play in the headphones either; BTServer's own log (booter 0178)
+- **Ran on the phone**, still booter 0177, log to 261 s. The ringtone came out of the loudspeaker (8.6 s, loudest sample 22783), nothing went to the headphones. They were still connected as a hands-free set only, from the start of the phone on; the log shows no new pairing. So this says nothing yet about music, and iOS may keep ringtones on the loudspeaker anyway.
+- **Open**: why the music service is not connected when the headphones come back by themselves. SpringBoard and Preferences only get "failed with error 1" and "error 307".
+- **New for that**: `galaxys_bt`, bit 8. BTServer writes its messages to an output that leads nowhere, and only the serious ones. One byte of its code, changed in memory, raises the level from 2 to 6, and write() copies the lines into the log of the kernel. They hold names and addresses, so such a log stays local.
+- **Built, not run** (neither QEMU nor phone): booter 0178, SHA-256 `f4423281be41df01b52e0590436e97fbcff60be38066576e0f0cb76a8f4a4a68`, with `galaxys_bt=9`. All 16 host tests pass; none of them covers the new messages.
+- **Next**: run 0178, let the headphones connect by themselves, then forget them and pair anew, and compare; then play something from Safari.

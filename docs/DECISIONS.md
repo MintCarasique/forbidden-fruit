@@ -914,3 +914,9 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Before**: `PrimaryUsage` was 4 (touch screen). Ordinary touches do not depend on it, but SpringBoard finds the panel for its system gestures by 13/12.
 - **Decision**: `PrimaryUsage` is 12, as SpringBoard of 10B329 expects. The pair 13/4 stays in `DeviceUsagePairs`, and 13/12 is added. The driver of the QEMU lab says the same.
 - **Consequence**: SpringBoard now sees every touch a second time in a thread of its own, as on an iPhone.
+
+## D-078 · 2026-12-24 · The threads that draw stay before the services
+- **Found**: backboardd and SpringBoard have the same base priority (31) as the services of iOS; only the main thread of SpringBoard (47) and a few helpers have more. Under load a timeshare thread sinks, in QEMU down to 4. Then syslogd, locationd or atc run while a thread of the interface is ready.
+- **iOS itself** does it no better: launchd marks backboardd and SpringBoard as `Interactive`, but also some sixty services, atc, syslogd and locationd among them. This is therefore a deviation, not the repair of a fault of the port.
+- **Decision**: `task->galaxys_floor`. Load does not press a timeshare thread of these two programs below 33. Threads put into the background (base priority below 31) are not lifted. Sound (54) and the kernel (81 and more) still come first. Boot-arg `galaxys_uipri=N`, 0 switches it off.
+- **Risk**: if the two take the whole processor for a long time, the services get nothing meanwhile. A thread that waits for a service sleeps and does not stand in its way.

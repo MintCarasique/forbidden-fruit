@@ -1,0 +1,98 @@
+Subject: The threads of backboardd and SpringBoard, which draw and follow the finger, do not sink below priority 33 under load (D-078). The
+services of iOS have the same base priority (31) and got in between the frames. A thread put into the background is not lifted. Boot-arg
+galaxys_uipri=N sets another limit, 0 switches it off.
+---
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 8eb5e219f5e09b54e8eff18d6d0ee92c27e091f7..ccbdc0021a4de14b8f3f8d24b2d17c14f5b0e10b 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1028,6 +1028,10 @@ grade:
+ 
+ #if BOARD_CONFIG_ARMPBA8
+ 	galaxys_tall_applications(get_task_map(task), (vm_offset_t)load_result.mach_header, imgp);
++	{
++		extern void galaxys_task_floor(task_t task, const char *path);
++		galaxys_task_floor(task, imgp->ip_strings);
++	}
+ #endif
+ 
+ 	if (load_result.unixproc) {
+diff --git a/osfmk/kern/priority.c b/osfmk/kern/priority.c
+index 543921be304d7530df43be8ed16ac89a02ecbd4e..8e987d4b6d05cd0d78010b4f282927d92373ba6a 100644
+--- a/osfmk/kern/priority.c
++++ b/osfmk/kern/priority.c
+@@ -288,6 +288,9 @@ static struct shift_data	sched_decay_shifts[SCHED_DECAY_TICKS] = {
+ 	} else																\
+ 	if ((pri) > MAXPRI_KERNEL)											\
+ 		(pri) = MAXPRI_KERNEL;											\
++	/* galaxys: the threads that draw stay before the services; one put into the background (base priority below the default) does not */	\
++	if ((pri) < (thread)->task->galaxys_floor && (thread)->priority >= BASEPRI_DEFAULT)	\
++		(pri) = (thread)->task->galaxys_floor;							\
+ 	MACRO_END
+ 
+ #else
+diff --git a/osfmk/kern/task.c b/osfmk/kern/task.c
+index 74121877e40c5507612a464b993f964c863f484e..ebc3ba7909bb83c84411b081e6d42e643fe2f371 100644
+--- a/osfmk/kern/task.c
++++ b/osfmk/kern/task.c
+@@ -438,6 +438,7 @@ task_create_internal(
+ 	new_task->active_thread_count = 0;
+ 	new_task->user_stop_count = 0;
+ 	new_task->role = TASK_UNSPECIFIED;
++	new_task->galaxys_floor = 0;
+ 	new_task->active = TRUE;
+ 	new_task->halting = FALSE;
+ 	new_task->user_data = NULL;
+diff --git a/osfmk/kern/task.h b/osfmk/kern/task.h
+index 5e4beec836194c5bc6a538ad28eaf8dab00ad875..1a0c17b7064f6e38743c90b4a7b8098473067f1e 100644
+--- a/osfmk/kern/task.h
++++ b/osfmk/kern/task.h
+@@ -261,6 +261,7 @@ struct task {
+ 
+ 	integer_t		priority;			/* base priority for threads */
+ 	integer_t		max_priority;		/* maximum priority for threads */
++	integer_t		galaxys_floor;		/* galaxys: load does not press a timeshare thread below this; 0: no such limit */
+ 
+ 	/* Task security and audit tokens */
+ 	security_token_t sec_token;
+diff --git a/osfmk/kern/task_policy.c b/osfmk/kern/task_policy.c
+index aac2e11851c424f0377d46cad8ab14a27dfd467d..a760b7fd8a76c2be5e309a7e5bb1f88857247ff1 100644
+--- a/osfmk/kern/task_policy.c
++++ b/osfmk/kern/task_policy.c
+@@ -37,6 +37,8 @@
+ #include <sys/resource.h>
+ #include <machine/limits.h>
+ #include <kern/ledger.h>
++#include <kern/misc_protos.h>
++#include <pexpert/pexpert.h>
+ #include <kern/thread_call.h>
+ #if CONFIG_EMBEDDED
+ #include <kern/kalloc.h>
+@@ -157,6 +159,27 @@ task_role_default_handler(task_t task, task_role_t role)
+ }
+ 
+ 
++/*
++ * galaxys: backboardd and SpringBoard, which draw and follow the finger, have the same base priority as sixty services. Under load a
++ * timeshare thread sinks, and the services got in between the frames. With a floor just above BASEPRI_DEFAULT (31) the two only share
++ * the processor with each other; sound (54) and the kernel (81 and more) still come first. galaxys_uipri=0 switches it off.
++ */
++void
++galaxys_task_floor(task_t task, const char *path)
++{
++	static int floor = -1;
++	if (floor < 0) {
++		int n = 0;
++		if (!PE_parse_boot_argn("galaxys_uipri", &n, sizeof(n)))
++			n = 33;
++		floor = n > 0 && n < BASEPRI_FOREGROUND ? n : 0;
++	}
++	if (!floor || (strcmp(path, "/usr/libexec/backboardd") && strcmp(path, "/System/Library/CoreServices/SpringBoard.app/SpringBoard")))
++		return;
++	task->galaxys_floor = floor;
++	printf("galaxys: %s stays at priority %d or above\n", path, floor);
++}
++
+ kern_return_t
+ task_policy_set(
+ 	task_t					task,

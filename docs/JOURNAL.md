@@ -2889,3 +2889,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Phone run 0159**, log `docs/hw/logs/phone-ios6-0159.log`, 62 s, no panic, normal power off. The owner reports that the notification list opens.
 - **Not checked**: whether the second path of touches costs smoothness. The log has 13 gestures, too few and too different from the earlier ones to compare.
 - **Next**: smoothness (long first frames of a gesture) and the time to the first picture, 33 s in this run.
+
+## 2026-12-24 — Smoothness: the services got in between the frames (booter 0160)
+- **From the log of run 0159**: 13 gestures, 4 of them with one frame of 205 to 480 ms, and gaps of 46 to 49 ms in which backboardd and SpringBoard have the processor for about 15 ms and services such as atc, MobileMail and UserEventAgent for the rest. The processor is never idle.
+- **New in `galaxys_diag=2`** (patch 0016): lines "galaxys wait". For each thread of the two programs: how often and how long it was ready to run while somebody else had the processor, its priority then, who ran meanwhile, and who ended its sleep. The gap lines say how much of the gap was such waiting.
+- **Found in QEMU**: the threads of backboardd have the priority 31, the same as the services, and sink to 4 under load. In the first report of a run threads of backboardd waited up to 3 s for a turn.
+- **Change** (D-078, new patch 0020): timeshare threads of backboardd and SpringBoard do not sink below 33.
+- **Compared in QEMU**, two runs side by side, swipes: the services ran for about 0.15 to 0.2 s while the interface was ready, in each of the first two reports; without the change 7 s or more in the first and 0.7 s in the second. The runs do not do the same things at the same time, so this shows the direction, not the size. No panic. Long waits remain where the two programs compete with each other.
+- **Fault in the new measurement**, corrected before the booter was built: a wait of nearly nothing could be printed as 4294967 ms.
+- **Booter 0160**: `5c8ed172d336fc118b0b8c9b3a8f54c615d0a88232b8d1d880b936bc1c4145a8`. 11 host tests, 0 failed. On the card, not run yet.
+- **Start time**: SpringBoard starts at 15.6 s and the first picture comes at 33 s; in between it shares a full processor with the services that start. The same change should help there; the next run will tell.
+- **Next**: phone run 0160: the "galaxys wait" lines, the gaps, the time of the first picture (33.1 s in run 0159), and whether any service starves.

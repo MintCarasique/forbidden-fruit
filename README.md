@@ -30,7 +30,8 @@ daily use.
 | Power off | works |
 | Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (iOS follows the jack and sets the level of each output) and the volume slider; ringtones play in both at once |
 | Microphone, OpenGL ES in applications, accelerometer | not yet |
-| Sleep, USB, Wi-Fi | not yet |
+| Wi-Fi (BCM4329, our own driver) | first steps: joins the one network named in a file on the card, iOS gets its address, Safari opens pages; no page in Settings and no sign in the status bar yet |
+| Sleep, USB | not yet |
 | Phone calls, Bluetooth, cameras | not planned |
 
 Setup Assistant is skipped in the SD image, and there is no App Store or activation.

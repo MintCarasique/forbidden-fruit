@@ -2702,3 +2702,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not there yet**: a Wi-Fi sign in the status bar and the page in Settings (step 5); iOS takes the interface for a cable.
 - **Booter 0145**: `local/booters/booter-0145-dbe7f281.bin`, SHA-256 `dbe7f2818d1a7069b25266ee3992aed1e4258b0eff120de685feb4b6e70e6fd7`.
 - **Next**: phone run; the log may contain addresses in lines of iOS itself, so it is checked before it goes into git.
+
+## 2026-12-24 — Phone run 0145: iOS is on the internet over Wi-Fi
+- **Log**: `docs/hw/logs/phone-ios6-0145.log`, 95 s, no panic, clean power off. One address of the home network is masked.
+- **Seen by the owner**: Google opened in Safari.
+- **Frames for us alone arrive** (open since run 0144): the router answered 4 of 5 questions; the way out, handing over everything the chip hears, was not needed. Up to the power off 285 frames for us, none odd, none bad.
+- **Times**: joined at 13.8 s after the start of the kernel at the first try (-70 dBm), `en0` up at 14.3 s, before the lock screen.
+- **For step 4**: the interrupt line of the card was up in each of the 368 looks that found a frame, and down in all 21249 others. 84 looks made without a sign from the chip found nothing. So interrupts can take the place of polling.
+- **New, open**: `imagent` (iMessage) uses more and more processor time, 5 % at 40 s, 91 % at 80 s in the `galaxys top` lines. In run 0144, without a network, it did not. Those lines have been doubtful since 0107, but the long gaps in the gestures name `imagent` as well. Cause not known.
+- **Also seen**: iOS refuses the certificate of `configuration.apple.com` (error -1202). Cause not looked into.
+- **Known crashes only**: backupd twice, CommCenterClassic at the shutdown. No empty read of configd's event socket.
+- **Not tried**: Maps, a lost connection on the phone, the speed.
+- **Next**: `imagent`, then interrupts instead of polling.

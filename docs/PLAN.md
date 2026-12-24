@@ -438,8 +438,8 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 5. **Wi-Fi** (BCM4329, D-063), in steps that can each be seen on the phone:
    1. power, identification, start of the firmware, a search for networks, in the log (done: phone run 0136 found four);
    2. join a network whose name and password the owner puts on the card (D-065); WPA is done by the firmware (done: phone run 0144);
-   3. a network interface `en0` (D-066); iOS gets its address by DHCP, Safari and Maps get data (works in QEMU with the network card of the emulated board; on the phone: booter 0145, not run yet);
-   4. interrupts and DMA instead of polling, sleep of the chip;
+   3. a network interface `en0` (D-066); iOS gets its address by DHCP, Safari and Maps get data (done: phone run 0145, Safari opens a page; Maps not tried yet);
+   4. interrupts and DMA instead of polling, sleep of the chip (the interrupt line of the card announced every frame in run 0145);
    5. what `wifid` and Settings ask for (Apple80211), so that networks are chosen in Settings.
    Then BMA023 accelerometer; USB gadget.
 6. Known faults: a short Power press reacts slowly; backupd and fud crash; one mediaserverd ends itself early in every boot.

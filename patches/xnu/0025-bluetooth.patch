@@ -115,10 +115,10 @@ index 393ba8fe6bbfa4ccc28623b0f6964033a8945d96..e3f32cfe288f00424a098ee1bc81b0fd
  
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBluetooth.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBluetooth.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..a8fed051d7253575aa5abbde865a93149f6ccf74
+index 0000000000000000000000000000000000000000..0d179a3c36306dcf86f9adb7a36b27c2e3946316
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBluetooth.cpp
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,425 @@
 +/*
 + * Bluetooth of the Galaxy S (D-084): the Bluetooth half of the BCM4329, on UART0 with flow control in hardware, for iOS the way an
 + * iPhone 4 has it. BTServer and BlueTool look for a service "bluetooth" (address, speed of the line), talk HCI through a kernel control
@@ -128,7 +128,8 @@ index 0000000000000000000000000000000000000000..a8fed051d7253575aa5abbde865a9314
 + * The chip has one supply for Wi-Fi and Bluetooth (GPB-5), each half its own reset. The Wi-Fi driver asks galaxys_bt_holds() before it
 + * takes the supply away, and tells the address of the chip, of which Bluetooth uses the next one.
 + *
-+ * Boot argument galaxys_bt: 0 off, 1 on; 2 the chip may sleep when iOS allows it; 4 the firmware of iOS goes to the chip as it is.
++ * Boot argument galaxys_bt: 0 off, 1 on; 2 the chip may sleep when iOS allows it; 4 the firmware of iOS goes to the chip as it is;
++ * 8 messages of BTServer in the log (kern_exec.c); 16 who leads a link that others open is left to iOS.
 + * The phone has 1 by default, the lab 0. In the QEMU lab the chip is a program behind the third serial port (tools/tests/bt-chip.py).
 + */
 +#include <IOKit/IOLib.h>
@@ -486,6 +487,7 @@ index 0000000000000000000000000000000000000000..a8fed051d7253575aa5abbde865a9314
 +    while (!*(struct vnode *volatile *) &rootvnode) IOSleep(20);        /* before that there are no control sockets and no /dev */
 +    if (!line || !gbt_ports()) { gbt_log("does not start\n"); return; }
 +#if GALAXYS_BT_FW
++    gbt.role_as_is = gbtWanted & 16;
 +    if (!(gbtWanted & 4)) { gbt.firmware = gb_firmware; gbt.size = sizeof(gb_firmware); }
 +#endif
 +    /* BTServer starts at about 8 s and leaves at once if there is no Bluetooth: the Wi-Fi driver knows the address at 7 s */
@@ -518,7 +520,7 @@ index 0000000000000000000000000000000000000000..a8fed051d7253575aa5abbde865a9314
 +        }
 +        if (gbtUp && now - told_at >= 10000) {                  /* sound to headphones goes this way: is it flowing, does anything pile up? */
 +            const uint32_t o = gbt.data_out - (gbt.data_out < told_out ? 0 : told_out), i = gbt.data_in - (gbt.data_in < told_in ? 0 : told_in);
-+            if (o + i > 200) gbt_log("data in %u s: %u bytes out, %u in; waiting: %u bytes for the chip, %u for iOS\n", (unsigned) ((now - told_at) / 1000), o, i, gbt_used(&gbt.chip), gbt_used(&gbt.ios));
++            if (o + i > 200 || gbt.packets != gbt.gone) gbt_log("data in %u s: %u bytes out, %u in; waiting: %u bytes for the chip, %u for iOS; %u packets out, %u of them confirmed\n", (unsigned) ((now - told_at) / 1000), o, i, gbt_used(&gbt.chip), gbt_used(&gbt.ios), gbt.packets, gbt.gone);
 +            told_at = now; told_out = gbt.data_out; told_in = gbt.data_in;
 +        }
 +        if (gbtSilent && now - gbtOpened > 5000) { gbtSilent = false; gbt_log("BTServer has opened the port and says nothing: where is it?\n"); galaxys_stuck_program("BTServer"); }
@@ -603,10 +605,10 @@ index c0cea689951d0d4826a254a408a1a4d899a3ae71..ae00b32e4cc3636ae80b27fae97ee203
      if (good && (stages & 4)) {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_bt.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_bt.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..aca5140fa082262b3a1cf2139077c2dabb34926b
+index 0000000000000000000000000000000000000000..98ad01a115e3e85ab65ea9d5b3dcd88e106ffe2f
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_bt.h
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,270 @@
 +/*
 + * Bluetooth between iOS and the chip (D-084), the part without hardware: HCI packets over a serial line ("H4").
 + *
@@ -648,6 +650,8 @@ index 0000000000000000000000000000000000000000..aca5140fa082262b3a1cf2139077c2da
 +    uint8_t late[128]; uint32_t late_n;     /* our own answers, until the chip is between two packets */
 +    uint16_t asked; uint32_t asked_at; uint8_t asked_n; bool waiting;       /* the last command of iOS, for the log */
 +    uint32_t pieces, swallowed, commands, events, data_out, data_in, noise, lines, others;
++    uint32_t told, packets, gone;                 /* packets of data for the chip, and those it has sent and had confirmed */
++    bool role_as_is;
 +};
 +
 +static uint32_t gbt_header(uint8_t type) { return type == 1 || type == 3 ? 4 : type == 2 ? 5 : type == 4 ? 3 : 1; }
@@ -656,7 +660,7 @@ index 0000000000000000000000000000000000000000..aca5140fa082262b3a1cf2139077c2da
 +{
 +    g->chip.in = g->chip.out = g->ios.in = g->ios.out = 0;
 +    g->from_ios.have = g->from_ios.rest = g->from_chip.have = g->from_chip.rest = 0;
-+    g->load = GBT_FRESH; g->at = 0; g->late_n = 0; g->waiting = false;
++    g->load = GBT_FRESH; g->at = 0; g->late_n = 0; g->waiting = false; g->gone = g->packets;
 +}
 +
 +static void gbt_answer(GBt *g, uint16_t op, uint8_t status)
@@ -696,6 +700,29 @@ index 0000000000000000000000000000000000000000..aca5140fa082262b3a1cf2139077c2da
 +/* sound over the chip's own lines, and what its pins mean: made for the board of the iPhone */
 +static bool gbt_for_the_board(uint16_t op) { return op == 0xFC19 || op == 0xFC1C || op == 0xFC61 || op == 0xFFAA; }
 +
++/* The bytes of a command or event that say how a link is run. Nothing with an address, a key or a name is in this list. */
++static void gbt_told(GBt *g, const char *what, uint16_t code, const uint8_t *d, uint32_t n)
++{
++    char t[3 * 12 + 1];
++    uint32_t k = 0;
++    if (g->told++ >= 400) return;
++    for (uint32_t i = 0; i < n && i < 12; ++i) { t[k++] = ' '; t[k++] = "0123456789abcdef"[d[i] >> 4]; t[k++] = "0123456789abcdef"[d[i] & 15]; }
++    t[k] = 0;
++    gbt_log("%s %02x:%s\n", what, code, t);
++}
++static bool gbt_harmless(uint16_t op) { return op == 0x0803 || op == 0x0804 || op == 0x080D || op == 0x080F || op == 0x0406 || op == 0x040F || op == 0x0413 || op == 0x0C37; }
++
++/* When headphones open the link, iOS leaves them in charge of it. Soon after that they renew the key of the link (event 30), and from
++ * then on not one byte comes from them: the hands-free set stays, music is never connected (phone runs 0177 and 0178). On a link the
++ * phone has opened, where it is in charge, nothing of the kind happens. So the chip asks for the lead when it takes the link, before
++ * there is a key; it may be refused, then the link is as before. */
++static void gbt_take_link(GBt *g, uint8_t *role)
++{
++    const uint8_t was = *role;
++    if (was == 1 && !g->role_as_is) *role = 0;
++    if (g->told++ < 400) gbt_log("link from outside: iOS wants to %s, we %s\n", was ? "follow" : "lead", *role ? "follow" : "lead");
++}
++
 +static void gbt_command(GBt *g, uint32_t now)
 +{
 +    GBtLine *l = &g->from_ios;
@@ -713,6 +740,8 @@ index 0000000000000000000000000000000000000000..aca5140fa082262b3a1cf2139077c2da
 +    }
 +    if (g->waiting && now - g->asked_at > 1000 && g->lines++ < 1200) gbt_log("command %04x: no answer\n", g->asked);
 +    g->asked = op; g->asked_n = l->b[3]; g->asked_at = now; g->waiting = true;
++    if (op == 0x0409 && l->b[3] == 7) gbt_take_link(g, &l->b[10]);
++    if (gbt_harmless(op)) gbt_told(g, "command", op, l->b + 4, l->b[3]);
 +    gbt_put(&g->chip, l->b, l->have);
 +}
 +
@@ -756,7 +785,7 @@ index 0000000000000000000000000000000000000000..aca5140fa082262b3a1cf2139077c2da
 +            if (l->have < head + l->b[3]) continue;
 +            gbt_command(g, now);
 +        } else {
-+            if (l->b[0] == 2) l->rest = l->b[3] | l->b[4] << 8;
++            if (l->b[0] == 2) { l->rest = l->b[3] | l->b[4] << 8; ++g->packets; }
 +            else if (l->b[0] == 3) l->rest = l->b[3];
 +            else ++g->noise;
 +            gbt_put(&g->chip, l->b, l->have);
@@ -785,6 +814,11 @@ index 0000000000000000000000000000000000000000..aca5140fa082262b3a1cf2139077c2da
 +        if (result) gbt_load_failed(g, "the chip refuses", result); else gbt_piece(g, now);
 +        return;
 +    }
++    if (e[1] == 0x13) for (uint32_t i = 0; i < e[3] && 4 + 4 * i + 3 < l->have; ++i) g->gone += e[6 + 4 * i] | e[7 + 4 * i] << 8;
++    if (e[1] == 0x05) g->gone = g->packets;                 /* what was still on the way is void */
++    if (complete && op == 0x0809 && e[2] >= 7) gbt_told(g, "role", op, e + 6, 4);                   /* result, link, 0 the phone leads, 1 it follows */
++    if (e[1] == 0x12 && e[2] >= 8) { const uint8_t d[2] = { e[3], e[10] }; gbt_told(g, "the role changes, event", e[1], d, 2); }
++    if (e[1] == 0x08 || e[1] == 0x14 || e[1] == 0x1B || e[1] == 0x1D || e[1] == 0x30) gbt_told(g, "event", e[1], e + 3, e[2]);
 +    if (complete || status) {
 +        if (g->waiting && op == g->asked) g->waiting = false;
 +        if (op && op != 0x0401 && (g->lines < 1000 || result) && g->lines++ < 1200)     /* 0401: a search, every 5 s */

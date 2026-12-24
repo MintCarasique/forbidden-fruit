@@ -132,6 +132,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | +2 | the chip may sleep when iOS allows it |
 | +4 | the firmware iOS brings goes to the chip as it is (made for another crystal, only for experiments) |
 | +8 | BTServer's own detailed messages go into the log of the kernel (at most 4000). They hold names and addresses of devices around: only for looking for a fault, never for a log that is given away |
+| +16 | on a link that others open the chip follows, as iOS wants it; without this it asks for the lead |
 
 ## Compass (D-081)
 

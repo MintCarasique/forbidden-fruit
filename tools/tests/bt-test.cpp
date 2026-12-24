@@ -45,7 +45,7 @@ int main()
     for (int round = 0; round < 60; ++round) {
         fresh(0); Bytes out, in;
         for (int i = 0; i < 120; ++i) switch (rand() % 3) {
-            case 0: add(out, command((uint16_t) (rand() % 5 ? rand() : GBT_WRITE_RAM), dice(rand() % 256))); break;
+            case 0: { uint16_t op = (uint16_t) (rand() % 5 ? rand() : GBT_WRITE_RAM); if (op == 0x0409) ++op; add(out, command(op, dice(rand() % 256))); break; }     // 0409: see 10
             case 1: { const size_t n = rand() % 4 ? rand() % 1100 : 0; add(out, { 2, (uint8_t) rand(), (uint8_t) rand(), (uint8_t) n, (uint8_t) (n >> 8) }); add(out, dice(n)); break; }
             case 2: { const size_t n = rand() % 256; add(out, { 3, (uint8_t) rand(), (uint8_t) rand(), (uint8_t) n }); add(out, dice(n)); break; }
         }
@@ -146,6 +146,21 @@ int main()
         }
         memset(&e, 0, sizeof(e)); CHECK(gbt_ends(&e, s.data(), s.size())); CHECK(!e.have && !e.left);
     }
+    // 10. a link others open: the phone leads it, only that byte changes, and the log has neither address nor key
+    for (int as_is = 0; as_is < 2; ++as_is) for (uint8_t role = 0; role < 2; ++role) {
+        fresh(0); g.role_as_is = as_is; const Bytes who = { 0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6 }; Bytes c = who, w = who; c.push_back(role); w.push_back(as_is ? role : 0);
+        to_g = command(0x0409, c); settle(); CHECK(sent_was(command(0x0409, w)));
+        Bytes change = { 0 }; add(change, who); change.push_back(1); Bytes key = who; add(key, dice(16));
+        to_g_chip = event(0x12, change); add(to_g_chip, event(0x17, who)); add(to_g_chip, event(0x30, { 0, 0x0B, 0 })); to_g = command(0x040B, key); settle();
+        Bytes want = event(0x12, change); add(want, event(0x17, who)); add(want, event(0x30, { 0, 0x0B, 0 })); CHECK(got_was(want)); CHECK(sent_was(command(0x040B, key)));
+        for (const char *t : { "a1", "b2", "c3", "d4", "e5", "f6" }) CHECK(logged.find(t) == std::string::npos);
+        CHECK(logged.find("event 12: 00 01") != std::string::npos); CHECK(logged.find("event 30: 00 0b 00") != std::string::npos);
+    }
+    { fresh(0); to_g = command(0x0409, { 1, 2, 3 }); settle(); CHECK(sent_was(command(0x0409, { 1, 2, 3 })));                       // too short: as it is
+      Bytes d = { 2, 0x0B, 0x20, 3, 0, 1, 2, 3 }; for (int i = 0; i < 5; ++i) add(to_g, d); settle(); CHECK(g.packets == 5 && g.gone == 0);
+      to_g_chip = event(0x13, { 1, 0x0B, 0, 2, 0 }); add(to_g_chip, event(0x13, { 2, 0x0B, 0, 1, 0, 0x0C, 0, 1, 0 })); settle(); CHECK(g.gone == 4);
+      to_g_chip = event(0x13, { 200, 0x0B, 0, 0, 0 }); settle(); CHECK(g.gone == 4);                                               // a count that lies
+      to_g_chip = event(0x05, { 0, 0x0B, 0, 0x13 }); settle(); CHECK(g.gone == g.packets); }
     printf("%u checks, %u failed\n", checks, failed);
     return failed != 0;
 }

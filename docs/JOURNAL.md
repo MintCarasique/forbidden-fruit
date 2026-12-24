@@ -3111,3 +3111,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **New for that**: `galaxys_bt`, bit 8. BTServer writes its messages to an output that leads nowhere, and only the serious ones. One byte of its code, changed in memory, raises the level from 2 to 6, and write() copies the lines into the log of the kernel. They hold names and addresses, so such a log stays local.
 - **Built, not run** (neither QEMU nor phone): booter 0178, SHA-256 `f4423281be41df01b52e0590436e97fbcff60be38066576e0f0cb76a8f4a4a68`, with `galaxys_bt=9`. All 16 host tests pass; none of them covers the new messages.
 - **Next**: run 0178, let the headphones connect by themselves, then forget them and pair anew, and compare; then play something from Safari.
+
+## 2026-12-24 — Bluetooth, phone run 0178: why music is not connected when the headphones come by themselves (booter 0179)
+- **Ran on the phone**, booter 0178, 430 s of log. The messages of BTServer arrive, 1102 lines by 297 s. No panic.
+- **Headphones open the link themselves** (83 s and 213 s): only the hands-free set. 5 s later BTServer wants to add music ("Forcing connection of A2DP AVRCP after incoming connection of only HFP") and asks the headphones what they offer; the first time it tried three times, 6 s each, without an answer, the second time it was cut short by the unpairing. In the first link 44 bytes went out after that and none came in.
+- **The phone opens the link** (254 s, after forgetting and pairing anew): all four services within 4 s, AAC at 256 kbit/s agreed for music.
+- **What differs**: on links from outside the key of the link is renewed (event 30) 1.6 and 1.7 s after the encryption begins, and nothing comes from the headphones after it. Run 0177 had the same event. On the link the phone opened it does not occur.
+- **Suspected, not shown**: the renewal is part of an attempt to change who leads the link, and the chip or the headphones have a different key afterwards.
+- **Change**: the chip asks for the lead when it takes a link from outside, before there is a key; one byte of the command 0409. `galaxys_bt=16` leaves it as iOS wants it. The log now has the contents of commands and events about roles, encryption and power saving (no addresses, no keys), and how many packets the chip has got confirmed.
+- **Loudspeaker again**: with music connected something was played for 2.2 s at 297 s, and it came out of the loudspeaker. Probably a ringtone; which programs iOS sends to the headphones is to be seen with Safari.
+- **"This accessory is not supported by iPhone"**, seen by the owner: `iapd` is the program with this message, and it starts at 260.8 s, right after the service for accessories (0x80) was connected. The headphones are much younger than iOS 6. Not looked into further; sound does not need that service.
+- **Built, not run**: booter 0179, SHA-256 `8ed004856fb7b69b8dbda2782ff85e3781b0336337e81cf1207a1d1a523c62a0`, with `galaxys_bt=9`. All 16 host tests pass, the one of Bluetooth with 316544 checks.
+- **Next**: run 0179, let the headphones connect by themselves; if music is connected, play a tune from Safari.

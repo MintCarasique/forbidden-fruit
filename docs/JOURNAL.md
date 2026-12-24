@@ -3079,3 +3079,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Ran in QEMU**: the same start of BTServer against the model of the chip.
 - **The start is still slow**: BlueTool needed three attempts on the phone, 18 to 53 s after the start. The third went through in 2.1 s. Why the first two did not is to be looked at.
 - **Next**: a device that is surely in pairing mode; pairing; the first two attempts of BlueTool.
+
+## 2026-12-24 — Bluetooth: why a second phone does not show up in the list
+- **Seen on the phone**, still run 0175: the owner made a second phone visible. The computer finds it, and from then on the chip brings an answer in nearly every round of the search (514 to 537 s). iOS never says "found device".
+- **After that the log is blind**: the driver writes at most 60 lines about events, and the ends of the searches had used them up. To be changed in the next booter.
+- **Read in BTServer's code**: the settings page does not look for everything but for devices that fit one of the iPhone's own services (mask 0xFFFFD7BF). Each service judges by the announced service or the class: loudspeakers and headphones (110B, or the class for sound), hands-free sets (111E), keyboards and the like (1124, or their class), Apple's accessories.
+  An ordinary phone or a laptop fits none of these, except for sharing its network, and that service seems to be the one the mask leaves out. So iOS drops it without a word, probably as on a real iPhone. Not proven by a device that does fit.
+- **Corrected**: weak reception or trouble from Wi-Fi, which I had suspected, is not needed to explain the empty list. One laptop was heard only twice in 54 rounds, it may be far away.
+- **Booter 0176** `1a3d70a99ac269285c9114dd15afcc87ccb6bd68e4b693653fdcd54fe4531be6`: BlueTool gets more than its 10 s, so that the first attempt can succeed; the log gives class and loudness of what is found. Built, all 16 host tests 0 failed, run nowhere yet.
+- **Next**: headphones, a loudspeaker or a keyboard in pairing mode; pairing begun by the other phone.

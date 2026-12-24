@@ -822,3 +822,14 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Privacy**: the log says how long the name is and whether there is a password, nothing else. The text is wiped in the kernel after it was read, the buffers after the key was sent. `wifi.txt` is in `.gitignore`.
 - **Joining**: up to three tries, so that one run tells as much as possible: the firmware makes the key out of the password; we make it (PBKDF2, checked with the examples of IEEE 802.11i); the same with any cipher. WPA3-only networks and those that demand protected management frames are beyond this chip; the log says so.
 - **Proof** that data goes through: a DHCP question and its offer. The address is not taken; that is for iOS once there is an `en0`.
+
+## D-066 · 2026-12-24 · en0: an Ethernet interface that the Wi-Fi driver fills and empties
+- **Correction to D-063**: `IONetworkingFamily` lay in the reference tree, but was never compiled. It is now (12 files), together with `IONetworkStack`, whose start was reserved for the HTC HD2; without it configd cannot name an interface.
+- **Decision**: `GalaxySNet.cpp` is a plain Ethernet controller with a queue of 64 frames and a small interface to a carrier: take a frame, hand one in, wait for something to send, link up or down. On the phone the carrier is the thread of the Wi-Fi driver, which stays the only one that touches the chip. In the QEMU lab it is the LAN9118 of the emulated board, so everything above the chip can be tried without the phone.
+- **Address**: iOS asks for it itself (configd, DHCP). Our own question from D-065 stays as a test before the interface goes up.
+- **Ethernet, not Wi-Fi**: configd calls it "Ethernet Adaptor (en0)". Wi-Fi in its eyes is what speaks Apple80211, which is step 5 of the plan. Until then no Wi-Fi sign in the status bar and no page in Settings; `no-sdio-devices` stays.
+- **A medium** (Ethernet, automatic) is declared although there is nothing to choose: configd believes "no connection" only of an interface that has one.
+- **Lost connection**: link down, search and join again (every 5 s, later every 30 s), link up. If the chip does not answer: power off and start again, ten times at most.
+- **Frames for us alone**: before the link goes up, five questions to the router whose answers come to us alone. If none comes, the chip is told to hand over everything it hears, and we ask again; the log has both numbers.
+- **Polling for now**: 1 ms after traffic, 10 ms when idle. The log counts whether the interrupt line of the card and the mailbox of the chip announce each frame, for step 4.
+- **configd and empty reads**: configd stops watching the network when a read of its event socket brings nothing, and that happened in one QEMU run although it had been told there was something. The cause is not known. The kernel answers such a read with 0 bytes instead of an error, for configd and this socket only, and logs it.

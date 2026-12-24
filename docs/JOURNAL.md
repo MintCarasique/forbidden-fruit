@@ -2686,3 +2686,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Open**: the first question, which wants its answer sent to our address alone, got none in 2.5 s, and no frame for us alone was counted in the whole run. It was one question right after joining, so it may have been lost, or frames for one station do not arrive. That has to be known before `en0` is of use: ordinary traffic is of that kind.
 - **Rest of the system**: no respring, no hang; backupd twice, CommCenterClassic at the shutdown, as before. Memory was never short. Page watch: addresses used again (surfaces 5, 131), no page became zeros.
 - **Next**: `en0` (step 3 of the plan), with a test of frames for us alone (ARP and echo with the router) in the same booter.
+
+## 2026-12-24 — en0: iOS gets an address and a page from the internet, in QEMU (booter 0145, not on the phone yet)
+- **Done** (D-066, patches 0017-network and 0018-wifi): the network family is compiled, `en0` exists, the Wi-Fi driver carries its frames for as long as the network lasts and joins again afterwards. Boot argument `galaxys_wifi=31`; `wifi.txt` as before.
+- **In QEMU**, with the network card of the emulated board in place of the Wi-Fi chip:
+  - configd names the interface, makes a service for it and gets an address by DHCP;
+  - a test program looks up a name and fetches a page: `HTTP/1.1 200 OK`;
+  - connection taken away on purpose, several times: configd drops the address, and has it again after the connection is back; the page comes after that, too. No panic.
+- **Found on the way**:
+  - configd could not name the interface: `IONetworkStack` was started for the HTC HD2 only;
+  - configd did not notice lost connections until the interface declared a medium;
+  - in one run configd stopped watching the network because its event socket was empty when it read it. Cause not known; such a read is harmless now and gets logged. That configd takes the answer of 0 bytes was tested by giving it on purpose; the real case did not come again.
+- **Checked against the model of the chip** (`wifi-test`, 10813 checks): 2000 frames of all sizes each way for both kinds of header, a command that fails in between, the network that ends it, a chip that no longer answers, a router whose answers do not arrive. All eight host tests: 0 failed.
+- **Only the phone can tell**: whether frames for us alone arrive (open since run 0144), how fast it is, and what the polling costs. The log has `router: N answers to 5 questions` and every 10 s a `traffic:` line; no addresses in either.
+- **Not there yet**: a Wi-Fi sign in the status bar and the page in Settings (step 5); iOS takes the interface for a cable.
+- **Booter 0145**: `local/booters/booter-0145-dbe7f281.bin`, SHA-256 `dbe7f2818d1a7069b25266ee3992aed1e4258b0eff120de685feb4b6e70e6fd7`.
+- **Next**: phone run; the log may contain addresses in lines of iOS itself, so it is checked before it goes into git.

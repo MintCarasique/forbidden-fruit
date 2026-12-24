@@ -131,10 +131,10 @@ index 1f81982468bd19e8d78e9049d0fe9efaa2075e4b..7389d3aa68cd317d35515b50e200d942
      return kIOReturnSuccess; /* accepted, completed exactly once above */
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..0fa00732da13c61c0572a4be6e7a039efb4d8abd
+index 0000000000000000000000000000000000000000..0ca33baf84c78d04177ddda1383790927faabbd3
 --- /dev/null
 +++ b/osfmk/arm/galaxys_diag.c
-@@ -0,0 +1,1973 @@
+@@ -0,0 +1,1976 @@
 +/*
 + * galaxys: diagnostics of the Galaxy S port (phone and QEMU lab).
 + *
@@ -536,6 +536,8 @@ index 0000000000000000000000000000000000000000..0fa00732da13c61c0572a4be6e7a039e
 +    {
 +    static unsigned galaxys_asl_notes, galaxys_asl_key;
 +    static char asl[4097];
++    static int galaxys_net_log = -1;            /* D-066; it may tell addresses, so not by default */
++    if (galaxys_net_log < 0 && !PE_parse_boot_argn("galaxys_net_log", &galaxys_net_log, sizeof(galaxys_net_log))) galaxys_net_log = 0;
 +    if (galaxys_asl_key < 600 && !copyin((user_addr_t) text, asl, size)) {
 +        char *sender = NULL, *message = NULL;
 +        unsigned i;
@@ -584,7 +586,8 @@ index 0000000000000000000000000000000000000000..0fa00732da13c61c0572a4be6e7a039e
 +                      !strncmp(sender, "backboardd", 10) || !strncmp(sender, "launchd", 7) ||
 +                      !strncmp(sender, "lsd", 3) || /* galaxys_msgtrace era: lsd always, Bug: lines too */
 +                      !strncmp(sender, "mediaserverd", 12) || /* 0057 */
-+                      !strncmp(sender, "com.apple.launchd", 17));
++                      !strncmp(sender, "com.apple.launchd", 17) ||
++                      (galaxys_net_log && (!strncmp(sender, "configd", 7) || !strncmp(sender, "wifid", 5))));
 +            int noisy = !sender || !strncmp(sender, "configd", 7) || !strncmp(sender, "wifid", 5) ||
 +                      !strncmp(sender, "CommCenter", 10) || !strncmp(message, "Bug: 10B329", 11) ||
 +                      !strncmp(message, "libMobileGestalt copySystemVersion", 34);

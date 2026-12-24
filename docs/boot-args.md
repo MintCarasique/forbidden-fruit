@@ -121,6 +121,14 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | 2 | start the firmware, ask for its version |
 | 4 | search for networks (needs 2) |
 | 8 | join the network of `wifi.txt` (needs 4; D-065) and ask it for an address |
+| 16 | stay in the network and serve `en0` (needs 8; D-066): iOS gets its address itself; joins again when the connection is lost |
 
-The bits add up. 40 s after the start of the kernel, once; the chip is switched off afterwards. Names and addresses of networks are not logged, nor the password.
+The bits add up. Without 16: 40 s after the start of the kernel, once; the chip is switched off afterwards. With 16: 4 s after the start, for good. Names and addresses of networks are not logged, nor the password.
 `wifi.txt` lies next to `galaxys-xnulog.bin`: the name in the first line, the password in the second.
+
+Network, for tests:
+
+| | |
+| --- | --- |
+| `galaxys_net=1` | QEMU only: `en0` on the LAN9118 of the emulated board; iOS reaches the internet through the host. 2: the connection is lost for some seconds now and then |
+| `galaxys_net_log=1` | the messages of configd and wifid go into the kernel log. **They contain addresses**: not for logs that are published |

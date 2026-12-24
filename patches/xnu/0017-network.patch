@@ -1,0 +1,523 @@
+Subject: en0 (D-066): the network family of the reference tree (IONetworkingFamily 85) is compiled, IONetworkStack starts so that configd can name
+interfaces, and GalaxySNet.cpp is an Ethernet interface that a carrier fills and empties: the Wi-Fi driver on the phone, the LAN9118 of the
+emulated board in the QEMU lab (boot-arg galaxys_net=1). The include directory gives the headers of the family their usual names.
+---
+diff --git a/bsd/kern/uipc_socket.c b/bsd/kern/uipc_socket.c
+index de1440f15836c69978258bae47097542d9ce4ddd..e8dde4dd23318bbce9b213663f94b8ddf9409946 100644
+--- a/bsd/kern/uipc_socket.c
++++ b/bsd/kern/uipc_socket.c
+@@ -81,6 +81,8 @@
+ #include <sys/mbuf.h>
+ #include <sys/domain.h>
+ #include <sys/kernel.h>
++#include <sys/kern_event.h>
++#include <sys/sys_domain.h>
+ #include <sys/event.h>
+ #include <sys/poll.h>
+ #include <sys/protosw.h>
+@@ -1851,6 +1853,26 @@ out:
+ 	return (error);
+ }
+ 
++/*
++ * galaxys (D-066): now and then configd is told that its socket for kernel events can be read when it is empty (QEMU run n8; why is not
++ * known). It takes the error for a broken socket and never looks at the network again: no address after the next reconnection. An answer
++ * of 0 bytes is harmless for it. Limited, so that it cannot go round in circles.
++ */
++static int
++galaxys_event_empty(struct socket *so)
++{
++	static unsigned times;
++
++	if (so->so_proto->pr_domain->dom_family != PF_SYSTEM ||
++	    so->so_proto->pr_protocol != SYSPROTO_EVENT ||
++	    strncmp(current_proc()->p_comm, "configd", 8) != 0 || times >= 200)
++		return (0);
++	if (times++ < 10)
++		printf("galaxys: event socket %p empty: count %u ctl %u state %x flags %x error %d, thread %p\n", so, so->so_rcv.sb_cc,
++		    so->so_rcv.sb_ctl, so->so_state, so->so_rcv.sb_flags, so->so_error, current_thread());
++	return (1);
++}
++
+ /*
+  * Implement receive operations on a socket.
+  * We depend on the way that records are added to the sockbuf
+@@ -2092,7 +2114,7 @@ restart:
+ 			goto release;
+ 		if ((so->so_state & SS_NBIO) ||
+ 		    (flags & (MSG_DONTWAIT|MSG_NBIO))) {
+-			error = EWOULDBLOCK;
++			error = galaxys_event_empty(so) ? 0 : EWOULDBLOCK;
+ 			goto release;
+ 		}
+ 		SBLASTRECORDCHK(&so->so_rcv, "soreceive sbwait 1");
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
+index 38f45d1a2dba75d7a822efe2e921e3d4f0cf7cb4..45c755abcef3fcae5b00b823ce5023ecd0bc74b9 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
+@@ -35,6 +35,7 @@ extern "C" void ios7leo_prepare_log_reader(void);
+ extern void ios7lab_register_display(IOService *platform);
+ extern void ios7lab_register_hid_touch(IOService *platform);
+ extern void ios7lab_register_sd(IOService *platform);
++extern void galaxys_register_net(IOService *platform); /* GalaxySNet.cpp */
+ #endif
+ #if BOARD_CONFIG_ARMPBA8
+ #include <IOKit/IOKitKeys.h>
+@@ -131,6 +132,7 @@ bool AppleARMPE::start(IOService * provider)
+     ios7lab_register_display(this);
+     ios7lab_register_hid_touch(this);
+     ios7lab_register_sd(this);
++    galaxys_register_net(this);
+ #endif
+ #if BOARD_CONFIG_S5PV210_GALAXYS
+     galaxys_register_sd(this);
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..fffd838cf7a07e62e841f0d9de609081fe1797ae
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp
+@@ -0,0 +1,201 @@
++/*
++ * en0 (D-066): the interface between iOS and whoever moves the frames. On the phone that is GalaxySWiFi.cpp, in the QEMU lab the
++ * LAN9118 of the emulated board, below. The carrier has one thread of its own: it takes frames with galaxys_net_output(), hands in
++ * frames with galaxys_net_input() and sleeps in galaxys_net_wait() until there is something to send.
++ * configd gives the interface its name and sees an ordinary Ethernet: Wi-Fi in its eyes is what talks Apple80211. No addresses go into
++ * the log.
++ */
++#include <IOKit/IOLib.h>
++#include <IOKit/IOLocks.h>
++#include <IOKit/network/IOEthernetController.h>
++#include <IOKit/network/IOEthernetInterface.h>
++#include <IOKit/network/IOBasicOutputQueue.h>
++#include <IOKit/network/IONetworkMedium.h>
++#include <IOKit/IOPlatformExpert.h>
++#include <pexpert/pexpert.h>
++#include <sys/kpi_mbuf.h>
++#include "GalaxySNet.h"
++
++class GalaxySEthernet : public IOEthernetController {
++    OSDeclareDefaultStructors(GalaxySEthernet)
++public:
++    enum { kRing = 64 };                /* frames that wait for the carrier; more are dropped, TCP slows down by itself */
++    IOEthernetInterface *interface;
++    IOEthernetAddress address;
++    IOLock *lock;
++    mbuf_t ring[kRing];
++    unsigned head, count;
++    bool on;                            /* somebody has brought the interface up */
++    unsigned out, in, dropped, refused;
++
++    virtual bool start(IOService *provider) {
++        lock = IOLockAlloc();
++        if (!lock || !IOEthernetController::start(provider)) return false;
++        /* configd believes "no connection" only of an interface that has a medium */
++        OSDictionary *media = OSDictionary::withCapacity(1);
++        IONetworkMedium *any = IONetworkMedium::medium(kIOMediumEthernetAuto, 54000000);
++        if (!media || !any || !IONetworkMedium::addMedium(media, any) || !publishMediumDictionary(media)) return false;
++        setSelectedMedium(any);
++        any->release(); media->release();
++        setLinkStatus(kIONetworkLinkValid);
++        IONetworkInterface *made = 0;
++        if (!attachInterface(&made, true)) return false;
++        interface = OSDynamicCast(IOEthernetInterface, made);
++        return interface != 0;
++    }
++    virtual IOReturn getHardwareAddress(IOEthernetAddress *a) { *a = address; return kIOReturnSuccess; }
++    virtual IOReturn enable(IONetworkInterface *) { on = true; IOLog("[galaxys-net] interface up\n"); return kIOReturnSuccess; }
++    virtual IOReturn disable(IONetworkInterface *) {
++        on = false; drain(); IOLog("[galaxys-net] interface down\n"); return kIOReturnSuccess; }
++    virtual IOReturn setMulticastMode(bool) { return kIOReturnSuccess; }        /* the carrier takes them all */
++    virtual IOReturn setMulticastList(IOEthernetAddress *, UInt32) { return kIOReturnSuccess; }
++    virtual IOReturn setPromiscuousMode(bool) { return kIOReturnSuccess; }
++    virtual const OSString *newVendorString() const { return OSString::withCString("galaxys"); }
++    virtual const OSString *newModelString() const { return OSString::withCString("Wi-Fi"); }
++
++    virtual UInt32 outputPacket(mbuf_t m, void *) {                             /* any thread; the frame is ours */
++        IOLockLock(lock);
++        bool full = count == kRing || !on;
++        if (!full) { ring[(head + count++) % kRing] = m; IOLockWakeup(lock, &ring, true); }
++        else ++dropped;
++        IOLockUnlock(lock);
++        if (full) freePacket(m);
++        return kIOOutputStatusAccepted | kIOOutputCommandNone;
++    }
++    mbuf_t next(void) {
++        mbuf_t m = 0;
++        IOLockLock(lock);
++        if (count) { m = ring[head]; head = (head + 1) % kRing; --count; }
++        IOLockUnlock(lock);
++        return m;
++    }
++    void drain(void) { while (mbuf_t m = next()) freePacket(m); }
++};
++OSDefineMetaClassAndStructors(GalaxySEthernet, IOEthernetController)
++
++static GalaxySEthernet *net;
++
++bool galaxys_net_attach(IOService *provider, const uint8_t mac[6])
++{
++    if (net) return true;
++    GalaxySEthernet *n = new GalaxySEthernet;
++    if (!n || !n->init(0)) return false;
++    memcpy(n->address.bytes, mac, 6);
++    if (!n->attach(provider) || !n->start(provider)) { IOLog("[galaxys-net] the interface does not start\n"); return false; }
++    net = n;
++    IOLog("[galaxys-net] interface ready\n");
++    return true;
++}
++
++void galaxys_net_link(bool up)
++{
++    if (net) net->setLinkStatus(kIONetworkLinkValid | (up ? kIONetworkLinkActive : 0), net->getSelectedMedium(), up ? 54000000 : 0);
++}
++
++unsigned galaxys_net_output(uint8_t *frame, unsigned size)
++{
++    mbuf_t m = net ? net->next() : 0;
++    if (!m) return 0;
++    unsigned n = mbuf_pkthdr_len(m);
++    bool good = n >= 14 && n <= size && mbuf_copydata(m, 0, n, frame) == 0;
++    net->freePacket(m);
++    if (good) ++net->out; else ++net->refused;
++    return good ? n : 0;                /* a bad one: the caller comes back after its pause */
++}
++
++void galaxys_net_input(const uint8_t *frame, unsigned n)
++{
++    if (!net || !net->on || n < 14 || n > 1518) return;
++    mbuf_t m = net->allocatePacket(n);
++    if (!m) { ++net->dropped; return; }
++    if (mbuf_copyback(m, 0, n, frame, MBUF_DONTWAIT)) { net->freePacket(m); ++net->dropped; return; }
++    ++net->in;
++    net->interface->inputPacket(m, n);
++}
++
++void galaxys_net_wait(unsigned ms)
++{
++    if (!net) { IOSleep(ms); return; }
++    AbsoluteTime until;
++    clock_interval_to_deadline(ms, 1000000, &until);
++    IOLockLock(net->lock);
++    if (!net->count) IOLockSleepDeadline(net->lock, &net->ring, until, THREAD_UNINT);
++    IOLockUnlock(net->lock);
++}
++
++/* configd names interfaces only when no driver is busy any more, or after minutes. For the log: who is? */
++void galaxys_net_busy(void)
++{
++    UInt32 all = IOService::getPlatform() ? IOService::getPlatform()->getBusyState() : 0, told = 0;
++    IOLog("[galaxys-net] drivers busy: %u\n", (unsigned) all);
++    IORegistryIterator *i = all ? IORegistryIterator::iterateOver(gIOServicePlane, kIORegistryIterateRecursively) : 0;
++    if (!i) return;
++    while (IORegistryEntry *e = i->getNextObject()) {
++        IOService *v = OSDynamicCast(IOService, e);
++        if (v && v->getBusyState() && told++ < 16) IOLog("[galaxys-net]   %s (%s): %u, state %x\n", v->getName(), v->getMetaClass()->getClassName(), (unsigned) v->getBusyState(), (unsigned) v->getState());
++    }
++    i->release();
++}
++
++void galaxys_net_counters(unsigned c[4])
++{
++    c[0] = net ? net->out : 0; c[1] = net ? net->in : 0; c[2] = net ? net->dropped : 0; c[3] = net ? net->refused : 0;
++}
++
++#if !defined(BOARD_CONFIG_S5PV210_GALAXYS)
++/* The LAN9118 of the emulated board, polled: enough to see iOS get an address and talk to somebody. */
++static volatile uint32_t *lan;
++static uint32_t lan_mac(unsigned reg, bool write, uint32_t v)
++{
++    if (write) lan[0xA8 / 4] = v;
++    lan[0xA4 / 4] = 0x80000000U | (write ? 0 : 0x40000000U) | reg;
++    while (lan[0xA4 / 4] & 0x80000000U) ;
++    return write ? v : lan[0xA8 / 4];
++}
++static int lan_want;                   /* 1; 2: the connection is lost for a while now and then */
++static void lan_work(void *provider)
++{
++    static uint32_t buffer[1536 / 4];
++    IOSleep(2000);
++    IOMemoryDescriptor *d = IOMemoryDescriptor::withPhysicalAddress(0x4E000000, 4096, kIODirectionInOut);
++    IOMemoryMap *map = d ? d->map(kIOMapInhibitCache) : 0;
++    if (!map) return;
++    lan = (volatile uint32_t *) map->getVirtualAddress();
++    if (lan[0x64 / 4] != 0x87654321U) { IOLog("[galaxys-net] no LAN9118\n"); return; }
++    IOLog("[galaxys-net] LAN9118 found\n");
++    lan[0x54 / 4] = 0x11;               /* its line is active low else, and nobody serves it: a storm of interrupts */
++    lan[0x74 / 4] = 0x00150000;         /* whole frames, 5 KiB for sending */
++    lan[0x70 / 4] = 2;
++    uint32_t low = lan_mac(3, false, 0), high = lan_mac(2, false, 0);
++    lan_mac(1, true, 1U << 19 | 1U << 3 | 1U << 2);
++    uint8_t mac[6] = { (uint8_t) low, (uint8_t) (low >> 8), (uint8_t) (low >> 16), (uint8_t) (low >> 24), (uint8_t) high, (uint8_t) (high >> 8) };
++    if (!galaxys_net_attach((IOService *) provider, mac)) return;
++    IOSleep(3000);
++    galaxys_net_link(true);
++    for (unsigned turn = 0; ; ++turn) {
++        bool busy = false;
++        for (unsigned n; (n = galaxys_net_output((uint8_t *) buffer, sizeof(buffer))) != 0; busy = true) {
++            while ((lan[0x80 / 4] & 0xFFFF) < n + 16) IOSleep(1);
++            lan[0x20 / 4] = 1U << 13 | 1U << 12 | n; lan[0x20 / 4] = n;
++            for (unsigned i = 0; i < (n + 3) / 4; ++i) lan[0x20 / 4] = buffer[i];
++            lan[0x70 / 4] = 0x8002;     /* forget the reports; QEMU 8.2 does not take them away when they are read */
++        }
++        while (lan[0x7C / 4] >> 16 & 0xFF) {
++            uint32_t st = lan[0x40 / 4], n = st >> 16 & 0x3FFF;
++            for (unsigned i = 0; i < (n + 3) / 4; ++i) { uint32_t w = lan[0]; if (i < sizeof(buffer) / 4) buffer[i] = w; }
++            if (!(st & 0x8000) && n > 18 && n <= sizeof(buffer)) galaxys_net_input((uint8_t *) buffer, n - 4);
++            busy = true;
++        }
++        if (!busy) galaxys_net_wait(5);
++        if (turn == 2000) galaxys_net_busy();
++        if (lan_want == 2 && turn > 16000 && turn % 4096 == 0) { IOLog("[galaxys-net] test: connection lost\n"); galaxys_net_link(false); }
++        if (lan_want == 2 && turn > 16000 && turn % 4096 == 1600) { IOLog("[galaxys-net] test: connection back\n"); galaxys_net_link(true); }
++        if (turn % 4096 == 4095) { unsigned c[4]; galaxys_net_counters(c); IOLog("[galaxys-net] %u out, %u in, %u dropped, %u refused\n", c[0], c[1], c[2], c[3]); }
++    }
++}
++void galaxys_register_net(IOService *platform)
++{
++    int want = 0;
++    if (PE_parse_boot_argn("galaxys_net", &want, sizeof(want)) && want) { lan_want = want; IOCreateThread(lan_work, platform); }
++}
++#endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..e2c954a745876c4ec82a5f2ef6e9a6c018e6cb5c
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.h
+@@ -0,0 +1,10 @@
++/* en0 for whoever moves the frames (GalaxySNet.cpp, D-066) */
++#include <stdint.h>
++class IOService;
++bool galaxys_net_attach(IOService *provider, const uint8_t mac[6]);     /* once; a second time does nothing */
++void galaxys_net_link(bool up);
++unsigned galaxys_net_output(uint8_t *frame, unsigned size);             /* the next frame of iOS, 0: none */
++void galaxys_net_input(const uint8_t *frame, unsigned length);          /* one thread only */
++void galaxys_net_wait(unsigned ms);                                     /* until iOS has a frame, at most that long */
++void galaxys_net_counters(unsigned c[4]);                               /* out, in, dropped, refused */
++void galaxys_net_busy(void);                                            /* for the log: which drivers keep configd waiting */
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOEthernetInterface.cpp b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOEthernetInterface.cpp
+index aeaa38951b07324607a8d316cae15441eb0e8b17..b009313c96c909aeb1bc6faa08cea0561836ca63 100644
+--- a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOEthernetInterface.cpp
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOEthernetInterface.cpp
+@@ -396,14 +396,12 @@ bool IOEthernetInterface::controllerDidOpen(IONetworkController * ctr)
+         addr = (IOEthernetAddress *) addrData->getBytesNoCopy();
+ 
+ #if 1   // Print the address
+-        IOLog("%s: Ethernet address %02x:%02x:%02x:%02x:%02x:%02x\n",
++        /* galaxys: the log of the phone gets published, so only the maker's half */
++        IOLog("%s: Ethernet address %02x:%02x:%02x:...\n",
+               ctr->getName(),
+               addr->bytes[0],
+               addr->bytes[1],
+-              addr->bytes[2],
+-              addr->bytes[3],
+-              addr->bytes[4],
+-              addr->bytes[5]);
++              addr->bytes[2]);
+ #endif
+         
+         ret = true;
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOBasicOutputQueue.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOBasicOutputQueue.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d2e25f2e97c70292607e3c396f7536c199fc14bd
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOBasicOutputQueue.h
+@@ -0,0 +1 @@
++#include "../../../IOBasicOutputQueue.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOEthernetController.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOEthernetController.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..9040d0ab4c065207bb42e0fe65bd99e17e7b0310
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOEthernetController.h
+@@ -0,0 +1 @@
++#include "../../../IOEthernetController.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOEthernetInterface.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOEthernetInterface.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..26b24cdbcf3c119158fa2f8f11afa7cd50b34df9
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOEthernetInterface.h
+@@ -0,0 +1 @@
++#include "../../../IOEthernetInterface.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOEthernetStats.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOEthernetStats.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..09cd5b56bcb0d718cbf6831f77e618965513be33
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOEthernetStats.h
+@@ -0,0 +1 @@
++#include "../../../IOEthernetStats.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOGatedOutputQueue.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOGatedOutputQueue.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..02bc1e428abf6c37fef01c7131c61fd505bbbea4
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOGatedOutputQueue.h
+@@ -0,0 +1 @@
++#include "../../../IOGatedOutputQueue.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOKernelDebugger.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOKernelDebugger.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..f4de944fff755b7448d3818da4e1a93849a3b6d3
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOKernelDebugger.h
+@@ -0,0 +1 @@
++#include "../../../IOKernelDebugger.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOMbufMemoryCursor.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOMbufMemoryCursor.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..dfefd3b393326e7fc068261b001035d01c7265ff
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOMbufMemoryCursor.h
+@@ -0,0 +1 @@
++#include "../../../IOMbufMemoryCursor.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOMbufQueue.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOMbufQueue.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..25d1660e39e9b0ceaff5fcd5de75c6e33ff97527
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOMbufQueue.h
+@@ -0,0 +1 @@
++#include "../../../IOMbufQueue.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkController.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkController.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7cd9e2eb0da18f26ad00cd62f964f94e61fe1a4
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkController.h
+@@ -0,0 +1 @@
++#include "../../../IONetworkController.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkControllerPrivate.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkControllerPrivate.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..182b56318bc1808ddc04a4728a46998693f96971
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkControllerPrivate.h
+@@ -0,0 +1 @@
++#include "../../../IONetworkControllerPrivate.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkData.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkData.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..198dfa3167cbac1afd1432179576287b90fc71ee
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkData.h
+@@ -0,0 +1 @@
++#include "../../../IONetworkData.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkDebug.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkDebug.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..7252f8ca82b3a8f7d8f244e434059f1177e4ce8c
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkDebug.h
+@@ -0,0 +1 @@
++#include "../../../IONetworkDebug.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkInterface.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkInterface.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..81cdeea10b80546dfc1fc5492e50a6b2fae1144f
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkInterface.h
+@@ -0,0 +1 @@
++#include "../../../IONetworkInterface.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkMedium.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkMedium.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..20699c944695c04bfeb8b8d315b996d4a8958582
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkMedium.h
+@@ -0,0 +1 @@
++#include "../../../IONetworkMedium.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkStack.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkStack.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..bd56a56c7b2c17d56d7093cbde878b5d696f0a78
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkStack.h
+@@ -0,0 +1 @@
++#include "../../../IONetworkStack.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkStats.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkStats.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..3a35a06e1b4fd9752c444602374f0a6142452a0a
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkStats.h
+@@ -0,0 +1 @@
++#include "../../../IONetworkStats.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkUserClient.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkUserClient.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8cdfea700b8d69d59134540b6527cf8ddbe7049
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IONetworkUserClient.h
+@@ -0,0 +1 @@
++#include "../../../IONetworkUserClient.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOOutputQueue.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOOutputQueue.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..356f08fe4cf69b3f12680aef2ee78edee92b53c3
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOOutputQueue.h
+@@ -0,0 +1 @@
++#include "../../../IOOutputQueue.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOPacketQueue.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOPacketQueue.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..96d6eed5f0733fc7c3f12bce0c35ba8925a2ada5
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/IOKit/network/IOPacketQueue.h
+@@ -0,0 +1 @@
++#include "../../../IOPacketQueue.h"
+diff --git a/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/TargetConditionals.h b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/TargetConditionals.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a886c9ec1c7f7430b23bc72f55fcaf6c1550b89
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include/TargetConditionals.h
+@@ -0,0 +1 @@
++/* the compiler flags in iokit/conf/Makefile.arm say what this would */
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+index 733be3a10db9bdb414e014ebad1fd7ff39f532f1..23e92a2554c7b0304c37d591d49efce06b7de252 100644
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -85,7 +85,7 @@ const char * gIOKernelConfigTables =
+ "  	   'IONameMatch'       = 'programmer-switch';"
+ "  	}"
+ #endif
+-#if defined(BOARD_CONFIG_QSD8250_LEO)
++#if defined(BOARD_CONFIG_QSD8250_LEO) || defined(BOARD_CONFIG_ARMPBA8) /* galaxys: it names the interfaces for configd (D-066) */
+ "," 
+ "   {"
+ "     'IOClass'         = IONetworkStack;"
+diff --git a/iokit/conf/Makefile.arm b/iokit/conf/Makefile.arm
+index 1b685aa8604968a68bf1f3ad789b44a46f46fab8..f9d8fddd9f801b6955f582e4f60eef3a24f9010f 100644
+--- a/iokit/conf/Makefile.arm
++++ b/iokit/conf/Makefile.arm
+@@ -24,6 +24,21 @@ GSGX_UM_OBJS = sgxum_bridged_pvr_bc_glue.o sgxum_bridged_pvr_dc_glue.o sgxum_bri
+ $(foreach o,$(GSGX_KM_OBJS),$(eval $(o)_CFLAGS_ADD += $(GSGX_KM)))
+ $(foreach o,$(GSGX_UM_OBJS),$(eval $(o)_CFLAGS_ADD += $(GSGX_UM)))
+ IOS7LabHIDTouch.cpo_CFLAGS_ADD += $(GSGX_DDK)
++# D-066: the network family and whoever uses it
++GNET = -D__PRIVATE_SPI__ -DTARGET_OS_EMBEDDED=1 -I$(SRCROOT)/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include -I$(SRCROOT)/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85 -I$(SRCROOT)/bsd
++IOEthernetController.cpo_CFLAGS_ADD += $(GNET)
++IOEthernetInterface.cpo_CFLAGS_ADD += $(GNET)
++IOKernelDebugger.cpo_CFLAGS_ADD += $(GNET)
++IOMbufMemoryCursor.cpo_CFLAGS_ADD += $(GNET)
++IONetworkController.cpo_CFLAGS_ADD += $(GNET)
++IONetworkData.cpo_CFLAGS_ADD += $(GNET)
++IONetworkInterface.cpo_CFLAGS_ADD += $(GNET)
++IONetworkMedium.cpo_CFLAGS_ADD += $(GNET)
++IONetworkStack.cpo_CFLAGS_ADD += $(GNET)
++IONetworkUserClient.cpo_CFLAGS_ADD += $(GNET)
++IOOutputQueue.cpo_CFLAGS_ADD += $(GNET)
++IOPacketQueue.cpo_CFLAGS_ADD += $(GNET)
++GalaxySNet.cpo_CFLAGS_ADD += $(GNET)
+ # 0087: the client library's transfer queue
+ GSGX_TQ = $(GSGX_UM) -DPDS_BUILD_OPENGLES -DSRVUM_MODULE -I$(GSGX)/ddk/um/common/tls \
+ 	-I$(GSGX)/ddk/um/codegen/pixevent -I$(GSGX)/ddk/um/codegen/pixfmts -I$(GSGX)/ddk/um/codegen/pds \
+diff --git a/iokit/conf/files.arm b/iokit/conf/files.arm
+index 7228698ea209454ca83a5201dc8ed4c5a09aab4e..1a5d84e9d94f1d8e422680d4c4c2c6a036d6ecc3 100644
+--- a/iokit/conf/files.arm
++++ b/iokit/conf/files.arm
+@@ -41,6 +41,21 @@ iokit/Kernel/Storage/IOPartitionScheme.cpp optional iokitcpp
+ iokit/Kernel/Storage/IOStorage.cpp optional iokitcpp
+ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp optional iokitcpp
+ 
++# D-066: network interfaces
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOEthernetController.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOEthernetInterface.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOKernelDebugger.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOMbufMemoryCursor.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IONetworkController.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IONetworkData.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IONetworkInterface.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IONetworkMedium.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IONetworkStack.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IONetworkUserClient.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOOutputQueue.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOPacketQueue.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp optional iokitcpp
++
+ # Retained actual018 read-only Leo SD/HFS source objects
+ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoSDCC2.cpp optional iokitcpp
+ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoHFSFile.cpp optional iokitcpp

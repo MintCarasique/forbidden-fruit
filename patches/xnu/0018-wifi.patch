@@ -2,22 +2,22 @@ Subject: Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 (D-063). First stage: power,
 all into the log. Off unless boot-arg galaxys_wifi says otherwise. The firmware is put next to it by tools/wifi-prep.sh.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
-index 38f45d1a2dba75d7a822efe2e921e3d4f0cf7cb4..390ddc7912623a4dff2f77d038d5abd51945b893 100644
+index 45c755abcef3fcae5b00b823ce5023ecd0bc74b9..01b8bed0eeffbe78a10c1a038da599a2bcd4e719 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMPE.cpp
-@@ -43,6 +43,7 @@ extern void galaxys_register_amfi(IOService *platform); /* GalaxySAMFI.cpp (D-03
+@@ -44,6 +44,7 @@ extern void galaxys_register_amfi(IOService *platform); /* GalaxySAMFI.cpp (D-03
  #endif
  #if BOARD_CONFIG_S5PV210_GALAXYS
  extern void galaxys_register_sd(IOService *platform); /* GalaxySSDHCI.cpp (M7) */
-+extern void galaxys_register_wifi(void); /* GalaxySWiFi.cpp */
++extern void galaxys_register_wifi(IOService *platform); /* GalaxySWiFi.cpp */
  extern void galaxys_register_touch(IOService *platform); /* GalaxySTouch.cpp (M9.1) */
  extern void galaxys_register_battery(IOService *platform); /* GalaxySBattery.cpp (M9.4) */
  extern void ios7lab_register_display(IOService *platform); /* IOS7LabDisplay.cpp + GalaxySLabDisplay.h (M6) */
-@@ -137,6 +138,7 @@ bool AppleARMPE::start(IOService * provider)
+@@ -139,6 +140,7 @@ bool AppleARMPE::start(IOService * provider)
      ios7lab_register_display(this);
      galaxys_register_touch(this);
      galaxys_register_battery(this);
-+    galaxys_register_wifi();
++    galaxys_register_wifi(this);
  #endif
  #if BOARD_CONFIG_ARMPBA8 /* phone and QEMU lab (D-010) */
      galaxys_register_amfi(this);
@@ -121,15 +121,16 @@ index 515f12d2d2e68ff56c9b2e26d7d7589fc261f1d9..8ef3c9dd9ced501d78f52936f584dd87
          return false;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..f4192085fceedeed7719589bff249ddc71be4245
+index 0000000000000000000000000000000000000000..1287474ad6db0e44347bf38cbc97e7287b6e6ec3
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySWiFi.cpp
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,237 @@
 +/*
 + * Wi-Fi of the Galaxy S: a BCM4329 on SDHCI1 of the S5PV210 (D-063). Power, identification, firmware, a search for networks,
-+ * joining the one whose name and password are in wifi.txt on the card, everything into the log; then the chip is switched off again. There is no network interface yet. If it does not work, it
++ * joining the one whose name and password are in wifi.txt on the card, 
++ * and carrying the frames of iOS (en0, GalaxySNet.cpp) from then on. Without 16 in the boot-arg it only tries and switches the chip off again. There is no network interface yet. If it does not work, it
 + * is tried again in other ways, each from power off, so that one run on the phone tells as much as possible.
-+ * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search, 8 join. The pins are from the device tree of
++ * Boot-arg galaxys_wifi: 0 off (default), 1 power and identification, 2 firmware, 4 search, 8 join, 16 stay and serve en0. The pins are from the device tree of
 + * the Galaxy S in Linux. Not GPH3-5: the device tree of the whole family has it as "wake the Wi-Fi chip", but on the GT-I9000 it is
 + * the Home button (0133 pulled it low: Home was held for ever). The firmware comes from the owner's own Android (tools/wifi-prep.sh) and is not in git; without it the
 + * driver stops after the identification.
@@ -141,6 +142,7 @@ index 0000000000000000000000000000000000000000..f4192085fceedeed7719589bff249ddc
 +#endif
 +
 +extern "C" { boolean_t ml_set_interrupts_enabled(boolean_t); }
++#include "GalaxySNet.h"
 +extern uint8_t galaxys_wifi_text[512];      /* wifi.txt, read by GalaxySSDHCI.cpp */
 +extern int galaxys_wifi_text_length;
 +
@@ -157,6 +159,9 @@ index 0000000000000000000000000000000000000000..f4192085fceedeed7719589bff249ddc
 +    return (uint32_t) (ns / 1000);
 +}
 +#define gw_log(...) IOLog("[galaxys-wifi] " __VA_ARGS__)
++static unsigned gw_frame_out(uint8_t *frame, unsigned size) { return galaxys_net_output(frame, size); }
++static void gw_frame_in(const uint8_t *frame, unsigned length) { galaxys_net_input(frame, length); }
++static void gw_rest(unsigned ms) { galaxys_net_wait(ms); }
 +#include "galaxys_wifi_chip.h"
 +
 +enum { GPB = 0x040, GPG1 = 0x1C0, GPG2 = 0x1E0 };      /* CON, DAT, PUD, DRV */
@@ -237,12 +242,13 @@ index 0000000000000000000000000000000000000000..f4192085fceedeed7719589bff249ddc
 +    return (uint32_t) (ns / 1000000);
 +}
 +
++static unsigned stages;
 +static void work(void *argument)
 +{
-+    unsigned stages = (unsigned) (uintptr_t) argument;
++    IOService *platform = (IOService *) argument;
 +    GWNet net;
 +    int have = GW_NET_EMPTY;
-+    IOSleep(40 * 1000);                     /* iOS is up by then, and the log is quiet */
++    IOSleep((stages & 16 ? 4 : 40) * 1000);         /* the card is read by then, configd not yet there; else: iOS is up and the log quiet */
 +    GW *g = (GW *) IOMalloc(sizeof(GW));
 +    uint8_t *data = (uint8_t *) IOMalloc(8000);
 +    IOMemoryDescriptor *m[3]; IOMemoryMap *map[3];
@@ -272,6 +278,7 @@ index 0000000000000000000000000000000000000000..f4192085fceedeed7719589bff249ddc
 +    volatile uint8_t *c = (volatile uint8_t *) gGalaxySClockBase;
 +    lines_before = look(gw_gpio + GPG1);
 +    unsigned count = sizeof ways / sizeof ways[0], k;
++    unsigned lives = stages & 16 ? 10 : 1;          /* so often from power off, once it has worked */
 +    for (k = 0; k < count; ++k) {
 +    const Way *way = &ways[k];
 +    bzero(g, sizeof(GW));
@@ -308,10 +315,24 @@ index 0000000000000000000000000000000000000000..f4192085fceedeed7719589bff249ddc
 +        unsigned found = 0;
 +        good = said(g, "search", gw_scan(g, data, 8000, &found));
 +        if (good && (stages & 8) && have == GW_NET_GOOD) {
-+            unsigned offered = 0;
-+            uint32_t t1 = now_ms();
-+            (void) said(g, "joining", gw_connect(g, data, 8000, &net, &offered));       /* another way of the clocks would not help here */
-+            IOLog("[galaxys-wifi] %s; %u ms\n", offered ? "THE NETWORK ANSWERS: an address was offered" : "no address was offered", (unsigned) (now_ms() - t1));
++            unsigned offered = 0, joined = 0, again = 0;
++            if (stages & 16) (void) galaxys_net_attach(platform, g->mac);
++            for (;;) {
++                uint32_t t1 = now_ms();
++                bool alive = said(g, "joining", gw_connect(g, data, 8000, &net, &offered, &joined));    /* another way of the clocks would not help here */
++                IOLog("[galaxys-wifi] %s; %u ms\n", offered ? "THE NETWORK ANSWERS: an address was offered" : "no address was offered", (unsigned) (now_ms() - t1));
++                if (!(stages & 16)) break;
++                if (alive && joined) {
++                    galaxys_net_link(true);
++                    alive = said(g, "traffic", gw_serve(g));
++                    galaxys_net_link(false);
++                    again = 0;
++                }
++                if (!alive) { good = false; break; }                    /* once more from power off */
++                if (++again > 20) break;                                /* a wrong password does not get better */
++                IOSleep(again < 5 ? 5000 : 30000);
++                (void) gw_scan(g, data, 8000, &found);
++            }
 +        }
 +    }
 +#else
@@ -324,6 +345,7 @@ index 0000000000000000000000000000000000000000..f4192085fceedeed7719589bff249ddc
 +    power(false, way);
 +    clocks(false, 1);
 +    if (good) break;
++    if (g->mac[0] | g->mac[1] | g->mac[2]) { if (!--lives) break; --k; IOSleep(5000); }       /* this way does work */
 +    IOSleep(500);
 +    }
 +    IOLog("[galaxys-wifi] %s\n", k < count ? "done: it works" : "done: no way worked");
@@ -334,10 +356,10 @@ index 0000000000000000000000000000000000000000..f4192085fceedeed7719589bff249ddc
 +
 +} /* namespace */
 +
-+void galaxys_register_wifi(void)
++void galaxys_register_wifi(IOService *platform)
 +{
-+    int stages = 0;
-+    if (PE_parse_boot_argn("galaxys_wifi", &stages, sizeof(stages)) && stages > 0) IOCreateThread(galaxys_wifi::work, (void *) (uintptr_t) stages);
++    int want = 0;
++    if (PE_parse_boot_argn("galaxys_wifi", &want, sizeof(want)) && want > 0) { galaxys_wifi::stages = want; IOCreateThread(galaxys_wifi::work, platform); }
 +}
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabPL181.cpp
@@ -352,14 +374,15 @@ index 7389d3aa68cd317d35515b50e200d942e1546cf5..3b88812781f1554eef03081d980c3906
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d417a8b8ca1
+index 0000000000000000000000000000000000000000..56943cfe8eefec5d373f4cfd564bce25f0799dda
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_wifi_chip.h
-@@ -0,0 +1,951 @@
+@@ -0,0 +1,1060 @@
 +/*
 + * BCM4329 (Wi-Fi) behind an SD host controller of the S5PV210: identify the chip, start its firmware, talk to it (D-063).
 + * No kernel in here: whoever includes this gives gw_rd32/gw_wr32 (registers of the controller), gw_us (a pause) and gw_log. The
-+ * kernel does it in GalaxySWiFi.cpp, tools/tests/wifi-test.cpp with a model of the controller and the chip.
++ * And for the traffic (D-066): gw_frame_out (the next frame to send, 0: none), gw_frame_in (one has come), gw_rest (a pause that ends
++ * early when there is something to send). The kernel does it in GalaxySWiFi.cpp, tools/tests/wifi-test.cpp with a model of the controller and the chip.
 + * Register facts: SD Host Controller and SDIO Simplified Specifications; for the chip the open Linux driver brcmfmac (3.10).
 + * Everything is polled and goes through the processor; that is enough for the start of the chip.
 + */
@@ -409,7 +432,11 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +    uint8_t  mac[6], bdc;               /* our address; kind of the 4 bytes before data, as the chip last sent it */
 +    uint8_t  linked, keyed, refused;    /* what the events said */
 +    uint32_t asked, offer;              /* number of our question for an address; is there an answer */
-+    uint32_t data, to_us, to_all, with_keys, odd;       /* frames of the network, counted */
++    uint32_t data, to_us, to_all, with_keys, odd, sent;         /* frames of the network, counted */
++    uint8_t  router[4];                 /* who offered the address, or the router it named */
++    uint32_t arps;                      /* answers of the router to us alone */
++    uint8_t  open, more;                /* frames go to iOS; the last look brought one */
++    uint32_t looks, forced, missed, line[4];            /* how often we looked; [frame there][line of the card says so] */
 +    uint8_t  buffer[8192 + 512] __attribute__((aligned(4)));
 +} GW;
 +
@@ -849,8 +876,13 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +    uint8_t *b = g->buffer;
 +    uint32_t v;
 +    unsigned n;
++    int guess = 0;
 +    *length = 0;
 +    GW_TRY(gw_read(g, GW_CORE_BUS + 0x20, &v));
++    if (g->open) {                              /* only if there can be one; now and then all the same, to see whether the chip says it always */
++        g->looks++;
++        if (!(v & 0xF0) && !g->more) { if (g->looks % 256) return GW_OK; guess = 1; g->forced++; }
++    }
 +    if (v) GW_TRY(gw_write(g, GW_CORE_BUS + 0x20, v));
 +    if (v & 0x80) {                             /* a word in the mailbox: the firmware is up, or it has crashed */
 +        uint32_t m;
@@ -861,12 +893,16 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +    GW_TRY(gw_window(g, GW_CORE_CC));
 +    GW_TRY(gw_bytes(g, 0, 2, 0x8000, 0, b, 64));
 +    n = gw_le16(b);
++    g->more = 0;
 +    if (!n && !gw_le16(b + 2)) return GW_OK;
++    g->more = 1;
++    g->missed += guess;
 +    if ((n ^ gw_le16(b + 2)) != 0xFFFF || n < 12 || n > sizeof g->buffer - 512 || b[7] < 12 || b[7] > n) {
 +        g->bad++;
 +        g->status = gw_le32(b);
 +        (void) gw_set(g, 0, 6, 2);
 +        (void) gw_set(g, 1, 0x1000D, 1);        /* the chip drops the frame */
++        g->more = 1;
 +        return GW_WRONG;
 +    }
 +    if (n > 64) GW_TRY(gw_bytes(g, 0, 2, 0x8000, 0, b + 64, (n - 64 + 3) & ~3U));
@@ -886,10 +922,19 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +    if (i == 6) g->to_us++;
 +    else if (f[0] & 1) g->to_all++;
 +    if (f[12] == 0x88 && f[13] == 0x8E) { g->with_keys++; return; }     /* those are for the firmware, if it does the WPA part */
++    if (g->open) { gw_frame_in(f, n); return; }
++    if (i == 6 && n >= 42 && f[12] == 8 && f[13] == 6 && f[21] == 2) {  /* the router says who it is */
++        for (i = 0; i < 4 && f[28 + i] == g->router[i]; i++) ;
++        if (i == 4) g->arps++;
++        return;
++    }
 +    if (f[12] != 8 || f[13] || n < 14 + 20 + 8 + 240 || f[23] != 17) return;
 +    at = 14 + (f[14] & 15) * 4;
 +    if (at + 8 + 243 > n || f[at + 2] || f[at + 3] != 68 || f[at + 8] != 2 || !g->asked || gw_le32(f + at + 12) != g->asked) return;
-+    for (at += 8 + 240; at + 2 < n && f[at] != 255; at += f[at] ? 2 + f[at + 1] : 1) if (f[at] == 53 && f[at + 2] == 2) g->offer = 1;
++    for (at += 8 + 240; at + 2 < n && f[at] != 255; at += f[at] ? 2 + f[at + 1] : 1) {
++        if (f[at] == 53 && f[at + 2] == 2) g->offer = 1;
++        if (f[at] == 3 && at + 6 <= n) for (i = 0; i < 4; i++) g->router[i] = f[at + 2 + i];
++    }
 +}
 +
 +/* A frame that answers no question: news of the chip (channel 1) or a frame of the network (2). Nobody's name or address goes into the log. */
@@ -900,6 +945,7 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +    static const struct { uint8_t kind; const char *name; } names[] = { { 0, "network set" }, { 1, "join" }, { 3, "greeting" }, { 5, "we leave" }, { 6, "sent away" }, { 7, "admission" },
 +        { 11, "we part" }, { 12, "parted" }, { 16, "link" }, { 19, "other station" }, { 23, "station not suitable" }, { 26, "search" }, { 46, "keys" }, { 49, "damaged frame" } };
 +    if (channel != 1 && channel != 2) return;
++    if (n == start) return;                                 /* only news of how much we may send */
 +    if (n < start + 4) { g->odd++; return; }
 +    /* 4 bytes; kind 2 of them says in the last one how many words follow, in kind 1 that is the strength of the signal */
 +    if (b[0] >> 4 == 1 || b[0] >> 4 == 2) g->bdc = b[0] >> 4; else g->odd++;
@@ -1192,6 +1238,9 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +    for (i = 0; i < sizeof wanted; i++) d[wanted[i] / 8] |= 1 << (wanted[i] % 8);
 +    GW_TRY(gw_tell_name(g, "event_msgs", d, 16));
 +    GW_TRY(gw_tell_name32(g, "mpc", 0));        /* the radio stays on */
++    GW_TRY(gw_tell_name32(g, "bus:txglom", 0)); /* one frame at a time */
++    GW_TRY(gw_tell_name32(g, "allmulti", 1));   /* frames for groups, too: iOS asks for some */
++    GW_TRY(gw_tell(g, "take only ours", 10, 0));
 +    GW_TRY(gw_tell(g, "no sleep", 86, 0));
 +    g->step = 51;
 +    GW_TRY(gw_tell(g, "kind of network", 20, 1));
@@ -1249,7 +1298,7 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +    uint32_t sum = 0;
 +    *offered = 0;
 +    g->step = 60;
-+    for (k = 0; k < 4 && !g->offer; k++) {
++    for (k = 0; k < 4 && !g->offer; k++) {              /* the answer to all first: phone run 0144 */
 +        for (i = 0; i < sizeof f; i++) f[i] = 0;
 +        for (i = 0; i < 6; i++) { f[i] = 0xFF; f[6 + i] = f[42 + 28 + i] = g->mac[i]; }
 +        f[12] = 8;
@@ -1262,12 +1311,12 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +        f[42] = 1; f[43] = 1; f[44] = 6;
 +        g->asked = gw_now() | 1;
 +        gw_put32(f + 46, g->asked);
-+        f[52] = k & 1 ? 0x80 : 0;                               /* the answer to all, or to us alone */
++        f[52] = k & 1 ? 0 : 0x80;                               /* the answer to all, or to us alone */
 +        f[278] = 99; f[279] = 130; f[280] = 83; f[281] = 99;
 +        f[282] = 53; f[283] = 1; f[284] = 1; f[285] = 55; f[286] = 3; f[287] = 1; f[288] = 3; f[289] = 6; f[290] = 255;
 +        GW_TRY(gw_send_frame(g, f, sizeof f));
 +        for (ms = 0; ms < 2500 && !g->offer; ms += 5) { GW_TRY(gw_listen(g)); if (!g->offer) gw_us(5000); }
-+        gw_log("address: question %u, answer to %s: %s after %u ms\n", k + 1, k & 1 ? "all" : "us", g->offer ? "an offer" : "nothing", ms);
++        gw_log("address: question %u, answer to %s: %s after %u ms\n", k + 1, k & 1 ? "us" : "all", g->offer ? "an offer" : "nothing", ms);
 +    }
 +    *offered = g->offer != 0;
 +    gw_log("frames: %u from the network, %u for us, %u for all, %u with keys, %u odd; header version %u\n", (unsigned) g->data, (unsigned) g->to_us, (unsigned) g->to_all,
@@ -1276,12 +1325,39 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +    return GW_OK;
 +}
 +
-+static int gw_connect(GW *g, const uint8_t *found, unsigned size, const GWNet *net, unsigned *offered)
++/* Do frames for us alone arrive? Ordinary traffic is nothing else. Asks the router who it is; the answer comes to us only. */
++static int gw_ask_router(GW *g, int everything)
++{
++    uint8_t f[60];
++    unsigned i, k, ms, before;
++    if (!(g->router[0] | g->router[1] | g->router[2] | g->router[3])) { gw_log("router: the offer named none\n"); return GW_OK; }
++    g->step = 61;
++    for (i = 0; i < sizeof f; i++) f[i] = 0;
++    for (i = 0; i < 6; i++) { f[i] = 0xFF; f[6 + i] = f[22 + i] = g->mac[i]; }
++    f[12] = 8; f[13] = 6; f[15] = 1; f[16] = 8; f[18] = 6; f[19] = 4; f[21] = 1;
++    for (i = 0; i < 4; i++) f[38 + i] = g->router[i];           /* our own address stays 0: we have none yet */
++    for (k = 0; k < 5; k++) {
++        before = g->arps;
++        GW_TRY(gw_send_frame(g, f, sizeof f));
++        for (ms = 0; ms < 300 && g->arps == before; ms += 2) { GW_TRY(gw_listen(g)); if (g->arps == before) gw_us(2000); }
++    }
++    gw_log("router: %u answers to 5 questions, to us alone\n", (unsigned) g->arps);
++    if (!g->arps && !everything) {              /* perhaps the chip drops them: let it hand over all it hears, and ask again */
++        GW_TRY(gw_tell(g, "take everything", 10, 1));
++        return gw_ask_router(g, 1);
++    }
++    g->step = 0;
++    return GW_OK;
++}
++
++/* joined: 0 no, 1 perhaps, 2 yes, as gw_join has it */
++static int gw_connect(GW *g, const uint8_t *found, unsigned size, const GWNet *net, unsigned *offered, unsigned *joined_)
 +{
 +    GWSort s;
 +    unsigned how, joined = 0;
 +    int answer;
-+    *offered = 0;
++    *offered = *joined_ = 0;
++    g->offer = g->arps = 0;
 +    gw_sort(found, size, net, &s);
 +    if (!s.found) gw_log("the network of the card: not in the list, tried all the same\n");
 +    else gw_log("the network of the card: channel %u, %d dBm, %s%s%s%s%s%s%s%s%s%s%s\n", s.channel, s.dbm, s.closed ? "closed" : "open", s.wpa ? ", WPA" : "", s.wpa2 ? ", WPA2" : "",
@@ -1297,13 +1373,68 @@ index 0000000000000000000000000000000000000000..11b7d4180b0fc5cf7965a5e12cbc2d41
 +        gw_us(500000);
 +        GW_TRY(gw_listen(g));
 +    }
++    *joined_ = joined;
 +    if (!joined) return GW_OK;
 +    uint8_t d[12] __attribute__((aligned(4))) = { 0 };
 +    GW_TRY(gw_ask(g, 127, 0, d, 4, &answer));
 +    if (!answer) gw_log("signal %d dBm\n", (int) gw_le32(d));
 +    if (!*offered) GW_TRY(gw_dhcp(g, offered));
++    if (*offered) GW_TRY(gw_ask_router(g, 0));
 +    gw_put32(d, 0);
 +    GW_TRY(gw_ask(g, 12, 0, d, 4, &answer));
 +    if (!answer) gw_log("speed %u.%u Mbit/s\n", (unsigned) gw_le32(d) / 2, (unsigned) (gw_le32(d) & 1) * 5);
 +    return GW_OK;
++}
++
++/* ---- seventh part: iOS talks to the network. Returns when the connection is gone or the chip fails. */
++static int gw_serve(GW *g)
++{
++    uint32_t last = gw_now(), report = last, told = 0, seen[2] = { 0, 0 };
++    unsigned bad = 0;
++    int r = GW_OK;
++    g->step = 70;
++    (void) gw_set(g, 0, 4, 7);                  /* the card may use its line, so that we see whether the controller notices */
++    gw_wr32(GW_INTEN, gw_rd32(GW_INTEN) | 0x100);
++    g->open = 1; g->more = 1; g->odd = g->looks = g->forced = g->missed = 0;
++    while (g->linked) {
++        unsigned n, start, channel, line = gw_rd32(GW_INTSTAT) >> 8 & 1, did = 0, k;
++        for (k = 0; k < 32; k++) {              /* what has come; then it is our turn again */
++            r = gw_receive(g, &n, &start, &channel);
++            if (r != GW_OK) break;
++            if (!k) g->line[(n ? 2 : 0) + line]++;
++            if (!n) break;
++            did = 1;
++            gw_event(g, n, start, channel);
++        }
++        for (k = 0; r == GW_OK && k < 8 && g->linked; k++) {
++            if ((r = gw_room(g)) != GW_OK) break;       /* uses the buffer, so before the frame */
++            if (!(n = gw_frame_out(g->buffer + 16, 1514))) break;
++            g->buffer[12] = g->bdc << 4; g->buffer[13] = g->buffer[14] = g->buffer[15] = 0;
++            r = gw_send(g, 2, 4 + n);
++            g->sent++;
++            did = 1;
++        }
++        if (r != GW_OK) {                       /* one lost frame is no reason to give up */
++            gw_log("traffic: error %d, status %08x\n", r, (unsigned) g->status);
++            if (++bad > 5) break;
++            r = GW_OK; g->window = 1; g->more = 1;
++            gw_us(10000);
++        } else if (did) bad = 0;
++        uint32_t now = gw_now();
++        if (did) last = now;
++        else gw_rest(now - last < 100000 ? 1 : now - last < 2000000 ? 4 : 10);
++        if (now - report > 10000000U && told < 60) {
++            if (g->sent != seen[0] || g->data != seen[1]) {
++                gw_log("traffic: %u out, %u in (%u for us, %u for all), %u events, %u odd, %u bad; %u looks, %u guesses, %u of them right; line %u %u %u %u\n", (unsigned) g->sent,
++                       (unsigned) g->data, (unsigned) g->to_us, (unsigned) g->to_all, (unsigned) g->events, (unsigned) g->odd, (unsigned) g->bad, (unsigned) g->looks,
++                       (unsigned) g->forced, (unsigned) g->missed, (unsigned) g->line[0], (unsigned) g->line[1], (unsigned) g->line[2], (unsigned) g->line[3]);
++                told++;
++            }
++            seen[0] = g->sent; seen[1] = g->data; report = now;
++        }
++    }
++    g->open = 0;
++    gw_log("the connection is gone: %s\n", r == GW_OK ? "the network ended it" : "the chip does not answer");
++    if (r == GW_OK) g->step = 0;
++    return r;
 +}

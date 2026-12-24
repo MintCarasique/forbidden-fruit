@@ -15,6 +15,7 @@ static unsigned long long clock_us; static long checks, failed; static std::stri
 
 struct Model; static Model *M;
 static uint32_t gw_rd32(unsigned o); static void gw_wr32(unsigned o, uint32_t v); static void gw_us(unsigned us); static uint32_t gw_now(void); static void gw_log(const char *f, ...);
+static unsigned gw_frame_out(uint8_t *frame, unsigned size); static void gw_frame_in(const uint8_t *frame, unsigned length); static void gw_rest(unsigned ms);
 #include "galaxys_wifi_chip.h"
 
 struct Model {
@@ -30,7 +31,7 @@ struct Model {
     long commands = 0, spoil = -1; int breach = 0, kind = 0; bool absent = false, dead = false; long reads = 0;
     // the network: what it is called, what opens it, how the chip behaves
     std::string ssid = "MyNet 5", pass = "correct horse"; int bdc = 1, wants = 0x80; bool quiet_keys = false, deaf_dhcp = false, only_key = false, wants_tkip = false, listed = true, open_net = false, no_credit = false; uint8_t sent = 0;
-    uint32_t wsec = 0, auth = 0, infra = 0, greeting = 1, sup = 0; std::vector<uint8_t> pmk; bool on = false; uint8_t mask[16] = { 0 }; int joins = 0, dhcps = 0; std::string iovars; int busy = 0; int deaf = 0; uint32_t number = 0x00034329;
+    uint32_t wsec = 0, auth = 0, infra = 0, greeting = 1, sup = 0; std::vector<uint8_t> pmk; bool on = false; uint8_t mask[16] = { 0 }; bool one_for_us = true, helps = false, serving = false; uint32_t promisc = 9; int arps = 0; long carried = 0, silent = 0; int joins = 0, dhcps = 0; std::string iovars; int busy = 0; int deaf = 0; uint32_t number = 0x00034329;
 
     Model() { memset(r, 0, sizeof r); memset(cccr, 0, sizeof cccr); memset(f1, 0, sizeof f1); cccr[0] = 0x11; cccr[1] = 1; cccr[8] = 0x1F; cccr[9] = 0x00; cccr[10] = 0x10; cccr[19] = 1;
         for (int i = 0; i < 3; i++) low[i] = 0x10000, ini[i] = 0; low[1] = 1; }
@@ -85,13 +86,20 @@ struct Model {
     void data_in(const std::vector<uint8_t> &f) {                       // a frame for the network
         unsigned n = f[0] | f[1] << 8; const uint8_t *e = &f[16];
         if (f[12] != bdc << 4 || f[13] || f[14] || f[15] || !on) { bad("data header"); return; }
+        static const uint8_t us[6] = { 2, 0, 0, 0, 0, 1 }, router[4] = { 10, 9, 8, 7 };
+        if (serving) {                                                  // the station sends it back, turned round; every 16th without telling
+            std::vector<uint8_t> a(e, e + n - 16); if (a.size() < 14 || memcmp(e + 6, us, 6)) bad("frame of iOS"); memcpy(&a[0], us, 6); memcpy(&a[6], "\x02Router", 6); carried++;
+            uint32_t was = intstatus; frame_out(a); if (carried % 16 == 0) { intstatus = was; silent++; } return; }
+        if (n == 16 + 60 && e[12] == 8 && e[13] == 6) {
+            if (e[21] != 1 || memcmp(e + 38, router, 4) || memcmp(e + 22, us, 6) || gw32(e + 28)) bad("question for the router"); arps++; if (!one_for_us && !(helps && promisc == 1)) { put(2, std::vector<uint8_t>()); return; }
+            std::vector<uint8_t> a(e, e + 60); memcpy(&a[0], us, 6); a[21] = 2; memcpy(&a[28], router, 4); memset(&a[38], 0, 4); frame_out(a); return; }
         if (n != 16 + 342 || e[12] != 8 || e[23] != 17 || e[37] != 67 || gw32(e + 278) != 0x63538263 || e[282] != 53 || e[284] != 1) { bad("not a question for an address"); return; }
         static const uint8_t m[6] = { 2, 0, 0, 0, 0, 1 }; if (memcmp(e + 6, m, 6) || memcmp(e + 70, m, 6) || e[0] != 0xFF) bad("addresses in the question");
         uint32_t sum = 0; for (int i = 14; i < 34; i += 2) sum += e[i] << 8 | e[i + 1]; while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16); if (sum != 0xFFFF) bad("check sum");
         dhcps++; std::vector<uint8_t> a(e, e + 342); std::vector<uint8_t> arp(60, 0); memset(&arp[0], 0xFF, 6); arp[12] = 8; arp[13] = 6; frame_out(arp);
         if (deaf_dhcp) return;
         if (e[52] & 0x80) memset(&a[0], 0xFF, 6); else memcpy(&a[0], m, 6);
-        a[35] = 67; a[37] = 68; a[42] = 2; a[284] = 2; std::vector<uint8_t> other = a; other[46] ^= 1; frame_out(other); CHECK(true); frame_out(a);
+        a[35] = 67; a[37] = 68; a[42] = 2; a[284] = 2; a[285] = 3; a[286] = 4; memcpy(&a[287], router, 4); a[291] = 255; if (!one_for_us && !(e[52] & 0x80)) return; std::vector<uint8_t> other = a; other[46] ^= 1; frame_out(other); CHECK(true); frame_out(a);
     }
     void got(const std::vector<uint8_t> &f) {
         if (f.size() >= 28 && f[4] != sent) bad("number of a frame"); sent++;
@@ -112,8 +120,8 @@ struct Model {
               b[128] = 0; b[129] = 1; b[130] = 'x'; if (!open_net) { if (wants == 4) memcpy(b + 131, wpa, 24); else memcpy(b + 131, rsn, 22); } at += 128 + l; }
             p32(d, at); p32(d + 4, 109); p32(d + 8, n); } }
         else if (cmd == 263) { iovars += name + " "; size_t z = name.size() + 1; if (name == "event_msgs" && len == z + 16) memcpy(mask, d + z, 16); else if (name == "sup_wpa" && len == z + 4) sup = gw32(d + z);
-            else if (name == "sup_wpa2_eapver" || name == "sup_wpa_tmo" || name == "mpc") { if (len != z + 4) bad("length of a value"); } else err = -23; }
-        else if (cmd == 20) infra = gw32(d); else if (cmd == 22) greeting = gw32(d); else if (cmd == 134) wsec = gw32(d); else if (cmd == 165) auth = gw32(d); else if (cmd == 86) { if (gw32(d)) bad("sleep"); }
+            else if (name == "sup_wpa2_eapver" || name == "sup_wpa_tmo" || name == "mpc" || name == "allmulti" || name == "bus:txglom") { if (len != z + 4) bad("length of a value"); } else err = -23; }
+        else if (cmd == 10) promisc = gw32(d); else if (cmd == 20) infra = gw32(d); else if (cmd == 22) greeting = gw32(d); else if (cmd == 134) wsec = gw32(d); else if (cmd == 165) auth = gw32(d); else if (cmd == 86) { if (gw32(d)) bad("sleep"); }
         else if (cmd == 268) pmk.assign(d, d + len); else if (cmd == 52) on = false; else if (cmd == 127) p32(d, (uint32_t) -50); else if (cmd == 12) p32(d, 109);
         else if (cmd == 26) { joins++; if (len != 36 || infra != 1 || greeting != 0 || !radio) bad("order of joining");
             if (std::string((char *) d + 4, gw32(d)) != ssid) event(0, 3, 0, 0);
@@ -184,6 +192,13 @@ static void gw_us(unsigned us) { clock_us += us; }
 static uint32_t gw_now(void) { return (uint32_t) clock_us; }
 static void gw_log(const char *f, ...) { char b[600]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); text += b; }
 
+// iOS: frames that wait to be sent and those that came
+static std::vector<std::vector<uint8_t>> waiting; static size_t went, came; static long rests; static bool wrong_frame;
+static std::vector<uint8_t> ios_frame(unsigned i) { std::vector<uint8_t> f(14 + (i * 97) % 1501); for (size_t k = 0; k < f.size(); k++) f[k] = i * 31 + k; memset(&f[0], 0x44, 6); f[0] = 2; static const uint8_t m[6] = { 2, 0, 0, 0, 0, 1 }; memcpy(&f[6], m, 6); f[12] = 8; f[13] = 0; return f; }
+static unsigned gw_frame_out(uint8_t *f, unsigned size) { if (went >= waiting.size()) return 0; std::vector<uint8_t> &w = waiting[went++]; if (w.size() > size) wrong_frame = true; memcpy(f, w.data(), w.size()); return w.size(); }
+static void gw_frame_in(const uint8_t *f, unsigned n) { if (came >= waiting.size() || n != waiting[came].size() || memcmp(f + 12, &waiting[came][12], n - 12)) wrong_frame = true; came++; }
+static void gw_rest(unsigned ms) { clock_us += ms * 1000; rests++; if (went == waiting.size() && came == went && rests > 3000) { rests = 0; M->event(16, 0, 0, 0); } }
+
 static std::vector<uint8_t> fw, nv, listing; static bool again;
 static int all(GW *g, unsigned *found, std::string *version)
 {
@@ -201,11 +216,11 @@ static int all(GW *g, unsigned *found, std::string *version)
 // joins as the kernel does; returns what gw_connect returns
 static int join(Model &m, GW *g, const char *file, unsigned *offered)
 {
-    unsigned found; std::string version; GWNet net; m.firmware = fw; m.settings = nv; M = &m; *offered = 9;
+    unsigned found; std::string version; GWNet net; unsigned joined = 9; m.firmware = fw; m.settings = nv; M = &m; *offered = 9;
     int r = all(g, &found, &version); if (r) return r;
     uint8_t mac[6] = { 2, 0, 0, 0, 0, 1 }; memcpy(g->mac, mac, 6); text.clear();
     CHECK(gw_parse_net((const uint8_t *) file, strlen(file), &net) == GW_NET_GOOD);
-    r = gw_connect(g, listing.data(), listing.size(), &net, offered);
+    r = gw_connect(g, listing.data(), listing.size(), &net, offered, &joined); CHECK((joined > 0) == m.on);
     CHECK(text.find("SECRET") == std::string::npos && text.find("MyNet") == std::string::npos && text.find("horse") == std::string::npos && text.find("wrong pass") == std::string::npos);
     std::string all_((char *) g, sizeof *g); CHECK(all_.find("horse") == std::string::npos);
     return r;
@@ -226,7 +241,7 @@ static void joining(bool show)
     parse("IEEE\npassword", &n); gw_key(&n, key); CHECK(hex(key, 32) == "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e");
     parse("ThisIsASSID\nThisIsAPassword", &n); gw_key(&n, key); CHECK(hex(key, 32) == "0dc0d6eb90555ed6419756b9a15ec3e3209b63df707dd508d14581f8982721af");
     const char *file = "MyNet 5\r\ncorrect horse\r\n";
-    for (int bdc = 1; bdc < 3; bdc++) { Model m; m.bdc = bdc; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1); CHECK(m.breach == 0 && m.joins == 1 && m.dhcps == 1 && g.bdc == bdc); CHECK(g.to_us == 2 && g.to_all == 1);
+    for (int bdc = 1; bdc < 3; bdc++) { Model m; m.bdc = bdc; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1); CHECK(m.breach == 0 && m.joins == 1 && m.dhcps == 1 && g.bdc == bdc); CHECK(g.to_us == 5 && g.to_all == 3 && g.arps == 5 && m.arps == 5); CHECK(text.find("router: 5 answers") != string::npos);
       CHECK(text.find("channel 11, -50 dBm, closed, WPA2, AES, password\n") != string::npos); CHECK(text.find("event 46 (keys), status 6") != string::npos); CHECK(text.find("speed 54.5") != string::npos); if (show && bdc == 1) printf("%s", text.c_str()); }
     { Model m; m.only_key = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 2 && m.breach == 0); }       // the firmware cannot make the key itself
     { Model m; m.quiet_keys = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.joins == 1 && m.breach == 0); CHECK(text.find("no word about the keys") != string::npos); }
@@ -238,6 +253,17 @@ static void joining(bool show)
     { Model m; CHECK(join(m, &g, "Other\ncorrect horse", &offered) == GW_OK && offered == 0 && m.joins == 3 && m.breach == 0); CHECK(text.find("not in the list") != string::npos); }
     { Model m; m.deaf_dhcp = true; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 0 && m.joins == 1 && m.dhcps == 4 && m.breach == 0); }
     CHECK(clock_us - t < 120000000ull);
+    { Model m; m.one_for_us = false; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1 && m.dhcps == 1 && m.arps == 10 && m.promisc == 1 && m.breach == 0); CHECK(text.find("router: 0 answers") != string::npos); }
+    { Model m; m.one_for_us = false; m.helps = true; CHECK(join(m, &g, file, &offered) == GW_OK && m.arps == 10 && g.arps == 5 && m.promisc == 1 && m.breach == 0); }
+    { Model m; CHECK(join(m, &g, file, &offered) == GW_OK && m.promisc == 0 && m.arps == 5); }
+    for (int bdc = 1; bdc < 3; bdc++) {                                 // frames both ways, until the network ends it
+        Model m; m.bdc = bdc; CHECK(join(m, &g, file, &offered) == GW_OK && offered == 1); waiting.clear(); went = came = 0; rests = 0; wrong_frame = false; m.serving = true;
+        for (unsigned i = 0; i < 2000; i++) waiting.push_back(ios_frame(i));
+        unsigned long long t0 = clock_us; text.clear(); CHECK(gw_serve(&g) == GW_OK); CHECK(went == 2000 && came == 2000 && !wrong_frame && m.breach == 0 && g.bad == 0); CHECK(!g.open && !g.linked);
+        CHECK(text.find("the network ended it") != string::npos && text.find("2000 out") != string::npos); CHECK(clock_us - t0 < 60000000ull); if (show && bdc == 1) printf("%s", text.c_str()); }
+    { Model m; CHECK(join(m, &g, file, &offered) == GW_OK); waiting.clear(); went = came = 0; for (unsigned i = 0; i < 400; i++) waiting.push_back(ios_frame(i)); m.serving = true; rests = 0; wrong_frame = false;       // one command fails in between
+      m.spoil = m.commands + 700; m.kind = 1; CHECK(gw_serve(&g) == GW_OK); CHECK(went == 400 && m.breach == 0); }
+    { Model m; CHECK(join(m, &g, file, &offered) == GW_OK); m.absent = true; m.serving = true; waiting.clear(); went = came = 0; CHECK(gw_serve(&g) != GW_OK); CHECK(text.find("does not answer") != string::npos); }        // the chip is gone
     { Model m; m.firmware = fw; m.settings = nv; M = &m; unsigned f; string v; CHECK(all(&g, &f, &v) == GW_OK); m.no_credit = true; m.put(1, std::vector<uint8_t>(20, 0x10)); CHECK(gw_listen(&g) == GW_OK); uint8_t d[4]; int w; CHECK(gw_ask(&g, 1, 0, d, 4, &w) == GW_BUSY); CHECK(m.breach == 0); }
 }
 

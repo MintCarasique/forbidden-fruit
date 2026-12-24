@@ -130,6 +130,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | 8 | nothing any more (until booter 0149: join the network of `wifi.txt`) |
 | 16 | stay on and serve `en0` (needs 4; D-066): iOS chooses the network in Settings (D-069) |
 | 32 | look into the chip all the time instead of waiting for its interrupt (D-068), as before booter 0147 |
+| 64 | the radio stays on all the time (D-073), as before booter 0155 |
 
 The bits add up. Without 16: 40 s after the start of the kernel, once; the chip is switched off afterwards. With 16: 4 s after the start, for good. Names and addresses of networks are not logged, nor the password.
 

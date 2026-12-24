@@ -30,7 +30,7 @@ struct Model {
     // chip
     std::vector<uint8_t> ram = std::vector<uint8_t>(0x48000); uint32_t low[3], ini[3]; bool runs = false; unsigned long long ran = 0;
     uint32_t intstatus = 0; std::vector<std::vector<uint8_t>> out; std::vector<uint8_t> frame; size_t taken = 0; uint8_t rxseq = 0;
-    std::vector<uint8_t> firmware, settings; bool radio = false, searched = false; unsigned long long search_at = 0;
+    std::vector<uint8_t> firmware, settings; bool radio = false, searched = false; uint32_t rest = 0, mpc = 1; unsigned long long rests_at = 0; unsigned long long search_at = 0;
     long commands = 0, spoil = -1; int breach = 0, kind = 0; bool absent = false, dead = false; long reads = 0;
     // the network: what it is called, what opens it, how the chip behaves
     std::string ssid = "MyNet 5", pass = "correct horse"; int bdc = 1, wants = 0x80; bool quiet_keys = false, late_no = false, deaf_dhcp = false, only_key = false, wants_tkip = false, listed = true, open_net = false, no_credit = false; uint8_t sent = 0;
@@ -123,8 +123,8 @@ struct Model {
               b[128] = 0; b[129] = 1; b[130] = 'x'; if (!open_net) { if (wants == 4) memcpy(b + 131, wpa, 24); else memcpy(b + 131, rsn, 22); } at += 128 + l; }
             p32(d, at); p32(d + 4, 109); p32(d + 8, n); } }
         else if (cmd == 263) { iovars += name + " "; size_t z = name.size() + 1; if (name == "event_msgs" && len == z + 16) memcpy(mask, d + z, 16); else if (name == "sup_wpa" && len == z + 4) sup = gw32(d + z);
-            else if (name == "sup_wpa2_eapver" || name == "sup_wpa_tmo" || name == "mpc" || name == "allmulti" || name == "bus:txglom") { if (len != z + 4) bad("length of a value"); } else err = -23; }
-        else if (cmd == 10) promisc = gw32(d); else if (cmd == 20) infra = gw32(d); else if (cmd == 22) greeting = gw32(d); else if (cmd == 134) wsec = gw32(d); else if (cmd == 165) auth = gw32(d); else if (cmd == 86) { if (gw32(d)) bad("sleep"); }
+            else if (name == "sup_wpa2_eapver" || name == "sup_wpa_tmo" || name == "mpc" || name == "allmulti" || name == "bus:txglom") { if (len != z + 4) bad("length of a value"); else if (name == "mpc") mpc = gw32(d + z); } else err = -23; }
+        else if (cmd == 10) promisc = gw32(d); else if (cmd == 20) infra = gw32(d); else if (cmd == 22) greeting = gw32(d); else if (cmd == 134) wsec = gw32(d); else if (cmd == 165) auth = gw32(d); else if (cmd == 86) { rest = gw32(d); if (rest && (rest != 2 || !on)) bad("sleep"); if (rest) rests_at = clock_us; } else if (cmd == 85) p32(d, rest);
         else if (cmd == 268) pmk.assign(d, d + len); else if (cmd == 52) on = false; else if (cmd == 127) p32(d, (uint32_t) -50); else if (cmd == 12) p32(d, 109);
         else if (cmd == 26) { joins++; if (len != 36 || infra != 1 || greeting != 0 || !radio) bad("order of joining");
             if (std::string((char *) d + 4, gw32(d)) != ssid) event(0, 3, 0, 0);
@@ -289,6 +289,18 @@ static void joining(bool show)
     { Model m; CHECK(join(m, &g, file, &offered) == GW_OK); waiting.clear(); went = came = 0; rests = 0; wrong_frame = false; inject = 300; m.serving = true; text.clear(); stop_after = 200; signals = 0; g.measure = 1;
       CHECK(gw_serve(&g) == GW_OK); CHECK(came >= 200 && came < 210 && g.linked && !wrong_frame && m.breach == 0 && g.bad == 0); CHECK(text.find("iOS wants it so") != string::npos); CHECK(signals >= 1 && signal_dbm == -50);
       stop_after = 0; inject = 0; CHECK(gw_leave(&g) == GW_OK); CHECK(!g.linked && !g.keyed && !m.on && m.breach == 0); }
+    // the radio rests (D-073): 5 s after joining, not before; fully on again for joining; not at all if it is told so or if it makes connections break
+    for (int k = 0; k < 3; k++) {
+        Model m; gw_torn = k == 2 ? 3 : 0; CHECK(join(m, &g, file, &offered) == GW_OK && m.rest == 0 && m.mpc == 0); g.no_rest = k == 1;
+        waiting.clear(); went = came = 0; rests = 0; wrong_frame = false; inject = 300; m.serving = true; text.clear(); unsigned long long t0 = clock_us;
+        CHECK(gw_serve(&g) == GW_OK && came == 300 && went == 300 && !wrong_frame && m.breach == 0 && g.bad == 0); inject = 0;
+        if (k == 0) { CHECK(m.rest == 2 && m.mpc == 1 && g.resting && m.rests_at - t0 >= 5000000ull && m.rests_at - t0 < 5500000ull); CHECK(text.find("the radio rests between the frames: mode 2, answer 0") != string::npos); }
+        else { CHECK(m.rest == 0 && m.mpc == 0 && !g.resting); CHECK(text.find("the radio stays on") != string::npos && (text.find("three connections") != string::npos) == (k == 2)); }
+    }
+    { Model m; gw_torn = 0; CHECK(join(m, &g, file, &offered) == GW_OK); for (unsigned i = 1; i <= 2; i++) {      // breaks soon: counted; ended by the word of iOS: not
+        waiting.clear(); went = came = 0; rests = 0; inject = 60; m.serving = true; stop_after = i == 2 ? 50 : 0; g.linked = 1; CHECK(gw_serve(&g) == GW_OK && g.resting && gw_torn == 1); }
+      stop_after = 0; inject = 0; CHECK(gw_leave(&g) == GW_OK && m.mpc == 1 && m.breach == 0); }
+    { Model m; CHECK(join(m, &g, "MyNet 5\nwrong password", &offered) == GW_OK && offered == 0 && m.mpc == 1 && m.breach == 0); }
     // waiting for the interrupt of the card, with everything that can be wrong with it
     for (int k = 0; k < 6; k++) {
         Model m; CHECK(join(m, &g, file, &offered) == GW_OK); waiting.clear(); went = came = 0; rests = 0; wrong_frame = false; inject = 300; m.serving = true; text.clear();

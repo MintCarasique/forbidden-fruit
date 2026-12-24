@@ -24,14 +24,14 @@ daily use.
 | Touchscreen (MXT224) | works; the driver follows up to five fingers, and the owner confirms multitouch on the phone |
 | Brightness (S6E63M0 panel) | iOS sets it on the phone: slider, dimming, screen off and on; how true the dark levels look is not confirmed yet |
 | Vibration | works |
-| Buttons: Home, Power, volume | Home and Power work, a short Power press reacts slowly; the volume keys change the level of a sound that is playing |
+| Buttons: Home, Power, volume | Home and Power work; the volume keys change the level of a sound that is playing |
 | GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
 | Battery gauge and charging (MAX17040, MAX8998) | work |
 | Power off | works |
 | Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (iOS follows the jack and sets the level of each output) and the volume slider; ringtones play in both at once |
 | Accelerometer (BMA023), so that the picture turns with the phone | built, not yet run on the phone |
 | Microphone, OpenGL ES in applications | not yet |
-| Wi-Fi (BCM4329, our own driver) | works: the network is chosen in Settings, iOS joins it by itself after a restart, Safari opens pages; the radio does not save power yet |
+| Wi-Fi (BCM4329, our own driver) | works: the network is chosen in Settings, iOS joins it by itself after a restart, Safari opens pages; saving power is built but not yet run on the phone |
 | Sleep, USB | not yet |
 | Phone calls, Bluetooth, cameras | not planned |
 

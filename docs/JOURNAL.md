@@ -2817,3 +2817,10 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Checked on the host**: eleven tests, none failed; the new `motion-test` (3088 checks) runs the driver against a model of the chip on its two wires. Three mistakes put in on purpose were all found.
 - **Built, not yet run on the phone**: booter 0154, SHA-256 `045300d924d86d20aa34580e05a5be653ea9d70c50336eda82e4bd56dccab20c`.
 - **To look at**: `[galaxys-motion] chip at 38: answers, number 02`, then `first value for iOS`; whether Safari turns, and to the right side. If the picture is turned wrongly, the chip lies differently on the board than assumed. `updates of iOS: off` from the second start on. No crash of backupd.
+
+## 2026-12-24 — Power button is fine; the radio of the Wi-Fi rests (D-073, booter 0155)
+- **Power button**: the note "a short press reacts slowly" is older than booter 0123, since which iOS switches the screen itself. In the phone logs 0123b, 0124, 0128, 0129 and 0141 the screen goes dark 11 to 12 ms after the release and lights up 5 ms after the press. Nothing to correct, note removed.
+- **Radio** (patch 0018, D-073): may sleep between the frames, 5 s after joining.
+- **Checked on the host**: eleven tests, none failed (`wifi-test` 10905 checks, new ones for the rest: not before 5 s, off for joining, not at all after three broken connections). QEMU has no such chip, so it was not run there.
+- **Built, not yet run on the phone**: booter 0155, SHA-256 `c565bfc491fce6b29f5c877944a9be5710c54123e3f93a4f2cd9eda421065dad`. It contains everything of 0154.
+- **To look at**: `the radio rests between the frames: mode 2, answer 0`; whether the connection holds for a quarter of an hour with the screen off, whether pages still open quickly, and how many percent of the battery an hour takes compared with 0154.

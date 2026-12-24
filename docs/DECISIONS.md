@@ -880,3 +880,10 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Decision**: the kernel writes launchd's own list of switched-off jobs (`/private/var/db/launchd.db/com.apple.launchd/overrides.plist`) when it is missing or empty, with `com.apple.softwareupdateservicesd` and `com.apple.mobile.softwareupdated` in it. launchd then does not know the two services at all. Refusing to start the programs would only make launchd try again and again.
 - **From the second start on**: the list is read before the kernel gets to write it, so the first start with a fresh card is not covered.
 - **An existing list with something in it** is left as it is.
+
+## D-073 · 2026-12-24 · Wi-Fi: the radio may rest
+- **Before**: our driver told the chip to keep the radio on all the time (`mpc` 0, power save 0), so that joining and the first frames had one unknown less. iOS never orders anything else: no request to set power save was seen from `wifid` in the logs of 0149 to 0152.
+- **Decision**: 5 s after joining power save 2, as Linux does with this chip. The radio sleeps between the beacons of the router, which keeps the frames until then, and stays awake for a moment after each frame. `mpc` 1 lets it go off while there is no network. For joining everything is on again.
+- **Way back**: if three connections in a row break or the chip fails within two minutes while the radio rests, it stays on. `galaxys_wifi` bit 64 keeps it on from the start.
+- **What it saves** the chip cannot tell: this firmware has no counter for it. Only the battery shows it.
+- **DMA put off**: in phone run 0152 the processor was busy about half a millisecond per frame, and a quarter of a percent of the time without traffic. DMA would help downloads, not the battery at rest.

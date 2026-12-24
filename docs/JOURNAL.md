@@ -2849,4 +2849,5 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **A mistake of the test on the way**: in the first run it asked before SpringBoard had published the size of the screen and got the fallback of 320x480. The test now waits for that.
 - **Checked on the host**: eleven tests, none failed. `small-test` and `touch-panel-test` now check both heights; for 960 the touch rows are the same as with the formula used until 0155.
 - **Built, not yet run on the phone**: booter 0156, SHA-256 `070bdfa01cd00c6c77b4f85f613146269fa6b8384276844160a6b7d1e1623a2e`, with `galaxys_tall=1`. Back to the bars: booter 0155.
+- **Known gap**, from the log of SpringBoard in QEMU: it puts the height into the names of some pictures and does not find `FolderSwitcherBG-532h@2x` and `BulletinListLinen-532h@2x`. The linen behind folders, the row of running applications and the notification centre may be missing. Not corrected yet.
 - **To look at**: five rows of icons on the home screen; lock screen, dock, wallpaper, status bar; touch at the upper and lower edge; keyboard; applications one by one; whether it is as smooth as before (11 % more pixels).

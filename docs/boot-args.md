@@ -112,6 +112,13 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | `galaxys_offtest=N` | after N seconds: shut down |
 | `galaxys_faulttest=N` | a process that faults for ever; bits: 1 make backupd do it, 2 without the first remedy, 4 without the second |
 
+## Accelerometer (D-071)
+
+| `galaxys_motion` | |
+| --- | --- |
+| 0 | the sensor is left alone, iOS has none (default in QEMU) |
+| 1 | the sensor serves iOS (default on the phone); in QEMU an invented phone that turns every 6 s |
+
 ## Wi-Fi (D-063)
 
 | `galaxys_wifi` | |

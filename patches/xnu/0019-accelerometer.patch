@@ -1,0 +1,363 @@
+Subject: Acceleration sensor of the Galaxy S (D-071): a Bosch BMA023 on two pins (GPJ3-6, GPJ3-7), as a second HID event service of usage page
+0xFF00 usage 3, which CoreMotion looks for. The chip sleeps while nobody asks. Boot-arg galaxys_motion=0 leaves it out; in QEMU 1
+stands for a phone that turns every six seconds.
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+index 00cb623e782bb71c799e7c13181a16f3cc5abadd..5ec2a1805965ccf3003dfe3632551d6d6947b390 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+@@ -33,7 +33,7 @@ extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
+ #include "galaxys_charge_sim.h"
+ #define gbb_delay(b)        gsim_step((b)->bank)
+ #else
+-#define gbb_delay(b)        IODelay(5)
++#define gbb_delay(b)        IODelay((b)->fast ? 2 : 5)
+ #endif
+ #include "galaxys_charge.h"
+ 
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..563748db8f6950def31b7caa0feaf01ecf07cb92
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySMotion.cpp
+@@ -0,0 +1,183 @@
++/*
++ * Galaxy S: the accelerometer for iOS (D-071). A second HID event service beside the touch screen, usage page 0xFF00 usage 3, which
++ * CoreMotion in backboardd and in the applications looks for. iOS says through the property ReportInterval how often it wants a
++ * value; nobody asks: 0, and the chip sleeps.
++ *
++ * Included at the end of IOS7LabHIDTouch.cpp behind the touch driver, whose queue and user client it uses, and behind
++ * GalaxySBattery.cpp, which brings the I2C code. Boot argument galaxys_motion: 0 off. In QEMU 1 turns a phone that does not exist.
++ */
++#include "galaxys_motion.h"
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++#define GMO_QUEUE GalaxySHIDQueue
++#else
++#define GMO_QUEUE IOS7LabHIDQueue
++#endif
++
++class GalaxySMotion : public IOHIDEventService {
++    OSDeclareDefaultStructors(GalaxySMotion)
++    volatile uint32_t wanted;               /* us */
++    uint32_t running;                       /* what the chip is set to; 0: asleep */
++    unsigned sent, failed, lost, logs;
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    IOMemoryDescriptor *pinsMem;
++    IOMemoryMap *pinsMap;
++    GalaxySBitBang bus;
++#endif
++    bool sample(int raw[3]);
++    bool find(void);
++    void work(void);
++    static void turn(OSObject *owner, IOTimerEventSource *source);
++public:
++    virtual bool start(IOService *provider);
++    virtual IOReturn setProperties(OSObject *properties);
++    virtual void free(void);
++};
++OSDefineMetaClassAndStructors(GalaxySMotion, IOHIDEventService)
++
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++bool GalaxySMotion::find(void)
++{
++    pinsMem = IOMemoryDescriptor::withPhysicalAddress(0xE0200000U, 4096, kIODirectionInOut);
++    pinsMap = pinsMem ? pinsMem->map(kIOMapInhibitCache) : 0;
++    if (!pinsMap) return false;
++    bzero(&bus, sizeof(bus));
++    bus.gpio = (volatile uint32_t *) pinsMap->getVirtualAddress(); bus.bank = 0x2A0; bus.sda = 6; bus.scl = 7; bus.fast = 1;     /* GPJ3 */
++    GBB_IRQ_OFF();
++    bus.gpio[(0x2A0 + 8) / 4] = bus.gpio[(0x2A0 + 8) / 4] & ~0xF000U;      /* pulled up outside */
++    GBB_IRQ_ON();
++    uint8_t id = 0xFF, version = 0xFF;
++    gbb_stop(&bus);
++    const bool there = gmo_read(&bus, 0, &id, 1) && gmo_read(&bus, 1, &version, 1);
++    IOLog("[galaxys-motion] chip at 38: %s, number %02x version %02x\n", there ? "answers" : "no answer", id, version);
++    if (!there || (id & 7) != GMO_CHIP) {
++        for (unsigned a = 0x18; a <= 0x1D; ++a) {                           /* other phones of the family have another one */
++            gbb_start(&bus); bool here = gbb_write(&bus, (uint8_t) (a << 1)); gbb_stop(&bus);
++            if (here) IOLog("[galaxys-motion] something answers at %02x\n", a);
++        }
++        return false;
++    }
++    return gmo_sleep(&bus, true);
++}
++bool GalaxySMotion::sample(int raw[3])
++{
++    uint8_t d[6];
++    if (!gmo_read(&bus, 2, d, 6)) return false;
++    gmo_unpack(d, raw);
++    return true;
++}
++#else
++bool GalaxySMotion::find(void) { return true; }
++/* upright, on its left side, on its right side, upside down, on the table: 6 s each */
++bool GalaxySMotion::sample(int raw[3])
++{
++    static const int8_t way[5][3] = { { 0, 1, 0 }, { 1, 0, 0 }, { -1, 0, 0 }, { 0, -1, 0 }, { 0, 0, 1 } };
++    AbsoluteTime t; UInt64 ns;
++    clock_get_uptime(&t); absolutetime_to_nanoseconds(t, &ns);
++    const unsigned k = (unsigned) (ns / 6000000000ULL) % 5;
++    static unsigned before = 99;
++    if (k != before) { before = k; IOLog("[galaxys-motion] turned: chip says %d %d %d\n", way[k][0] * 256, way[k][1] * 256, way[k][2] * 256); }
++    for (unsigned i = 0; i < 3; ++i) raw[i] = way[k][i] * 256;
++    return true;
++}
++#endif
++
++void GalaxySMotion::free(void)
++{
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    if (pinsMap) pinsMap->release();
++    if (pinsMem) pinsMem->release();
++#endif
++    IOHIDEventService::free();
++}
++
++void GalaxySMotion::turn(OSObject *owner, IOTimerEventSource *)
++{
++    GalaxySMotion *me = OSDynamicCast(GalaxySMotion, owner);
++    if (me) me->work();
++}
++void GalaxySMotion::work(void)
++{
++    const uint32_t want = wanted;
++    if (want != running) {
++        bool ok = true;
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++        if (want && !running) { ok = gmo_sleep(&bus, false); IODelay(1000); }
++        if (want) ok = gmo_setup(&bus, want) && ok;
++        else ok = gmo_sleep(&bus, true);
++#endif
++        if (logs++ < 40) IOLog("[galaxys-motion] every %u ms%s; so far %u sent, %u lost, %u errors\n", (unsigned) want / 1000, ok ? "" : ", the chip refuses", sent, lost, failed);
++        const bool woken = !running;
++        running = want;
++        if (!want) { if (wanted) timer->setTimeoutMS(1); return; }
++        if (woken) { timer->setTimeoutMS(40); return; }                     /* the first value needs a moment */
++    }
++    if (!running) return;
++    timer->setTimeoutUS(running);
++    int raw[3];
++    if (!sample(raw)) { if (failed++ < 5) IOLog("[galaxys-motion] the chip does not answer\n"); return; }
++    GalaxySMotionPacket p;
++    gmo_packet(&p, mach_absolute_time(), raw);
++    IOLockLock(lock);
++    const bool taken = opened && consumer && queue->sane() && queue->enqueue(&p, sizeof(p));
++    IOLockUnlock(lock);
++    if (taken) { if (!sent++) IOLog("[galaxys-motion] first value for iOS: chip %d %d %d\n", raw[0], raw[1], raw[2]); }
++    else lost++;
++}
++
++IOReturn GalaxySMotion::setProperties(OSObject *properties)
++{
++    OSDictionary *d = OSDynamicCast(OSDictionary, properties);
++    OSNumber *n = d ? OSDynamicCast(OSNumber, d->getObject("ReportInterval")) : 0;
++    if (!n) return kIOReturnUnsupported;
++    wanted = gmo_interval(n->unsigned32BitValue());
++    setProperty("ReportInterval", n->unsigned32BitValue(), 32);
++    timer->setTimeoutMS(1);                                                 /* the chip is only touched from the work loop */
++    return kIOReturnSuccess;
++}
++
++bool GalaxySMotion::start(IOService *provider)
++{
++    if (!IOService::start(provider)) return false;
++    lock = IOLockAlloc(); queue = new GMO_QUEUE;
++    if (!lock || !queue || !queue->initWithCapacity(4096)) return false;
++    queueMemory = queue->getMemoryDescriptor();
++    loop = IOWorkLoop::workLoop();
++    timer = IOTimerEventSource::timerEventSource(this, turn);
++    if (!queueMemory || !loop || !timer || loop->addEventSource(timer) != kIOReturnSuccess || !find()) return false;
++    setName("GalaxySMotion");
++    setProperty("HIDServiceSupport", true);
++    setProperty("PrimaryUsagePage", 0xFF00, 32); setProperty("PrimaryUsage", 3, 32);
++    setProperty("Built-In", true); setProperty("Transport", "I2C"); setProperty("Product", "Bosch BMA023 (Galaxy S)");
++    setProperty("Manufacturer", "galaxys"); setProperty("VendorID", (unsigned long long) 0, 32); setProperty("ProductID", 23, 32);
++    setProperty("ReportInterval", (unsigned long long) 0, 32); setProperty("QueueSize", 4096, 32);
++    OSDictionary *pair = OSDictionary::withCapacity(2), *plugins = OSDictionary::withCapacity(4);
++    OSArray *pairs = OSArray::withCapacity(1);
++    OSNumber *page = OSNumber::withNumber(0xFF00, 32), *usage = OSNumber::withNumber(3, 32);
++    OSString *path = OSString::withCString("IOHIDFamily.kext/PlugIns/IOHIDLib.plugin");
++    if (!pair || !plugins || !pairs || !page || !usage || !path) return false;
++    pair->setObject("DeviceUsagePage", page); pair->setObject("DeviceUsage", usage); pairs->setObject(pair);
++    setProperty("DeviceUsagePairs", pairs);
++    static const char *const kind[4] = { "7DDEECA8-A7B4-11DA-8A0E-0014519758EF", "FA12FA38-6F1A-11D4-BA0C-0005028F18D5", "0516B563-B15B-11DA-96EB-0014519758EF", "40A57A4E-26A0-11D8-9295-000A958A2C78" };
++    for (unsigned i = 0; i < 4; ++i) plugins->setObject(kind[i], path);
++    setProperty("IOCFPlugInTypes", plugins);
++    page->release(); usage->release(); pair->release(); pairs->release(); path->release(); plugins->release();
++    IOLog("[galaxys-motion] ready\n");
++    return true;
++}
++
++static void galaxys_register_motion(IOService *platform)
++{
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    int on = 1;
++#else
++    int on = 0;
++#endif
++    PE_parse_boot_argn("galaxys_motion", &on, sizeof(on));
++    if (!on) return;
++    GalaxySMotion *service = new GalaxySMotion;
++    if (!service) return;
++    const bool attached = service->init() && service->attach(platform);
++    if (attached && service->start(platform)) service->registerService();
++    else if (attached) service->detach(platform);
++    service->release();
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+index db8e21fb52806729b05cdd93f8dce809ab7916f5..06dc83cdad3cc473cd0a52a0ede3fa6d18129f1b 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -99,6 +99,7 @@ public:
+ class GalaxySHIDTouchClient;
+ class IOHIDEventService : public IOService {
+     OSDeclareDefaultStructors(IOHIDEventService)
++    friend class GalaxySMotion;
+     IOMemoryDescriptor *i2cMem, *gpioMem, *clockMem, *queueMemory;
+     IOMemoryMap *i2cMap, *gpioMap, *clockMap;
+     volatile uint32_t *i2c, *gpio, *clock;
+@@ -695,8 +696,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 ty
+     *handler = client; return kIOReturnSuccess;
+ }
+ 
++static void galaxys_register_motion(IOService *platform);   /* GalaxySMotion.cpp */
+ void galaxys_register_touch(IOService *platform)
+ {
++    galaxys_register_motion(platform);
+     int enabled = 1;
+     if (PE_parse_boot_argn("galaxys_touch", &enabled, sizeof(enabled)) && enabled == 0) return;
+     IOHIDEventService *service = new IOHIDEventService;
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+index 9f1fe84ca38fd74d24e7ac04068a362823c60d19..181d7adceb0ef01e3165f8ee8a7d40d27230a3e7 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+@@ -62,6 +62,7 @@ extern "C" void galaxys_shutdown_test(void);     /* 0099: bsd/kern/kern_sig.c */
+ extern "C" { void galaxys_mark(int kind, uint32_t arg, const char *name); void galaxys_perf_touch(int down); int galaxys_perf_stalled(void); void galaxys_sample_now(unsigned n); }  /* 0102 */
+ class IOHIDEventService : public IOService {
+     OSDeclareDefaultStructors(IOHIDEventService)
++    friend class GalaxySMotion;
+     IOMemoryDescriptor *device,*queueMemory;
+     IOMemoryMap *mapping;
+     IOLock *lock;
+@@ -497,8 +498,10 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
+ void galaxys_register_sgx(IOService *platform); /* 0084: GalaxySSGX.cpp, against GalaxySSGXStub.c */
+ #endif
+ void galaxys_register_battery(IOService *platform); /* 0090: GalaxySBattery.cpp with galaxys_battery_sim=1 */
++static void galaxys_register_motion(IOService *platform);  /* GalaxySMotion.cpp with galaxys_motion=1 */
+ void ios7lab_register_hid_touch(IOService *platform)
+ {
++    galaxys_register_motion(platform);
+     galaxys_register_battery(platform);
+ #if defined(GALAXYS_SGX_DDK)
+     galaxys_register_sgx(platform);
+@@ -518,9 +521,11 @@ void ios7lab_register_hid_touch(IOService *platform)
+ #include "GalaxySSGX.cpp"       /* 0084: QEMU lab, galaxys_sgx=3 */
+ #endif
+ #include "GalaxySBattery.cpp"   /* 0090: QEMU lab, chip model */
++#include "GalaxySMotion.cpp"    /* D-071: accelerometer */
+ #endif /* RealView transport is not active in Leo entry-only image. */
+ #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+ #include "GalaxySTouch.cpp"     /* M9.1: mXT224 touchscreen */
+ #include "GalaxySBattery.cpp"   /* M9.4: MAX17040 + MAX8998 battery */
+ #include "GalaxySSGX.cpp"       /* M8 (b): SGX540 bring-up probe */
++#include "GalaxySMotion.cpp"    /* D-071: accelerometer */
+ #endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h
+index db798f8d0864c6bd4df59f0fd3722f0d224dec72..2d6465198e908e34abae907358b7adf894dc9431 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_i2c.h
+@@ -9,6 +9,7 @@ struct GalaxySBitBang {
+     volatile uint32_t *gpio;
+     uint32_t bank;
+     unsigned sda, scl;
++    unsigned fast;              /* 1: a short bus with a quick chip (0154) */
+ };
+ 
+ static void gbb_set(const GalaxySBitBang *b, unsigned pin, bool high)
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_motion.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_motion.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..efb6f232b576a5cba9da890dfb0feee5cf1a67b5
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_motion.h
+@@ -0,0 +1,81 @@
++/*
++ * Galaxy S: the accelerometer Bosch BMA023 on two GPIO pins (GPJ3-6 data, GPJ3-7 clock), and its events for iOS 6.
++ * Used by GalaxySMotion.cpp and tools/tests/motion-test.cpp. The includer brings galaxys_i2c.h.
++ *
++ * Registers as in Linux (drivers/input/misc/bma150.c and the bma023.c of the aries kernel): 00 number of the chip, 2; 02-07 three
++ * values of 10 bits, low byte first, in the upper bits; 0A bit 0 sleep; 14 bits 4:3 range (0: 2 g), 2:0 bandwidth, bits 7:5
++ * belong to the maker and must stay. 256 steps are 1 g. In the GT-I9000 the axes are the ones of Android: x to the right, y up,
++ * z out of the screen, and +1 g on the axis that points up. iOS has the same axes with the opposite sign: -1 on the one that points up.
++ */
++#ifndef GALAXYS_MOTION_H
++#define GALAXYS_MOTION_H
++
++#define GMO_ADDRESS     0x38
++#define GMO_CHIP        2
++#define GMO_SLOWEST     1000000U        /* us */
++#define GMO_FASTEST     10000U
++
++static inline bool gmo_read(const GalaxySBitBang *b, uint8_t reg, uint8_t *out, unsigned n)
++{
++    bool ok = false;
++    gbb_start(b);
++    if (gbb_write(b, GMO_ADDRESS << 1) && gbb_write(b, reg)) {
++        gbb_start(b);
++        if (gbb_write(b, GMO_ADDRESS << 1 | 1)) {
++            for (unsigned i = 0; i < n; ++i) out[i] = gbb_read(b, i + 1 < n);
++            ok = true;
++        }
++    }
++    gbb_stop(b);
++    return ok;
++}
++/* changes the bits of mask, only in the two registers we know */
++static inline bool gmo_change(const GalaxySBitBang *b, uint8_t reg, uint8_t mask, uint8_t bits)
++{
++    uint8_t v;
++    if (!((reg == 0x0A && mask == 0x01) || (reg == 0x14 && mask == 0x1F)) || (bits & ~mask)) return false;
++    if (!gmo_read(b, reg, &v, 1)) return false;
++    if ((v & mask) == bits) return true;
++    gbb_start(b);
++    bool ok = gbb_write(b, GMO_ADDRESS << 1) && gbb_write(b, reg) && gbb_write(b, (uint8_t) ((v & ~mask) | bits));
++    gbb_stop(b);
++    return ok && gmo_read(b, reg, &v, 1) && (v & mask) == bits;
++}
++static inline bool gmo_sleep(const GalaxySBitBang *b, bool sleep) { return gmo_change(b, 0x0A, 0x01, sleep); }
++/* 2 g; 25 Hz of bandwidth, or 50 for whoever wants more than 60 values a second */
++static inline bool gmo_setup(const GalaxySBitBang *b, uint32_t interval) { return gmo_change(b, 0x14, 0x1F, interval < 16000 ? 1 : 0); }
++
++static inline void gmo_unpack(const uint8_t d[6], int raw[3])
++{
++    for (unsigned i = 0; i < 3; ++i) raw[i] = (int16_t) (d[2 * i] | d[2 * i + 1] << 8) >> 6;
++}
++/* What iOS asks for, in us; 0: nothing, the chip may sleep. */
++static inline uint32_t gmo_interval(uint32_t wanted)
++{
++    return !wanted ? 0 : wanted < GMO_FASTEST ? GMO_FASTEST : wanted > GMO_SLOWEST ? GMO_SLOWEST : wanted;
++}
++
++/* One event in the queue format of iOS 6 (see galaxys_touch_packet.h): 16 bytes, then the event, type 13:
++ * x y z as 16.16 in g from +0x20 on, then two words that stay 0. __IOHIDEventCreate of 10B329 complains about less than 52 bytes. */
++struct __attribute__((packed)) GalaxySMotionPacket {
++    uint64_t timeStamp;
++    uint32_t options, eventCount;
++    uint32_t size, type;
++    uint64_t eventTime;
++    uint32_t eventOptions;
++    uint8_t depth, reserved[3];
++    uint32_t base2[2];
++    int32_t x, y, z;
++    uint32_t kind, more;
++};
++typedef char GalaxySMotionMustBe68[sizeof(GalaxySMotionPacket) == 68 ? 1 : -1];
++typedef char GalaxySMotionXOffset[__builtin_offsetof(GalaxySMotionPacket, x) == 0x30 ? 1 : -1];
++
++static inline void gmo_packet(GalaxySMotionPacket *p, uint64_t now, const int raw[3])
++{
++    bzero(p, sizeof(*p));
++    p->timeStamp = p->eventTime = now; p->eventCount = 1;
++    p->size = 52; p->type = 13;
++    p->x = -raw[0] * 256; p->y = -raw[1] * 256; p->z = -raw[2] * 256;
++}
++#endif

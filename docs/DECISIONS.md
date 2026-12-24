@@ -866,3 +866,17 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **This protects nothing**: whoever has the card can read the passwords in the keychain. On an iPhone a secret inside the processor stands behind it; the S5PV210 has nothing we could use in the same way. A number of the chip could at least tie the card to this phone; left for later.
 - **Other selectors** (key bags, backup) are still refused.
 - **`wifi.txt` (D-065) is removed** on the word of the owner, with the code that read it and joined by it: networks are chosen in Settings only. On the phone `en0` is always Wi-Fi, `galaxys_air` is for QEMU.
+
+## D-071 · 2026-12-24 · Accelerometer: a second HID event service
+- **The sensor** is a Bosch BMA023 on a bit-banged I2C of its own (GPJ3-6 data, GPJ3-7 clock, address 0x38). Registers as in Linux (`bma150.c`, and `bma023.c` of the Android kernel for this phone).
+- **Decision**: a HID event service of usage page 0xFF00, usage 3, beside the touch screen; that is what CoreMotion looks for, in backboardd and in the applications. It sends events of type 13, x y z in g.
+- **How often**: iOS sets the property `ReportInterval`. The driver reads the chip in that rhythm (10 ms to 1 s) and puts it to sleep at 0, when nobody asks.
+- **Axes**: the Android driver of the GT-I9000 passes x, y and z on as the chip gives them, so they are the axes of Android: +1 g on the one that points up. iOS has the opposite sign on all three. No source says how the chip lies on the board; the first run on the phone has to confirm it.
+- **Writes** go to two registers only, sleep and range with bandwidth; the bits of the maker beside them are kept.
+- **Checked without the phone** by `tools/tests/motion-test.sh`, against a model of the chip on its two wires.
+
+## D-072 · 2026-12-24 · iOS must not update itself
+- **Why**: with Wi-Fi and a charger iOS 6 looks for updates by itself and fetches them. An update of Apple's does not run on this phone and would spoil the system on the card. There is no setting against it.
+- **Decision**: the kernel writes launchd's own list of switched-off jobs (`/private/var/db/launchd.db/com.apple.launchd/overrides.plist`) when it is missing or empty, with `com.apple.softwareupdateservicesd` and `com.apple.mobile.softwareupdated` in it. launchd then does not know the two services at all. Refusing to start the programs would only make launchd try again and again.
+- **From the second start on**: the list is read before the kernel gets to write it, so the first start with a fresh card is not covered.
+- **An existing list with something in it** is left as it is.

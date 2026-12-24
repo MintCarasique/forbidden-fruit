@@ -2806,3 +2806,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Checked on the host**: the ten tests, none failed (`wifi-test` 10864 checks, new ones for a key turned down as the phone saw it).
 - **Built, not yet run on the phone**: booter 0153, SHA-256 `6b142843705905bc822f850ffc81476f787646156bc575aa80059584bee2b016`.
 - **Seen, not looked into**: once there is a network and the charger is connected, `softwareupdateservicesd` starts and something asks appldnld.apple.com; perhaps iOS fetches its own update. It must not be installed on this phone.
+
+## 2026-12-24 — iOS does not update itself, accelerometer, backupd (D-071, D-072, booter 0154)
+- **Updates of iOS off** (patch 0004, D-072): the kernel puts the two update services on launchd's list of switched-off jobs. Ran in QEMU: in the first start the list is written, in the second launchd does not know the two services, others are there. The first start with 0154 is therefore still not covered.
+- **A mistake of ours on the way**: written with the rights of the process that was just starting, the list was refused (error 13), since it belongs to root; now with the rights of the kernel.
+- **Accelerometer** (patch 0019, D-071): driver for the BMA023 and a HID event service that CoreMotion finds. The first event was too short for iOS (44 instead of 52 bytes), which its log said.
+- **Ran in QEMU** with an invented phone that turns every 6 s, without the screen: a test program gets the acceleration from CoreMotion, and the orientation from the class that backboardd uses; face up, portrait, upside down, left and right are all recognised. The bus and the chip itself are not there in QEMU.
+- **backupd** (patch 0010): it killed itself twice in every start, because AppleKeyStore answered request 23 (the UUID of the key bag for backups over the air) with a general error. It takes only "not found" for "there is none", read from its code. Ran in QEMU: before, two crashes; now it ends with status 0. In one of two runs it was started once more afterwards; whether launchd keeps doing that was not seen.
+- **Correction**: fud and tccd do not crash, at least not in the second log of phone run 0152: fud ends with status 0, tccd is stopped by launchd.
+- **Checked on the host**: eleven tests, none failed; the new `motion-test` (3088 checks) runs the driver against a model of the chip on its two wires. Three mistakes put in on purpose were all found.
+- **Built, not yet run on the phone**: booter 0154, SHA-256 `045300d924d86d20aa34580e05a5be653ea9d70c50336eda82e4bd56dccab20c`.
+- **To look at**: `[galaxys-motion] chip at 38: answers, number 02`, then `first value for iOS`; whether Safari turns, and to the right side. If the picture is turned wrongly, the chip lies differently on the board than assumed. `updates of iOS: off` from the second start on. No crash of backupd.

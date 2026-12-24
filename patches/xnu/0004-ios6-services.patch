@@ -4,10 +4,10 @@ Entitlement lookup of AppleMobileFileIntegrity, Sandbox calls without Sandbox.ke
 syscfg and SDIO services; no system sleep, because this port cannot wake up.
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index fc71733050c59837917eaff720caffec27ce509a..fa098b9131fa42fb098b096941abe6af43fbc279 100644
+index fc71733050c59837917eaff720caffec27ce509a..a69a5dea02641d33a94aaf90d8773472b9a3ec7c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -1737,6 +1737,65 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
+@@ -1737,6 +1737,76 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
   *		Handle posix_spawnattr_t
   *		Handle posix_spawn_file_actions_t
   */
@@ -15,7 +15,7 @@ index fc71733050c59837917eaff720caffec27ce509a..fa098b9131fa42fb098b096941abe6af
 +extern void galaxys_gx_spawn(void);	/* galaxys_gx.c (0092) */
 +extern int galaxys_diag;		/* galaxys_diag.c */
 +
-+/* galaxys: write a preference file. create = 0: only if it is there already. */
++/* galaxys: write a preference file. create = 0: only if it is there already; 2: only if it is missing or empty, with the rights of the kernel. */
 +static int
 +galaxys_write_plist(const char *path, const char *dict, int create)
 +{
@@ -23,16 +23,21 @@ index fc71733050c59837917eaff720caffec27ce509a..fa098b9131fa42fb098b096941abe6af
 +	    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
 +	    "<plist version=\"1.0\">\n<dict>\n";
 +	char text[1024];
-+	vfs_context_t ctx = vfs_context_current();
++	vfs_context_t ctx = create == 2 ? vfs_context_kernel() : vfs_context_current();	/* 2: a file of root */
 +	vnode_t vp = NULLVP;
 +	int resid = 0, err, len;
++	off_t size = 0;
 +
 +	len = snprintf(text, sizeof(text), "%s%s</dict>\n</plist>\n", head, dict);
 +	if (len >= (int)sizeof(text))
 +		return (E2BIG);
-+	err = vnode_open(path, (create ? O_CREAT : 0) | FWRITE | O_TRUNC, 0644, 0, &vp, ctx);
++	err = vnode_open(path, (create ? O_CREAT : 0) | FWRITE | (create == 2 ? 0 : O_TRUNC), 0644, 0, &vp, ctx);
 +	if (err)
 +		return (err);
++	if (create == 2 && ((err = vnode_size(vp, &size, ctx)) || size)) {
++		vnode_close(vp, FWRITE, ctx);
++		return (err ? err : EEXIST);
++	}
 +	err = vn_rdwr(UIO_WRITE, vp, text, len, 0, UIO_SYSSPACE, IO_UNIT | IO_SYNC, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
 +	vnode_close(vp, FWRITE, ctx);
 +	return (err ? err : resid ? EIO : 0);
@@ -43,6 +48,8 @@ index fc71733050c59837917eaff720caffec27ce509a..fa098b9131fa42fb098b096941abe6af
 + * backboardd: no watchdogs (D-027), and the mark that no data migration is due; it would run in every boot otherwise.
 + * With galaxys_diag=1 also the log categories of backboardd (without "touch": six lines per event made it seconds late, 0074)
 + * and the full log of VirtualAudio in mediaserverd.
++ * D-072: the list of jobs that launchctl leaves out gets the two that fetch and install updates of iOS: with Wi-Fi and a charger
++ * they start by themselves, and an update of Apple does not run on this phone. Counts from the next start on.
 + */
 +static void
 +galaxys_preferences(const char *path)
@@ -63,6 +70,10 @@ index fc71733050c59837917eaff720caffec27ce509a..fa098b9131fa42fb098b096941abe6af
 +		    "\t<key>BKNoWatchdogs</key>\n\t<true/>\n\t<key>BKDataMigratorLastSystemVersion</key>\n\t<string>10B329</string>\n", 0);
 +		if (err)
 +			printf("galaxys: preferences of backboardd not written: %d\n", err);
++		err = galaxys_write_plist("/private/var/db/launchd.db/com.apple.launchd/overrides.plist",
++		    "\t<key>com.apple.softwareupdateservicesd</key>\n\t<dict>\n\t\t<key>Disabled</key>\n\t\t<true/>\n\t</dict>\n"
++		    "\t<key>com.apple.mobile.softwareupdated</key>\n\t<dict>\n\t\t<key>Disabled</key>\n\t\t<true/>\n\t</dict>\n", 2);
++		printf("galaxys: updates of iOS: %s (%d)\n", err == EEXIST ? "off" : err ? "NOT switched off" : "off from the next start on", err);
 +	} else if (n >= 13 && !strcmp(path + n - 13, "/mediaserverd")) {
 +		for (i = 0; i < sizeof(audio) / sizeof(audio[0]); i++)
 +			(void) galaxys_write_plist(audio[i], galaxys_diag == 1 ? "\t<key>logpriority</key>\n\t<string>minutiae</string>\n" : "", galaxys_diag == 1);
@@ -73,7 +84,7 @@ index fc71733050c59837917eaff720caffec27ce509a..fa098b9131fa42fb098b096941abe6af
  int
  posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  {
-@@ -2054,6 +2113,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+@@ -2054,6 +2124,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  		       (unsigned)imgp->ip_flags, ios7lab_spawn_path);
  		ios7lab_spawn_reported = TRUE;
  	}

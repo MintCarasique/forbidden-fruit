@@ -115,6 +115,14 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | `galaxys_offtest=N` | after N seconds: shut down |
 | `galaxys_faulttest=N` | a process that faults for ever; bits: 1 make backupd do it, 2 without the first remedy, 4 without the second |
 
+## Light and proximity sensor (D-080)
+
+| `galaxys_light` | |
+| --- | --- |
+| 0 | the sensor is left alone, iOS has none (default in QEMU) |
+| 1 | both halves serve iOS (default on the phone); in QEMU an invented room: dark, a lamp, a window, the sun, and a hand that comes and goes |
+| 2 | only light |
+
 ## Accelerometer (D-071)
 
 | `galaxys_motion` | |

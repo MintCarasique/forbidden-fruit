@@ -2968,3 +2968,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **The silence seen in QEMU**: the owner reported no gaps. The log cannot show them.
 - **Shutdown**: a second run of 0162 (292 s, not published) and this one both went to "power off". So three runs of 0155 to 0163 are cut off at the end and the others are complete; still open, less likely a fault that happens every time.
 - **Next**: light and proximity sensor.
+
+## 2026-12-24 — Light and proximity sensor (booter 0164), phone run 0164: automatic brightness works
+- **Built** (D-080, new patch 0021): the chip GP2AP002 as two HID services, one for light and one for proximity, off until iOS asks. The ADC is shared with the battery driver. Host test `light-test`, all 12 host tests 0 failed.
+- **Ran on the phone**, booter 0164 `8f4452fcdad1f0a9f992045a3187071495704495fa467d930290b26df857902a`, 135 s, no panic (`docs/hw/logs/phone-ios6-0164.log`, addresses and names of web sites masked).
+- **Light works**: the chip answers at 44. iOS switched the light on by itself, 180 values, none lost, no errors, 2 to 10828 lux. At 2 lux the panel went to 34 nits; when the light came at 50 s, iOS took it to 86 nits in four steps within three seconds.
+  Battery temperature, memory card, accelerometer and microphone (a recording of 11 s) as before.
+- **Proximity did not work in 0164**, found in QEMU: backboardd takes a proximity service only if it has the property `Placement` = 1, ours had none, so iOS never switched it on. Corrected in the patch.
+- **Ran in QEMU with the correction**: on the lock screen iOS switches the sensor on by itself, "near" and "far" arrive, the picture stays. A test program that asks for the mode "at the face" gets the state, and iOS turns the screen off when something is near.
+  It asked on the lock screen, which applications do not do; there the screen then went on and off several times. How it behaves on an unlocked screen is not checked.
+- **A guard**: iOS drops all touches while something is near. "Near" is now believed only after the sensor has once said "far". Built and tested on the host, not run on the phone yet.
+- **Shutdown**: the log ends 2 s after backboardd, without "power off", like 0158, 0160 and 0162. The probable reason comes from the owner: the card was taken out too early. A complete shutdown needs 4 to 5 s after the screen goes dark. Not a fault of the port, closed.
+- **Next**: magnetic compass (Yamaha YAS529). The booter with it also brings the corrected proximity sensor.

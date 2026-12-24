@@ -27,13 +27,14 @@ not something for daily use.
 | Buttons: Home, Power, volume | Home and Power work; the volume keys change the level of a sound that is playing |
 | GPU (SGX540): system UI through our own GL plugin | works; about two thirds of the frames of a swipe within 20 ms |
 | Battery gauge and charging (MAX17040, MAX8998) | work |
-| Power off | works; in three of the recent runs the log ends before the power goes off, not explained yet |
+| Power off | works; it takes 4 to 5 s after the screen goes dark |
 | Sound (WM8994 codec, I2S, DMA) | works: speaker, headphones (iOS follows the jack and sets the level of each output) and the volume slider; ringtones play in both at once |
 | Accelerometer (BMA023), so that the picture turns with the phone | works |
 | Microphone | works: the main one, checked with Voice Memos; the one of a headset is not used |
 | OpenGL ES in applications | OpenGL ES 2.0 works in Apple's Maps, other applications are not tried; no OpenGL ES 1.1 |
 | Wi-Fi (BCM4329, our own driver) | works: the network is chosen in Settings, iOS joins it by itself after a restart, Safari opens pages; the radio rests between the frames |
-| Light and proximity sensor, compass, USB, sleep | not yet |
+| Light sensor (GP2AP002) | works: automatic brightness |
+| Proximity sensor, compass, USB, sleep | not yet |
 | Bluetooth, cameras, phone calls | not yet; far down the list |
 
 Setup Assistant is skipped in the SD image, and there is no App Store or activation.

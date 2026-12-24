@@ -933,3 +933,16 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Only the main microphone**, on both channels. The microphone of a headset is not used yet: the driver does not tell a headset from headphones.
 - **Receiver**: while an application plays and records, iOS plays through the receiver at the ear. The driver now has that output (HPOUT2 of the codec), and only if iOS has closed the speaker and opened the receiver.
 - **Way back**: `galaxys_mic=0`. If the input DMA does not keep pace at the start, the driver goes on without input.
+
+## D-080 · 2026-12-24 · Light and proximity sensor: two HID services on one chip, with power only while iOS asks
+- **Chip**: Sharp GP2AP002A00F. The light is a current through a resistor, read as ADC channel 9; proximity is an infrared LED with a comparator, set over two GPIO pins, the answer on a third (GPH0-2, low: near).
+- **Decision**: two HID event services like the accelerometer's (D-071), usage page 0xFF00, usage 4 for light and 8 for proximity. The plug-in AutoBrightness of backboardd looks for the first and works only if it has the property `UseAABPlugin`. backboardd turns the
+  second on while an application asks for it, during a call for example, and wants an event of type 14 with bit 0x40 for "near". It takes a proximity service only if its property `Placement` is 1,
+  and with such a service it switches the sensor on only in detection mode 3 (screen at the face); the modes 1 and 2 stay passive.
+- **Power**: both are off until iOS sets `ReportInterval`. The first one that is wanted brings the supply (GPJ1-4), the last one takes it. The LED and the registers are touched for proximity only: light needs nothing but the supply, as in Samsung's kernel.
+- **Lux**: the formula of the Android library for this phone, 4 * 10^(uA / 10), in whole numbers, not above 100000. Five looks spread over one flicker period of a lamp make one value.
+- **Proximity is polled**, every 50 ms and only while it is on; two looks must agree. An interrupt would save little: iOS wants it only for the length of a call.
+- **The ADC** is now shared by the battery and the light, one conversion at a time under a lock.
+- **A pin next to the memory card**: the data line GPG2-2 lies among the lines of the microSD card. The driver touches it only if it is a plain pin; in the logs it is one, the controller does not use it. If the pin is taken or the chip does not answer, there is light without proximity.
+- **A sensor that is stuck**: while something is near, backboardd drops all touches, and on the lock screen it always switches the sensor on. A sensor that says "near" for ever (dirt, a foil) would lock the owner out. So "near" is believed only after the sensor has said "far" once since the start.
+- **Way back**: `galaxys_light=0`, or 2 for light without proximity.

@@ -1,0 +1,1294 @@
+Subject: The USB device controller of the S5PV210 as an iPhone 4 with usbmux: a computer at the cable reaches the ports of iOS and the log of the kernel. Power only while a computer is there (D-083).
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+index 3a423e0b34540b00a02c0e87fd1129801b7b29f8..ba71ac38071e3ed5876e741f0e8072427e1d6899 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+@@ -70,6 +70,8 @@ static void gbb_read_vddint(const GalaxySBitBang *b)
+  */
+ static int gbb_report_ac = 1;
+ static int gbb_charge = 1;                                      /* 0 = never write to the PMIC */
++void galaxys_usb_cable(bool there);                             /* GalaxySUSB.cpp */
++bool galaxys_usb_wanted(void);
+ 
+ 
+ /* 0164: the ADC also measures the light (GalaxySLight.cpp); 0 until the battery driver has set it up */
+@@ -87,6 +89,9 @@ class GalaxySBattery : public IOPMPowerSource {
+     unsigned ticks, sincePlug, writeFailures, chargeLogs;
+     bool topoff;
+     uint8_t dev[2], cableStatus;
++    enum { USB_OFF, USB_ON, USB_ENDING, USB_NOT } usbState;      /* NOT: this cable has no computer, or the power failed */
++    unsigned usbTicks;
++    void usbStep(bool cable);
+     bool adcStart(void);
+     void chargeStart(void);
+     void chargeStep(bool external, unsigned mV, uint8_t status, unsigned percent);
+@@ -110,7 +115,7 @@ bool GalaxySBattery::init(void)
+     if (!gadc_lock && !(gadc_lock = IOLockAlloc())) return false;
+     gpioMem = 0; gpioMap = adcMap = 0; loop = 0; timer = 0;
+     bzero(&charge, sizeof(charge)); ticks = sincePlug = writeFailures = chargeLogs = 0;
+-    topoff = false; dev[0] = dev[1] = cableStatus = 0;
++    topoff = false; dev[0] = dev[1] = cableStatus = 0; usbState = USB_OFF; usbTicks = 0;
+     logs = failures = 0; lastSoc = lastStatus = -1;
+     return true;
+ }
+@@ -180,17 +185,19 @@ void GalaxySBattery::tick(OSObject *owner, IOTimerEventSource *source)
+ }
+ 
+ #if GBAT_SIM
+-/* Lab: the cable goes at 330 s and comes back at 350 s (mode 3: 20 s and 160 s); 1 % more every 30 s on the cable. */
++/* Lab: the cable goes at 330 s and comes back at 350 s (mode 3: 20 s and 160 s; mode 4: 20 s and 40 s, and a computer is at its end);
++ * 1 % more every 30 s on the cable. */
+ static int gsim_mode = 1;
+ static void gsim_world(unsigned ticks)
+ {
+     static unsigned level;
+     unsigned sec = ticks * 2;
+-    bool plugged = gsim_mode == 3 ? sec < 20 || sec >= 160 : sec < 330 || sec >= 350;
++    bool plugged = gsim_mode == 3 ? sec < 20 || sec >= 160 : gsim_mode == 4 ? sec < 20 || sec >= 40 : sec < 330 || sec >= 350;
+     uint8_t *f = gsim_bus[0].reg, *p = gsim_bus[1].reg, *u = gsim_bus[2].reg;
+     if (!level) {
+         level = (gsim_mode == 2 ? 4 : 50) * 15; f[8] = 0; f[9] = 2;
+         p[GPM_CHGR1] = 0x1A; p[GPM_CHGR2] = 0x4F; p[GPM_ONOFF1] = 0xF9; p[GPM_LDO4] = 0x02;
++        p[GPM_ONOFF2] = 0x50; p[GPM_LDO2_LDO3] = 0x66; p[GPM_LDO8_LDO9] = 0x33;
+     }
+     gsim_vdcin = plugged;
+     if (!plugged) { p[GPM_CHGR1] = 0x0A; p[GPM_CHGR2] = 0x80; }
+@@ -199,7 +206,7 @@ static void gsim_world(unsigned ticks)
+     unsigned raw = 3800U * 4 / 5;                               /* 1.25 mV per bit */
+     f[2] = (uint8_t) (raw >> 4); f[3] = (uint8_t) (raw << 4); f[4] = (uint8_t) (level / 15); f[5] = (uint8_t) ((level % 15) * 17);
+     p[GPM_STATUS2] = plugged ? (charging ? 0x2C : 0x20) : 0;
+-    u[0x0A] = plugged ? 0x40 : 0; u[0x0B] = 0;
++    u[0x0A] = !plugged ? 0 : gsim_mode == 4 ? 0x04 : 0x40; u[0x0B] = 0;
+ }
+ #endif
+ 
+@@ -217,6 +224,39 @@ void GalaxySBattery::look(void)
+     if (changed) sincePlug = writeFailures = 0;
+     /* the FSA9480 needs up to a second to tell the charger type: ask again shortly after plug-in */
+     if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0) poll();
++    if (ok && gbb_charge && galaxys_usb_wanted()) usbStep((status & 0x20) != 0);
++}
++
++/*
++ * D-083, every 2 s: the USB part gets power only while a computer is at the cable. The FSA9480 connects the wires of the cable with the
++ * processor by itself and tells what is there: bit 2 a computer, 5 a computer that also charges fast, 6 a wall charger. When the cable goes,
++ * the USB driver has until the next step to stop its part, then the power goes off.
++ */
++void GalaxySBattery::usbStep(bool cable)
++{
++    if (!cable) {
++        if (usbState == USB_ON) { galaxys_usb_cable(false); usbState = USB_ENDING; return; }
++        if (usbState == USB_ENDING) { const unsigned bad = gpm_usb(&pmic, false); IOLog("[galaxys-battery] USB power off%s\n", bad ? " FAILED" : ""); }
++        usbState = USB_OFF; usbTicks = 0;
++        return;
++    }
++    if (usbState == USB_ENDING) { usbState = USB_ON; galaxys_usb_cable(true); }                  /* back within two seconds */
++    if (usbState != USB_OFF) return;
++    uint8_t type[2] = { 0, 0 }, c[1] = { 0 }, manual[2] = { 0, 0 }, volt[6] = { 0 }, on[2] = { 0, 0 };
++    const bool fsa = gbb_read_regs(&usb, GBAT_FSA9480, 0x0A, type, 2);
++    ++usbTicks;
++    if (!type[0] && !type[1] && usbTicks < 3) return;            /* it needs up to a second to find out; then try without it */
++    gbb_read_regs(&usb, GBAT_FSA9480, 0x02, c, 1); gbb_read_regs(&usb, GBAT_FSA9480, 0x13, manual, 2);
++    const bool computer = !(type[0] & 0x5B);                     /* not a wall charger, a car kit, a serial cable, headphones */
++    const unsigned bad = computer ? gpm_usb(&pmic, true) : 0;
++    gbb_read_regs(&pmic, GBAT_MAX8998, GPM_LDO2_LDO3, volt, 6); gbb_read_regs(&pmic, GBAT_MAX8998, GPM_ONOFF1, on, 2);
++    IOLog("[galaxys-battery] cable: %s (FSA %s type %02x %02x, control %02x, by hand %02x %02x), USB power %s; LDO2/3 %02x, LDO8/9 %02x, ONOFF %02x %02x\n",
++          computer ? "a computer" : "no computer", fsa ? "says" : "SILENT,", type[0], type[1], c[0], manual[0], manual[1], !computer ? "stays off" : bad ? "FAILED" : "on",
++          volt[0], volt[5], on[0], on[1]);
++    if (bad) IOLog("[galaxys-battery] USB power: step %u refused\n", bad);
++    if (!computer || bad) { usbState = USB_NOT; return; }
++    IOSleep(5);
++    usbState = USB_ON; galaxys_usb_cable(true);
+ }
+ 
+ bool GalaxySBattery::adcStart(void)
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+index 7ebc211db0a16b520d4860a430ab8ff8e881c373..c66fee40762ba0c42fb5fb811bd50779104c3933 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+@@ -115,6 +115,7 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
+ 
+ void galaxys_register_audio(IOService *platform);  /* 0080: GalaxySAudio.cpp */
+ static void galaxys_register_panel(IOService *platform);  /* 0123: GalaxySPanel.cpp */
++void galaxys_register_usb(IOService *platform);     /* D-083: GalaxySUSB.cpp */
+ 
+ void galaxys_register_stubs(IOService *platform)
+ {
+@@ -173,4 +174,5 @@ void galaxys_register_stubs(IOService *platform)
+ 
+     galaxys_register_audio(platform);
+     galaxys_register_panel(platform);
++    galaxys_register_usb(platform);
+ }
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e18f080a479af23680858425d6c881eb36d60fc0
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp
+@@ -0,0 +1,300 @@
++/*
++ * USB to a computer (D-083): the phone shows itself as an iPhone 4 and carries usbmux, so that a computer reaches the ports of iOS over
++ * the cable, lockdownd at 62078 first of all, and the kernel's log at GUSB_LOG_PORT.
++ *
++ * One thread does everything: it runs the controller (galaxys_usb.h), the protocol (galaxys_usbmux.h) and the sockets inside the phone.
++ * The interrupt and the sockets only wake it. The battery driver watches the cable, switches the power of the USB part and tells us with
++ * galaxys_usb_cable(). In the QEMU lab there is no such controller; there the packets of the mux go over the second serial port.
++ *
++ * Boot argument galaxys_usb: 0 off, 1 on, 2 on without the log. The phone has 1 by default, the lab 0.
++ */
++#include <IOKit/IOLib.h>
++#include <IOKit/IOMemoryDescriptor.h>
++#include <IOKit/IOPlatformExpert.h>
++#include <pexpert/pexpert.h>
++#include <sys/errno.h>
++#include <sys/uio.h>
++#include <sys/socket.h>
++#include <sys/kpi_socket.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <kern/thread_call.h>
++#include "galaxys_service.h"
++
++extern "C" {
++#include <kern/sched_prim.h>
++void GalaxyS_irq_attach(uint32_t irq, void (*handler)(void));           /* pexpert/arm/pe_s5pv210_galaxys.c */
++void GalaxyS_irq_arm(uint32_t irq);
++uint32_t galaxys_ramlog_read(uint32_t at, char *to, uint32_t most);
++}
++
++#define GUSB_LOG_PORT       5140
++#define GUSB_HOST_MESSAGE   0xE3FF8201U     /* what lockdownd waits for: argument 1 a computer is there, 0 it has gone */
++
++static int gusbWanted;
++static volatile UInt32 gusbKick;
++static volatile bool gusbCable;
++static void gusb_kick(void) { gusbKick = 1; thread_wakeup((event_t) &gusbKick); }
++
++/* The battery driver: the power of the USB part is on (a computer is at the cable), or will go off in two seconds. */
++void galaxys_usb_cable(bool there) { gusbCable = there; gusb_kick(); }
++bool galaxys_usb_wanted(void) { return gusbWanted > 0; }
++
++/* lockdownd looks for a service with this name and listens for its messages */
++class AppleUSBDeviceMux : public IOService {
++    OSDeclareDefaultStructors(AppleUSBDeviceMux)
++};
++OSDefineMetaClassAndStructors(AppleUSBDeviceMux, IOService)
++static AppleUSBDeviceMux *gusbService;
++
++/* ---- connections inside the phone ---- */
++struct GUsbChannel { socket_t so; bool log; uint32_t at; };                  /* so 0: the log */
++static void gusb_upcall(socket_t, void *, int) { gusb_kick(); }
++
++static void *gmux_alloc(unsigned n) { return IOMalloc(n); }
++static void gmux_free(void *p, unsigned n) { IOFree(p, n); }
++static unsigned gusbLogs;
++static void *gmux_open(unsigned port)
++{
++    GUsbChannel *c = (GUsbChannel *) IOMalloc(sizeof(*c));
++    if (!c) return 0;
++    bzero(c, sizeof(*c));
++    if (gusbLogs++ < 60) IOLog("[galaxys-usb] connection to port %u\n", port);
++    if (port == GUSB_LOG_PORT && gusbWanted != 2) { c->log = true; return c; }
++    /* a connection of the kernel from 127.0.0.1: that is how lockdownd tells the cable from the network (TCP_PEER_PID 0) */
++    struct sockaddr_in to;
++    int on = 1;
++    bzero(&to, sizeof(to));
++    to.sin_len = sizeof(to); to.sin_family = AF_INET; to.sin_port = htons(port); to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    errno_t e = sock_socket(PF_INET, SOCK_STREAM, 0, gusb_upcall, 0, &c->so);
++    if (!e) {
++        (void) sock_setsockopt(c->so, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
++        e = sock_connect(c->so, (struct sockaddr *) &to, MSG_DONTWAIT);
++        if (!e || e == EINPROGRESS) return c;
++        sock_close(c->so);
++    }
++    if (gusbLogs < 60) IOLog("[galaxys-usb] port %u: error %d\n", port, e);
++    IOFree(c, sizeof(*c));
++    return 0;
++}
++static int gmux_opened(void *channel)
++{
++    GUsbChannel *c = (GUsbChannel *) channel;
++    int error = 0, size = sizeof(error);
++    if (c->log || sock_isconnected(c->so)) return 1;
++    return sock_getsockopt(c->so, SOL_SOCKET, SO_ERROR, &error, &size) || error ? -1 : 0;
++}
++static int gmux_give(void *channel, const uint8_t *p, unsigned n)
++{
++    GUsbChannel *c = (GUsbChannel *) channel;
++    if (c->log) return (int) n;
++    struct iovec v = { (void *) p, n };
++    struct msghdr m;
++    size_t sent = 0;
++    bzero(&m, sizeof(m)); m.msg_iov = &v; m.msg_iovlen = 1;
++    const errno_t e = sock_send(c->so, &m, MSG_DONTWAIT, &sent);
++    return e && e != EWOULDBLOCK ? -1 : (int) sent;
++}
++static int gmux_get(void *channel, uint8_t *p, unsigned most)
++{
++    GUsbChannel *c = (GUsbChannel *) channel;
++    if (c->log) { const uint32_t n = galaxys_ramlog_read(c->at, (char *) p, most); c->at += n; return (int) n; }
++    struct iovec v = { p, most };
++    struct msghdr m;
++    size_t got = 0;
++    bzero(&m, sizeof(m)); m.msg_iov = &v; m.msg_iovlen = 1;
++    const errno_t e = sock_receive(c->so, &m, MSG_DONTWAIT, &got);
++    return e == EWOULDBLOCK ? 0 : e || !got ? -1 : (int) got;
++}
++static void gmux_close(void *channel)
++{
++    GUsbChannel *c = (GUsbChannel *) channel;
++    if (c->so) { (void) sock_setupcall(c->so, 0, 0); sock_close(c->so); }
++    IOFree(c, sizeof(*c));
++}
++#include "galaxys_usbmux.h"
++
++static GMux gusbMux;
++static bool gusbTold;
++static void gusb_tell(void)                 /* lockdownd, when the state has changed */
++{
++    const bool there = gusbMux.version != 0;
++    if (there == gusbTold) return;
++    gusbTold = there;
++    if (there) IOLog("[galaxys-usb] a computer speaks usbmux, version %u\n", gusbMux.version);
++    else IOLog("[galaxys-usb] the computer has gone: %u connections, %u refused, packets %u in, %u out, %u bad, %u missed\n",
++               gusbMux.opened, gusbMux.refused, gusbMux.packetsIn, gusbMux.packetsOut, gusbMux.bad, gusbMux.missed);
++    if (gusbService) gusbService->messageClients(GUSB_HOST_MESSAGE, (void *) (uintptr_t) there);
++}
++/* How long to sleep if nobody wakes us: a connection that is being opened, a full socket and the log do not always call. */
++static unsigned gusb_patience(void)
++{
++    unsigned ms = 1000;
++    for (unsigned i = 0; i < GMUX_SESSIONS; ++i) {
++        const GMuxSession *s = &gusbMux.s[i];
++        if (s->state == GMUX_OPENING || (s->state && s->fill)) return 10;
++        if (s->state && ((GUsbChannel *) s->channel)->log) ms = 100;
++    }
++    return ms;
++}
++
++static volatile uint32_t *gusb_map(uint32_t at, uint32_t size)
++{
++    IOMemoryDescriptor *d = IOMemoryDescriptor::withPhysicalAddress(at, size, kIODirectionInOut);
++    IOMemoryMap *m = d ? d->map(kIOMapInhibitCache) : 0;
++    return m ? (volatile uint32_t *) m->getVirtualAddress() : 0;                /* kept for good */
++}
++
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++/* ---- the phone ---- */
++#define gusb_rd(u, reg)         (((volatile uint32_t *) (u)->regs)[(reg) / 4])
++#define gusb_wr(u, reg, value)  (((volatile uint32_t *) (u)->regs)[(reg) / 4] = (value))
++#define gusb_wait(us)           gusb_pause(us)
++static void gusb_pause(unsigned us) { if (us >= 1000) IOSleep(us / 1000); else IODelay(us); }
++#include "galaxys_usb.h"
++extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
++
++#define GUSB_IRQ        56                  /* VIC1, 24 */
++enum { GUSB_BUFFER = 16384 };
++static volatile uint32_t *gusbPhy, *gusbClock, *gusbPhyControl;
++static GalaxySUsb gusb;
++
++static void gusb_interrupt(void) { gusb_kick(); }                               /* the line stays masked until gusb_sleep() */
++
++/* Without its clock a register of the controller stops the whole bus, so the gate of the block is opened as well (it should be open). */
++static void gusb_clock(bool on)
++{
++    const boolean_t was = ml_set_interrupts_enabled(FALSE);
++    if (on) gusbClock[0x480 / 4] = gusbClock[0x480 / 4] | 1U << 5;
++    gusbClock[0x464 / 4] = on ? gusbClock[0x464 / 4] | 1U << 16 : gusbClock[0x464 / 4] & ~(1U << 16);
++    (void) ml_set_interrupts_enabled(was);
++}
++/* As Samsung's otg_phy_init() and otg_phy_off(). PWR +0, CLK +4, RSTCON +8, TUNE +24 */
++static void gusb_phy(bool on)
++{
++    volatile uint32_t *p = gusbPhy, *c = gusbPhyControl + 0x80C / 4;
++    if (!on) { p[0] = p[0] | 3U << 3; *c = *c & ~1U; return; }
++    *c = *c | 1;
++    p[0] = (p[0] & ~(3U << 3 | 1)) | 1U << 5;
++    p[1] = (p[1] & ~(5U << 2)) | 3;         /* 24 MHz */
++    p[2] = (p[2] & ~(3U << 1)) | 1;
++    IOSleep(2);
++    p[2] = p[2] & ~7U;
++    IOSleep(2);
++    p[9] = p[9] | 1U << 20 | 0xF;           /* edges and level of the signal as on Samsung's kernel */
++}
++static void gusb_state(const char *when)
++{
++    const GalaxySUsb *u = &gusb;
++    IOLog("[galaxys-usb] %s: OTGCTL %08x, DSTS %08x, DCTL %08x, INTSTS %08x, USBCFG %08x; PHY %08x %08x %08x %08x, control %08x\n", when,
++          gusb_rd(u, GUSB_GOTGCTL), gusb_rd(u, GUSB_DSTS), gusb_rd(u, GUSB_DCTL), gusb_rd(u, GUSB_GINTSTS), gusb_rd(u, GUSB_GUSBCFG),
++          gusbPhy[0], gusbPhy[1], gusbPhy[2], gusbPhy[9], gusbPhyControl[0x80C / 4]);
++}
++static bool gusb_up(void)
++{
++    gusb_clock(true); gusb_phy(true);
++    const bool ok = gusb_start(&gusb);
++    IOLog("[galaxys-usb] controller %08x %s, configuration %08x %08x %08x %08x, %s FIFOs\n", gusb_rd(&gusb, GUSB_GSNPSID), ok ? "ready" : "DOES NOT START",
++          gusb.hw[0], gusb.hw[1], gusb.hw[2], gusb.hw[3], gusb.dedicated ? "separate" : "shared");
++    if (!ok) { gusb_state("no start"); gusb_phy(false); gusb_clock(false); return false; }
++    GalaxyS_irq_attach(GUSB_IRQ, gusb_interrupt);
++    gusb_connect(&gusb, true);
++    return true;
++}
++static void gusb_down(void)
++{
++    gusb_connect(&gusb, false);
++    gusb_wr(&gusb, GUSB_GAHBCFG, 0);
++    GalaxyS_irq_attach(GUSB_IRQ, 0);
++    IOLog("[galaxys-usb] off: %u resets, %u requests, %u refused (last %02x %02x %02x%02x %02x%02x %02x%02x), %u suspends, %u errors\n", gusb.resets, gusb.setups,
++          gusb.stalls, gusb.lastStall[0], gusb.lastStall[1], gusb.lastStall[3], gusb.lastStall[2], gusb.lastStall[5], gusb.lastStall[4],
++          gusb.lastStall[7], gusb.lastStall[6], gusb.suspends, gusb.errors);
++    gusb_phy(false); gusb_clock(false);
++}
++
++static void gusb_work(void *)
++{
++    uint8_t *in = (uint8_t *) IOMalloc(GUSB_BUFFER), *out = (uint8_t *) IOMalloc(GMUX_OUT);
++    gusb.regs = (void *) gusb_map(0xEC000000U, 0x11000);
++    gusbPhy = gusb_map(0xEC100000U, 4096); gusbClock = gusb_map(0xE0100000U, 4096); gusbPhyControl = gusb_map(0xE010E000U, 4096);
++    if (!in || !out || !gusb.regs || !gusbPhy || !gusbClock || !gusbPhyControl || !gmux_init(&gusbMux)) { IOLog("[galaxys-usb] no memory\n"); return; }
++    bool up = false;
++    unsigned failures = 0, resets = 0, lines = 0;
++    UInt64 since = 0;                       /* on the bus without a word from a computer; 0: heard it, or said so */
++    for (;;) {
++        const bool cable = gusbCable;
++        if (cable != up && (up || failures < 3)) {
++            if (up) { gusb_down(); gmux_forget(&gusbMux); gusb_tell(); up = false; failures = 0; }
++            else if (gusb_up()) { up = true; since = galaxys_uptime_ns(); resets = 0; gusb.resets = gusb.setups = gusb.stalls = gusb.suspends = 0; }
++            else { ++failures; IOSleep(500); continue; }
++        }
++        if (!cable) failures = 0;
++        bool more = false;
++        if (up) {
++            unsigned events = 0;
++            for (unsigned i = 0; i < 64 && !gusb_quiet(&gusb); ++i) events |= gusb_service(&gusb);
++            if (events & (GUSB_EV_RESET | GUSB_EV_GONE | GUSB_EV_CONFIGURED)) gmux_forget(&gusbMux);
++            if (events & GUSB_EV_RESET && resets++ < 4) IOLog("[galaxys-usb] reset by the computer\n");
++            if (events & GUSB_EV_GONE) gusb_state("the session has ended");
++            if (events & GUSB_EV_CONFIGURED && lines++ < 20) IOLog("[galaxys-usb] configuration %u, address given, %s speed\n", gusb.config, gusb.high ? "high" : "full");
++            if (events & GUSB_EV_SUSPEND && gusb.suspends < 4) IOLog("[galaxys-usb] the bus sleeps\n");
++            if (gusb.config && !gusb.outBusy) {
++                if (events & GUSB_EV_OUT && !(events & (GUSB_EV_RESET | GUSB_EV_CONFIGURED))) gmux_input(&gusbMux, in, gusb.outGot);
++                gusb_receive(&gusb, in, GUSB_BUFFER);
++            }
++            if (gusb.config && !gusb.inBusy) {
++                const uint32_t n = gmux_next(&gusbMux, out);
++                if (n) gusb_send(&gusb, out, n);
++            }
++            gusb_tell();
++            if (gusb.config) since = 0;
++            if (since && galaxys_uptime_ns() - since > 5000000000ULL) { since = 0; gusb_state(gusb.resets ? "5 s and no configuration" : "5 s and no word from a computer"); }
++            more = !gusb_quiet(&gusb);
++        }
++        if (more) continue;
++        assert_wait_timeout((event_t) &gusbKick, THREAD_UNINT, gusb_patience(), NSEC_PER_MSEC);
++        if (gusbKick) { gusbKick = 0; thread_wakeup((event_t) &gusbKick); }
++        else if (up) GalaxyS_irq_arm(GUSB_IRQ);
++        (void) thread_block(THREAD_CONTINUE_NULL);
++        gusbKick = 0;
++    }
++}
++#else
++/* ---- the QEMU lab: the second PL011 instead of USB ---- */
++extern "C" uint32_t galaxys_ramlog_read(uint32_t at, char *to, uint32_t most)      /* a text of 200000 bytes to compare with */
++{
++    uint32_t n = 0;
++    for (; n < most && at + n < 200000; ++n) { const uint32_t i = at + n, column = i % 10; to[n] = column == 9 ? '\n' : (char) ('0' + i / 10 / (column == 0 ? 10000 : column == 1 ? 1000 : column == 2 ? 100 : column == 3 ? 10 : 1) % 10); }
++    return n;
++}
++static void gusb_work(void *)
++{
++    volatile uint32_t *r = gusb_map(0x1000A000U, 4096);
++    uint8_t *out = (uint8_t *) IOMalloc(GMUX_OUT), in[256];
++    if (!r || !out || !gmux_init(&gusbMux)) { IOLog("[galaxys-usb] no memory\n"); return; }
++    r[0x30 / 4] = 0; r[0x24 / 4] = 1; r[0x28 / 4] = 0; r[0x2C / 4] = 0x70; r[0x38 / 4] = 0; r[0x30 / 4] = 0x301;
++    IOLog("[galaxys-usb] the mux is on the second serial port\n");
++    for (;;) {
++        unsigned n = 0;
++        while (n < sizeof(in) && !(r[0x18 / 4] & 0x10)) in[n++] = (uint8_t) r[0];
++        if (n) gmux_input(&gusbMux, in, n);
++        const uint32_t m = gmux_next(&gusbMux, out);
++        for (uint32_t i = 0; i < m; ++i) { while (r[0x18 / 4] & 0x20) { } r[0] = out[i]; }
++        gusb_tell();
++        if (n || m) continue;
++        IOSleep(gusb_patience() < 10 ? gusb_patience() : 10);
++    }
++}
++#endif
++
++void galaxys_register_usb(IOService *platform)
++{
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    gusbWanted = 1;
++#endif
++    (void) PE_parse_boot_argn("galaxys_usb", &gusbWanted, sizeof(gusbWanted));
++    if (gusbWanted <= 0) return;
++    AppleUSBDeviceMux *service = new AppleUSBDeviceMux;
++    if (galaxys_publish(service, service && service->init(), platform)) gusbService = service;
++    IOCreateThread(gusb_work, 0);
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
+index e1e7509bd02487f17705aa3bba0190ed7830f459..0c4a8d86adff426e94ce8112ba25fa17191d9655 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
+@@ -23,7 +23,10 @@
+ #define GPM_STATUS2         0x09            /* 6 done, 5 VDCIN, 4 no battery, 3 charging */
+ #define GPM_CHGR1           0x0C            /* 7:5 top-off, 4:3 restart (3 = off), 2:0 current */
+ #define GPM_CHGR2           0x0D            /* 7:6 SAFEOUT, 5:4 timer, 3 0 = 4.2 V, 2:1 0 = 105 C, 0 1 = off */
+-#define GPM_ONOFF1          0x11            /* 7:4 BUCK1-4 (CPU, core, memory!), 1 = LDO4 */
++#define GPM_ONOFF1          0x11            /* 7:4 BUCK1-4 (CPU, core, memory!), 3:0 = LDO2-5; 2 = USB 1.1 V, 1 = ADC */
++#define GPM_ONOFF2          0x12            /* 7:0 = LDO6-13; 5 = LDO8, USB 3.3 V; 6 = LDO7, the panel */
++#define GPM_LDO2_LDO3       0x1D            /* 7:4 LDO2 (the part of the processor that is always on!), 3:0 LDO3; 800 mV + 50 mV * n */
++#define GPM_LDO8_LDO9       0x22            /* 7:4 LDO8, 3000 mV + 100 mV * n, 3:0 LDO9 */
+ #define GPM_LDO4            0x1E            /* VADC, 1.6 V + 0.1 V * n */
+ 
+ #define GCHG_CHGR1_AC       ((2U << 5) | (3U << 3) | 5U)    /* 600 mA */
+@@ -61,8 +64,9 @@ static bool gbb_read_regs(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, ui
+ }
+ 
+ /*
+- * The only register write in this driver. The MAX8998 also makes the CPU, core and memory voltages, so just four
+- * registers are allowed, and only this way: ONOFF1 may gain the LDO4 bit and nothing else may change in it.
++ * The only register write in this driver. The MAX8998 also makes the CPU, core and memory voltages, so just these
++ * registers are allowed, and only this way: in ONOFF1 the bit of LDO4 may go on, and for USB (D-083) the bits of LDO3 and LDO8 may change,
++ * nothing else beside them. What the phone needs in any case (BUCK3, LDO2, LDO5, the panel) must read on, or the value is not believed.
+  */
+ static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
+ {
+@@ -70,7 +74,11 @@ static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
+     case GPM_CHGR1:  return val == GCHG_CHGR1_AC || val == GCHG_CHGR1_USB;
+     case GPM_CHGR2:  return (val & 0xC0) == (old & 0xC0) && (val & 0x3E) == 0x20;    /* 4.2 V, 105 C, timer on */
+     case GPM_LDO4:   return val == 0x11;                                             /* 3.3 V */
+-    case GPM_ONOFF1: return val == (old | 0x02) && (old & 0xC0) == 0xC0;             /* BUCK1, BUCK2 must read on */
++    case GPM_ONOFF1: return (val == (old | 0x02) && (old & 0xC0) == 0xC0)            /* BUCK1, BUCK2 must read on */
++                         || ((val ^ old) == 0x04 && (old & 0x29) == 0x29);
++    case GPM_ONOFF2: return (val ^ old) == 0x20 && (old & 0x40);
++    case GPM_LDO2_LDO3: return (val & 0xF0) == (old & 0xF0) && (old & 0xF0) && (val & 0x0F) == 6;    /* 1.1 V */
++    case GPM_LDO8_LDO9: return (val & 0x0F) == (old & 0x0F) && (val & 0xF0) == 0x30;                 /* 3.3 V */
+     }
+     return false;
+ }
+@@ -93,6 +101,23 @@ static int gpm_set(const GalaxySBitBang *b, uint8_t reg, uint8_t keep, uint8_t b
+     return ok && gbb_read_regs(b, GBAT_MAX8998, reg, &again, 1) && again == val ? 1 : -1;
+ }
+ 
++/* The power of the USB part, 1.1 V before 3.3 V. The bits of what failed: 1, 2 the voltages, 4, 8 the switches. */
++static unsigned gpm_usb(const GalaxySBitBang *b, bool on)
++{
++    unsigned bad = 0;
++    if (!on) {
++        if (gpm_set(b, GPM_ONOFF2, 0xDF, 0) < 0) bad |= 8;
++        if (gpm_set(b, GPM_ONOFF1, 0xFB, 0) < 0) bad |= 4;
++        return bad;
++    }
++    if (gpm_set(b, GPM_LDO2_LDO3, 0xF0, 0x06) < 0) bad |= 1;
++    if (gpm_set(b, GPM_LDO8_LDO9, 0x0F, 0x30) < 0) bad |= 2;
++    if (bad) return bad;                    /* not with a voltage nobody knows */
++    if (gpm_set(b, GPM_ONOFF1, 0xFF, 0x04) < 0) bad |= 4;
++    if (!bad && gpm_set(b, GPM_ONOFF2, 0xFF, 0x20) < 0) bad |= 8;
++    return bad;
++}
++
+ /* Battery thermistor on ADC channel 6: Samsung's temper_table (mach-aries.c), every 5 C, tenths of a degree. */
+ #define GCHG_NO_TEMP (-10000)
+ static int gchg_temp(int adc)
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
+index bc214bbb8f4dab9f92a07875a00666a4e6150cd7..c68689ff4f799a7cacccd70eb837f7fa931d7078 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
+@@ -8,7 +8,7 @@ struct GSimBus {
+     uint32_t bank; unsigned sda, scl;
+     uint8_t addr;                           /* chip */
+     uint8_t reg[64];
+-    unsigned writes, badWrites;             /* register writes; writes outside CHGR1/CHGR2/LDO4/ONOFF1 */
++    unsigned writes, badWrites;             /* register writes; writes outside CHGR1/CHGR2/LDO3/LDO4/LDO8/ONOFF1/ONOFF2 */
+     bool lastSda, lastScl, pull, active, haveReg, reading, selected, nack;
+     uint8_t ptr, shift; unsigned bit;       /* bit 0-7 data, 8 = acknowledge */
+ };
+@@ -47,7 +47,7 @@ static void gsim_step(uint32_t bank)
+             else {
+                 if (gsim_vdcin || s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D)) s->reg[s->ptr] = s->shift;
+                 s->writes++; s->pull = true;
+-                if (s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D && s->ptr != 0x11 && s->ptr != 0x1E)) s->badWrites++;
++                if (s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D && s->ptr != 0x11 && s->ptr != 0x12 && s->ptr != 0x1D && s->ptr != 0x1E && s->ptr != 0x22)) s->badWrites++;
+                 s->ptr = (s->ptr + 1) & 63;
+             }
+         } else if (s->bit >= 9) {
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_usb.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_usb.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f5504f641df7842b707974e4c8bec630bfc5960
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_usb.h
+@@ -0,0 +1,466 @@
++/*
++ * Galaxy S: the USB device controller of the S5PV210, a Synopsys DWC2 core, and the descriptors of an iPhone 4 (D-083).
++ * No DMA: one thread moves the data through the FIFOs and calls gusb_service() when the interrupt has woken it, so nothing here needs a
++ * lock. Register facts: Linux dwc2 (hw.h) and Samsung's s3c_udc_otg.c. The host test usb-test runs this file against a model of the core.
++ *
++ * The includer defines gusb_rd(u, reg), gusb_wr(u, reg, value) and gusb_wait(us).
++ */
++#ifndef GALAXYS_USB_H
++#define GALAXYS_USB_H
++
++#define GUSB_GOTGCTL        0x000
++#define GUSB_GOTGINT        0x004
++#define GUSB_GAHBCFG        0x008
++#define GUSB_GUSBCFG        0x00C
++#define GUSB_GRSTCTL        0x010
++#define GUSB_GINTSTS        0x014
++#define GUSB_GINTMSK        0x018
++#define GUSB_GRXSTSP        0x020
++#define GUSB_GRXFSIZ        0x024
++#define GUSB_GNPTXFSIZ      0x028
++#define GUSB_GNPTXSTS       0x02C
++#define GUSB_GSNPSID        0x040
++#define GUSB_GHWCFG1        0x044           /* to GHWCFG4 at 0x050 */
++#define GUSB_DIEPTXF1       0x104
++#define GUSB_DCFG           0x800
++#define GUSB_DCTL           0x804
++#define GUSB_DSTS           0x808
++#define GUSB_DIEPMSK        0x810
++#define GUSB_DOEPMSK        0x814
++#define GUSB_DAINT          0x818
++#define GUSB_DAINTMSK       0x81C
++#define GUSB_DIEPEMPMSK     0x834
++#define GUSB_DIEPCTL(n)     (0x900 + 0x20 * (n))
++#define GUSB_DIEPINT(n)     (0x908 + 0x20 * (n))
++#define GUSB_DIEPTSIZ(n)    (0x910 + 0x20 * (n))
++#define GUSB_DTXFSTS(n)     (0x918 + 0x20 * (n))
++#define GUSB_DOEPCTL(n)     (0xB00 + 0x20 * (n))
++#define GUSB_DOEPINT(n)     (0xB08 + 0x20 * (n))
++#define GUSB_DOEPTSIZ(n)    (0xB10 + 0x20 * (n))
++#define GUSB_PCGCCTL        0xE00
++#define GUSB_FIFO(n)        (0x1000 + 0x1000 * (n))
++
++#define GUSB_I_WAKE         (1U << 31)
++#define GUSB_I_SESSION      (1U << 30)
++#define GUSB_I_OUT          (1U << 19)
++#define GUSB_I_IN           (1U << 18)
++#define GUSB_I_SPEED        (1U << 13)
++#define GUSB_I_RESET        (1U << 12)
++#define GUSB_I_SUSPEND      (1U << 11)
++#define GUSB_I_RX           (1U << 4)
++#define GUSB_I_OTG          (1U << 2)
++#define GUSB_I_WANTED       (GUSB_I_WAKE | GUSB_I_SESSION | GUSB_I_OUT | GUSB_I_IN | GUSB_I_SPEED | GUSB_I_RESET | GUSB_I_SUSPEND | GUSB_I_RX | GUSB_I_OTG)
++
++#define GUSB_E_ENABLE       (1U << 31)      /* DIEPCTL, DOEPCTL */
++#define GUSB_E_DISABLE      (1U << 30)
++#define GUSB_E_DATA0        (1U << 28)
++#define GUSB_E_NAK          (1U << 27)
++#define GUSB_E_GO           (1U << 26)      /* clear NAK */
++#define GUSB_E_STALL        (1U << 21)
++#define GUSB_E_BULK         (2U << 18)
++#define GUSB_E_ACTIVE       (1U << 15)
++#define GUSB_E_KEEP         (0x7FFU | GUSB_E_ACTIVE | (3U << 18) | GUSB_E_STALL | (0xFU << 22))      /* without the bits that do something */
++
++#define GUSB_X_DONE         (1U << 0)       /* DIEPINT, DOEPINT */
++#define GUSB_X_DISABLED     (1U << 1)
++#define GUSB_X_SETUP        (1U << 3)       /* OUT 0 only */
++#define GUSB_X_NAK          (1U << 6)       /* IN only */
++#define GUSB_X_EMPTY        (1U << 7)       /* IN only */
++
++enum { GUSB_OUT = 4, GUSB_IN = 5, GUSB_IN_FIFO = 1, GUSB_CONFIGS = 3 };          /* endpoint numbers of the iPhone */
++enum { GUSB_EV_RESET = 1, GUSB_EV_CONFIGURED = 2, GUSB_EV_OUT = 4, GUSB_EV_IN = 8, GUSB_EV_SUSPEND = 16, GUSB_EV_WAKE = 32, GUSB_EV_GONE = 64 };
++
++struct GalaxySUsb {
++    void *regs;
++    uint32_t hw[4];                         /* GHWCFG1 to 4 */
++    bool dedicated;                         /* a FIFO for each IN endpoint */
++    bool high;                              /* 480 Mbit/s */
++    uint8_t address, config, stage;
++    uint32_t setup[2];
++    uint8_t ctl[256];
++    uint16_t ctlLen, ctlAt;
++    bool ctlZero;
++    uint8_t *out;                           /* the running transfer from the host */
++    uint32_t outGot, outWant;
++    bool outBusy;
++    const uint8_t *in;                      /* and to it */
++    uint32_t inLen, inAt;
++    bool inBusy, inZero;
++    unsigned resets, setups, stalls, suspends, errors;
++    uint8_t lastStall[8];
++};
++enum { GUSB_ST_IDLE, GUSB_ST_DATA_IN, GUSB_ST_STATUS_OUT, GUSB_ST_STATUS_IN };
++
++static uint32_t gusb_mps(const GalaxySUsb *u) { return u->high ? 512 : 64; }
++
++static bool gusb_until(GalaxySUsb *u, uint32_t reg, uint32_t mask, uint32_t want)
++{
++    for (unsigned i = 0; i < 2000; ++i) {
++        if ((gusb_rd(u, reg) & mask) == want) return true;
++        gusb_wait(5);
++    }
++    ++u->errors;
++    return false;
++}
++/* fifo 16: all of the sending ones */
++static void gusb_flush_tx(GalaxySUsb *u, unsigned fifo)
++{
++    gusb_wr(u, GUSB_GRSTCTL, fifo << 6 | 1U << 5);
++    gusb_until(u, GUSB_GRSTCTL, 1U << 5, 0);
++}
++
++/* Takes an IN endpoint out of a transfer that will not be finished. */
++static void gusb_stop_in(GalaxySUsb *u, unsigned ep, unsigned fifo)
++{
++    gusb_wr(u, GUSB_DIEPEMPMSK, gusb_rd(u, GUSB_DIEPEMPMSK) & ~(1U << ep));
++    const uint32_t c = gusb_rd(u, GUSB_DIEPCTL(ep));
++    if (c & GUSB_E_ENABLE) {
++        gusb_wr(u, GUSB_DIEPCTL(ep), (c & GUSB_E_KEEP) | GUSB_E_NAK);
++        gusb_until(u, GUSB_DIEPINT(ep), GUSB_X_NAK, GUSB_X_NAK);
++        gusb_wr(u, GUSB_DIEPCTL(ep), (c & GUSB_E_KEEP) | GUSB_E_NAK | GUSB_E_DISABLE);
++        gusb_until(u, GUSB_DIEPINT(ep), GUSB_X_DISABLED, GUSB_X_DISABLED);
++    }
++    gusb_flush_tx(u, fifo);
++    gusb_wr(u, GUSB_DIEPINT(ep), 0xFFFFFFFFU & ~GUSB_X_EMPTY);
++}
++
++/* ---- endpoint 0 ---- */
++static void gusb_want_setup(GalaxySUsb *u)
++{
++    u->stage = GUSB_ST_IDLE;
++    gusb_wr(u, GUSB_DOEPTSIZ(0), 3U << 29 | 1U << 19 | 24);
++}
++static void gusb_put(GalaxySUsb *u, unsigned fifo, const uint8_t *p, uint32_t n)
++{
++    for (uint32_t i = 0; i < n; i += 4) {
++        uint32_t w = 0;
++        memcpy(&w, p + i, n - i < 4 ? n - i : 4);
++        gusb_wr(u, GUSB_FIFO(fifo), w);
++    }
++}
++/* one packet at a time: the size fields of endpoint 0 hold no more than three */
++static void gusb_ctl_packet(GalaxySUsb *u)
++{
++    uint32_t n = u->ctlLen - u->ctlAt;
++    if (n > 64) n = 64;
++    gusb_wr(u, GUSB_DIEPTSIZ(0), 1U << 19 | n);
++    gusb_wr(u, GUSB_DIEPCTL(0), GUSB_E_ENABLE | GUSB_E_GO);
++    gusb_put(u, 0, u->ctl + u->ctlAt, n);
++    u->ctlAt = (uint16_t) (u->ctlAt + n);
++}
++static void gusb_ctl_stall(GalaxySUsb *u)
++{
++    ++u->stalls;
++    memcpy(u->lastStall, u->setup, 8);
++    gusb_wr(u, GUSB_DIEPCTL(0), GUSB_E_STALL);
++    gusb_wr(u, GUSB_DOEPCTL(0), GUSB_E_STALL);
++    gusb_want_setup(u);
++}
++
++static unsigned gusb_string(uint8_t *d, const char *text)
++{
++    unsigned n = 2;
++    for (; *text && n < 254; ++text) { d[n++] = (uint8_t) *text; d[n++] = 0; }
++    d[0] = (uint8_t) n; d[1] = 3;
++    return n;
++}
++/*
++ * An iPhone 4 offers pictures (PTP) as interface 0 and usbmux as interface 1 of its third configuration, the one Apple's driver for
++ * Windows picks (OriginalConfigurationValue 2 in its INF file). Nobody would answer to PTP here, so interface 0 is an empty place, and all
++ * three configurations are alike, for hosts that take the first.
++ */
++static unsigned gusb_config(uint8_t *d, unsigned index, unsigned mps, unsigned type)
++{
++    const uint8_t c[39 + 2] = {
++        9, 2, 41, 0, 2, (uint8_t) (index + 1), 0, 0xC0, 250,
++        9, 4, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0,
++        9, 4, 1, 0, 2, 0xFF, 0xFE, 2, 0,
++        7, 5, GUSB_OUT, 2, (uint8_t) mps, (uint8_t) (mps >> 8), 0,
++        7, 5, 0x80 | GUSB_IN, 2, (uint8_t) mps, (uint8_t) (mps >> 8), 0,
++    };
++    memcpy(d, c, sizeof(c));
++    d[1] = (uint8_t) type;
++    return sizeof(c);
++}
++/* The length, 0: there is no such descriptor. */
++static unsigned gusb_descriptor(const GalaxySUsb *u, uint8_t *d, unsigned type, unsigned index)
++{
++    static const uint8_t device[18] = { 18, 1, 0x00, 0x02, 0, 0, 0, 64, 0xAC, 0x05, 0x97, 0x12, 0x01, 0x00, 1, 2, 3, GUSB_CONFIGS };
++    static const uint8_t qualifier[10] = { 10, 6, 0x00, 0x02, 0, 0, 0, 64, GUSB_CONFIGS, 0 };
++    switch (type) {
++    case 1: memcpy(d, device, 18); return 18;
++    case 2: return index < GUSB_CONFIGS ? gusb_config(d, index, gusb_mps(u), 2) : 0;
++    case 6: memcpy(d, qualifier, 10); return 10;
++    case 7: return index < GUSB_CONFIGS ? gusb_config(d, index, u->high ? 64 : 512, 7) : 0;
++    case 3:
++        switch (index) {
++        case 0: d[0] = 4; d[1] = 3; d[2] = 9; d[3] = 4; return 4;
++        case 1: return gusb_string(d, "forbidden-fruit");
++        case 2: return gusb_string(d, "iPhone (GT-I9000)");
++        case 3: return gusb_string(d, "9000900090009000900090009000900090009000");     /* the place of the UDID; the same on every phone */
++        }
++    }
++    return 0;
++}
++
++static uint32_t gusb_ep_reg(unsigned wIndex)
++{
++    return (wIndex & 0x8F) == GUSB_OUT ? GUSB_DOEPCTL(GUSB_OUT) : (wIndex & 0x8F) == (0x80 | GUSB_IN) ? GUSB_DIEPCTL(GUSB_IN) : 0;
++}
++
++/* The endpoints of the mux. What was on its way to the host is dropped; a transfer from the host stays open and starts afresh. */
++static void gusb_configure(GalaxySUsb *u, unsigned config)
++{
++    u->config = (uint8_t) config;
++    gusb_stop_in(u, GUSB_IN, u->dedicated ? GUSB_IN_FIFO : 0);
++    u->inBusy = u->inZero = false;
++    u->outGot = 0;
++    if (!config) {
++        gusb_wr(u, GUSB_DAINTMSK, 1U << 16 | 1);
++        gusb_wr(u, GUSB_DIEPCTL(GUSB_IN), GUSB_E_NAK);
++        gusb_wr(u, GUSB_DOEPCTL(GUSB_OUT), GUSB_E_NAK);
++        return;
++    }
++    const uint32_t both = gusb_mps(u) | GUSB_E_ACTIVE | GUSB_E_BULK | GUSB_E_DATA0;
++    gusb_wr(u, GUSB_DIEPCTL(GUSB_IN), both | GUSB_E_NAK | (u->dedicated ? (uint32_t) GUSB_IN_FIFO << 22 : 0));
++    gusb_wr(u, GUSB_DOEPCTL(GUSB_OUT), both | (u->outBusy ? GUSB_E_GO : GUSB_E_NAK));
++    gusb_wr(u, GUSB_DAINTMSK, (1U << 16 | 1) | 1U << (16 + GUSB_OUT) | 1U << GUSB_IN);
++}
++
++static unsigned gusb_control(GalaxySUsb *u)
++{
++    const uint8_t *s = (const uint8_t *) u->setup;
++    const unsigned type = s[0], request = s[1], value = s[2] | s[3] << 8, index = s[4] | s[5] << 8, length = s[6] | s[7] << 8;
++    unsigned events = 0;
++    int answer = -1;                        /* bytes in ctl, 0: only the status */
++    ++u->setups;
++    if (type & 0x80) {
++        if (!(type & 0x60)) switch (request) {
++        case 0:                             /* GET_STATUS */
++            u->ctl[0] = type == 0x80; u->ctl[1] = 0;
++            if (type == 0x82 && (index & 0xF)) {
++                const uint32_t reg = gusb_ep_reg(index);
++                if (!reg) break;
++                u->ctl[0] = (gusb_rd(u, reg) & GUSB_E_STALL) != 0;
++            }
++            answer = 2; break;
++        case 6: answer = (int) gusb_descriptor(u, u->ctl, value >> 8, value & 0xFF); if (!answer) answer = -1; break;
++        case 8: u->ctl[0] = u->config; answer = 1; break;
++        case 10: if (u->config && index < 2) { u->ctl[0] = 0; answer = 1; } break;
++        }
++        if (answer < 0 || !length) { gusb_ctl_stall(u); return 0; }
++        u->ctlZero = (unsigned) answer < length && !(answer & 63);
++        u->ctlLen = (uint16_t) ((unsigned) answer < length ? (unsigned) answer : length); u->ctlAt = 0;
++        u->stage = GUSB_ST_DATA_IN;
++        gusb_ctl_packet(u);
++        return 0;
++    }
++    if (length) { gusb_ctl_stall(u); return 0; }
++    if (!(type & 0x60)) switch (request) {
++    case 1: case 3:                         /* CLEAR_FEATURE, SET_FEATURE */
++        if (type == 0 && value == 1) answer = 0;                /* waking the host: accepted, never done */
++        else if (type == 2 && value == 0) {
++            const uint32_t reg = gusb_ep_reg(index);
++            if (!(index & 0xF)) answer = 0;
++            else if (reg && u->config) {
++                const uint32_t keep = gusb_rd(u, reg) & GUSB_E_KEEP;
++                gusb_wr(u, reg, request == 3 ? keep | GUSB_E_STALL : (keep & ~GUSB_E_STALL) | GUSB_E_DATA0);
++                answer = 0;
++            }
++        }
++        break;
++    case 5:                                 /* SET_ADDRESS: this core wants it before the status is sent */
++        u->address = (uint8_t) (value & 0x7F);
++        gusb_wr(u, GUSB_DCFG, (gusb_rd(u, GUSB_DCFG) & ~(0x7FU << 4)) | (uint32_t) u->address << 4);
++        answer = 0; break;
++    case 9:                                 /* SET_CONFIGURATION */
++        if (value <= GUSB_CONFIGS) { gusb_configure(u, value); events = value ? GUSB_EV_CONFIGURED : GUSB_EV_RESET; answer = 0; }
++        break;
++    case 11: if (u->config && index < 2 && value == 0) answer = 0; break;
++    } else if (type == 0x40 && request == 0x40) answer = 0;     /* Apple: so much current is allowed. The charger has its own rules. */
++    if (answer < 0) { gusb_ctl_stall(u); return 0; }
++    u->ctlLen = u->ctlAt = 0; u->ctlZero = false; u->stage = GUSB_ST_STATUS_IN;
++    gusb_ctl_packet(u);
++    return events;
++}
++
++/* ---- the two pipes of the mux ---- */
++/* size: a multiple of 512. The end comes as GUSB_EV_OUT with outGot bytes: a short packet, or all of it. */
++static void gusb_receive(GalaxySUsb *u, uint8_t *buffer, uint32_t size)
++{
++    u->out = buffer; u->outWant = size; u->outGot = 0; u->outBusy = true;
++    gusb_wr(u, GUSB_DOEPTSIZ(GUSB_OUT), size / gusb_mps(u) << 19 | size);
++    gusb_wr(u, GUSB_DOEPCTL(GUSB_OUT), (gusb_rd(u, GUSB_DOEPCTL(GUSB_OUT)) & GUSB_E_KEEP) | GUSB_E_ENABLE | GUSB_E_GO);
++}
++static void gusb_feed(GalaxySUsb *u)
++{
++    const uint32_t mps = gusb_mps(u);
++    const unsigned fifo = u->dedicated ? GUSB_IN : 0;           /* the window is that of the endpoint */
++    while (u->inAt < u->inLen) {
++        const uint32_t left = u->inLen - u->inAt, n = left < mps ? left : mps;
++        const uint32_t s = gusb_rd(u, u->dedicated ? GUSB_DTXFSTS(GUSB_IN) : GUSB_GNPTXSTS);
++        if ((s & 0xFFFF) * 4 < n || (!u->dedicated && !(s >> 16 & 0xFF))) break;
++        gusb_put(u, fifo, u->in + u->inAt, n);
++        u->inAt += n;
++    }
++    const uint32_t mask = gusb_rd(u, GUSB_DIEPEMPMSK), want = u->inAt < u->inLen ? mask | 1U << GUSB_IN : mask & ~(1U << GUSB_IN);
++    if (want != mask) gusb_wr(u, GUSB_DIEPEMPMSK, want);
++}
++static void gusb_in_start(GalaxySUsb *u, const uint8_t *data, uint32_t n)
++{
++    const uint32_t mps = gusb_mps(u);
++    u->in = data; u->inLen = n; u->inAt = 0;
++    gusb_wr(u, GUSB_DIEPTSIZ(GUSB_IN), 1U << 29 | (n ? (n + mps - 1) / mps : 1) << 19 | n);
++    gusb_wr(u, GUSB_DIEPCTL(GUSB_IN), (gusb_rd(u, GUSB_DIEPCTL(GUSB_IN)) & GUSB_E_KEEP) | GUSB_E_ENABLE | GUSB_E_GO);
++    gusb_feed(u);
++}
++/* The end comes as GUSB_EV_IN. The host sees the end of a packet of the mux by a short one, so a full last one gets an empty one behind it. */
++static bool gusb_send(GalaxySUsb *u, const uint8_t *data, uint32_t n)
++{
++    if (!u->config || u->inBusy || !n) return false;
++    u->inBusy = true; u->inZero = n % gusb_mps(u) == 0;
++    gusb_in_start(u, data, n);
++    return true;
++}
++
++/* ---- the core ---- */
++static void gusb_forget(GalaxySUsb *u)
++{
++    u->address = u->config = 0; u->stage = GUSB_ST_IDLE;
++    u->inBusy = u->inZero = false; u->outGot = 0; u->ctlLen = u->ctlAt = 0;
++}
++
++/* The PHY runs. false: there is no such core. With connect the host sees the phone. */
++static bool gusb_start(GalaxySUsb *u)
++{
++    if (gusb_rd(u, GUSB_GSNPSID) >> 16 != 0x4F54) return false;                 /* "OT" */
++    for (unsigned i = 0; i < 4; ++i) u->hw[i] = gusb_rd(u, GUSB_GHWCFG1 + 4 * i);
++    u->dedicated = u->hw[3] >> 25 & 1;
++    gusb_until(u, GUSB_GRSTCTL, 1U << 31, 1U << 31);
++    gusb_wr(u, GUSB_GRSTCTL, 1);
++    if (!gusb_until(u, GUSB_GRSTCTL, 1, 0) || !gusb_until(u, GUSB_GRSTCTL, 1U << 31, 1U << 31)) return false;
++    gusb_wait(100);
++    gusb_forget(u); u->outBusy = false;
++    gusb_wr(u, GUSB_PCGCCTL, 0);
++    gusb_wr(u, GUSB_GUSBCFG, 1U << 30 | 5U << 10 | 1U << 3 | 7);                /* device, UTMI+ with 16 bits, turnaround 5, time-out 7 */
++    gusb_wait(25000);                       /* so long the change to device mode may take */
++    gusb_wr(u, GUSB_DCTL, 1U << 1);         /* not on the bus yet */
++    gusb_wr(u, GUSB_DCFG, 0);               /* high speed */
++    gusb_wr(u, GUSB_GAHBCFG, 0);
++    const uint32_t depth = u->hw[2] >> 16, rx = depth >= 2304 ? 1024 : depth / 2, ctl = 256 < depth / 8 ? 256 : depth / 8;
++    const uint32_t rest = depth - rx - ctl, in = rest < 1024 ? rest : 1024;
++    gusb_wr(u, GUSB_GRXFSIZ, rx);
++    gusb_wr(u, GUSB_GNPTXFSIZ, (u->dedicated ? ctl : ctl + in) << 16 | rx);
++    if (u->dedicated) gusb_wr(u, GUSB_DIEPTXF1 + 4 * (GUSB_IN_FIFO - 1), in << 16 | (rx + ctl));
++    gusb_flush_tx(u, 16);
++    gusb_wr(u, GUSB_GRSTCTL, 1U << 4);
++    gusb_until(u, GUSB_GRSTCTL, 1U << 4, 0);
++    for (unsigned i = 0; i < 16; ++i) { gusb_wr(u, GUSB_DIEPINT(i), 0xFFFFFFFFU); gusb_wr(u, GUSB_DOEPINT(i), 0xFFFFFFFFU); }
++    gusb_wr(u, GUSB_DIEPMSK, GUSB_X_DONE);
++    gusb_wr(u, GUSB_DOEPMSK, GUSB_X_DONE | GUSB_X_SETUP);
++    gusb_wr(u, GUSB_DIEPEMPMSK, 0);
++    gusb_wr(u, GUSB_DAINTMSK, 1U << 16 | 1);
++    gusb_wr(u, GUSB_GOTGINT, 0xFFFFFFFFU);
++    gusb_wr(u, GUSB_GINTSTS, 0xFFFFFFFFU);
++    gusb_wr(u, GUSB_GINTMSK, GUSB_I_WANTED);
++    gusb_want_setup(u);
++    gusb_wr(u, GUSB_GAHBCFG, 1);
++    return true;
++}
++static void gusb_connect(GalaxySUsb *u, bool on)
++{
++    const uint32_t c = gusb_rd(u, GUSB_DCTL) & ~(1U << 1);
++    gusb_wr(u, GUSB_DCTL, on ? c : c | 1U << 1);
++}
++
++static void gusb_take(GalaxySUsb *u)
++{
++    while (gusb_rd(u, GUSB_GINTSTS) & GUSB_I_RX) {
++        const uint32_t s = gusb_rd(u, GUSB_GRXSTSP), n = s >> 4 & 0x7FF;
++        const unsigned ep = s & 0xF, what = s >> 17 & 0xF;
++        for (uint32_t i = 0; i < n; i += 4) {
++            const uint32_t w = gusb_rd(u, GUSB_FIFO(0));
++            if (what == 6 && i < 8) u->setup[i / 4] = w;
++            else if (what == 2 && ep == GUSB_OUT) {
++                const uint32_t part = n - i < 4 ? n - i : 4;
++                if (!u->out || u->outGot + part > u->outWant) { ++u->errors; continue; }
++                memcpy(u->out + u->outGot, &w, part);
++                u->outGot += part;
++            }
++        }
++    }
++}
++
++/* Handles what the core has to say; the events (GUSB_EV_*) are for the owner. Call until gusb_quiet(). */
++static unsigned gusb_service(GalaxySUsb *u)
++{
++    unsigned events = 0;
++    const uint32_t now = gusb_rd(u, GUSB_GINTSTS) & GUSB_I_WANTED;
++    if (now & GUSB_I_OTG) {
++        const uint32_t o = gusb_rd(u, GUSB_GOTGINT);
++        gusb_wr(u, GUSB_GOTGINT, o);
++        if (o & 1U << 2) { gusb_forget(u); events |= GUSB_EV_GONE; }            /* the cable has gone */
++    }
++    if (now & GUSB_I_SESSION) gusb_wr(u, GUSB_GINTSTS, GUSB_I_SESSION);
++    if (now & GUSB_I_SUSPEND) { gusb_wr(u, GUSB_GINTSTS, GUSB_I_SUSPEND); ++u->suspends; events |= GUSB_EV_SUSPEND; }
++    if (now & GUSB_I_WAKE) { gusb_wr(u, GUSB_GINTSTS, GUSB_I_WAKE); events |= GUSB_EV_WAKE; }
++    if (now & GUSB_I_RESET) {
++        gusb_wr(u, GUSB_GINTSTS, GUSB_I_RESET);
++        ++u->resets;
++        gusb_forget(u);
++        gusb_wr(u, GUSB_DCFG, gusb_rd(u, GUSB_DCFG) & ~(0x7FU << 4));
++        gusb_wr(u, GUSB_DAINTMSK, 1U << 16 | 1);
++        gusb_stop_in(u, GUSB_IN, u->dedicated ? GUSB_IN_FIFO : 0);
++        gusb_stop_in(u, 0, 0);
++        gusb_want_setup(u);
++        events |= GUSB_EV_RESET;
++    }
++    if (now & GUSB_I_SPEED) {
++        gusb_wr(u, GUSB_GINTSTS, GUSB_I_SPEED);
++        u->high = (gusb_rd(u, GUSB_DSTS) >> 1 & 3) == 0;
++        gusb_wr(u, GUSB_DIEPCTL(0), 0);     /* packets of 64 bytes */
++        gusb_wr(u, GUSB_DCTL, gusb_rd(u, GUSB_DCTL) | 1U << 8);                 /* clear the global NAK for IN */
++        gusb_want_setup(u);
++    }
++    gusb_take(u);
++    const uint32_t eps = gusb_rd(u, GUSB_DAINT);
++    /* first what ends an old request, then the new one */
++    if (eps & 1) {
++        const uint32_t x = gusb_rd(u, GUSB_DIEPINT(0));
++        gusb_wr(u, GUSB_DIEPINT(0), x & ~GUSB_X_EMPTY);
++        if ((x & GUSB_X_DONE) && u->stage == GUSB_ST_DATA_IN) {
++            if (u->ctlAt < u->ctlLen) gusb_ctl_packet(u);
++            else if (u->ctlZero) { u->ctlZero = false; gusb_ctl_packet(u); }
++            else {
++                u->stage = GUSB_ST_STATUS_OUT;
++                gusb_wr(u, GUSB_DOEPTSIZ(0), 3U << 29 | 1U << 19 | 64);
++                gusb_wr(u, GUSB_DOEPCTL(0), GUSB_E_ENABLE | GUSB_E_GO);
++            }
++        } else if ((x & GUSB_X_DONE) && u->stage == GUSB_ST_STATUS_IN) gusb_want_setup(u);
++    }
++    if (eps & 1U << 16) {
++        const uint32_t x = gusb_rd(u, GUSB_DOEPINT(0));
++        gusb_wr(u, GUSB_DOEPINT(0), x);
++        if ((x & GUSB_X_DONE) && u->stage == GUSB_ST_STATUS_OUT) gusb_want_setup(u);
++        if (x & GUSB_X_SETUP) {
++            if (u->stage != GUSB_ST_IDLE) { gusb_stop_in(u, 0, 0); gusb_want_setup(u); }         /* the host gave up on the old one */
++            events |= gusb_control(u);
++        }
++    }
++    if (eps & 1U << (16 + GUSB_OUT)) {
++        const uint32_t x = gusb_rd(u, GUSB_DOEPINT(GUSB_OUT));
++        gusb_wr(u, GUSB_DOEPINT(GUSB_OUT), x);
++        if ((x & GUSB_X_DONE) && u->outBusy) { u->outBusy = false; events |= GUSB_EV_OUT; }
++    }
++    if (eps & 1U << GUSB_IN) {
++        const uint32_t x = gusb_rd(u, GUSB_DIEPINT(GUSB_IN));
++        gusb_wr(u, GUSB_DIEPINT(GUSB_IN), x & ~GUSB_X_EMPTY);
++        if ((x & GUSB_X_DONE) && u->inBusy) {
++            if (u->inZero) { u->inZero = false; gusb_in_start(u, u->in, 0); }
++            else { u->inBusy = false; events |= GUSB_EV_IN; }
++        } else if (u->inBusy) gusb_feed(u);
++    }
++    return events;
++}
++static bool gusb_quiet(GalaxySUsb *u) { return !(gusb_rd(u, GUSB_GINTSTS) & gusb_rd(u, GUSB_GINTMSK)); }
++#endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_usbmux.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_usbmux.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ab7bdfc0d0558939fed616e7fb88470b5c1d2ca
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_usbmux.h
+@@ -0,0 +1,264 @@
++/*
++ * Galaxy S: usbmux, the phone's side (D-083). A computer opens TCP-like connections to ports of the phone over one pair of USB pipes.
++ * Here is only the protocol; the bytes come and go through gmux_input() and gmux_next(), the connections inside the phone through the
++ * four functions below. Protocol facts: libimobiledevice's usbmuxd (src/device.c), the computer's side. Host test: usbmux-test.
++ *
++ * One thread calls everything. A packet: protocol, length (all numbers in network order), from version 2 on also a magic number and two
++ * counters, then for TCP a header of 20 bytes. Nothing is ever sent twice: USB does not lose anything.
++ *
++ * The includer defines
++ *   void *gmux_open(unsigned port)              starts a connection, 0: no
++ *   int gmux_opened(void *c)                    1 it stands, 0 not yet, -1 refused
++ *   int gmux_give(void *c, const uint8_t *p, unsigned n)     to the phone; the bytes taken, -1 closed
++ *   int gmux_get(void *c, uint8_t *p, unsigned most)         from the phone; 0 nothing now, -1 closed
++ *   void gmux_close(void *c)
++ *   void *gmux_alloc(unsigned n), void gmux_free(void *p, unsigned n)
++ */
++#ifndef GALAXYS_USBMUX_H
++#define GALAXYS_USBMUX_H
++
++enum { GMUX_SESSIONS = 32, GMUX_RESETS = 16, GMUX_RING = 65536, GMUX_IN = 73728, GMUX_OUT = 16128 };     /* bytes; OUT below the 16384 a computer reads at once */
++enum { GMUX_VERSION = 0, GMUX_CONTROL = 1, GMUX_SETUP = 2, GMUX_TCP = 6 };
++enum { GMUX_FIN = 1, GMUX_SYN = 2, GMUX_RST = 4, GMUX_ACK = 16 };
++enum { GMUX_FREE, GMUX_OPENING, GMUX_OPEN };
++
++struct GMuxSession {
++    uint8_t state;
++    bool tell;                              /* the computer waits for an acknowledgement */
++    uint16_t host, port;                    /* its number, ours */
++    uint32_t seq, ack;                      /* our next byte, its next byte */
++    uint32_t taken, window;                 /* what it has acknowledged, how much more it takes */
++    uint32_t told;                          /* the window we last named */
++    uint8_t *ring; uint32_t at, fill;       /* came from the computer, not yet taken by the phone */
++    void *channel;
++    uint64_t in, out;
++};
++struct GMuxReset { uint16_t host, port; uint32_t seq, ack; };
++struct GMux {
++    unsigned version;                       /* 0: the computer has not said anything yet */
++    bool versionDue;
++    uint16_t tx, rx;                        /* our next packet, the last one of the computer */
++    uint8_t *in; uint32_t inFill, inSkip;
++    GMuxReset reset[GMUX_RESETS]; unsigned resets;
++    unsigned next;
++    GMuxSession s[GMUX_SESSIONS];
++    unsigned opened, refused, missed, bad, packetsIn, packetsOut;
++};
++
++static uint32_t gmux_r32(const uint8_t *p) { return (uint32_t) p[0] << 24 | (uint32_t) p[1] << 16 | (uint32_t) p[2] << 8 | p[3]; }
++static uint16_t gmux_r16(const uint8_t *p) { return (uint16_t) (p[0] << 8 | p[1]); }
++static void gmux_w32(uint8_t *p, uint32_t v) { p[0] = (uint8_t) (v >> 24); p[1] = (uint8_t) (v >> 16); p[2] = (uint8_t) (v >> 8); p[3] = (uint8_t) v; }
++static void gmux_w16(uint8_t *p, uint16_t v) { p[0] = (uint8_t) (v >> 8); p[1] = (uint8_t) v; }
++
++static bool gmux_init(GMux *m)
++{
++    bzero(m, sizeof(*m));
++    m->rx = 0xFFFF;
++    return (m->in = (uint8_t *) gmux_alloc(GMUX_IN)) != 0;
++}
++static void gmux_end(GMuxSession *s)
++{
++    if (s->channel) gmux_close(s->channel);
++    if (s->ring) gmux_free(s->ring, GMUX_RING);
++    bzero(s, sizeof(*s));
++}
++/* The cable has gone or the computer starts over. */
++static void gmux_forget(GMux *m)
++{
++    for (unsigned i = 0; i < GMUX_SESSIONS; ++i) if (m->s[i].state) gmux_end(&m->s[i]);
++    m->version = 0; m->versionDue = false; m->tx = 0; m->rx = 0xFFFF; m->inFill = m->inSkip = 0; m->resets = 0;
++}
++static unsigned gmux_count(const GMux *m)
++{
++    unsigned n = 0;
++    for (unsigned i = 0; i < GMUX_SESSIONS; ++i) n += m->s[i].state != GMUX_FREE;
++    return n;
++}
++
++static void gmux_refuse(GMux *m, uint16_t host, uint16_t port, uint32_t seq, uint32_t ack)
++{
++    if (m->resets == GMUX_RESETS) return;
++    GMuxReset *r = &m->reset[m->resets++];
++    r->host = host; r->port = port; r->seq = seq; r->ack = ack;
++}
++static void gmux_break(GMux *m, GMuxSession *s)
++{
++    gmux_refuse(m, s->host, s->port, s->seq, s->ack);
++    gmux_end(s);
++}
++
++static void gmux_push(GMux *m, GMuxSession *s)
++{
++    while (s->state == GMUX_OPEN && s->fill) {
++        const uint32_t part = s->fill < GMUX_RING - s->at ? s->fill : GMUX_RING - s->at;
++        const int n = gmux_give(s->channel, s->ring + s->at, part);
++        if (n < 0) { gmux_break(m, s); return; }
++        if (!n) return;
++        s->at = (s->at + (uint32_t) n) % GMUX_RING; s->fill -= (uint32_t) n;
++    }
++}
++
++static void gmux_segment(GMux *m, const uint8_t *t, uint32_t n)
++{
++    if (n < 20) { ++m->bad; return; }
++    const uint16_t host = gmux_r16(t), port = gmux_r16(t + 2);
++    const uint32_t seq = gmux_r32(t + 4), ack = gmux_r32(t + 8), header = (uint32_t) (t[12] >> 4) * 4;
++    const uint8_t flags = t[13];
++    if (header < 20 || header > n) { ++m->bad; return; }
++    const uint8_t *data = t + header;
++    n -= header;
++    GMuxSession *s = 0, *empty = 0;
++    for (unsigned i = 0; i < GMUX_SESSIONS; ++i) {
++        if (m->s[i].state && m->s[i].host == host && m->s[i].port == port) s = &m->s[i];
++        else if (!m->s[i].state && !empty) empty = &m->s[i];
++    }
++    if (flags & (GMUX_RST | GMUX_FIN)) {
++        if (s) { gmux_push(m, s); if (s->state) gmux_end(s); }
++        return;
++    }
++    if (flags & GMUX_SYN) {
++        if (s) { gmux_end(s); empty = s; }
++        if (empty) {
++            empty->ring = (uint8_t *) gmux_alloc(GMUX_RING);
++            empty->channel = empty->ring ? gmux_open(port) : 0;
++            if (empty->channel) {
++                empty->state = GMUX_OPENING; empty->host = host; empty->port = port; empty->ack = seq + 1;
++                empty->window = (uint32_t) gmux_r16(t + 14) << 8;
++                return;
++            }
++            gmux_end(empty);
++        }
++        ++m->refused;
++        gmux_refuse(m, host, port, 0, seq + 1);
++        return;
++    }
++    if (!s) { gmux_refuse(m, host, port, ack, seq + n); return; }
++    if (s->state != GMUX_OPEN || !(flags & GMUX_ACK) || seq != s->ack || n > GMUX_RING - s->fill) { ++m->bad; gmux_break(m, s); return; }
++    s->taken = ack; s->window = (uint32_t) gmux_r16(t + 14) << 8;
++    if (!n) return;
++    for (uint32_t done = 0; done < n; ) {
++        const uint32_t to = (s->at + s->fill) % GMUX_RING, part = n - done < GMUX_RING - to ? n - done : GMUX_RING - to;
++        memcpy(s->ring + to, data + done, part);
++        s->fill += part; done += part;
++    }
++    s->ack += n; s->in += n; s->tell = true;
++    gmux_push(m, s);
++}
++
++static void gmux_packet(GMux *m, const uint8_t *p, uint32_t n)
++{
++    const uint32_t protocol = gmux_r32(p);
++    ++m->packetsIn;
++    if (protocol == GMUX_VERSION) {         /* always with the short header */
++        if (n < 20) { ++m->bad; return; }
++        const uint32_t major = gmux_r32(p + 8);
++        gmux_forget(m);
++        m->version = major >= 2 ? 2 : 1; m->versionDue = true;
++        return;
++    }
++    const uint32_t header = m->version >= 2 ? 16 : 8;
++    if (!m->version || n < header) { ++m->bad; return; }
++    if (m->version >= 2) {
++        const uint16_t number = gmux_r16(p + 12);
++        if (gmux_r32(p + 8) != 0xFEEDFACEU) ++m->bad;
++        if (protocol == GMUX_SETUP) m->tx = 0;
++        else if (number != (uint16_t) (m->rx + 1)) ++m->missed;
++        m->rx = number;
++    }
++    if (protocol == GMUX_TCP) gmux_segment(m, p + header, n - header);
++}
++
++/* Bytes from the computer, cut in any way. */
++static void gmux_input(GMux *m, const uint8_t *p, uint32_t n)
++{
++    while (n) {
++        if (m->inSkip) {
++            const uint32_t part = m->inSkip < n ? m->inSkip : n;
++            m->inSkip -= part; p += part; n -= part;
++            continue;
++        }
++        uint32_t want = 8;
++        if (m->inFill >= 8) {
++            want = gmux_r32(m->in + 4);
++            if (want < 8 || want > GMUX_IN) { ++m->bad; m->inSkip = want > GMUX_IN ? want - m->inFill : 0; m->inFill = 0; continue; }
++        }
++        const uint32_t part = want - m->inFill < n ? want - m->inFill : n;
++        memcpy(m->in + m->inFill, p, part);
++        m->inFill += part; p += part; n -= part;
++        if (m->inFill >= 8 && m->inFill == gmux_r32(m->in + 4)) { m->inFill = 0; gmux_packet(m, m->in, gmux_r32(m->in + 4)); }
++    }
++}
++
++static uint32_t gmux_head(GMux *m, uint8_t *out, uint32_t protocol, uint32_t length)
++{
++    gmux_w32(out, protocol); gmux_w32(out + 4, length);
++    if (protocol != GMUX_VERSION && m->version >= 2) {
++        gmux_w32(out + 8, 0xFEEDFACEU); gmux_w16(out + 12, m->tx++); gmux_w16(out + 14, m->rx);
++    }
++    ++m->packetsOut;
++    return length;
++}
++static uint32_t gmux_tcp(GMux *m, uint8_t *out, const GMuxReset *r, uint8_t flags, uint32_t window, uint32_t n)
++{
++    const uint32_t header = m->version >= 2 ? 16 : 8;
++    uint8_t *t = out + header;
++    bzero(t, 20);
++    gmux_w16(t, r->port); gmux_w16(t + 2, r->host); gmux_w32(t + 4, r->seq); gmux_w32(t + 8, r->ack);
++    t[12] = 5 << 4; t[13] = flags; gmux_w16(t + 14, (uint16_t) (window >> 8));
++    return gmux_head(m, out, GMUX_TCP, header + 20 + n);
++}
++static uint32_t gmux_say(GMux *m, GMuxSession *s, uint8_t *out, uint8_t flags, uint32_t n)
++{
++    const GMuxReset r = { s->host, s->port, s->seq, s->ack };
++    s->told = (GMUX_RING - s->fill) & ~255U; s->tell = false;
++    return gmux_tcp(m, out, &r, flags, s->told, n);
++}
++
++/* The next packet for the computer, at most GMUX_OUT bytes; 0: nothing to say now. */
++static uint32_t gmux_next(GMux *m, uint8_t *out)
++{
++    if (m->versionDue) {
++        m->versionDue = false;
++        gmux_w32(out + 8, m->version); gmux_w32(out + 12, 0); gmux_w32(out + 16, 0);
++        return gmux_head(m, out, GMUX_VERSION, 20);
++    }
++    if (!m->version) return 0;
++    const uint32_t header = (m->version >= 2 ? 16 : 8) + 20;
++    for (unsigned turn = 0; turn < GMUX_SESSIONS; ++turn) {
++        if (m->resets) {
++            const GMuxReset r = m->reset[0];
++            --m->resets;
++            for (unsigned i = 0; i < m->resets; ++i) m->reset[i] = m->reset[i + 1];
++            return gmux_tcp(m, out, &r, GMUX_RST, 0, 0);
++        }
++        GMuxSession *s = &m->s[m->next];
++        m->next = (m->next + 1) % GMUX_SESSIONS;
++        if (s->state == GMUX_OPENING) {
++            const int o = gmux_opened(s->channel);
++            if (o < 0) { ++m->refused; gmux_break(m, s); continue; }
++            if (!o) continue;
++            s->state = GMUX_OPEN; ++m->opened;
++            const uint32_t n = gmux_say(m, s, out, GMUX_SYN | GMUX_ACK, 0);
++            s->seq = s->taken = 1;
++            return n;
++        }
++        if (s->state != GMUX_OPEN) continue;
++        gmux_push(m, s);
++        if (s->state != GMUX_OPEN) continue;
++        const uint32_t flying = s->seq - s->taken;
++        uint32_t most = s->window > flying ? s->window - flying : 0;
++        if (most > GMUX_OUT - header) most = GMUX_OUT - header;
++        const int n = most ? gmux_get(s->channel, out + header, most) : 0;
++        if (n < 0) { gmux_break(m, s); continue; }
++        if (n > 0) {
++            const uint32_t all = gmux_say(m, s, out, GMUX_ACK, (uint32_t) n);
++            s->seq += (uint32_t) n; s->out += (uint32_t) n;
++            return all;
++        }
++        /* also without news, once a good part of the room is free again */
++        if (s->tell || GMUX_RING - s->fill >= s->told + GMUX_RING / 4) return gmux_say(m, s, out, GMUX_ACK, 0);
++    }
++    if (m->resets) return gmux_next(m, out);
++    return 0;
++}
++#endif
+diff --git a/iokit/conf/files.arm b/iokit/conf/files.arm
+index 1a5d84e9d94f1d8e422680d4c4c2c6a036d6ecc3..5f24a903346cdba5bcd299d6a351716ff78a9dfb 100644
+--- a/iokit/conf/files.arm
++++ b/iokit/conf/files.arm
+@@ -55,6 +55,7 @@ iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IONetworkUserClient.cpp optiona
+ iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOOutputQueue.cpp optional iokitcpp
+ iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOPacketQueue.cpp optional iokitcpp
+ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp optional iokitcpp
+ 
+ # Retained actual018 read-only Leo SD/HFS source objects
+ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoSDCC2.cpp optional iokitcpp
+diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
+index 16ac9b223bae904ff5ecc924517130347d76781f..351098880c8c9d20d6b9e89334ce97ab005d374b 100644
+--- a/pexpert/arm/pe_s5pv210_galaxys.c
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -61,6 +61,19 @@ uint32_t galaxys_ramlog_length(void)
+     return gGalaxySRamLog ? gGalaxySRamLog->length : 0;
+ }
+ 
++/* A piece of the log from this byte on, for the computer at the cable (D-083); 0: nothing new. */
++uint32_t galaxys_ramlog_read(uint32_t at, char *to, uint32_t most);
++uint32_t galaxys_ramlog_read(uint32_t at, char *to, uint32_t most)
++{
++    uint32_t i, end = galaxys_ramlog_length(), n = at < end ? end - at : 0;
++
++    if (n > most)
++        n = most;
++    for (i = 0; i < n; i++)
++        to[i] = gGalaxySRamLog->text[at + i];
++    return n;
++}
++
+ void galaxys_crumb(uint32_t type, uint32_t a, uint32_t b, uint32_t c)
+ {
+     volatile struct galaxys_crumbs *k = gGalaxySCrumbs;

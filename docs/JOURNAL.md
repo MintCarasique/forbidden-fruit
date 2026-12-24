@@ -3018,3 +3018,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   The refactoring changed only how that driver reads the clock.
 - **Not exercised in this run**: compass (the chip answered, iOS did not ask for it), "near" of the proximity sensor, recording, headphones, charging.
 - **Next**: these five in one of the next runs; USB.
+
+## 2026-12-24 — USB (booter 0168): built, iOS answers a computer in QEMU, the controller itself is not tried
+- **Built** (D-083, new patch 0023): the phone shows itself at the cable as an iPhone 4 and carries usbmux; the kernel's log can be read at port 5140 without taking the card out. For the computer: `tools/galaxys-usb.py` (devices, log, info, forward).
+  Booter 0168 `3239730649672a83b9bb924b799e19f6ff610fc1278067402a82438a438eb5fd`, boot arguments as in 0167. Not written to the card yet.
+- **Ran in QEMU**, usbmux over the second serial port (`docs/logs/qemu-usb-mux.log`): lockdownd answers and gives iOS 6.1.3, 10B329; six connections at once and thirty one after the other work, also after the computer starts anew; a closed port is refused.
+  A text of 200000 bytes arrives without a wrong byte. While iOS was still starting, lockdownd let the first question wait 40 s; the second try was answered.
+- **Ran in QEMU, second run**, with simulated chips: the battery driver finds the computer at the cable, switches the two regulators on, off when it is unplugged, and on again.
+- **Host tests**: two new ones, `usb-test` (300933 checks, the controller against a model with a computer that enumerates, resets in the middle, unplugs) and `usbmux-test` (141174 checks), `charge-test` extended by the power of USB with a disturbed bus. All 15 tests 0 failed.
+  In the full run `usbmux` first did not compile, a slip in the test itself; corrected and run again with `usb` and `charge`. Twelve faults put into the two files on purpose are all noticed.
+- **Not proven**: QEMU has no such controller. Clock, PHY, regulators, interrupt and the enumeration by Windows are only checked against models made from the same facts as the driver. lockdownd's reaction to the message "a computer is there" was not looked at.
+- **Next**: phone run 0168 at the computer with a data cable. On Windows the service "Apple Mobile Device Service" must run.

@@ -163,7 +163,7 @@ M8 (GPU investigation): in parallel with M5–M7, decision before M9
 | M9 touch, buttons, battery | done (D-025, D-026, D-042); several fingers built, D-051 |
 | M9 sound | works on the phone: speaker, headphones, volume, jack told to iOS, ringtones to both outputs (D-047, run 0119) |
 | M9 accelerometer | works on the phone (D-071, run 0154) |
-| M9 USB | not started |
+| M9 USB | built (D-083); usbmux ran in QEMU, the controller only against a model; phone run open |
 
 ### M0. Preparation: done (2026-12-19)
 - [x] Goal, version, baseline; `references/`; PLAN/DECISIONS/JOURNAL; git at the root.

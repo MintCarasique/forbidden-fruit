@@ -968,3 +968,16 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **The register helpers of the bit-banged I2C are not inlined** (`GBB_ONCE`): the compiler had put the whole transfer into every place that calls them, 28 KB. The transfers with interrupts off keep them off as before.
 - **Left apart on purpose**: the two halves of the PowerVR services (kernel and user space, different sources of truth), user clients that answer with other error codes, and the registration code that comes from upstream.
 - **Way back**: the patches of the commit before; no boot argument, nothing in the behaviour is meant to change.
+
+## D-083 · 2026-12-24 · USB: the phone shows itself as an iPhone 4 and carries usbmux
+- **Decision**: no Ethernet or serial gadget but what iOS expects: Apple's vendor 05AC, product 1297, and the usbmux protocol on the interface FF/FE/02. The computer needs nothing of ours, Apple's or the free driver takes the phone, and lockdownd answers as on an iPhone.
+- **Three files**: `galaxys_usb.h` runs the controller (DWC2) and answers the requests of the computer, `galaxys_usbmux.h` is the protocol without any hardware, `GalaxySUSB.cpp` joins them to sockets inside the phone. The first two run in host tests.
+  The facts about the chip come from the register use of Samsung's GPL kernel, those about the protocol from libimobiledevice's usbmuxd; the code is ours.
+- **Connections go from the kernel to 127.0.0.1.** lockdownd takes a connection for the cable only if its other end is process 0 (`TCP_PEER_PID`); Apple's own driver does it the same way. The service is called `AppleUSBDeviceMux`, and lockdownd gets the message it waits for when a computer comes or goes.
+- **Without DMA**: the processor moves the data. Simpler, and nothing to do with caches; enough for the log and lockdownd. DMA only if large transfers need it.
+- **Three equal configurations**: Apple's driver on Windows picks the third one of a phone, others the first.
+- **The kernel's log on port 5140**: it can be read live over the cable, without taking the card out. `tools/galaxys-usb.py`.
+- **Power**: the regulators LDO3 (1.1 V) and LDO8 (3.3 V) are off on this phone. The battery driver owns the bus of the power chip, so it switches them, and only while the cable switch FSA9480 reports a computer. The write filter lets through these two bits and voltages only; the panel's bit is next to one of them and must be on already.
+- **Open to whoever holds the cable**: every port of iOS on 127.0.0.1 and the log, without pairing. The log can hold addresses and names of web sites. `galaxys_usb=2` leaves the log out, 0 closes everything.
+- **The serial number is invented** and the same for every phone with this kernel, so no number of the owner's phone goes out.
+- **Way back**: `galaxys_usb=0`.

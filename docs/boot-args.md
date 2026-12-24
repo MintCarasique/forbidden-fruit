@@ -104,7 +104,7 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | --- | --- |
 | `galaxys_panelsim=N` | a panel with N pictures in 10 s, to test `galaxys_panelsync`; 0: none |
 | `galaxys_panelstop=N` | it stands still from second N on |
-| `galaxys_battery_sim=N` | a simulated battery: 1 normal, 2 almost empty, 3 the cable comes and goes |
+| `galaxys_battery_sim=N` | a simulated battery: 1 normal, 2 almost empty, 3 the cable comes and goes, 4 the same with a computer at its end |
 | `galaxys_jacktest=N` | headphones go in and out every N seconds; negative: always in |
 | `galaxys_bothtest=N` | sound on the headphones and the speaker, switching every N seconds |
 | `galaxys_keytest=N`, `galaxys_keyusage=N` | press a button every N seconds; which one (0x40 home, 0x30 power) |
@@ -114,6 +114,14 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 | `galaxys_handtest=N` | after N seconds: unlock, open Notes, new note, hold Shift with one finger and type three letters with another; then two fingers that move apart |
 | `galaxys_offtest=N` | after N seconds: shut down |
 | `galaxys_faulttest=N` | a process that faults for ever; bits: 1 make backupd do it, 2 without the first remedy, 4 without the second |
+
+## USB (D-083)
+
+| `galaxys_usb` | |
+| --- | --- |
+| 0 | no USB, the cable only charges (default in QEMU) |
+| 1 | a computer at the cable sees an iPhone 4 with usbmux and can read the kernel's log at port 5140 (default on the phone); in QEMU usbmux runs over the second serial port |
+| 2 | the same without the log |
 
 ## Compass (D-081)
 

@@ -44,7 +44,10 @@ int main()
         bool a = gpm_write_allowed((uint8_t) r, (uint8_t) o, (uint8_t) v);
         if (!a) continue;
         bool sane = (r == 0x0C && ((v & 7) == 5 || (v & 7) == 2)) || (r == 0x0D && !(v & 0x0E) && (v & 0x30) == 0x20 && (v >> 6) == (o >> 6)) ||
-                    (r == 0x1E && v == 0x11) || (r == 0x11 && v == (o | 2) && (o & 0xC0) == 0xC0);
+                    (r == 0x1E && v == 0x11) || (r == 0x11 && v == (o | 2) && (o & 0xC0) == 0xC0) ||
+                    /* USB: only its own bit, only its own half of a voltage register, only 1.1 V and 3.3 V */
+                    (r == 0x11 && (v ^ o) == 4 && (o & 0x29) == 0x29) || (r == 0x12 && (v ^ o) == 0x20 && (o & 0x40)) ||
+                    (r == 0x1D && (v >> 4) == (o >> 4) && (o >> 4) && (v & 15) == 6) || (r == 0x22 && (v & 15) == (o & 15) && (v >> 4) == 3);
         if (!sane) { ++bad; printf("FAILED filter %02x %02x -> %02x\n", r, o, v); }
     }
     ++checks;
@@ -76,6 +79,34 @@ int main()
         CHECK(okv);
     }
     printf("bus disturbed at %d points: %d attempts refused, a wrong register or value would be listed above\n", reached, refused);
+
+    /* the power of USB, from what the phone shows at start: on, off, and with a bus disturbed at any point */
+    static const uint8_t regs[4] = { 0x11, 0x12, 0x1D, 0x22 }, found[4] = { 0x2B, 0x50, 0x66, 0x33 }, on[4] = { 0x2F, 0x70, 0x66, 0x33 };
+    #define PUT(v) for (int r = 0; r < 64; ++r) P->reg[r] = before[r]; for (int i = 0; i < 4; ++i) P->reg[regs[i]] = (v)[i]
+    #define ARE(v) (P->reg[0x11] == (v)[0] && P->reg[0x12] == (v)[1] && P->reg[0x1D] == (v)[2] && P->reg[0x22] == (v)[3])
+    PUT(found); unsigned writes = P->writes;
+    CHECK(gpm_usb(&pmic, true) == 0 && ARE(on) && P->writes == writes + 2);
+    CHECK(gpm_usb(&pmic, true) == 0 && P->writes == writes + 2);
+    CHECK(gpm_usb(&pmic, false) == 0 && ARE(found) && P->writes == writes + 4);
+    static const uint8_t low[4] = { 0x2B, 0x50, 0x64, 0x03 }, odd[4] = { 0x02, 0x50, 0x66, 0x33 }, none[4] = { 0x2B, 0x50, 0x06, 0x33 };
+    PUT(low); CHECK(gpm_usb(&pmic, true) == 0 && ARE(on));
+    PUT(odd); CHECK(gpm_usb(&pmic, true) == 4 && ARE(odd));
+    PUT(none); CHECK(gpm_usb(&pmic, true) == 0);                 /* already 1.1 V: nothing to write, so nothing to doubt */
+    { static const uint8_t z[4] = { 0x2B, 0x50, 0x02, 0x33 }; PUT(z); CHECK(gpm_usb(&pmic, true) == 1 && ARE(z)); }
+    reached = refused = 0;
+    for (int turn = 0; turn < 3; ++turn) for (int g = 0; g < 6000; ++g) {
+        const uint8_t *from = turn == 1 ? on : turn == 2 ? low : found;
+        PUT(from); glitch = g;
+        refused += gpm_usb(&pmic, turn != 1) != 0;
+        reached += glitch < 0; glitch = -1;
+        uint8_t v; gbb_read_regs(&pmic, GBAT_MAX8998, 0, &v, 1);
+        bool okv = true;
+        for (int i = 0; i < 4; ++i) okv &= P->reg[regs[i]] == from[i] || P->reg[regs[i]] == (turn == 1 ? found : on)[i];
+        for (int r = 0; r < 64; ++r) if (r != 0x11 && r != 0x12 && r != 0x1D && r != 0x22 && P->reg[r] != before[r]) okv = false;
+        if (!okv) printf("  USB, turn %d, step %d: %02x %02x %02x %02x\n", turn, g, P->reg[0x11], P->reg[0x12], P->reg[0x1D], P->reg[0x22]);
+        CHECK(okv);
+    }
+    printf("USB power, bus disturbed at %d points: %d attempts refused\n", reached, refused);
 
     /* temperature: Samsung's own points, monotonic, limits */
     CHECK(gchg_temp(966) == 250 && gchg_temp(457) == 500 && gchg_temp(1559) == 0 && gchg_temp(264) == 650 && gchg_temp(1667) == -70);

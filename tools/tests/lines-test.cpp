@@ -1,0 +1,169 @@
+// Host test of the lines between iOS and the terminal of the modem (galaxys_lines.h out of the patches, D-089), against pretend modems:
+// with a multiplexer, with one that refuses, says nothing or has too few lines, and without any. Built by lines-test.sh.
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <string>
+#include <vector>
+static unsigned checks, failed;
+#define CHECK(c) do { ++checks; if (!(c)) { ++failed; if (failed < 30) printf("failed, line %d: %s\n", __LINE__, #c); } } while (0)
+static std::string logged;
+static void gln_log(const char *f, ...) __attribute__((format(printf, 1, 2)));
+static void gln_log(const char *f, ...) { char t[600]; va_list a; va_start(a, f); int n = vsnprintf(t, sizeof t, f, a); va_end(a); CHECK(n < 420); logged += t; }
+#include "galaxys_hide.h"
+#include "galaxys_lines.h"
+typedef std::string S;
+
+static GLn g; static uint32_t now;
+static S hide(const S &s) { char t[300]; galaxys_hide(t, sizeof t, s.data(), s.size()); return t; }
+
+/* ---- the modem ---- */
+enum Kind { REAL, REFUSES, SILENT, FEW, NONE };
+struct Modem {
+    Kind kind; bool open = false, mux = false, noise = false;
+    S to_us;                                    // on its way
+    S typed[70], text[70]; bool there[70] = {}, message[70] = {}, quiet[70] = {};
+    std::vector<std::pair<unsigned, S>> asked;  // every command and its line
+    std::vector<std::pair<uint32_t, std::pair<unsigned, S>>> later;
+    unsigned at_once = 0, most_at_once = 0, ready_lines = 0, ended = 0;
+    S f; bool in = false;
+    void frame(unsigned line, uint8_t kind, const S &d, bool command = false)
+    {
+        S h; h += (char) (line << 2 | 1 | (command ? 2 : 0)); h += (char) kind;
+        if (d.size() < 128 && rand() % 8) h += (char) (d.size() << 1 | 1); else { h += (char) (d.size() << 1); h += (char) (d.size() >> 7); }
+        uint8_t c = gln_check((const uint8_t *) h.data(), h.size());
+        to_us += S(1 + rand() % 3, '\xF9') + h + d + (char) c + '\xF9';
+    }
+    void say(unsigned line, const S &t) { if (!mux) { to_us += t; return; } for (size_t k = 0; k < t.size(); ) { size_t n = 1 + rand() % 400; frame(line, 0xEF, t.substr(k, n)); k += n; } }
+    void command(unsigned line, const S &c)
+    {
+        if (c == "ATE0") { quiet[line] = true; say(line, "\r\nOK\r\n"); return; }
+        CHECK(quiet[line]);
+        if (c.compare(0, 8, "AT+CMUX=") == 0) {
+            CHECK(!mux && c == "AT+CMUX=0,0,,1500");
+            if (kind == NONE) { say(line, "\r\nERROR\r\n"); return; }
+            say(line, "\r\nOK\r\n"); mux = true; return;
+        }
+        asked.push_back({ line, c });
+        if (++at_once > most_at_once) most_at_once = at_once;
+        S a = "\r\nOK\r\n";
+        if (c == "at+cpin?") a = "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n";
+        if (c == "at+cgsn") a = "\r\n356938035643809\r\n\r\nOK\r\n";
+        if (c.compare(0, 8, "at+xcops") == 0) a = "\r\n+CME ERROR: 11\r\n";
+        if (kind == NONE && c.compare(0, 8, "at+cfun=") == 0) a = "\r\nERROR\r\n";
+        if (c == "at+creg?") a = "\r\n+CREG: 2,1,\"00A5\",\"01A2B3C4\"\r\n\r\nOK\r\n";
+        if (c == "at+cmgl") a = "\r\n+CMGL: 1,1,,23\r\n0791947106004034040C9194\r\n\r\nOK\r\n";
+        if (c.compare(0, 8, "at+cmgs=") == 0) { message[line] = true; say(line, "\r\n> "); return; }
+        if (c == "at+never") { --at_once; return; }
+        later.push_back({ now + rand() % 300, { line, a } });
+    }
+    void bytes(unsigned line, const S &d)
+    {
+        for (char c : d) {
+            if (message[line]) { if (c != 0x1A) { text[line] += c; continue; } message[line] = false; later.push_back({ now + 5, { line, "\r\n+CMGS: 7\r\n\r\nOK\r\n" } }); continue; }
+            if (!quiet[line]) say(line, S(1, c));
+            if (c == '\r') { S t; t.swap(typed[line]); if (!t.empty()) command(line, t); } else typed[line] += c;
+        }
+    }
+    void hear(const uint8_t *d, uint32_t n)
+    {
+        for (; n--; ++d) {
+            if (!open) continue;
+            if (!mux) { bytes(0, S(1, (char) *d)); continue; }
+            if (kind == SILENT) continue;
+            uint8_t c = *d;
+            if (!in) { CHECK(c == 0xF9); in = true; continue; }
+            if (f.empty() && c == 0xF9) continue;
+            f += (char) c;
+            const uint8_t *h = (const uint8_t *) f.data();
+            if (f.size() < 4) continue;
+            uint32_t head = h[2] & 1 ? 3 : 4, k = h[2] & 1 ? h[2] >> 1 : h[2] >> 1 | h[3] << 7;
+            if (f.size() < head + k + 1) continue;
+            CHECK(gln_check(h, head) == h[head + k] && (h[0] & 3) == 3); S data = f.substr(head, k);
+            unsigned line = h[0] >> 2; uint8_t kind_ = h[1]; f.clear(); in = false;
+            if (kind_ == 0x3F) { bool good = kind == REAL || (kind == FEW && line < 5); if (kind == REFUSES) good = false; there[line] = good; frame(line, good ? 0x73 : 0x1F, ""); if (good && line) frame(0, 0xEF, S("\xE3\x05") + (char) (line << 2 | 3) + "\x0D", true); continue; }
+            if (kind_ == 0xEF && line == 0 && data == "\xC3\x01") { mux = false; ++ended; continue; }
+            CHECK(kind_ == 0xEF && there[line]);
+            if (line == 0) { if ((uint8_t) data[0] == 0xE3) { CHECK(data.size() == 4); ++ready_lines; } else CHECK((uint8_t) data[0] == 0xE1); } else bytes(line, data);
+        }
+    }
+    void time() { for (size_t i = 0; i < later.size(); ) if (now >= later[i].first) { say(later[i].second.first, later[i].second.second); --at_once; later.erase(later.begin() + i); } else ++i; }
+};
+static Modem *m; static uint32_t open_at; static unsigned opened; static int radio;
+static void run(uint32_t ms)
+{
+    for (const uint32_t end = now + ms; (int32_t) (now - end) < 0; now += 1 + rand() % 8) {
+        if (open_at && now >= open_at) { open_at = 0; ++opened; m->open = true; CHECK(!m->mux || m->kind == SILENT); m->mux = false; m->in = false; m->f.clear(); for (auto &t : m->typed) t.clear(); for (bool &q : m->quiet) q = false; gln_opened(&g, now); }
+        m->time();
+        while (!m->to_us.empty() && rand() % 5) { size_t n = 1 + rand() % 60; if (n > m->to_us.size()) n = m->to_us.size(); S d = m->to_us.substr(0, n); m->to_us.erase(0, n); gln_heard(&g, (const uint8_t *) d.data(), n); }
+        gln_step(&g, now);
+        uint8_t d[1500]; uint32_t n = gln_take(&g.out, d, 1 + rand() % 1500); if (n) m->hear(d, n);
+        if (g.reopen) { g.reopen = false; m->open = false; m->to_us.clear(); open_at = now + 1000; }
+        if (g.radio >= 0) { radio = g.radio; g.radio = -1; }
+    }
+}
+static void write(unsigned i, const S &t) { CHECK(gln_room(&g.line[i].from_ios) >= t.size()); gln_put(&g.line[i].from_ios, t.data(), t.size()); }
+static S read(unsigned i) { S s; uint8_t c; while (gln_take(&g.line[i].to_ios, &c, 1)) s += (char) c; return s; }
+static S talk(unsigned i, const S &t, uint32_t ms = 900) { write(i, t + "\r"); run(ms); return read(i); }
+
+int main()
+{
+    srand(5);
+    CHECK(gln_check((const uint8_t *) "\x03\x3F\x01", 3) == 0x1C);              /* the example everybody has: F9 03 3F 01 1C F9 */
+    CHECK(hide("at+cpin=\"1234\"") == "at+cpin=#" && hide("AT+CPIN=\"1234\",\"5678\"\rAT") == "AT+CPIN=#|AT" && hide("+CPIN: SIM PIN") == "+CPIN: SIM PIN" && hide("at+clck=\"SC\",0,\"1234\"") == "at+clck=#");
+    CHECK(hide("0791947106004034040C9194") == "#" && hide("+xdrv=10,6 25327") == "+xdrv=10,6 #" && hide("deadbeef cafe") == "deadbeef cafe" && hide("00a40004027FFF00") == "#");
+    for (Kind kind : { REAL, REFUSES, SILENT, FEW, NONE }) for (int again = 0; again < 6; ++again) {
+        g = GLn(); logged.clear(); now = rand() % 2 ? 0xFFFFF000u : 100; now = 100; radio = -1; opened = 0; Modem modem{}; modem.kind = kind; m = &modem;
+        gln_begin(&g); strcpy(g.line[1].name, "call"); strcpy(g.line[2].name, "reg"); strcpy(g.line[3].name, "sms");
+        gln_line_used(&g, 0, true); write(0, "at\r"); run(500); CHECK(!g.alive && read(0).empty() && modem.asked.empty());
+        open_at = now + 1; while (!g.alive && now < 100000) run(1);
+        const size_t early = modem.asked.size(); run(400); CHECK(early == 0 && modem.asked.empty()); run(60000);       /* not before iOS knows */
+        CHECK(g.alive && g.state == (kind == REAL ? GLN_MUX : GLN_QUEUE)); CHECK(opened == (kind == REAL || kind == NONE ? 1u : 2u));
+        if (kind == REAL) CHECK(modem.ready_lines == GLN_REAL && g.granted == GLN_REAL);
+        CHECK(read(0) == "\r\nOK\r\n" && modem.asked.size() == 1);              /* what was asked before is not lost */
+        CHECK(talk(0, "at+cmux=0,0,0,1500") == "\r\nOK\r\n" && modem.asked.size() == 1); gln_line_used(&g, 0, false);
+        for (unsigned i : { 1, 2, 3 }) gln_line_used(&g, i, true);
+        modem.asked.clear();
+        CHECK(talk(1, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); CHECK(talk(2, "at+xcops=7") == "\r\n+CME ERROR: 11\r\n"); CHECK(talk(3, "at+cgsn") == "\r\n356938035643809\r\n\r\nOK\r\n");
+        CHECK(talk(3, "at+cmgl") == "\r\n+CMGL: 1,1,,23\r\n0791947106004034040C9194\r\n\r\nOK\r\n" || kind != REAL); CHECK(logged.find("356938") == S::npos && logged.find("07919471") == S::npos);
+        /* ours, mixed with others */
+        modem.asked.clear();
+        CHECK(talk(1, "at+xdrv=0,1,2,3") == "\r\nOK\r\n" && talk(1, "at+xdrv=10,6") == "\r\nERROR\r\n" && talk(1, "at+xdrv=5,3,1;+xpow=0") == "\r\nOK\r\n" && modem.asked.empty());
+        CHECK(talk(2, "at+xemc=1;+creg=2;+xtrlev=1;+cgreg=2") == "\r\nOK\r\n"); CHECK(modem.asked.size() == 1 && modem.asked[0].second == "at+creg=2;+cgreg=2");
+        CHECK(talk(1, "at+cops=0,0,\"a;+xdrv=1\"") == "\r\nOK\r\n" && modem.asked.back().second == "at+cops=0,0,\"a;+xdrv=1\""); CHECK(talk(1, "atd+15550123456;") == "\r\nOK\r\n" && modem.asked.back().second == "atd+15550123456;");
+        {   /* the radio: the modem does it, or another way is taken */
+            const S r = kind == NONE ? "\r\nERROR\r\n" : "\r\nOK\r\n"; const bool k = kind == NONE;
+            CHECK(radio == -1 && talk(1, "at+cfun=1") == r && radio == (k ? 1 : -1) && talk(1, "at+cfun=4") == r && radio == (k ? 0 : -1)); radio = -1; CHECK(talk(1, "at+cfun=6") == r && radio == -1); }
+        /* the lines for packets are not the modem's */
+        { gln_line_used(&g, 12, true); const size_t n = modem.asked.size(); CHECK(talk(12, "ate0") == "\r\nOK\r\n" && talk(12, "at+cgdata=\"M-RAW_IP\",1") == "\r\nERROR\r\n" && modem.asked.size() == n); gln_line_used(&g, 12, false); }
+        /* the text of a message */
+        modem.asked.clear(); write(3, "at+cmgs=23\r"); run(500); S p = read(3); CHECK(p == "\r\n> " && g.line[3].prompt); write(1, "at+cpin?\r"); write(3, "0001000B91\x1A"); run(1500);
+        CHECK(read(3) == "\r\n+CMGS: 7\r\n\r\nOK\r\n" && read(1) == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); { S t; for (auto &x : modem.text) t += x; CHECK(t == "0001000B91"); }
+        /* news */
+        CHECK(talk(3, "at+cnmi=1,2,2,1") == "\r\nOK\r\n");
+        if (kind == REAL) { modem.say(2, "\r\n+CREG: 1,\"00A5\",\"01A2\"\r\n"); modem.say(1, "\r\nRING\r\n"); modem.say(3, "\r\n+CMT: ,23\r\n0791947106004034\r\n"); }
+        else modem.to_us += "\r\n+CREG: 1,\"00A5\",\"01A2\"\r\n\r\nRING\r\n\r\n+CMT: ,23\r\n0791947106004034\r\n";
+        run(900); CHECK(read(2) == "\r\n+CREG: 1,\"00A5\",\"01A2\"\r\n" && read(1) == "\r\nRING\r\n"); { S t = read(3); CHECK(t.find("+CMT: ,23\r\n") != S::npos && t.find("0791947106004034\r\n") != S::npos); }
+        /* everybody at once, very much */
+        modem.asked.clear(); modem.most_at_once = 0; S want[4], have[4];
+        for (int k = 0; k < 40; ++k) { for (unsigned i : { 1, 2, 3 }) { if (rand() % 3) { write(i, "at+cpin?\r"); want[i] += "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"; } else { write(i, "at+xdrv=1\rat+cgsn\r"); want[i] += "\r\nOK\r\n\r\n356938035643809\r\n\r\nOK\r\n"; } } run(rand() % 700); for (unsigned i : { 1, 2, 3 }) have[i] += read(i); }
+        run(60000); for (unsigned i : { 1, 2, 3 }) { have[i] += read(i); CHECK(have[i] == want[i]); CHECK(!g.line[i].lost); }
+        CHECK(kind == REAL ? modem.most_at_once > 1 : modem.most_at_once == 1);
+        /* silence ends after a while; rubbish between frames does no harm */
+        if (kind == REAL) modem.to_us += S("garbage\xF9\x05\xEF\xFF\xFF\xF9\xF9", 14);
+        CHECK(talk(2, "at+never", 31000) == "\r\nERROR\r\n"); CHECK(talk(2, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); CHECK(talk(1, "at+creg?") == "\r\n+CREG: 2,1,\"00A5\",\"01A2B3C4\"\r\n\r\nOK\r\n");
+        CHECK(logged.find("01A2B3C4") == S::npos && logged.find("15550") == S::npos);
+        /* how strong the signal is */
+        CHECK(talk(2, "at+xsigstr=1") == "\r\nOK\r\n"); gln_signal(&g, 2, -80); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 2,36,33\r\n"); gln_signal(&g, 2, -80); run(50); CHECK(read(2) == ""); gln_signal(&g, 0, -113); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 0,0\r\n");
+        CHECK(talk(2, "at+xsigstr=1") == "\r\nOK\r\n\r\n+XSIGSTR: 0,0\r\n"); gln_signal(&g, 0, -40); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 0,63\r\n"); CHECK(talk(2, "at+xsigstr=0") == "\r\nOK\r\n"); gln_signal(&g, 0, -60); run(50); CHECK(read(2) == "");
+        /* iOS resets the modem: everything from the beginning, and it works as before */
+        { const unsigned o = opened, e = modem.ended; write(3, "at+never\r"); run(50); gln_again(&g, now); CHECK(!g.alive); run(30000); CHECK(g.alive && opened == o + 1 && modem.ended == e + (kind == REAL)); (void) read(3); CHECK(talk(1, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); CHECK(talk(3, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); }
+        write(1, S(2000, 'x') + "\r"); run(900); CHECK(g.line[1].lost > 0); (void) read(1); gln_line_used(&g, 1, false); gln_line_used(&g, 1, true); CHECK(g.line[1].name == S("call"));
+    }
+    /* nobody there: called for ever, but not without pauses */
+    { g = GLn(); now = 100; Modem modem{}; modem.kind = NONE; m = &modem; gln_begin(&g); gln_opened(&g, now); modem.open = false; for (int i = 0; i < 40000; ++i) { gln_step(&g, now); now += 5; g.out.out = g.out.in; } CHECK(g.reopen && !g.alive); }
+    printf("%u checks, %u failed\n", checks, failed); return failed != 0;
+}

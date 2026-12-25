@@ -1076,3 +1076,29 @@ the next steps, once it is confirmed that iOS accepts the events.
   everything into IPC. Unknown to it, of what `CommCenterClassic` sends: `+XDRV` (sound, sensors), `+XSIGSTR` (signal), `+XCIPH`, `+XEMC`, `+XTRLEV`,
   `+XPOW`, `+XSMS`, `+XDNS`, `+XGAUTH`, `+XLOCK`, `+XCELLINFO`; the kernel has to answer these itself, sound and signal with the help of IPC. Two of
   them (`+XEMC`, `+XTRLEV`) got no answer at all within 5 s. `+CMUX` exists; whether it gives several terminals on this channel is to be tried.
+
+## D-089 · 2026-12-25 · The modem for iOS: the lines of Apple's multiplexer over the one terminal of this modem
+- **Context.** Step 2 of D-088. `CommCenterClassic` of 10B329 opens `/dev/mux.spi-baseband`, sends `at`, makes 12 lines with ioctls of Apple's
+  AppleSerialMultiplexer (`call`, `reg`, `sms`, `low`, `pdp_ctl`, `chatty`, `cl1`, `pdp_0` to `pdp_3`, `extra_0`), opens each as
+  `/dev/dlci.spi-baseband.<name>` and writes AT commands. It also wants a service `AppleBaseband`, which says whether the modem runs, and one named
+  `AppleSerialMultiplexer`. The modem of the Galaxy S has one terminal, on channel 25 of the shared memory.
+- **Decision.** The kernel makes these files and services itself (`GalaxySBaseband.cpp`); iOS is not changed, and it asks for the PIN, looks for the
+  network and draws the signal with its own code. What goes over the lines is in `galaxys_lines.h`, without threads or registers:
+  1. The modem's own multiplexer (`AT+CMUX=0`, 3GPP TS 27.010) is tried first. Then each line is a real one there: news go where they were asked for.
+  2. If it refuses, does not begin or has not enough lines, the terminal is shut and opened again, and the commands of all lines go one at a time;
+     news go to the line that asked for them last. Both ways are in one booter, so that one run on the phone tells which one works.
+  3. Commands that Samsung's program does not know and that are about the board of an iPhone (`+XDRV`, `+XEMC`, `+XTRLEV`, `+XPOW`, `+XTXPWRLIMIT`...) are
+     answered by the kernel: `OK`, or `ERROR` where a value of that board is asked for. Everything else goes to the modem and its answer to iOS.
+  4. `+XSIGSTR`, from which iOS draws the bars, is unknown to the modem too. The strength comes from its own message (`0706`) and is real; Ec/N0 of a
+     3G cell is not in it, so a fixed fair value (-8 dB) is sent along.
+  5. The lines for packets are answered by the kernel for now: no data over the network yet.
+- **"The modem runs" comes half a second before the first answer.** The other way round CommCenter takes the message for a crash and starts all over (seen in QEMU).
+- **CommCenter's own log** is used for the diagnosis (`galaxys_modem`, bit 16). It goes nowhere for want of a buffer; seven instructions in the memory
+  of the process hand it to syslog instead. It passes the same mask as our own lines (`galaxys_hide.h`): no runs of five digits, no quoted cells and
+  areas, no `CPIN=`, no long hex. The card is not changed.
+- **No PIN is ever sent by us.** Only what iOS writes goes to the modem.
+- **Tested in QEMU** with a program that plays the modem (`tools/tests/at-modem.py`: answers from phone run 0185, SIM card and network invented). With a
+  card that wants its PIN CommCenter asks the system for the PIN dialog; with one that does not it enters the network, gets the name of the
+  operator and tells the system to draw 5 bars. The missing activation does not stop it, which was an open question of D-088.
+- **Not known before the phone**: whether the real multiplexer works on this channel, whether the real network lets us in, what the real modem
+  answers to commands that were not asked in run 0185.

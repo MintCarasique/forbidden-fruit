@@ -3213,3 +3213,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Meaning**: iOS can talk to this modem nearly as to its own. What is missing is in D-088.
 - **Not shown yet**: the network with the PIN given, calls, messages, data; CommCenter has not talked to the modem.
 - **Next**: step 2, the device files and the service that CommCenter looks for.
+
+## 2026-12-25 — Modem, step 2: iOS talks to it (booter 0186, not on the phone yet)
+- **Built**: booter 0186 (`b802a93c…`, `galaxys_modem=25`); 19 host tests pass.
+- **CommCenter taken apart**: which files, ioctls and services it wants and what it says over them (D-089).
+- **New in the kernel**: `galaxys_lines.h` (the lines, the multiplexer, commands answered here), `GalaxySBaseband.cpp` (device files, ioctls, two services),
+  `galaxys_hide.h` (the mask for the log, now shared, also hides a PIN of four digits). Patch 0027.
+- **The modem starts earlier**: 3 s after the root file system instead of 15 s, and the interview no longer waits where the answer is there.
+- **Host tests**: `lines-test` (new, five kinds of pretend modems: with a multiplexer, refusing it, silent, with too few lines, without one), `modem-test`.
+- **Ran in QEMU** with a pretend modem on the fourth serial port (`AT=<port>`), without looking at the screen. Found and repaired there, each would have cost a run on the phone:
+  - CommCenter wants 12 lines with numbers up to 13, there was room up to 11, and it ends itself if one is refused; the same if `TIOCFLUSH` fails.
+  - `+CFUN=6` and `7` are about the menu of the SIM card, not about the radio.
+  - "The modem runs" at the same moment as the first answer looks like a crash to it.
+- **Result in QEMU**: with a locked card "SIM is PIN-locked" and the request for the PIN dialog; without a PIN registered, name of the operator, 5 bars; a second start
+  from the same card and a modem that comes late work too.
+- **Not shown yet**: anything of this on the phone.
+- **Next**: booter 0186 on the phone with the SIM card: does iOS ask for the PIN, and does the operator appear?

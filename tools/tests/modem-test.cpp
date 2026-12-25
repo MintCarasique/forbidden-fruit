@@ -47,6 +47,7 @@ static void gmd_line_out(const uint8_t *d, uint32_t n)      /* the ROM: answers 
     else if (line_out.size() == calls * 2 + 3 + 0x5000 + 1) { line.push_back(0x55); if (rom_likes) line.push_back(1); }
 }
 static int gmd_line_in(uint32_t) { if (line.empty()) return -1; int c = line.front(); line.pop_front(); return c; }
+#include "galaxys_hide.h"
 #include "galaxys_modem.h"
 
 /* ---- the modem ---- */

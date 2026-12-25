@@ -435,7 +435,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 
 ## 5. Next tasks
 
-At 2026-12-25: **activation** (D-090) works on the phone (0190), and the modem keeps the network (D-089). The processor at 1 GHz (D-091) is built and waits for its phone run (0191).
+At 2026-12-25: **activation** (D-090) works on the phone (0190), and the modem keeps the network (D-089). The processor runs at 1 GHz on the phone (D-091, run 0191); a longer run is open.
 
 1. **Start time**: the first picture comes at 31.0 s in run 0127 (45.3 s in 0125), with the time-outs and the drawing of the log gone (D-054) and the GPU started at 5 s (D-055); the processor has nothing left to do from about 54 s on. Left: `cc_fips_test` and the compressed files. Measured in run 0125 (D-053): 10 s are two time-outs of lockdownd, which waits for the address of the missing Wi-Fi; 5 s of processor time go into drawing the log on the screen; 2 s into `cc_fips_test`; about 2 s into unpacking compressed files. Take them in this order. The first two are dealt with in booter 0126 (D-054), which has to run on the phone.
 2. **Still open from phone run 0123** (D-051): how the dark levels of the panel look. Brightness, vibration and multitouch work.

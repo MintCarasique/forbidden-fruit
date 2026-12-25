@@ -1158,3 +1158,4 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Left out.** No change of the clock with the load, so the processor uses more power all the time; it still stops when idle. Not together with the deep sleep (`galaxys_sleep`, bit 1): the way
   back out of it has not been tried at 1 GHz, so the clock then stays at 800 MHz.
 - **Sources**, for facts only (GPL): `arch/arm/mach-s5pv210/cpufreq.c` and `mach-aries.c` of CyanogenMod's kernel for this phone, the same two of Samsung's 2.6.35, `drivers/regulator/max8998.c`.
+- **Ran on the phone** (0191): 799 MHz before, 1000 MHz after; the loader leaves 1200 mV.

@@ -3329,3 +3329,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Booter 0191**: built, `local/booters/booter-0191-a2263076.bin`, SHA-256 `a2263076d377d61c1f68986252662994b776f951de6b243c2fe1bcffe89cd004`; arguments as in 0190, with `galaxys_cpu=1000` and
   without `galaxys_activate=1`, which is the default. **Not run on the phone yet.** The way back is booter 0190 on the card.
 - **Next step**: phone run: does it start, the two measured clocks, temperature of the battery, half an hour of use; then the name of the operator.
+
+## 2026-12-25 — Phone run 0191: the processor runs at 1 GHz
+- **Booter**: 0191 (`a2263076…`), log over the cable, 118 s, [excerpt](hw/logs/phone-ios6-0191-cpu.log).
+- **Proven on the phone**: measured 799 MHz before and 1000 MHz after, with 1275 mV; the loader had left 1200 mV. The clocks of the memory bus and the GPU are as before. No panic, no program
+  ended by a fault, the modem registers as in 0190.
+- **What it brings**: gestures with 10 frames and more, median processor time for a frame 15.7 ms, 21.6 ms in 0190; 53 frames a second, 41 in 0190. 27 gestures against 10, and not the same
+  ones, so the direction is certain, the size is not. Setup of iOS up to CommCenter's "Initialized": 24.3 s, 26.7 s before.
+- **Temperature** of the battery: 32.3 C at the start, 39.4 C after a minute, 39.5 C at 73 s. In 0187 it was 30.9 and 36.2 C. The charger stops charging when the battery is too hot (D-042).
+- **Not known yet**: how it behaves after half an hour, and how much longer or shorter the battery lasts. Again no incoming call in the log.

@@ -3555,3 +3555,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - A surface with a number of bytes and no size is given now (`gpl_memory()`); the scaler and the maker of files refuse it as a picture.
 - **Checked on the host**: `planar-test` 4599 checks, all 23 programs pass. **Built** for the phone: `b3fad326…`, arguments as before.
 - **Not known**: whether the photograph is made and saved; focus; photographs in full size; the front camera.
+
+## 2026-12-25 — Phone run 0204: the camera takes photographs
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0204-camera.log`), booter `b3fad326…`. **The owner**: it works. No panic, the media server ran through.
+- **Two photographs** of 640x480: files of 97822 and 99427 bytes, taken over by `assetsd`; the application then read one of them again. The camera was closed and opened again between them.
+- **The GPU** passed its test again (0 bytes wrong) and turned all 465 pictures of the preview, 0.39 ms of the processor for each.
+- **Slow places**: making the file took 803 ms the first time and 179 ms the second, the look back 94 and 208 ms. The same code needs far less by its work, so most of that is probably waiting for the processor; not measured.
+- **QEMU**, one run with the volume button as the shutter: no photograph there, and the media server was killed three times. The reason was not looked into; the phone does not show it.
+- **Not done**: focus, photographs in full size, the front camera, video. The order of blue and red was not asked about.
+- **Next**: these, or the slow places first.

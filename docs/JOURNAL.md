@@ -3245,7 +3245,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Checked**: 19 host tests pass (`lines-test` knows a terminal like this one now); in QEMU with the pretend modem CommCenter asks for the PIN with a locked card, and without a PIN it registers and draws 5 bars, all over one line. The new start of the modem is only built, the lab has no modem to reset.
 - **Built**: booter 0187 (`ec9c7369…`). **Next**: the same run as before with it.
 
-## 2026-12-25 — Activation: lockdownd says Activated (booter 0188, not on the phone yet)
+## 2026-12-25 — Activation, first try: lockdownd says Activated (booter 0188, replaced by 0189 below)
 - **Owner asked to activate the system.** Done in D-090: the table of changes in memory (D-076) gets an entry for `lockdownd`
   of 10B329. At Mach-O header offset `0x1ae7c` (64 bytes, CRC32 `0xb89e7e4b`), offset `+0x20`, `02 46` (`mov r2, r0`) becomes
   `01 22` (`movs r2, #1`): the answer to MobileGestalt's `ShouldHactivate` is 1. lockdownd then takes its own short circuit to
@@ -3260,4 +3260,28 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not known**: what iOS on the phone does with the activated state (the lab has `has_telephony: false`, a real baseband is
   there); there is no Apple activation record or ticket; iTunes after the change is not tried.
 - **Next**: copy booter 0188 to the card and run as 0187 was planned (same files, SIM card); look for
+  `lockdown says the device is: [Activated], state is 3` in the log, and at the modem flow.
+
+## 2026-12-25 — Activation by Legacy-iOS-Kit's lockdownd patch (booter 0189, not on the phone yet)
+- **The owner suggested Legacy-iOS-Kit.** Its hacktivation for iOS 6.1.3 (commit `63179c3b`: `hacktivate_prepare`,
+  `device_hacktivate`) is the bsdiff patch `Down_iPhone2,1_6.1.3_10B329.bundle/lockdownd.patch`, written over
+  `/usr/libexec/lockdownd` (the original as `lockdownd.orig`); on a phone it wants a jailbreak with SSH or its custom IPSW.
+  The patch applies to our `lockdownd`. Applied with the tool's `bspatch`, it changes six code bytes and twenty bytes of
+  CodeSignature.
+- **Done in D-090 instead of the first variant.** The table of changes in memory (D-076) gets the two code changes of that
+  patch at header offsets `0xe1e8` and `0xe214`: `bne` -> `b` past the record check, and `bl 0x1bca0` (the `should_hactivate`
+  accessor) -> `movs r0, #1` twice, so the following test always branches to lockdownd's own short circuit to Activated.
+  Checksums and bytes are in D-090. The twenty CodeSignature bytes are not needed in our kernel. `galaxys_activate=0` off.
+  The first variant is kept as `local/booters/old-0188-bf5caff4-should-hactivate.bin`; booter 0189 replaces it.
+- **Ran in QEMU** (realview-pb-a8, kernel built from all 28 patches): `galaxys: lockdownd: 2 of 2 changes made in its memory`;
+  lockdownd still says `has_telephony: false, should_hactivate: false` (that flag is left alone); SpringBoard first says
+  `[Unactivated], state is 1`, then four times `[Activated], state is 3`; no panic in the 180 s log, the interface and the GPU
+  go on (`docs/logs/qemu-activation.log`). With `galaxys_activate=0`: no change in lockdownd, `should_hactivate: false`,
+  SpringBoard stays `[Unactivated], state is 1` (`docs/logs/qemu-activation-off.log`). All 19 host tests pass.
+- **Built for the phone**: kernel `e6c3ba69…`; booter 0189
+  `ba5f7494ce48629e6c84fe5ab8685636687c318ff3667b8ec476c08112e17fc5`, with the arguments of 0187 plus
+  `galaxys_activate=1`; it also carries the modem change of 0187 (not run on the phone yet).
+- **Not known**: what iOS on the phone does with the activated state (the lab has `has_telephony: false`, a real baseband is
+  there); there is no Apple activation record or ticket; iTunes after the change is not tried.
+- **Next**: copy booter 0189 to the card and run as 0187 was planned (same files, SIM card); look for
   `lockdown says the device is: [Activated], state is 3` in the log, and at the modem flow.

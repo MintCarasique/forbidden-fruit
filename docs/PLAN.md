@@ -165,7 +165,7 @@ M8 (GPU investigation): in parallel with M5–M7, decision before M9
 | M9 accelerometer | works on the phone (D-071, run 0154) |
 | M9 USB | works on the phone (D-083, runs 0168 and 0169): usbmux, lockdownd, iTunes up to the activation, log over the cable |
 | M9 Bluetooth | on the phone the chip, BTServer and the switch work, the phone is found by others, headphones pair, connect by themselves and play music (D-084, run 0179); sound of calls missing, pause from the headphones does not hold |
-| M9 activation | lockdownd takes its own short circuit to Activated in QEMU (D-090); booter 0188 built, not run on the phone yet |
+| M9 activation | lockdownd takes its own short circuit to Activated in QEMU with Legacy-iOS-Kit's patch changed in memory (D-090); booter 0189 built, not run on the phone yet |
 
 ### M0. Preparation: done (2026-12-19)
 - [x] Goal, version, baseline; `references/`; PLAN/DECISIONS/JOURNAL; git at the root.
@@ -434,7 +434,7 @@ See the table in the [README](../README.md#where-to-read). Not in git: `work/` (
 
 ## 5. Next tasks
 
-At 2026-12-25: **activation** (D-090) is done in QEMU and waits with the modem change of 0187 for the phone run with booter 0188.
+At 2026-12-25: **activation** (D-090) is done in QEMU and waits with the modem change of 0187 for the phone run with booter 0189.
 
 1. **Start time**: the first picture comes at 31.0 s in run 0127 (45.3 s in 0125), with the time-outs and the drawing of the log gone (D-054) and the GPU started at 5 s (D-055); the processor has nothing left to do from about 54 s on. Left: `cc_fips_test` and the compressed files. Measured in run 0125 (D-053): 10 s are two time-outs of lockdownd, which waits for the address of the missing Wi-Fi; 5 s of processor time go into drawing the log on the screen; 2 s into `cc_fips_test`; about 2 s into unpacking compressed files. Take them in this order. The first two are dealt with in booter 0126 (D-054), which has to run on the phone.
 2. **Still open from phone run 0123** (D-051): how the dark levels of the panel look. Brightness, vibration and multitouch work.

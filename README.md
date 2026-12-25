@@ -2,8 +2,8 @@
 
 A research port: the XNU kernel and the 32-bit iPhone 4 userland (iOS 6.1.3, 10B329) running natively on a 2010
 Samsung Galaxy S (Samsung S5PV210 "Hummingbird", Cortex-A8). No emulation: our kernel patches, drivers and booter bring
-up the hardware, and the iOS system files run on top, as Apple shipped them
-apart from the disk table, a few settings and the disabled Setup Assistant.
+up the hardware, and the iOS system files run on top, as Apple shipped them apart from the disk table, a few settings
+and the disabled Setup Assistant. A few programs of iOS are changed in memory only, while they are loaded.
 
 Inspired by [xnu-hd2](https://github.com/Garysss123/xnu-hd2) (iOS 7 on the HTC HD2), whose kernel tree is the base, and by
 [iOS on iPod nano](https://github.com/nfzerox/iOSOniPodNano).
@@ -14,12 +14,13 @@ Inspired by [xnu-hd2](https://github.com/Garysss123/xnu-hd2) (iOS 7 on the HTC H
 ## Status (2026-12-25)
 
 The phone boots from a microSD card to the lock screen and the Home screen, reacts to touch and buttons, draws its UI with
-the GPU, joins Wi-Fi, plays sound through the speaker or headphones and records with the microphone. It is an experiment,
-not something for daily use.
+the GPU, joins Wi-Fi, plays sound through the speaker, wired or Bluetooth headphones and records with the microphone. With
+a SIM card it enters the mobile network, but there are no calls yet. It is an experiment, not something for daily use.
 
 | Part | State |
 | --- | --- |
 | Boot: U-Boot → our booter → XNU, root on microSD | works |
+| Processor at 1 GHz (`galaxys_cpu=1000`, otherwise 800 MHz) | works; not tried for longer than a few minutes yet |
 | Display 480×800 | works |
 | Touchscreen (MXT224) | works |
 | Brightness (S6E63M0 panel) | works; how true the dark levels look is not confirmed yet |
@@ -36,8 +37,8 @@ not something for daily use.
 | Light sensor (GP2AP002) | works |
 | Compass (YAS529) | works after calibration; sometimes the arrow stops or iOS reports interference until it is calibrated again |
 | Proximity sensor (GP2AP002) | iOS switches it on and gets near and far; its real use comes with phone calls |
-| USB (usbmux) | Windows takes the phone for an iPhone and the kernel's log can be read over the cable; iTunes reached the activation before D-090, not tried since; no pictures (PTP) |
-| Sleep | iOS sleeps and wakes up with Home, Power or the cable; the processor keeps its power for now, so the battery gains little |
+| USB (usbmux) | Windows takes the phone for an iPhone and the kernel's log can be read over the cable; iTunes shows the phone and its summary, synchronising and backups are not tried; no pictures (PTP) |
+| Sleep | iOS sleeps and wakes up with Home, Power or the cable; the processor keeps its power for now, so the battery gains little; not together with the modem yet |
 | Bluetooth (the other half of the BCM4329) | headphones pair, connect by themselves and play music, their volume buttons work, pause from them does not hold; calls and Voice Memos have no sound there |
 | Cellular modem (XMM6180) | iOS takes the PIN of the SIM card, stays in the network, shows its name and strength; codes such as `*100#` work; calls, messages and data are not there yet |
 | Activation | works |
@@ -79,6 +80,8 @@ The same iOS image also runs in QEMU (`realview-pb-a8`). Everything that does no
   iPhone 4 firmware.
 - **Imagination Technologies / Samsung:** the PowerVR SGX driver sources and microkernel. Without them the kernel still
   builds, and the UI is drawn by the CPU.
+- **Samsung / Broadcom:** the firmware of the modem, of Wi-Fi and of Bluetooth, and the settings of the modem, which hold the IMEI. You need
+  your own copies of these too.
 - **xnu-hd2:** clone it yourself, see [docs/build.md](docs/build.md).
 
 All of these belong in `local/` or `references/xnu-hd2/`, which git ignores. Please do not add them in issues or pull requests.

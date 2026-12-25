@@ -166,7 +166,7 @@ M8 (GPU investigation): in parallel with M5–M7, decision before M9
 | M9 USB | works on the phone (D-083, runs 0168 and 0169): usbmux, lockdownd, iTunes up to the activation, log over the cable |
 | M9 Bluetooth | on the phone the chip, BTServer and the switch work, the phone is found by others, headphones pair, connect by themselves and play music (D-084, run 0179); sound of calls missing, pause from the headphones does not hold |
 | M9 activation | lockdownd takes its own short circuit to Activated with Legacy-iOS-Kit's patch changed in memory (D-090); ran on the phone (0190) |
-| M9 modem | on the phone it runs, iOS takes the PIN and keeps the network, with its strength (D-088, D-089, run 0190); name of the operator, calls, messages, data missing |
+| M9 modem | on the phone it runs, iOS takes the PIN and keeps the network, with its strength and name; codes such as `*100#` work (D-088, D-089, run 0194); calls, messages, data missing, not to be tried with a SIM card in roaming |
 
 ### M0. Preparation: done (2026-12-19)
 - [x] Goal, version, baseline; `references/`; PLAN/DECISIONS/JOURNAL; git at the root.

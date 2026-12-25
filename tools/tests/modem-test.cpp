@@ -51,7 +51,7 @@ static int gmd_line_in(uint32_t) { if (line.empty()) return -1; int c = line.fro
 
 /* ---- the modem ---- */
 static GMd g; static uint32_t now = 1;
-static bool wants, alive; static unsigned starts, ends, acks[3]; static int at_channel = 25;
+static bool wants, alive; static unsigned starts, ends, acks[3]; 
 static Bytes got[3]; static Bytes send_[3];             // bytes out of our rings; frames that wait for the other three
 static uint32_t &w(uint32_t at) { return mem[at / 4]; }
 static uint8_t byte(uint32_t at) { return mem[at / 4] >> 8 * (at & 3); }
@@ -181,9 +181,9 @@ int main()
     while (!ours) { wants = true; modem_turn(); gmd_step(&g, now); now += 5; }
     { uint32_t h = w(0x18); for (int i = 0; i < 9; ++i) put(0xFF000 + (h + i) % 0x1000, 0x55); w(0x18) = (h + 9) % 0x1000; gmd_step(&g, now); CHECK(g.purged == 1); const uint32_t a = g.answers; ipc(0x0107, 3, { 2 }); run(100); CHECK(g.answers == a + 1 && g.power == 2); }
 
-    /* the interview, with a terminal on each channel in turn and without any */
-    for (int where : { 25, 27, 31, -1 }) {
-        begin(); g.mode = 15; at_channel = where; std::string asked; bool radio = false; unsigned channels = 0; Bytes f;
+    /* the interview, with a terminal that opens when we say that we are ready: by a SET, by an EXEC, never */
+    for (int opens : { 3, 1, -1 }) {
+        begin(); g.mode = 7; std::string asked; bool radio = false, open = false; unsigned calls_ = 0; Bytes f;
         ipc(0x0101, 3, {}); ipc(0x1001, 2, text("356938035643809")); ipc(0x0805, 3, { 1, 2, 2, 0, 0x34, 0x12, 0x78, 0x56, 0, 0, 0 });
         for (int i = 0; i < 90000; ++i) {
             run(1);
@@ -191,22 +191,24 @@ int main()
                 uint16_t what = f[8] << 8 | f[9];
                 if (what == 0x0A01) { Bytes d(97); d[0] = 0xFF; memcpy(&d[1], "I9000XXJVU", 10); memcpy(&d[33], "REV 0.3", 7); ipc(what, 2, d, f[6]); }
                 if (what == 0x0107 && f[10] == 1) { radio = true; CHECK(f[11] == 2 && f[12] == 2); }
+                if (what == 0x0D0F) { CHECK(f.size() == 14 && f[11] == 4 && f[12] == 1); open |= f[10] == opens; if (open) ipc(what, 3, { 6, 1 }); }
                 if (what == 0x0501) ipc(what, 2, { 0x82, 0 }, f[6]);
             }
             while (!(f = take(1)).empty()) {
-                CHECK(f.back() == 0x7E && f[f.size() - 2] == '\r'); ++channels;
-                if (f[5] != where) continue;
-                std::string c(f.begin() + 7, f.end() - 2); asked += c + ";"; CHECK(f[5] == where);
+                CHECK(f.back() == 0x7E && f[f.size() - 2] == '\r' && f[5] == 25); ++calls_;
+                if (!open) continue;
+                std::string c(f.begin() + 7, f.end() - 2); asked += c + ";";
                 std::string a = c == "ATI" ? "\r\nXMM6180\r\n\r\nOK\r\n" : c == "AT+CPIN?" ? "\r\n+CME ERROR: 10\r\n" : c == "AT+CLAC" ? "\r\n" + std::string(3000, 'x') + "\r\nOK\r\n" : "\r\nOK\r\n";
-                if (c != "AT+XPOW=?") for (size_t k = 0; k < a.size(); k += 700) raw(where, text(a.substr(k, 700)));
+                if (c != "AT+XPOW=?") for (size_t k = 0; k < a.size(); k += 700) raw(25, text(a.substr(k, 700)));
             }
         }
         CHECK(radio && g.sim == 0x82 && g.step >= 10 && !foreign && !g.purged && !g.odd);
         CHECK(logged.find("version \"I9000XXJVU\", board \"REV 0.3\"") != std::string::npos);
         CHECK(logged.find("356938") == std::string::npos && logged.find("3335363933") == std::string::npos && logged.find("0805 kind 3, answers 0, 11 bytes 01020200\n") != std::string::npos);
-        if (where >= 0) { CHECK(logged.find("ATI -> ||XMM6180||||OK||") != std::string::npos && logged.find("AT+XCSPAGING=? -> ||OK||") != std::string::npos && logged.find("AT+XPOW=? -> \n") != std::string::npos);
+        if (opens >= 0) { raw(25, text("\r\n+CREG: 1\r\n")); run(400); CHECK(logged.find("by itself -> ||+CREG: 1||") != std::string::npos);
+             CHECK(logged.find("ATI -> ||XMM6180||||OK||") != std::string::npos && logged.find("AT+XCSPAGING=? -> ||OK||") != std::string::npos && logged.find("AT+XPOW=? -> \n") != std::string::npos);
             size_t n = 0; for (char c : asked) n += c == ';'; CHECK(n == GMD_COMMANDS + 1); }
-        else CHECK(channels == sizeof(gmd_channels) && logged.find("nothing on channel 31") != std::string::npos);
+        else CHECK(calls_ == 6 && logged.find("no terminal") != std::string::npos);
     }
     /* it dies */
     { while (!ours) { wants = true; modem_turn(); gmd_step(&g, now); now += 5; } const char *why = "Fatal Error 123456789 in task"; for (unsigned i = 0; i < 160; ++i) put(0x1000 + i, i < strlen(why) ? why[i] : 0); alive = false; to_us.push_back(0xC9); gmd_step(&g, now); CHECK(g.dead && logged.find("it has given up (000000c9): Fatal Error # in task") != std::string::npos); }

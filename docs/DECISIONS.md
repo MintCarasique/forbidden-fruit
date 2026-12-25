@@ -1049,8 +1049,8 @@ the next steps, once it is confirmed that iOS accepts the events.
   program for the modem hold nearly all AT commands that `CommCenterClassic` uses, and a name for a terminal (DUN). Whether and where that
   terminal answers is not known.
 - **Decision.** Three steps, each to be seen on the phone before the next:
-  1. The kernel starts the modem, answers for its settings and interviews it: version, SIM card, network, and AT commands on the channels that
-     could be the terminal (`galaxys_modem=15`).
+  1. The kernel starts the modem, answers for its settings and interviews it: version, SIM card, network, and AT commands on the channel that
+     could be the terminal (`galaxys_modem=7`).
   2. The device files and the service of an iPhone's baseband, so that CommCenter sees SIM card, operator and signal. If the terminal answers, AT
      goes through and only what Samsung's program lacks is translated; if not, all of it has to be translated into IPC, which is much more work.
   3. Sound of calls, short messages, data.
@@ -1066,3 +1066,8 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **No sleep of the system** with the modem on for now (`galaxys_sleep=0`): it would find nobody to answer.
 - **Sources**, for facts only (GPL): `mach-aries.c` and `drivers/misc/samsung_modemctl` of CyanogenMod's kernel for this phone, libsamsung-ipc.
 - **Open.** CommCenter of a phone that is not activated keeps the radio off. What that means here is for step 2.
+
+- **Addition, after phone run 0184.** The modem starts. Its terminal was closed; how it opens was read in its own program (`oempsd.c` according to
+  the strings in it): channel 25 goes to `CsiTerminalSend`, 1 to data calls, 10 to 24 to packets, 28 and 29 to its log, every other channel to
+  nobody. Message `0d0f` (GPRS, pin control) with signal 4 (DTR) and state 1 opens the terminal, as on a serial port. There is one such terminal,
+  `CommCenterClassic` wants a dozen; so the kernel will have to put the commands in line, or the modem's own `+CMUX` works on it. To be seen.

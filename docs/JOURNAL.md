@@ -3190,3 +3190,16 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **For the run**: two more files in the root of the card, `galaxys-modem.bin` and `galaxys-nv.bin`; a SIM card for the network part, without a PIN.
 - **What to look at in the log** (`[galaxys-modem]`): the answer of the ROM, `12341234`, `abcdabcd`, "the program runs", its version, "is a terminal".
 - **Next**: phone run 0184.
+
+## 2026-12-25 — Phone run 0184: the modem runs, in the network's reach; its terminal was closed (booter 0185)
+- **Ran on the phone** (`9545b502…`): the first start succeeded. The ROM answered at once, the loader was taken in 2.9 s, "ready" came 3 ms later,
+  program and settings were in place after 5.7 s (no wrong word), taken after 3.9 s more. 31 s after the start of the kernel the modem ran:
+  version `I9000XXJVK`, board "MP 1.500". No lost message, no crash. Log: `docs/hw/logs/phone-ios6-0184-modem.log`.
+- **Radio**: on ("0107: 02"), it found a 3G cell 23 s later and stands there for emergency calls only, with one to three bars.
+- **SIM card**: the modem says that there is none (`0501: 80`). Open whether one was in the phone.
+- **Settings**: at its start it writes all 512 KB of them once, and a few bytes later; into the copy in memory.
+- **AT commands**: no answer on any channel. The reason was found in the program of the modem: the terminal on channel 25 opens only after
+  "terminal ready" (D-088, addition).
+- **Changed for 0185**: the driver opens the terminal, asks the 80 commands there, and logs what the terminal says by itself. The search on the
+  other channels is gone. `modem-test` has the terminal that opens. All 18 host tests pass. **Built**, `ee4d2480…`, not run yet.
+- **Next**: phone run 0185 with a SIM card.

@@ -2,7 +2,7 @@ Subject: The modem (only with galaxys_modem=1): the kernel starts it with the fi
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..cc3e5217c11f5c04d9b3b749f7a9b65ca725c4e6
+index 0000000000000000000000000000000000000000..f0fcd201ca85080b9249183f7417117b788f06e1
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
 @@ -0,0 +1,198 @@
@@ -13,7 +13,7 @@ index 0000000000000000000000000000000000000000..cc3e5217c11f5c04d9b3b749f7a9b65c
 + * Its program and its settings are not ours and not in this tree: galaxys-modem.bin and galaxys-nv.bin in the root of the card's FAT
 + * partition, copies of modem.bin and nv_data.bin of the same phone. The settings are used from memory, nothing is ever written back.
 + *
-+ * Boot argument galaxys_modem: 0 off (default); 1 start it; 2 the radio on; 4 look for a terminal on the likely channel; 8 on the others too.
++ * Boot argument galaxys_modem: 0 off (default); 1 start it; 2 the radio on; 4 open its terminal for AT commands and try those of iOS.
 + * There is no way yet to stop it for a sleep of the system, so it wants galaxys_sleep=0.
 + *
 + * Pins, addresses and the order of the start: arch/arm/mach-s5pv210/mach-aries.c and drivers/misc/samsung_modemctl of the CyanogenMod kernel
@@ -291,10 +291,10 @@ index 92554d2e9aab58edf4d3080d85cca71094438c27..a0862ecf1c83b293d7930d6e9907c8b5
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e48345bb8372
+index 0000000000000000000000000000000000000000..af861316d69128b950f7d09693f2793e8da7aa29
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
-@@ -0,0 +1,483 @@
+@@ -0,0 +1,487 @@
 +/*
 + * What is said to the modem of the Galaxy S (D-088): how it is started, and the traffic through the memory that both processors share.
 + * No registers and no threads here; tools/tests/modem-test.cpp runs this file against a modem made of dice.
@@ -306,7 +306,7 @@ index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e483
 + * shared memory is ours. The program of the modem and its settings (nv_data, from the phone's own EFS) are put there, BINARY_LOAD
 + * says that they are in place, BINARY_DONE that they were taken. From then on the same memory holds three pairs of rings:
 + *   FMT  commands and answers of Samsung's protocol: length 16, our number, the one it answers, group, index, kind, data
-+ *   RAW  numbered channels: packets of data connections, and what else there is
++ *   RAW  numbered channels: 1 data calls, 10 to 24 packets of data connections, 25 a terminal for AT commands, 28 and 29 its log
 + *   RFS  the modem reads and writes its settings. They are kept in memory only: what it writes is gone with the power, the EFS is never touched.
 + *
 + * The one who includes this gives:
@@ -326,13 +326,14 @@ index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e483
 +#define GMD_BINARY_DONE 0xABCDABCDU
 +enum { GMD_VALID = 0x80, GMD_COMMAND = 0x40 };
 +enum { GMD_FMT, GMD_RAW, GMD_RFS };
++enum { GMD_AT = 25 };                                   /* the channel of the terminal */
 +/* where the rings lie (ours to write, ours to read, size of each), and the bits that speak of them: here is something, tell me when you have read it, I have */
 +static const struct { uint32_t out, in, size; uint16_t sent, ask, answer; } gmd_ring[3] = {
 +    { 0x0FE000, 0x0FF000, 0x1000, 0x002, 0x020, 0x008 }, { 0x100000, 0x200000, 0x100000, 0x001, 0x010, 0x004 }, { 0x300000, 0x400000, 0x100000, 0x100, 0x400, 0x200 },
 +};
 +static const uint8_t gmd_head[3] = { 4, 7, 7 };         /* 0x7F, length (16 or 32 bits, without this mark and the one at the end), and 1 or 2 bytes more */
 +
-+enum { GMD_START = 1, GMD_RADIO = 2, GMD_TERMINAL = 4, GMD_SEARCH = 8 };           /* galaxys_modem */
++enum { GMD_START = 1, GMD_RADIO = 2, GMD_TERMINAL = 4 };           /* galaxys_modem */
 +
 +typedef struct {
 +    uint32_t boot_word;                 /* the last message before the rings exist */
@@ -350,7 +351,7 @@ index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e483
 +    /* the interview: what is asked of a modem that nobody uses yet */
 +    unsigned mode, step; uint32_t up_at, next_at;
 +    uint8_t power, sim, sim_lock; bool sms_ready;
-+    struct { int channel; unsigned at, tried; bool waits, any; uint32_t since; char text[4096]; uint32_t n; int found; } at;
++    struct { unsigned at, tried, silent; bool waits, found, gone; uint32_t since; char text[4096]; uint32_t n; } at;
 +} GMd;
 +
 +/* ---- the shared memory ---- */
@@ -439,7 +440,7 @@ index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e483
 +    case 0x01: case 0x07: case 0x09: case 0x80: return 48;             /* power, display, sound, results */
 +    case 0x05: return index == 5 || index == 6 || index == 9 ? 0 : 8;   /* the card: not its files */
 +    case 0x08: return index == 5 ? 4 : index == 0x0A || index == 0x02 || index == 0x07 || index == 0x08 ? 8 : 0;      /* network: registered or not; no cell, no operator */
-+    case 0x0D: return index == 3 || index == 0x0C || index == 0x0E || index == 0x10 ? 8 : 0;                  /* data connections: no names, no addresses */
++    case 0x0D: return index == 3 || index == 0x0C || (index >= 0x0E && index <= 0x10) ? 8 : 0;                  /* data connections: no names, no addresses */
 +    case 0x02: return index == 5 ? 8 : 0;                               /* calls: how one stands, not with whom */
 +    case 0x04: return index == 7 ? 4 : 0;                               /* short messages: only "ready" */
 +    default: return 0;
@@ -543,7 +544,7 @@ index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e483
 +    ++g->raw_in[channel];
 +    if (n > sizeof(g->raw)) n = sizeof(g->raw);
 +    gmd_look(GMD_RAW, 7, d, n);
-+    if ((int) channel == g->at.channel) { gmd_terminal_in(g, d, n); return; }
++    if (channel == GMD_AT) { gmd_terminal_in(g, d, n); return; }
 +    if (g->raw_told[channel]) return;
 +    g->raw_told[channel] = true;
 +    char t[100];
@@ -679,7 +680,8 @@ index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e483
 +}
 +
 +/* ---- the interview ---- */
-+/* Infineon's own commands, which CommCenterClassic of iOS uses. Is there a place where this modem still takes them, and which does it know? */
++/* Infineon's own commands, which CommCenterClassic of iOS uses. Its program still has the terminal for them, meant for a computer behind Bluetooth
++ * ("DUN"). It opens like a modem on a serial port, by "terminal ready" (DTR): message 0d0f, signal 4, state 1. */
 +static const char *const gmd_commands[] = {
 +    "ATE0V1", "AT+CMEE=1", "ATI", "AT+CGMI", "AT+CGMM", "AT+CGMR", "AT+CLAC", "AT+CFUN?", "AT+CFUN=?", "AT+CPIN?", "AT+XSIMSTATE=1", "AT+XSIMSTATE?", "AT+CREG=2", "AT+CREG?",
 +    "AT+CGREG=2", "AT+CGREG?", "AT+XREG=1", "AT+XREG?", "AT+CSQ", "AT+XCOPS=?", "AT+XCOPS=10", "AT+XCOPS=7", "AT+COPS?", "AT+XMER=1", "AT+XSYSERR=1", "AT+CTZR=1", "AT+CTZU=1", "AT+XLGCPL=1", "AT+XDRV=?", "AT+XDRV=14,4,1",
@@ -702,58 +704,61 @@ index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e483
 +}
 +static void gmd_terminal_in(GMd *g, const uint8_t *d, uint32_t n)
 +{
-+    g->at.any = true;
 +    for (uint32_t i = 0; i < n; ++i) if (g->at.n < sizeof(g->at.text)) g->at.text[g->at.n++] = (char) d[i];
-+}
-+static void gmd_ask_terminal(GMd *g, unsigned channel, const char *what, uint32_t now)
-+{
-+    char t[64];
-+    uint32_t n = 0;
-+    while (what[n] && n < sizeof(t) - 1) { t[n] = what[n]; ++n; }
-+    t[n++] = '\r';
-+    g->at.channel = (int) channel; g->at.n = 0; g->at.any = false; g->at.waits = true; g->at.since = now;
-+    (void) gmd_send_raw(g, channel, t, n);
++    if (!g->at.waits) g->at.since = 0;
 +}
 +static void gmd_terminal_told(GMd *g, const char *asked)
 +{
 +    static char t[4200];
 +    gmd_hide(t, sizeof(t), g->at.text, g->at.n);
++    g->at.n = 0;
 +    uint32_t n = 0;
 +    while (t[n]) ++n;
 +    for (uint32_t i = 0; i == 0 || i < n; i += 180) {                 /* a line of the log has its limits */
 +        char part[181];
 +        uint32_t k = n - i < 180 ? n - i : 180;
 +        memcpy(part, t + i, k); part[k] = 0;
-+        gmd_log("terminal %d: %s -> %s\n", g->at.channel, i ? "..." : asked, part);
++        gmd_log("terminal: %s -> %s\n", i ? "..." : asked, part);
 +    }
 +}
-+static const uint8_t gmd_channels[] = { 25, 1, 26, 27, 2, 5, 6, 7, 8, 9, 0, 3, 4, 30, 31 };      /* 10 to 24 carry packets, 28 and 29 the modem's log */
-+static void gmd_terminal(GMd *g, uint32_t now)
++/* true: there is more to do */
++static bool gmd_terminal(GMd *g, uint32_t now)
 +{
++    static const uint8_t ready[2] = { 4, 1 };
 +    if (g->at.waits) {
-+        const bool known = g->at.found > 0;
-+        if (!gmd_ended(g->at.text, g->at.n) && now - g->at.since < (known ? 3000U : 1500U)) return;
++        const bool whole = gmd_ended(g->at.text, g->at.n);
++        if (!whole && now - g->at.since < (g->at.found ? 5000U : 1500U)) return true;
 +        g->at.waits = false;
-+        const char *asked = known ? gmd_commands[g->at.at] : "AT";
-+        if (known || g->at.any) gmd_terminal_told(g, asked);
-+        else gmd_log("terminal: nothing on channel %d\n", g->at.channel);
-+        if (known) { ++g->at.at; if (!g->at.any && ++g->at.tried > 5) g->at.at = GMD_COMMANDS; }
-+        else if (gmd_ended(g->at.text, g->at.n)) { g->at.found = g->at.channel + 1; g->at.tried = 0; gmd_log("channel %d is a terminal\n", g->at.channel); }
-+        else ++g->at.tried;
-+        return;
++        g->at.silent = g->at.n ? 0 : g->at.silent + 1;
++        gmd_terminal_told(g, g->at.found ? gmd_commands[g->at.at] : "AT");
++        if (g->at.found) { ++g->at.at; if (g->at.silent > 5) { g->at.at = GMD_COMMANDS; gmd_log("the terminal says nothing any more\n"); } }
++        else if (whole) { g->at.found = true; gmd_log("this is a terminal\n"); }
++        return true;
 +    }
-+    if (g->at.found > 0) {
-+        if (g->at.at < GMD_COMMANDS) gmd_ask_terminal(g, (unsigned) g->at.found - 1, gmd_commands[g->at.at], now);
-+        return;
++    if (g->at.found && g->at.at >= GMD_COMMANDS) return false;
++    if (!g->at.found) {
++        if (g->at.tried == 6) { gmd_log("no terminal\n"); return false; }
++        if (g->at.tried % 2 == 0 && !g->at.gone) { gmd_send(g, 0x0D0F, g->at.tried == 2 ? GMD_EXEC : GMD_SET, ready, 2); g->at.gone = true; g->next_at = now + 1000; return true; }
++        g->at.gone = false; ++g->at.tried;
 +    }
-+    const unsigned most = g->mode & GMD_SEARCH ? sizeof(gmd_channels) : g->mode & GMD_TERMINAL ? 1 : 0;
-+    if (g->at.tried < most) gmd_ask_terminal(g, gmd_channels[g->at.tried], "AT", now);
++    const char *what = g->at.found ? gmd_commands[g->at.at] : "AT";
++    char t[64];
++    uint32_t n = 0;
++    while (what[n] && n < sizeof(t) - 1) { t[n] = what[n]; ++n; }
++    t[n++] = '\r';
++    g->at.n = 0; g->at.waits = gmd_send_raw(g, GMD_AT, t, n); g->at.since = now;
++    return true;
 +}
 +/* called again and again; now in ms */
 +static void gmd_interview(GMd *g, uint32_t now)
 +{
 +    static const uint8_t all[1] = { 0xFF }, normal[2] = { 0x02, 0x02 }, voice[2] = { 0xFF, 2 }, data[2] = { 0xFF, 3 };
-+    if (!g->talking || g->dead || g->out_n || (int32_t) (now - g->next_at) < 0) return;
++    if (!g->talking || g->dead || g->out_n) return;
++    if (g->step > 3 && g->at.n) {                                                               /* the terminal speaks unasked */
++        if (!g->at.since) g->at.since = now ? now : 1;
++        if (now - g->at.since >= 300) gmd_terminal_told(g, "by itself");
++    }
++    if ((int32_t) (now - g->next_at) < 0) return;
 +    switch (g->step) {
 +    case 0: g->next_at = now + 8000; ++g->step; return;                                         /* it says 0101 when it is up */
 +    case 1:
@@ -764,8 +769,7 @@ index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e483
 +        if (g->mode & GMD_RADIO) gmd_send(g, 0x0107, GMD_EXEC, normal, 2);                      /* the radio on */
 +        g->next_at = now + 5000; ++g->step; return;
 +    case 3:                                                                                     /* and the terminal */
-+        gmd_terminal(g, now);
-+        if (g->at.waits || (g->at.found > 0 ? g->at.at < GMD_COMMANDS : g->at.tried < (unsigned) (g->mode & GMD_SEARCH ? sizeof(gmd_channels) : g->mode & GMD_TERMINAL ? 1 : 0))) return;
++        if ((g->mode & GMD_TERMINAL) && gmd_terminal(g, now)) return;
 +        g->next_at = now + 1000; ++g->step; return;
 +    default:
 +        if (g->step < 10) {

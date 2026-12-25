@@ -24,10 +24,10 @@ index 99d3be5688514e5fe30ac6f01afd4804f71bd36f..4c042f268b7fb1ad36b8164130552260
      galaxys_register_amfi(this);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..d2200c1407f70386a236ad324c604240ac14ab3a
+index 0000000000000000000000000000000000000000..cbb88dd7b060d13641c35e1c976f147a1d99afd9
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-@@ -0,0 +1,397 @@
+@@ -0,0 +1,413 @@
 +/*
 + * Galaxy S (GT-I9000) battery for XNU + iOS 6 (M9.4): MAX17040 fuel gauge + MAX8998 charger status
 + * published as an IOPMPowerSource, the class SpringBoard and powerd look up.
@@ -192,7 +192,7 @@ index 0000000000000000000000000000000000000000..d2200c1407f70386a236ad324c604240
 +    bool plugged = gsim_mode == 3 ? sec < 20 || sec >= 160 : sec < 330 || sec >= 350;
 +    uint8_t *f = gsim_bus[0].reg, *p = gsim_bus[1].reg, *u = gsim_bus[2].reg;
 +    if (!level) {
-+        level = (gsim_mode == 2 ? 4 : 50) * 15; f[8] = 0; f[9] = 2;
++        level = (gsim_mode == 2 ? 4 : 50) * 15; gsim_refuse = 7; f[8] = 0; f[9] = 2;
 +        p[GPM_CHGR1] = 0x1A; p[GPM_CHGR2] = 0x4F; p[GPM_ONOFF1] = 0xF9; p[GPM_LDO4] = 0x02;
 +    }
 +    gsim_vdcin = plugged;
@@ -219,7 +219,7 @@ index 0000000000000000000000000000000000000000..d2200c1407f70386a236ad324c604240
 +    bool changed = ok && ((status ^ cableStatus) & 0x20);
 +    if (changed) sincePlug = writeFailures = 0;
 +    /* the FSA9480 needs up to a second to tell the charger type: ask again shortly after plug-in */
-+    if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0) poll();
++    if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0 || gchg_soon(writeFailures)) poll();
 +}
 +
 +bool GalaxySBattery::adcStart(void)
@@ -325,13 +325,29 @@ index 0000000000000000000000000000000000000000..d2200c1407f70386a236ad324c604240
 +        IOLog("[galaxys-battery] top-off reported at %u mV, not full yet: ignored\n", mV);
 +    topoff = false;
 +    int rc = 0;
-+    if (writeFailures < 5) {
-+        rc = gchg_apply(&pmic, &charge, external);
-+        if (rc < 0 && ++writeFailures == 5) IOLog("[galaxys-battery] charger registers cannot be set, left alone from now on\n");
-+        if (rc >= 0) writeFailures = 0;
++    GpmTrace trace[2];
++    for (unsigned i = 0; i < 3; ++i) {
++        if (i) IOSleep(5);
++        rc = gchg_apply(&pmic, &charge, external, trace);
++        if (rc >= 0) break;
++        if (gchg_tell(writeFailures + 1) && chargeLogs++ < 400)
++            IOLog("[galaxys-battery] charger settings not taken, look %u try %u: CHGR1 %02x to %02x step %u at %02x now %02x, CHGR2 %02x to %02x step %u at %02x now %02x\n", writeFailures + 1, i + 1,
++                  trace[0].old, trace[0].want, trace[0].step, trace[0].where, trace[0].got, trace[1].old, trace[1].want, trace[1].step, trace[1].where, trace[1].got);
++    }
++    if (rc < 0) {
++        uint8_t late[2] = { 0, 0 }, events[2] = { 0, 0 }, state[2] = { 0, 0 };
++        if (gchg_tell(++writeFailures) && chargeLogs++ < 400) {
++            IOSleep(20);
++            gbb_read_regs(&pmic, GBAT_MAX8998, GPM_CHGR1, late, 2); gbb_read_regs(&pmic, GBAT_MAX8998, 0, events, 2);   /* IRQ1, IRQ2: nobody else wants them; the cable going and coming is in them */
++            gbb_read_regs(&pmic, GBAT_MAX8998, GPM_STATUS2 - 1, state, 2);
++            IOLog("[galaxys-battery] charger settings: 20 ms later CHGR %02x %02x, IRQ1/2 %02x %02x, STATUS1/2 %02x %02x\n", late[0], late[1], events[0], events[1], state[0], state[1]);
++        }
++    } else if (writeFailures) {
++        IOLog("[galaxys-battery] charger settings taken at look %u after the cable\n", writeFailures + 1);
++        writeFailures = 0;
 +    }
 +    /* a line on every change, and one a minute for judging the charge rate */
-+    if (rc || charge.stop != was.stop || charge.wall != was.wall || ((status ^ cableStatus) & 0x68) || ticks % 30 == 0) {
++    if ((rc && gchg_tell(writeFailures)) || charge.stop != was.stop || charge.wall != was.wall || ((status ^ cableStatus) & 0x68) || ticks % 30 == 0) {
 +        uint8_t r[2] = { 0, 0 };
 +        gbb_read_regs(&pmic, GBAT_MAX8998, GPM_CHGR1, r, 2);
 +        if (chargeLogs++ < 400)
@@ -452,10 +468,10 @@ index 0f70228fde68fbb0d2ff3bcecb37ba5e94089bde..ecc540e99df11876caa56a5f1d7ebd4c
  #endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..e1e7509bd02487f17705aa3bba0190ed7830f459
+index 0000000000000000000000000000000000000000..aed2644a5503ba365257de9f985d9812cd55fdb5
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,174 @@
 +/*
 + * Galaxy S battery charging: I2C bit-bang and the charge rules (0090, D-042).
 + *
@@ -493,19 +509,23 @@ index 0000000000000000000000000000000000000000..e1e7509bd02487f17705aa3bba0190ed
 + * As gbb_write, for register writes: the line is read back before, during and after each clock. On a mismatch the
 + * byte is left unfinished (the caller sends STOP), so the chip never takes a disturbed address or value.
 + */
-+static bool gbb_write_checked(const GalaxySBitBang *b, uint8_t v)
++static bool gbb_write_checked(const GalaxySBitBang *b, uint8_t v, uint8_t *where)
 +{
 +    for (int i = 7; i >= 0; --i) {
 +        bool bit = (v >> i) & 1;
++        *where = (uint8_t) (i << 4 | 1);                        /* for the log: the bit, and 1 before the clock, 2 the clock is held, 3 during it, 4 after it */
 +        gbb_set(b, b->sda, bit);
 +        if (gbb_get(b, b->sda) != bit) return false;
-+        if (!gbb_scl_high(b) || gbb_get(b, b->sda) != bit) return false;
-+        gbb_set(b, b->scl, false);
++        ++*where; if (!gbb_scl_high(b)) return false;
++        ++*where; if (gbb_get(b, b->sda) != bit) return false;
++        ++*where; gbb_set(b, b->scl, false);
 +        if (i && gbb_get(b, b->sda) != bit) return false;       /* after bit 0 the chip may already acknowledge */
 +    }
++    *where = 5;                                                 /* no acknowledge */
 +    gbb_set(b, b->sda, true);
 +    bool ack = gbb_scl_high(b) && !gbb_get(b, b->sda);
 +    gbb_set(b, b->scl, false);
++    if (ack) *where = 0;
 +    return ack;
 +}
 +
@@ -533,22 +553,34 @@ index 0000000000000000000000000000000000000000..e1e7509bd02487f17705aa3bba0190ed
 +    return false;
 +}
 +
++/* What became of a write, for the log. step: 0 good, 1 not readable, 2 two reads differ, 3 not allowed, 4 to 6 the address, the register or the value
++ * did not get through (where: see gbb_write_checked), 7 not readable afterwards, 8 the chip acknowledged everything and still has another value (got). */
++struct GpmTrace { uint8_t step, where, old, want, got; };
++
 +/* 0 already so, 1 written and read back, -1 refused or failed */
-+static int gpm_set(const GalaxySBitBang *b, uint8_t reg, uint8_t keep, uint8_t bits)
++static int gpm_set(const GalaxySBitBang *b, uint8_t reg, uint8_t keep, uint8_t bits, GpmTrace *trace = 0)
 +{
++    GpmTrace none, &t = trace ? *trace : none;
++    t.step = 1; t.where = t.old = t.want = t.got = 0;
 +    uint8_t old = 0, again = 0;
-+    bool ok = false;
-+    if (!gbb_read_regs(b, GBAT_MAX8998, reg, &old, 1) || !gbb_read_regs(b, GBAT_MAX8998, reg, &again, 1) || old != again)
-+        return -1;
++    if (!gbb_read_regs(b, GBAT_MAX8998, reg, &old, 1) || !gbb_read_regs(b, GBAT_MAX8998, reg, &again, 1)) return -1;
++    t.step = 2; t.old = old; t.got = again;
++    if (old != again) return -1;
 +    uint8_t val = (uint8_t) ((old & keep) | bits);
++    t.step = 0; t.want = val;
 +    if (val == old) return 0;
++    t.step = 3;
 +    if (!gpm_write_allowed(reg, old, val)) return -1;
++    const uint8_t bytes[3] = { GBAT_MAX8998 << 1, reg, val };
 +    GBB_IRQ_OFF();
 +    gbb_start(b);
-+    if (gbb_write_checked(b, GBAT_MAX8998 << 1) && gbb_write_checked(b, reg)) ok = gbb_write_checked(b, val);
++    for (t.step = 4; t.step < 7 && gbb_write_checked(b, bytes[t.step - 4], &t.where); ) ++t.step;
 +    gbb_stop(b);
 +    GBB_IRQ_ON();
-+    return ok && gbb_read_regs(b, GBAT_MAX8998, reg, &again, 1) && again == val ? 1 : -1;
++    if (t.step < 7) return -1;
++    if (!gbb_read_regs(b, GBAT_MAX8998, reg, &again, 1)) return -1;
++    t.got = again; t.step = again == val ? 0 : 8;
++    return again == val ? 1 : -1;
 +}
 +
 +/* Battery thermistor on ADC channel 6: Samsung's temper_table (mach-aries.c), every 5 C, tenths of a degree. */
@@ -601,20 +633,25 @@ index 0000000000000000000000000000000000000000..e1e7509bd02487f17705aa3bba0190ed
 +}
 +
 +/* -1 failed, else the number of registers changed. Off before a current change is not needed: the PMIC ramps. */
-+static int gchg_apply(const GalaxySBitBang *pmic, const GalaxySCharge *c, bool external)
++static int gchg_apply(const GalaxySBitBang *pmic, const GalaxySCharge *c, bool external, GpmTrace *trace = 0)      /* trace: two */
 +{
 +    if (!external) return 0;                /* without VDCIN the chip holds both registers in reset (0a 80) */
-+    int a = gpm_set(pmic, GPM_CHGR1, 0, c->chgr1);
-+    int b = gpm_set(pmic, GPM_CHGR2, 0xC0, (uint8_t) (0x20 | (c->stop ? 1 : 0)));
++    int a = gpm_set(pmic, GPM_CHGR1, 0, c->chgr1, trace);
++    int b = gpm_set(pmic, GPM_CHGR2, 0xC0, (uint8_t) (0x20 | (c->stop ? 1 : 0)), trace ? trace + 1 : 0);
 +    return a < 0 || b < 0 ? -1 : a + b;
 +}
++
++/* The chip does not always take these two registers after a plug-in (at 8 of 38 in the logs up to run 0195), and mostly does later. So the driver goes on:
++ * every 2 s for half a minute, then with every look at the battery (20 s), as long as the cable is in. steps: how often it failed since the plug-in. */
++static bool gchg_soon(unsigned steps) { return steps && steps < 15; }
++static bool gchg_tell(unsigned steps) { return steps <= 3 || steps % 30 == 0; }
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..bc214bbb8f4dab9f92a07875a00666a4e6150cd7
+index 0000000000000000000000000000000000000000..5616fdad1f21005cf5b6b76968bc1024f3038d9f
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,72 @@
 +/*
 + * Model of the three I2C chips the battery driver talks to (0090): bit level, for the QEMU lab and the host test.
 + * gbb_delay() of the driver calls gsim_step() after every pin change, so the real bit-bang code is exercised.
@@ -631,6 +668,7 @@ index 0000000000000000000000000000000000000000..bc214bbb8f4dab9f92a07875a00666a4
 +};
 +static uint32_t gsim_gpio[1024];
 +static bool gsim_vdcin = true;               /* without it CHGR1/CHGR2 stay in reset, as seen on the phone (0091) */
++static unsigned gsim_refuse;                  /* so many writes of CHGR1/CHGR2 are acknowledged and not taken, as on the phone (run 0195) */
 +static GSimBus gsim_bus[3] = {
 +    { 0x360, 1, 0, 0x36, { 0 }, 0, 0, true, true, false, false, false, false, false, false, 0, 0, 0 },   /* MAX17040 */
 +    { 0x2C0, 0, 3, 0x66, { 0 }, 0, 0, true, true, false, false, false, false, false, false, 0, 0, 0 },   /* MAX8998 */
@@ -662,7 +700,8 @@ index 0000000000000000000000000000000000000000..bc214bbb8f4dab9f92a07875a00666a4
 +                else s->active = false;
 +            } else if (!s->haveReg) { s->ptr = s->shift & 63; s->haveReg = true; s->pull = true; }
 +            else {
-+                if (gsim_vdcin || s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D)) s->reg[s->ptr] = s->shift;
++                if (s->addr == 0x66 && (s->ptr == 0x0C || s->ptr == 0x0D) && gsim_refuse) --gsim_refuse;
++                else if (gsim_vdcin || s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D)) s->reg[s->ptr] = s->shift;
 +                s->writes++; s->pull = true;
 +                if (s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D && s->ptr != 0x11 && s->ptr != 0x1E)) s->badWrites++;
 +                s->ptr = (s->ptr + 1) & 63;

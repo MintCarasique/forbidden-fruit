@@ -142,6 +142,39 @@ int main()
     gsim_vdcin = true;
     gchg_decide(&c, true, false, 3800, 250, 0x40);
     CHECK(gchg_apply(&pmic, &c, true) == 2 && P->reg[GPM_CHGR1] == 0x5D && P->reg[GPM_CHGR2] == 0xA0);
+    /* the chip acknowledges the settings and does not take them (run 0195): said so, nothing else touched, and taken by a later try */
+    for (int turn = 0; turn < 8; ++turn) {
+        GpmTrace t[2];
+        P->reg[GPM_CHGR1] = 0x0A; P->reg[GPM_CHGR2] = 0x80; gsim_refuse = (unsigned) turn;
+        for (int r = 0; r < 64; ++r) before[r] = P->reg[r];
+        int tries = 1;
+        while (gchg_apply(&pmic, &c, true, t) < 0 && tries < 20) {
+            ++tries;
+            CHECK(t[0].step == 8 || t[1].step == 8);
+            for (int i = 0; i < 2; ++i) CHECK(t[i].step == 0 || (t[i].step == 8 && t[i].where == 0 && t[i].got == t[i].old && t[i].got != t[i].want && t[i].old == (i ? 0x80 : 0x0A)));
+        }
+        CHECK(tries == turn / 2 + (turn & 1) + 1 && gsim_refuse == 0 && P->reg[GPM_CHGR1] == 0x5D && P->reg[GPM_CHGR2] == 0xA0);
+        for (int r = 0; r < 64; ++r) if (r != 0x0C && r != 0x0D) CHECK(P->reg[r] == before[r]);
+        CHECK(gchg_apply(&pmic, &c, true, t) == 0 && t[0].step == 0 && t[1].step == 0);
+    }
+    /* a disturbed bus: the trace names a step whenever the write fails, and none when it is good */
+    unsigned seen[9] = { 0 };
+    for (int g = 0; g < 1200; ++g) {
+        GpmTrace t;
+        P->reg[GPM_CHGR1] = 0x0A; glitch = g;
+        const int rc = gpm_set(&pmic, GPM_CHGR1, 0, GCHG_CHGR1_USB, &t);
+        glitch = -1;
+        CHECK((rc < 0) == (t.step != 0) && t.step <= 8 && (t.step < 4 || t.step > 6 || t.where));
+        ++seen[t.step <= 8 ? t.step : 0];
+        uint8_t v; gbb_read_regs(&pmic, GBAT_MAX8998, 0, &v, 1);
+    }
+    CHECK(seen[4] && seen[5] && seen[6]);
+    printf("a write disturbed, by step:"); for (int i = 0; i < 9; ++i) printf(" %u", seen[i]); printf("\n");
+    { GpmTrace t; CHECK(gpm_set(&pmic, 0x15, 0, 5, &t) == -1 && t.step == 3); }
+    /* it never gives up: 15 looks one after the other, then those every 20 s; the log gets less */
+    CHECK(!gchg_soon(0) && gchg_soon(1) && gchg_soon(14) && !gchg_soon(15));
+    unsigned told = 0; for (unsigned n = 1; n <= 1000; ++n) told += gchg_tell(n);
+    CHECK(gchg_tell(0) && gchg_tell(1) && told == 3 + 33);
     printf("%d checks, %d failed\n", checks, bad);
     return bad != 0;
 }

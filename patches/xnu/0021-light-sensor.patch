@@ -1,7 +1,7 @@
 Subject: The light and proximity sensor GP2AP002 as two HID services: automatic brightness, and the screen that goes off at the ear (D-080). The ADC is shared with the battery driver.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-index 9b2e41a4ab3a070e2b16190881c585b3bc0910ee..3a423e0b34540b00a02c0e87fd1129801b7b29f8 100644
+index 1ebc11c85c6cc20c8f546d3c1d71cc6b673da1fb..3a34e8ab7ae9b5943539803234e1c531fab2f038 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 @@ -72,19 +72,22 @@ static int gbb_report_ac = 1;

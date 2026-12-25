@@ -3,7 +3,7 @@ Subject: galaxys: SGX540: glue for the PowerVR services in the kernel
 Only the glue is here. The services themselves are not ours and not in git; without them GalaxySSGXStub.c is built.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-index d2200c1407f70386a236ad324c604240ac14ab3a..99c5b1875d82d87af85bacaacfa79a42347d49fc 100644
+index cbb88dd7b060d13641c35e1c976f147a1d99afd9..d714207caa0477f3e60c740284d0e7a138d24813 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 @@ -45,6 +45,25 @@ extern "C" boolean_t ml_set_interrupts_enabled(boolean_t enable);
@@ -40,7 +40,7 @@ index d2200c1407f70386a236ad324c604240ac14ab3a..99c5b1875d82d87af85bacaacfa79a42
  
      setBatteryInstalled(true); setMaxCapacity(100); setCurrentCapacity(50);
      setExternalConnected(false); setExternalChargeCapable(false); setIsCharging(false);
-@@ -379,12 +399,16 @@ void GalaxySBattery::poll(void)
+@@ -395,12 +415,16 @@ void GalaxySBattery::poll(void)
      updateStatus();
  }
  

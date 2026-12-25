@@ -1,7 +1,7 @@
 Subject: The USB device controller of the S5PV210 as an iPhone 4 with usbmux: a computer at the cable reaches the ports of iOS and the log of the kernel. Power only while a computer is there (D-083).
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-index 3a423e0b34540b00a02c0e87fd1129801b7b29f8..72a925d2c568e578cc2795a3721b1186145b3604 100644
+index 3a34e8ab7ae9b5943539803234e1c531fab2f038..89f5ef069f284495f105f1ba4b20e878b35b18f7 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 @@ -70,6 +70,8 @@ static void gbb_read_vddint(const GalaxySBitBang *b)
@@ -48,7 +48,7 @@ index 3a423e0b34540b00a02c0e87fd1129801b7b29f8..72a925d2c568e578cc2795a3721b1186
 +    bool plugged = gsim_mode == 3 ? sec < 20 || sec >= 160 : gsim_mode == 4 ? sec < 20 || sec >= 40 : sec < 330 || sec >= 350;
      uint8_t *f = gsim_bus[0].reg, *p = gsim_bus[1].reg, *u = gsim_bus[2].reg;
      if (!level) {
-         level = (gsim_mode == 2 ? 4 : 50) * 15; f[8] = 0; f[9] = 2;
+         level = (gsim_mode == 2 ? 4 : 50) * 15; gsim_refuse = 7; f[8] = 0; f[9] = 2;
          p[GPM_CHGR1] = 0x1A; p[GPM_CHGR2] = 0x4F; p[GPM_ONOFF1] = 0xF9; p[GPM_LDO4] = 0x02;
 +        p[GPM_ONOFF2] = 0x50; p[GPM_LDO2_LDO3] = 0x66; p[GPM_LDO8_LDO9] = 0x33;
      }
@@ -66,7 +66,7 @@ index 3a423e0b34540b00a02c0e87fd1129801b7b29f8..72a925d2c568e578cc2795a3721b1186
 @@ -217,6 +224,39 @@ void GalaxySBattery::look(void)
      if (changed) sincePlug = writeFailures = 0;
      /* the FSA9480 needs up to a second to tell the charger type: ask again shortly after plug-in */
-     if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0) poll();
+     if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0 || gchg_soon(writeFailures)) poll();
 +    if (ok && gbb_charge && galaxys_usb_wanted()) usbStep((status & 0x20) != 0);
 +}
 +
@@ -462,7 +462,7 @@ index 0000000000000000000000000000000000000000..6f3675773cad4c168e2c9976d9547b57
 +    IOCreateThread(gusb_work, 0);
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
-index e1e7509bd02487f17705aa3bba0190ed7830f459..0c4a8d86adff426e94ce8112ba25fa17191d9655 100644
+index aed2644a5503ba365257de9f985d9812cd55fdb5..8262ec954d2c8ddf12f20c9b35c67c158fae294c 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
 @@ -23,7 +23,10 @@
@@ -477,7 +477,7 @@ index e1e7509bd02487f17705aa3bba0190ed7830f459..0c4a8d86adff426e94ce8112ba25fa17
  #define GPM_LDO4            0x1E            /* VADC, 1.6 V + 0.1 V * n */
  
  #define GCHG_CHGR1_AC       ((2U << 5) | (3U << 3) | 5U)    /* 600 mA */
-@@ -61,8 +64,9 @@ static bool gbb_read_regs(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, ui
+@@ -65,8 +68,9 @@ static bool gbb_read_regs(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, ui
  }
  
  /*
@@ -489,7 +489,7 @@ index e1e7509bd02487f17705aa3bba0190ed7830f459..0c4a8d86adff426e94ce8112ba25fa17
   */
  static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
  {
-@@ -70,7 +74,11 @@ static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
+@@ -74,7 +78,11 @@ static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
      case GPM_CHGR1:  return val == GCHG_CHGR1_AC || val == GCHG_CHGR1_USB;
      case GPM_CHGR2:  return (val & 0xC0) == (old & 0xC0) && (val & 0x3E) == 0x20;    /* 4.2 V, 105 C, timer on */
      case GPM_LDO4:   return val == 0x11;                                             /* 3.3 V */
@@ -502,8 +502,8 @@ index e1e7509bd02487f17705aa3bba0190ed7830f459..0c4a8d86adff426e94ce8112ba25fa17
      }
      return false;
  }
-@@ -93,6 +101,23 @@ static int gpm_set(const GalaxySBitBang *b, uint8_t reg, uint8_t keep, uint8_t b
-     return ok && gbb_read_regs(b, GBAT_MAX8998, reg, &again, 1) && again == val ? 1 : -1;
+@@ -109,6 +117,23 @@ static int gpm_set(const GalaxySBitBang *b, uint8_t reg, uint8_t keep, uint8_t b
+     return again == val ? 1 : -1;
  }
  
 +/* The power of the USB part, 1.1 V before 3.3 V. The bits of what failed: 1, 2 the voltages, 4, 8 the switches. */
@@ -527,7 +527,7 @@ index e1e7509bd02487f17705aa3bba0190ed7830f459..0c4a8d86adff426e94ce8112ba25fa17
  #define GCHG_NO_TEMP (-10000)
  static int gchg_temp(int adc)
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
-index bc214bbb8f4dab9f92a07875a00666a4e6150cd7..c68689ff4f799a7cacccd70eb837f7fa931d7078 100644
+index 5616fdad1f21005cf5b6b76968bc1024f3038d9f..f914bad0c62d0600a5360aaddabec457fb16d22b 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
 @@ -8,7 +8,7 @@ struct GSimBus {
@@ -539,9 +539,9 @@ index bc214bbb8f4dab9f92a07875a00666a4e6150cd7..c68689ff4f799a7cacccd70eb837f7fa
      bool lastSda, lastScl, pull, active, haveReg, reading, selected, nack;
      uint8_t ptr, shift; unsigned bit;       /* bit 0-7 data, 8 = acknowledge */
  };
-@@ -47,7 +47,7 @@ static void gsim_step(uint32_t bank)
-             else {
-                 if (gsim_vdcin || s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D)) s->reg[s->ptr] = s->shift;
+@@ -49,7 +49,7 @@ static void gsim_step(uint32_t bank)
+                 if (s->addr == 0x66 && (s->ptr == 0x0C || s->ptr == 0x0D) && gsim_refuse) --gsim_refuse;
+                 else if (gsim_vdcin || s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D)) s->reg[s->ptr] = s->shift;
                  s->writes++; s->pull = true;
 -                if (s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D && s->ptr != 0x11 && s->ptr != 0x1E)) s->badWrites++;
 +                if (s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D && s->ptr != 0x11 && s->ptr != 0x12 && s->ptr != 0x1D && s->ptr != 0x1E && s->ptr != 0x22)) s->badWrites++;

@@ -67,7 +67,7 @@ index 1e3d035540ca72052fa9a1f389b058f8a42a317c..d6d498e80b5118406374d6036a2cb2e5
  const OSSymbol *AppleARMCPU::getCPUName(void)
  {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-index 72a925d2c568e578cc2795a3721b1186145b3604..b92e495ee7c11391e26886819a126af9479dfaaf 100644
+index 89f5ef069f284495f105f1ba4b20e878b35b18f7..0bc80590043f039085826542ad8841e0dfe4227f 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 @@ -71,6 +71,7 @@ static void gbb_read_vddint(const GalaxySBitBang *b)
@@ -85,7 +85,7 @@ index 72a925d2c568e578cc2795a3721b1186145b3604..b92e495ee7c11391e26886819a126af9
 +    if (ok) galaxys_cable = (status & 0x20) != 0;
      if (changed) sincePlug = writeFailures = 0;
      /* the FSA9480 needs up to a second to tell the charger type: ask again shortly after plug-in */
-     if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0) poll();
+     if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0 || gchg_soon(writeFailures)) poll();
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
 index 435fc6d82029c5790a012343cf7e45cfb19b7a19..15f9ddef66414d9f22280e4b5795ee3720740aa6 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp

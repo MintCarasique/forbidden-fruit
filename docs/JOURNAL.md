@@ -3430,3 +3430,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   - The bus is fine: 14 ms after such a failure the same chip took the switches of the USB power. Why it refuses these two registers is not known; the log does not say which step failed.
   - What it means: the phone still charges, with the 475 mA of the chip. But our stop when the battery is too hot, too cold or full does not work then.
 - **Next**: say in the log what the chip answered, and go on trying instead of giving up.
+
+## 2026-12-25 — The charger's settings are tried until the chip takes them (booter 0196, not run on the phone yet)
+- **Why**: run 0195, and 8 of 38 plug-ins in the older logs: the MAX8998 does not take CHGR1 and CHGR2, and after five failures the driver left them alone (D-042, addition).
+- **Changed** (patch 0009): three tries per look, 5 ms apart; a look every 2 s for the first 15 failures, then every 20 s until the cable goes out. The write and its checks are as before.
+- **In the log** when it fails: for both registers the old and the wanted value, the step (4 to 6 the bus, 7 no answer afterwards, 8 everything acknowledged and still another value) and what the chip has; then, 20 ms
+  later, both registers again, IRQ1/IRQ2 (did the cable come and go?) and STATUS1/STATUS2. All of it for the first three looks, then for every 30th. "taken at look N" when it works.
+- **Checked on the host**: `charge-test` with a chip that acknowledges and ignores 0 to 7 writes, and with the bus disturbed at every point of a write; 23760 checks. All 20 programs pass.
+- **Ran in QEMU** with the battery model (`galaxys_battery_sim=1`), which ignores the first seven writes: taken at the second look, 2 s later. The start of iOS as before, no panic.
+- **Built** for the phone: `f29e9b5e…`, arguments as 0195.
+- **Not known**: why the chip refuses. The log of a failed plug-in should tell.
+- **Next**: phone run 0196, put the cable in and out several times.

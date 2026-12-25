@@ -1,7 +1,7 @@
 Subject: The processor at 1 GHz, its rated clock, instead of the 800 MHz of Samsung's loader (only with galaxys_cpu=1000, D-091): the battery driver raises its voltage to 1275 mV, then the PLL is changed while the processor runs from the other one. Anything unexpected leaves it at 800 MHz.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-index b92e495ee7c11391e26886819a126af9479dfaaf..6463a67e8d740f9e464600bfaf7a0e8319793c26 100644
+index 0bc80590043f039085826542ad8841e0dfe4227f..f64fd3901a355957b880b74489e885b58b653472 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 @@ -64,6 +64,84 @@ static void gbb_read_vddint(const GalaxySBitBang *b)
@@ -115,8 +115,8 @@ index b92e495ee7c11391e26886819a126af9479dfaaf..6463a67e8d740f9e464600bfaf7a0e83
 +#endif
      if (changed) sincePlug = writeFailures = 0;
      /* the FSA9480 needs up to a second to tell the charger type: ask again shortly after plug-in */
-     if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0) poll();
-@@ -460,6 +544,7 @@ void galaxys_register_battery(IOService *platform)
+     if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0 || gchg_soon(writeFailures)) poll();
+@@ -476,6 +560,7 @@ void galaxys_register_battery(IOService *platform)
  #if GBAT_SIM
      if (!PE_parse_boot_argn("galaxys_battery_sim", &gsim_mode, sizeof(gsim_mode)) || !gsim_mode) return;
      gsim_gpio[GBAT_GPJ4 / 4] = 0x00001000; gsim_gpio[(GBAT_GPJ4 + 4) / 4] = 0x09;
@@ -125,7 +125,7 @@ index b92e495ee7c11391e26886819a126af9479dfaaf..6463a67e8d740f9e464600bfaf7a0e83
  #else
      galaxys_register_sgx(platform);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
-index 0c4a8d86adff426e94ce8112ba25fa17191d9655..78dee94071c5b12f4d39fb98d50e141b9d120fcb 100644
+index 8262ec954d2c8ddf12f20c9b35c67c158fae294c..330b8cf1e9e3bfdae15b001438ea6fadb1a5d3c8 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
 @@ -25,6 +25,7 @@
@@ -136,7 +136,7 @@ index 0c4a8d86adff426e94ce8112ba25fa17191d9655..78dee94071c5b12f4d39fb98d50e141b
  #define GPM_LDO2_LDO3       0x1D            /* 7:4 LDO2 (the part of the processor that is always on!), 3:0 LDO3; 800 mV + 50 mV * n */
  #define GPM_LDO8_LDO9       0x22            /* 7:4 LDO8, 3000 mV + 100 mV * n, 3:0 LDO9 */
  #define GPM_LDO4            0x1E            /* VADC, 1.6 V + 0.1 V * n */
-@@ -66,7 +67,7 @@ static bool gbb_read_regs(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, ui
+@@ -70,7 +71,7 @@ static bool gbb_read_regs(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, ui
  /*
   * The only register write in this driver. The MAX8998 also makes the CPU, core and memory voltages, so just these
   * registers are allowed, and only this way: in ONOFF1 the bit of LDO4 may go on, and for USB (D-083) the bits of LDO3 and LDO8 may change,
@@ -145,7 +145,7 @@ index 0c4a8d86adff426e94ce8112ba25fa17191d9655..78dee94071c5b12f4d39fb98d50e141b
   */
  static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
  {
-@@ -78,6 +79,7 @@ static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
+@@ -82,6 +83,7 @@ static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
                           || ((val ^ old) == 0x04 && (old & 0x29) == 0x29);
      case GPM_ONOFF2: return (val ^ old) == 0x20 && (old & 0x40);
      case GPM_LDO2_LDO3: return (val & 0xF0) == (old & 0xF0) && (old & 0xF0) && (val & 0x0F) == 6;    /* 1.1 V */
@@ -153,8 +153,8 @@ index 0c4a8d86adff426e94ce8112ba25fa17191d9655..78dee94071c5b12f4d39fb98d50e141b
      case GPM_LDO8_LDO9: return (val & 0x0F) == (old & 0x0F) && (val & 0xF0) == 0x30;                 /* 3.3 V */
      }
      return false;
-@@ -101,6 +103,24 @@ static int gpm_set(const GalaxySBitBang *b, uint8_t reg, uint8_t keep, uint8_t b
-     return ok && gbb_read_regs(b, GBAT_MAX8998, reg, &again, 1) && again == val ? 1 : -1;
+@@ -117,6 +119,24 @@ static int gpm_set(const GalaxySBitBang *b, uint8_t reg, uint8_t keep, uint8_t b
+     return again == val ? 1 : -1;
  }
  
 +/* The processor gets 1275 mV, what Samsung gives it for 1 GHz. More than that, up to 1350 mV, stays as it is; anything odd is left alone.
@@ -179,7 +179,7 @@ index 0c4a8d86adff426e94ce8112ba25fa17191d9655..78dee94071c5b12f4d39fb98d50e141b
  static unsigned gpm_usb(const GalaxySBitBang *b, bool on)
  {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
-index c68689ff4f799a7cacccd70eb837f7fa931d7078..8509c62178f7972512971cc38ba49429e2c2cf3d 100644
+index f914bad0c62d0600a5360aaddabec457fb16d22b..cb2b518fb3bf6582ac0c9ea1b1b7228b4d6ac950 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge_sim.h
 @@ -8,7 +8,7 @@ struct GSimBus {
@@ -191,9 +191,9 @@ index c68689ff4f799a7cacccd70eb837f7fa931d7078..8509c62178f7972512971cc38ba49429
      bool lastSda, lastScl, pull, active, haveReg, reading, selected, nack;
      uint8_t ptr, shift; unsigned bit;       /* bit 0-7 data, 8 = acknowledge */
  };
-@@ -47,7 +47,7 @@ static void gsim_step(uint32_t bank)
-             else {
-                 if (gsim_vdcin || s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D)) s->reg[s->ptr] = s->shift;
+@@ -49,7 +49,7 @@ static void gsim_step(uint32_t bank)
+                 if (s->addr == 0x66 && (s->ptr == 0x0C || s->ptr == 0x0D) && gsim_refuse) --gsim_refuse;
+                 else if (gsim_vdcin || s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D)) s->reg[s->ptr] = s->shift;
                  s->writes++; s->pull = true;
 -                if (s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D && s->ptr != 0x11 && s->ptr != 0x12 && s->ptr != 0x1D && s->ptr != 0x1E && s->ptr != 0x22)) s->badWrites++;
 +                if (s->addr != 0x66 || (s->ptr != 0x0C && s->ptr != 0x0D && s->ptr != 0x11 && s->ptr != 0x12 && s->ptr != 0x1D && s->ptr != 0x1E && s->ptr != 0x22 && (s->ptr < 0x15 || s->ptr > 0x18))) s->badWrites++;

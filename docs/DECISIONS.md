@@ -595,9 +595,10 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Way back.** `galaxys_charge=0` never writes, `galaxys_battery_ac=0` hides the cable again.
 - **Cost / risk.** 475 mA may still be about what the running phone uses, so on a PC port the charge may only hold.
   More than Samsung's 600 mA is not planned.
-- **Addition (2026-12-25), after run 0195.** The chip does not always take CHGR1 and CHGR2 after a plug-in (at 8 of 38), while it takes other registers in the same second. Until then the phone charges with the chip's own
-  475 mA, but our stop when hot, cold or full does not work. The driver used to give up after five failures. Now it tries three times per look, every 2 s for half a minute and then every 20 s until the
+- **Addition (2026-12-25), after run 0195.** The chip does not always take CHGR1 and CHGR2 after a plug-in (at 8 of 38), while it takes other registers in the same second. Until then our stop when hot, cold or full
+  does not work, and the battery hardly charges: its voltage does not rise, although STATUS2 says "charging" (run 0196). The driver used to give up after five failures. Now it tries three times per look, every 2 s for half a minute and then every 20 s until the
   cable goes out, and the log says at which step the write failed and what the chip has afterwards. The write itself and its checks are unchanged.
+  The connector of the test phone is worn out, which fits: the chip sees a cable, but probably not enough power to start its charger. Not proven; a phone with a good connector would show it.
 
 ## D-043 · 2026-12-22 · iOS renders through our own GLEngine built on IMG's GLES driver (D-038 step 3)
 - **Context.** D-038 step 3 assumed we had to emulate Apple's SGX535 user clients and translate its commands. The analysis in

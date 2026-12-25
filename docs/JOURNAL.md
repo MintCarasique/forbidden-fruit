@@ -3428,7 +3428,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   at 8 of 38 plug-ins, the earliest in run 0162, so neither the sleep nor 1 GHz is the cause; it was in the logs of 0184 to 0192 and had not been noticed. Mostly a later try worked, but after five the driver
   leaves the charger alone until the cable goes out.
   - The bus is fine: 14 ms after such a failure the same chip took the switches of the USB power. Why it refuses these two registers is not known; the log does not say which step failed.
-  - What it means: the phone still charges, with the 475 mA of the chip. But our stop when the battery is too hot, too cold or full does not work then.
+  - What it means: the phone still charges, with the 475 mA of the chip (wrong, see run 0196: it hardly charges). But our stop when the battery is too hot, too cold or full does not work then.
 - **Next**: say in the log what the chip answered, and go on trying instead of giving up.
 
 ## 2026-12-25 — The charger's settings are tried until the chip takes them (booter 0196, not run on the phone yet)
@@ -3441,3 +3441,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built** for the phone: `f29e9b5e…`, arguments as 0195.
 - **Not known**: why the chip refuses. The log of a failed plug-in should tell.
 - **Next**: phone run 0196, put the cable in and out several times.
+
+## 2026-12-25 — Phone run 0196: what the charger chip answers when it refuses
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0196-charger.log`), booter `f29e9b5e…`, eight plug-ins at a computer without a restart. No panic.
+- **Six were good at the first try. Two were refused**, always at step 8: the chip acknowledges the address, the register and the value, and still has its defaults `0a 80`, also 20 ms later. So the bus and the write
+  are right, and the chip does not store the value.
+- **Trying again did not help in this run**: refused for at least 4 s, until the cable went out; the next plug-in was good. In older runs (0162, 0184, 0186, 0187) a later try did work with the cable in.
+- **The battery hardly charges meanwhile.** In all logs, 3 to 60 s after the plug-in, its voltage is 102 mV above that without a cable when the settings are taken (13 readings, median), and 45 mV below when they
+  are refused (9 readings). STATUS2 says "charging" in both cases. The entry about run 0195 said that it charges with 475 mA; that was read from the defaults and is wrong.
+- **The connector of this phone is worn out** (owner). It fits: four of the eight connections were gone again within 4 s, and both refusals came 2 s after such a loss. The chip sees a voltage, but probably gets too
+  little power to start its charger. Against a loose contact as the only reason: no new event of the cable in IRQ1 between two looks of a refusal. So this is likely, not proven.
+- **Decided**: nothing more in the driver. It goes on trying, which catches the case where the contact gets better, and the log tells. iOS may show "charging" while the chip refuses.

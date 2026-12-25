@@ -1220,3 +1220,10 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Sources**, for facts only (GPL): `ce147.c`, `mach-aries.c`, the FIMC driver and `clock.c` of CyanogenMod's kernel for this phone; `drivers/regulator/max8998.c` of Linux. The names and numbers of the
   methods: read out of the plug-in of iOS 6.1.3.
 - **Step 1 ran on the phone** (0197): 30 pictures per second, 640x480 and 720p scaled down.
+- **Addition, 2026-12-25 (steps 2 and 3).** `AppleH3CamIn` alone is not enough:
+  - The media server also wants `AppleM2ScalerCSCDriver`. We answer as that too, on the processor, and only for `mediaserverd`: other programs that find a scaler would change their way of drawing. The FIMC can scale
+    in hardware; that comes if the processor is too slow.
+  - libMobileGestalt asks the device tree whether there is a camera at the back. The kernel adds the entry when it starts; the loader stays as it is.
+  - iOS takes the size of a photograph for the preview as well: 2592x1936 from `AVCaptureSession.plist`. The kernel changes these two numbers to 640x480 while a program reads the file. **Rejected**: more memory for
+    surfaces (seven of 7.5 MB and more, on a phone with 512 MB, all filled by enlarging a picture of 640x480); a changed file (the system partition stays read-only, D-076). Photographs in full size are step 4 and need another way.
+  - In QEMU the Camera application got its pictures (drawn ones). On the phone: not proven yet.

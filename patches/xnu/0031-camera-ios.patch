@@ -1,0 +1,1228 @@
+Subject: The camera for iOS (galaxys_camera bit 1): the service AppleH3CamIn that the camera plug-in of iOS wants, IOSurfaces in the formats of cameras and with values, an entry in the device tree that says there is a camera (D-093).
+---
+diff --git a/bsd/vfs/vfs_vnops.c b/bsd/vfs/vfs_vnops.c
+index 747140bfbb95c558a87f261df459ed56472e0a07..8d7f33127786105219bab529191f3a3d8c6aa315 100644
+--- a/bsd/vfs/vfs_vnops.c
++++ b/bsd/vfs/vfs_vnops.c
+@@ -885,6 +885,39 @@ vn_rdwr_64(
+ /*
+  * File table vnode read routine.
+  */
++/*
++ * Galaxy S (D-093): AVCaptureSession.plist of the iPhone 4 says that its camera takes photographs of 2592 x 1936, and the preview gets pictures
++ * of that size too, 7.5 MB each. Ours gives 640 x 480. Whoever reads the file gets that number (each is there once, for the camera at the back);
++ * the card is not touched.
++ */
++static void
++galaxys_camera_list(vnode_t vp, user_addr_t to, off_t from, user_ssize_t got)
++{
++	static const struct { off_t at; uint8_t was[2], is[2]; } change[] = {
++		{ 3155, { 0x07, 0x90 }, { 0x01, 0xe0 } },	/* height: 1936, 480 */
++		{ 3163, { 0x0a, 0x20 }, { 0x02, 0x80 } },	/* width: 2592, 640 */
++	};
++	static int camera = -1;
++	unsigned i, done = 0;
++
++	if (got <= 0 || !vp->v_name || strcmp(vp->v_name, "AVCaptureSession.plist"))
++		return;
++	if (camera < 0 && !PE_parse_boot_argn("galaxys_camera", &camera, sizeof(camera)))
++		camera = 0;
++	if (!(camera & 2))
++		return;
++	for (i = 0; i < sizeof(change) / sizeof(change[0]); i++) {
++		const user_addr_t at = to + (user_addr_t) (change[i].at - from);
++		uint8_t there[2];
++
++		if (change[i].at < from || change[i].at + 2 > from + got)
++			continue;
++		if (copyin(at, there, 2) == 0 && !memcmp(there, change[i].was, 2) && copyout(change[i].is, at, 2) == 0)
++			done++;
++	}
++	printf("galaxys: list of cameras read by %s, %u of 2 numbers changed\n", current_proc()->p_comm, done);
++}
++
+ static int
+ vn_read(struct fileproc *fp, struct uio *uio, int flags, vfs_context_t ctx)
+ {
+@@ -926,7 +959,12 @@ vn_read(struct fileproc *fp, struct uio *uio, int flags, vfs_context_t ctx)
+ 		/* special case for swap files */
+ 		error = vn_read_swapfile(vp, uio);
+ 	} else {
++		const user_addr_t to = uio_isuserspace(uio) && uio_iovcnt(uio) == 1 ? uio_curriovbase(uio) : 0;
++		const off_t from = uio->uio_offset;
++
+ 		error = VNOP_READ(vp, uio, ioflag, ctx);
++		if (!error && to)
++			galaxys_camera_list(vp, to, from, count - uio_resid(uio));
+ 	}
+ 	if ((flags & FOF_OFFSET) == 0)
+ 		fp->f_fglob->fg_offset += count - uio_resid(uio);
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
+index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88fecf3b3e 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
+@@ -1,17 +1,20 @@
+ /*
+- * Galaxy S: the camera at the back (D-093), first step: the kernel itself switches it on, asks what it is, lets it send pictures into the
+- * memory, tells in the log what came, and switches it off again. Nothing of it reaches iOS yet.
++ * Galaxy S: the camera at the back (D-093): its supplies, its chip and the capture unit. iOS gets the pictures from GalaxySH3Camera.cpp
++ * (galaxys_camera bit 1), which calls galaxys_camera_begin, _next and _end below.
+  *
+- * Included behind GalaxySCompass.cpp, see GalaxySMotion.cpp. Boot argument galaxys_camera: 1 looks 60 s and 100 s after the start. The log then
+- * holds two small pictures of what is in front of the camera: not for others.
++ * Included behind GalaxySCompass.cpp, see GalaxySMotion.cpp. Boot argument galaxys_camera, bit 0: a test without iOS. The kernel switches the
++ * camera on 60 s and 100 s after the start, asks what it is and tells in the log what came. The log then holds two small pictures of what is
++ * in front of the camera: not for others.
+  */
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+ #include "galaxys_camera.h"
++#include "galaxys_planar.h"
+ extern "C" void flush_dcache(vm_offset_t addr, unsigned length, int phys);
+ unsigned galaxys_camera_power(bool on);             /* GalaxySBattery.cpp */
+ 
+ enum { GCM_GPB = 0x040, GCM_GPD1 = 0x0C0, GCM_GPE0 = 0x0E0, GCM_GPE1 = 0x100, GCM_GPJ0 = 0x240, GCM_GPJ1 = 0x260 };
+ #define GCM_BUFFER  (640U * 480 * 3 / 2)            /* one picture of the test */
++#define GCM_LARGE   (1280U * 720 * 3 / 2)           /* the largest one for iOS */
+ 
+ static GalaxySBitBang gcmBus;
+ static volatile uint8_t *gcmUnit, *gcmClock, *gcmPower, *gcmVic;
+@@ -221,12 +224,83 @@ static void gcm_take(const GcmPicture *p, bool show)
+     for (unsigned r = 0; r < (rows + 1) / 2; ++r) { gcm_row(line, memory + best * GCM_BUFFER, p, 2 * step, r, true); IOLog("[galaxys-camera] C%02u %s\n", r, line); IOSleep(4); }
+ }
+ 
++/* ---- pictures for iOS. One user at a time: the service or the test. */
++static volatile UInt32 gcmTaken;
++static GcmPicture gcmLive;
++static unsigned gcmIndex, gcmSkip, gcmLost, gcmSpilled;
++static UInt64 gcmLast;
++
++static bool gcm_claim(bool take)
++{
++    if (!take) { OSCompareAndSwap(1, 0, &gcmTaken); return true; }
++    return OSCompareAndSwap(0, 1, &gcmTaken);
++}
++
++/* The preview of the camera is 640 x 480 or 1280 x 720; the capture unit makes it smaller, for a larger picture the service does. */
++bool galaxys_camera_begin(uint32_t width, uint32_t height)
++{
++    static GcmWrite list[GCM_WRITES];
++    if (!gcmMemory || !gcm_claim(true)) return false;
++    const bool hd = width * 3 > height * 4 + 64;
++    const uint16_t w = hd ? 1280 : 640, h = hd ? 720 : 480;
++    const GcmPicture p = { w, h, (uint16_t) (width < w ? width & ~15U : w), (uint16_t) (height < h ? height & ~1U : h), false };
++    uint32_t place[4];
++    for (unsigned i = 0; i < 4; ++i) place[i] = gcmPlace + i * GCM_LARGE;
++    const unsigned n = gcm_setup(list, &p, place);
++    if (!n || !gcm_on() || !gcm_who() || !gcm_preview(hd)) { gcm_off(); gcm_claim(false); return false; }
++    flush_dcache((vm_offset_t) gcmMemory->getBytesNoCopy(), 4 * GCM_LARGE, FALSE);
++    gcm_reset();
++    for (unsigned i = 0; i < n; ++i) gcm_wr(gcmUnit, list[i].reg, list[i].value);
++    gcmLive = p;
++    gcmIndex = gcm_rd(gcmUnit, GCM_STATUS) >> 26 & 3; gcmSkip = 3; gcmLost = gcmSpilled = 0; gcmLast = galaxys_uptime_ns();
++    return true;
++}
++
++bool galaxys_camera_next(GplPicture *picture, uint64_t *when)
++{
++    const UInt64 begin = galaxys_uptime_ns();
++    for (;;) {
++        const uint32_t status = gcm_rd(gcmUnit, GCM_STATUS);
++        const UInt64 now = galaxys_uptime_ns();
++        if ((status >> 26 & 3) != gcmIndex) {
++            gcmIndex = status >> 26 & 3; gcmLast = now;
++            if (status >> 29 && gcmSpilled++ < 4) gcm_log("the capture unit lost data (status %08x)\n", status);
++            if (!gcmSkip) break;
++            --gcmSkip;
++        }
++        if (now - begin > 500000000ULL) {
++            if (gcmLost++ < 4) gcm_log("no picture for half a second (status %08x)\n", status);
++            return false;
++        }
++        const unsigned since = (unsigned) ((now - gcmLast) / 1000000);
++        IOSleep(since < 26 ? 26 - since : 1);
++    }
++    uint8_t *m = (uint8_t *) gcmMemory->getBytesNoCopy() + (gcmIndex + 2) % 4 * GCM_LARGE;      /* the last one that is complete, as Samsung counts */
++    flush_dcache((vm_offset_t) m, gcm_bytes(&gcmLive), FALSE);
++    picture->luma = m; picture->chroma = m + (uint32_t) gcmLive.width * gcmLive.height;
++    picture->width = gcmLive.width; picture->height = gcmLive.height;
++    *when = mach_absolute_time();
++    return true;
++}
++
++void galaxys_camera_end(void)
++{
++    gcm_wr(gcmUnit, GCM_CAPTURE, 0);
++    IOSleep(50);                                                /* the picture under way comes to its end */
++    gcm_reset();
++    gcm_still();
++    gcm_off();
++    if (gcmLost || gcmSpilled) gcm_log("%u times no picture, %u times data lost\n", gcmLost, gcmSpilled);
++    gcm_claim(false);
++}
++
+ static void gcm_test(void *)
+ {
+     static const GcmPicture pass[3] = { { 640, 480, 640, 480, false }, { 640, 480, 640, 480, true }, { 1280, 720, 640, 480, false } };
+     for (unsigned round = 1; round <= 2; ++round) {
+         while (galaxys_uptime_ns() < (round == 1 ? 60ULL : 100ULL) * 1000000000ULL) IOSleep(500);
+         const UInt64 begin = galaxys_uptime_ns();
++        while (!gcm_claim(true)) IOSleep(500);
+         gcm_log("round %u\n", round);
+         if (round == 1) gcm_show("before");
+         const bool on = gcm_on();
+@@ -241,6 +315,7 @@ static void gcm_test(void *)
+             }
+         }
+         gcm_off();
++        gcm_claim(false);
+         if (round == 1) gcm_show("off");
+         gcm_log("round %u took %u ms\n", round, (unsigned) ((galaxys_uptime_ns() - begin) / 1000000));
+     }
+@@ -248,14 +323,21 @@ static void gcm_test(void *)
+ 
+ static void galaxys_register_camera(void)
+ {
+-    if (!(galaxys_sensor_argument("galaxys_camera", 0) & 1)) return;
++    const int argument = galaxys_sensor_argument("galaxys_camera", 0);
++    const uint32_t bytes = 4 * (argument & 2 ? GCM_LARGE : GCM_BUFFER);
++    if (!(argument & 3)) return;
+     gcmBus.gpio = galaxys_sensor_pins(); gcmBus.bank = GCM_GPD1; gcmBus.sda = 0; gcmBus.scl = 1; gcmBus.fast = 0;
+     gcmUnit = (volatile uint8_t *) ml_io_map(0xFB200000U, PAGE_SIZE); gcmClock = (volatile uint8_t *) ml_io_map(0xE0100000U, PAGE_SIZE);
+     gcmPower = (volatile uint8_t *) ml_io_map(0xE010C000U, PAGE_SIZE); gcmVic = (volatile uint8_t *) ml_io_map(0xF2200000U, PAGE_SIZE);
+-    gcmMemory = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryPhysicallyContiguous, 4 * GCM_BUFFER, PAGE_SIZE);
++    gcmMemory = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryPhysicallyContiguous, bytes, PAGE_SIZE);
+     IOByteCount piece = 0;
+     if (gcmMemory) gcmPlace = (uint32_t) gcmMemory->getPhysicalSegment(0, &piece);
+-    if (!gcmBus.gpio || !gcmUnit || !gcmClock || !gcmPower || !gcmVic || !gcmPlace || piece < 4 * GCM_BUFFER) { gcm_log("no memory (%u bytes in one piece)\n", (unsigned) piece); return; }
+-    gcm_log("test at 60 s and at 100 s, memory at %08x\n", gcmPlace);
++    if (!gcmBus.gpio || !gcmUnit || !gcmClock || !gcmPower || !gcmVic || !gcmPlace || piece < bytes) {
++        gcm_log("no memory (%u bytes in one piece)\n", (unsigned) piece);
++        if (gcmMemory) { gcmMemory->release(); gcmMemory = 0; }
++        return;
++    }
++    gcm_log("memory at %08x%s\n", gcmPlace, argument & 1 ? ", test at 60 s and at 100 s" : "");
++    if (!(argument & 1)) return;
+     IOCreateThread(gcm_test, 0);
+ }
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
+new file mode 100755
+index 0000000000000000000000000000000000000000..bc5c95edf8658867e175f39e9a260313a7011d9b
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
+@@ -0,0 +1,332 @@
++/*
++ * galaxys (D-093): the service AppleH3CamIn, the driver below the camera plug-in of iOS (H3ISP.mediacapture, in the media server).
++ *
++ * The plug-in opens the service, asks which cameras there are, "powers up the ISP" with a picture size, waits until it is ready, and then
++ * always has three requests here: each names an IOSurface. When a picture is in it, the answer goes to the notification port of the
++ * connection, with the time of the picture; facts about the picture (4656 bytes) hang on the surface as the value H3ISPFrameMetaData.
++ * The meaning of the 85 methods: read out of the plug-in of iOS 6.1.3 (10B329).
++ *
++ * The pictures: from GalaxySCamera.cpp on the phone, or drawn here (QEMU lab, or galaxys_camera bit 2 on the phone).
++ * Boot argument galaxys_camera: bit 1 this service, bit 2 the drawn picture. Without bit 1 iOS finds no camera, as before.
++ *
++ * Included at the end of IOS7LabDisplay.cpp, for the IOSurfaces.
++ */
++#if BOARD_CONFIG_S5PV210_GALAXYS
++bool galaxys_camera_begin(uint32_t width, uint32_t height);             /* GalaxySCamera.cpp; about 1.5 s */
++bool galaxys_camera_next(GplPicture *picture, uint64_t *when);          /* the next picture, good until the one after the next; false: none came */
++void galaxys_camera_end(void);
++#endif
++
++static int gh3Camera;
++#define gh3_log(...)    IOLog("[galaxys-camera] ios: " __VA_ARGS__)
++
++/* What the plug-in calls its sizes (h3CameraSizeParams); 9 is the raw picture */
++static const uint16_t gh3Sizes[14][2] = { { 640, 480 }, { 800, 608 }, { 1024, 768 }, { 1280, 720 }, { 1280, 960 }, { 1600, 1200 }, { 1920, 1080 }, { 2048, 1536 },
++                                          { 2592, 1944 }, { 0, 0 }, { 320, 240 }, { 960, 544 }, { 176, 144 }, { 352, 288 } };
++
++enum { GH3_FACTS = 4656, GH3_REQUESTS = 8, GH3_SENSOR = 0x5650 /* OV5650, the one in an iPhone 4: its tables are used for the facts */ };
++
++struct Gh3Request { uint32_t callback, zero1, refcon, zero2, surface, width, height, format, word32, flags, surface2, kind; };     /* 48 bytes */
++typedef char Gh3RequestMustBe48[sizeof(Gh3Request) == 48 ? 1 : -1];
++
++class AppleH3CamInUserClient : public IOUserClient {
++    OSDeclareDefaultStructors(AppleH3CamInUserClient);
++    IOLock *lock;
++    mach_port_t port;
++    Gh3Request waiting[GH3_REQUESTS];
++    unsigned count;
++    uint32_t power[6];          /* what "power up" said */
++    uint32_t colorSpace[2];
++    bool wanted, ready, running;        /* running: the thread is there */
++    unsigned given, missed, failed, turn;
++    void answer(const Gh3Request *r, IOReturn result, uint64_t when);
++    void abort(void);
++    bool fill(uint32_t surface, const GplPicture *from, bool facts);
++    void down(void);
++    void run(void);
++    static void thread(void *me);
++public:
++    virtual bool initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties);
++    virtual void free(void);
++    virtual IOReturn clientClose(void);
++    virtual IOReturn clientDied(void) { return clientClose(); }
++    virtual IOReturn registerNotificationPort(mach_port_t port, UInt32 type, io_user_reference_t refCon);
++    virtual IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++        IOExternalMethodDispatch *dispatch = 0, OSObject *target = 0, void *reference = 0);
++};
++OSDefineMetaClassAndStructors(AppleH3CamInUserClient, IOUserClient);
++
++class AppleH3CamIn : public IOService {
++    OSDeclareDefaultStructors(AppleH3CamIn);
++public:
++    virtual IOReturn newUserClient(task_t task, void *security, UInt32 type, OSDictionary *properties, IOUserClient **handler);
++};
++OSDefineMetaClassAndStructors(AppleH3CamIn, IOService);
++
++bool AppleH3CamInUserClient::initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties)
++{
++    lock = 0; port = MACH_PORT_NULL; count = 0; wanted = ready = running = false; given = missed = failed = turn = 0;
++    bzero(power, sizeof(power)); bzero(colorSpace, sizeof(colorSpace));
++    if (!IOUserClient::initWithTask(task, security, type, properties)) return false;
++    lock = IOLockAlloc();
++    return lock != 0;
++}
++
++void AppleH3CamInUserClient::free(void)
++{
++    if (port) { releaseNotificationPort(port); port = MACH_PORT_NULL; }
++    if (lock) { IOLockFree(lock); lock = 0; }
++    IOUserClient::free();
++}
++
++IOReturn AppleH3CamInUserClient::clientClose(void)
++{
++    IOLockLock(lock);
++    count = 0;                          /* nobody listens any more */
++    IOLockUnlock(lock);
++    down();
++    if (!isInactive()) terminate();
++    return kIOReturnSuccess;
++}
++
++IOReturn AppleH3CamInUserClient::registerNotificationPort(mach_port_t which, UInt32, io_user_reference_t)
++{
++    IOLockLock(lock);
++    const mach_port_t old = port;
++    port = which;
++    IOLockUnlock(lock);
++    if (old) releaseNotificationPort(old);
++    return kIOReturnSuccess;
++}
++
++/* As a method called with a callback would be answered; the plug-in hands the callback over inside of the request. */
++void AppleH3CamInUserClient::answer(const Gh3Request *r, IOReturn result, uint64_t when)
++{
++    OSAsyncReference reference;
++    bzero(reference, sizeof(reference));
++    if (!port || !r->callback) return;
++    setAsyncReference(reference, port, (void *) (uintptr_t) r->callback, (void *) (uintptr_t) r->refcon);
++    void *args[2] = { (void *) (uintptr_t) (uint32_t) (when >> 32), (void *) (uintptr_t) (uint32_t) when };
++    const IOReturn sent = sendAsyncResult(reference, result, args, 2);
++    if (sent != kIOReturnSuccess && failed++ < 8) gh3_log("answer not sent: %x\n", sent);
++}
++
++void AppleH3CamInUserClient::abort(void)
++{
++    Gh3Request all[GH3_REQUESTS];
++    IOLockLock(lock);
++    const unsigned n = count;
++    memcpy(all, waiting, n * sizeof(all[0]));
++    count = 0;
++    IOLockUnlock(lock);
++    for (unsigned i = 0; i < n; ++i) answer(&all[i], kIOReturnAborted, 0);
++}
++
++/* Facts about a picture. We know little: as long an exposure as a picture lasts, no gain. Zero elsewhere ("no strobe", "no focus run"). */
++static OSData *gh3_facts(uint32_t number)
++{
++    static uint8_t facts[GH3_FACTS];    /* only the camera thread is here */
++    bzero(facts, sizeof(facts));
++    *(uint32_t *) (facts + 0) = number;
++    *(uint32_t *) (facts + 112) = 33333;                /* exposure, in units of 1 / (10000 * word at 130) s */
++    *(uint16_t *) (facts + 116) = *(uint16_t *) (facts + 118) = *(uint16_t *) (facts + 120) = 256;      /* gains, 256 is one */
++    *(uint16_t *) (facts + 122) = 128;                  /* average brightness */
++    facts[124] = 1;                                     /* the exposure has settled */
++    *(uint16_t *) (facts + 128) = 256; *(uint16_t *) (facts + 130) = 100;
++    *(uint16_t *) (facts + 418) = *(uint16_t *) (facts + 420) = *(uint16_t *) (facts + 422) = 256;      /* white balance */
++    *(uint32_t *) (facts + 428) = GH3_SENSOR;
++    return OSData::withBytes(facts, sizeof(facts));
++}
++
++bool AppleH3CamInUserClient::fill(uint32_t surface, const GplPicture *from, bool facts)
++{
++    GplLayout layout;
++    uint8_t *to = galaxys_surface_hold(surface, &layout);
++    if (!to) return false;
++    if (!gpl_picture(layout.format)) { galaxys_surface_drop(surface); return false; }
++    gpl_copy(from, to, &layout);
++    if (facts) {
++        OSData *data = gh3_facts(given);
++        if (data) { galaxys_surface_value(surface, "H3ISPFrameMetaData", data); data->release(); }
++    }
++    galaxys_surface_drop(surface);
++    return true;
++}
++
++void AppleH3CamInUserClient::thread(void *me) { ((AppleH3CamInUserClient *) me)->run(); }
++
++void AppleH3CamInUserClient::run(void)
++{
++    const uint32_t which = power[0] < 14 && gh3Sizes[power[0]][0] ? power[0] : 0, width = gh3Sizes[which][0], height = gh3Sizes[which][1];
++    uint8_t *drawn = 0;
++    bool real = false;
++#if BOARD_CONFIG_S5PV210_GALAXYS
++    if (!(gh3Camera & 4)) { real = galaxys_camera_begin(width, height); if (!real) gh3_log("the camera does not start\n"); }
++#endif
++    if (gh3Camera & 4) drawn = (uint8_t *) IOMalloc(640 * 480 * 3 / 2);
++    IOLockLock(lock);
++    ready = real || drawn;
++    IOLockUnlock(lock);
++    gh3_log("size %u (%u x %u), %s\n", (unsigned) power[0], width, height, real ? "camera runs" : drawn ? "drawn pictures" : "NOTHING");
++    uint64_t began = mach_absolute_time(), next = began;
++    while (real || drawn) {
++        GplPicture picture = { drawn, drawn + 640 * 480, 640, 480 };
++        uint64_t when = 0;
++        IOLockLock(lock);
++        const bool on = wanted;
++        IOLockUnlock(lock);
++        if (!on) break;
++#if BOARD_CONFIG_S5PV210_GALAXYS
++        if (real && !galaxys_camera_next(&picture, &when)) continue;
++#endif
++        if (drawn) {
++            next += 33333333;                                   /* mach_absolute_time counts nanoseconds here */
++            const uint64_t now = mach_absolute_time();
++            if (next > now) IOSleep((unsigned) ((next - now) / 1000000)); else next = now;
++            gpl_draw(drawn, drawn + 640 * 480, 640, 480, turn);
++            when = mach_absolute_time();
++        }
++        ++turn;
++        Gh3Request r;
++        IOLockLock(lock);
++        const bool have = count != 0;
++        if (have) { r = waiting[0]; --count; memmove(waiting, waiting + 1, count * sizeof(waiting[0])); }
++        IOLockUnlock(lock);
++        if (!have) { ++missed; continue; }
++        const bool ok = fill(r.surface, &picture, true);
++        if ((r.flags & 1) && r.surface2 != 0xFFFFFFFFU && r.surface2 != r.surface) (void) fill(r.surface2, &picture, false);
++        if (!ok && failed++ < 8) gh3_log("no surface %u\n", r.surface);
++        answer(&r, ok ? kIOReturnSuccess : kIOReturnNotFound, when);
++        ++given;
++        if (given == 1 || given == 30 || given % 900 == 0)
++            gh3_log("%u pictures given in %u ms, %u without a request, %u failed\n", given, (unsigned) ((mach_absolute_time() - began) / 1000000), missed, failed);
++    }
++#if BOARD_CONFIG_S5PV210_GALAXYS
++    if (real) galaxys_camera_end();
++#endif
++    if (drawn) IOFree(drawn, 640 * 480 * 3 / 2);
++    gh3_log("stopped after %u pictures, %u without a request, %u failed\n", given, missed, failed);
++    IOLockLock(lock);
++    ready = running = false;
++    IOLockWakeup(lock, &running, false);
++    IOLockUnlock(lock);
++    release();
++}
++
++void AppleH3CamInUserClient::down(void)
++{
++    IOLockLock(lock);
++    wanted = false;
++    while (running) IOLockSleep(lock, &running, THREAD_UNINT);
++    IOLockUnlock(lock);
++    abort();
++}
++
++IOReturn AppleH3CamInUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args, IOExternalMethodDispatch *, OSObject *, void *)
++{
++    static uint8_t logs[85];
++    if (!args || selector >= 85 || args->structureInputDescriptor || args->structureOutputDescriptor) return kIOReturnUnsupported;
++    if (logs[selector] < 3) {
++        ++logs[selector];
++        const uint32_t *s = (const uint32_t *) args->structureInput;
++        const uint64_t *v = args->scalarInput;
++        const unsigned in = args->scalarInputCount;
++        gh3_log("method %u, %u scalars (%x %x %x %x %x %x), %u bytes (%08x %08x), wants %u and %u\n", selector, in, in > 0 ? (unsigned) v[0] : 0, in > 1 ? (unsigned) v[1] : 0,
++                in > 2 ? (unsigned) v[2] : 0, in > 3 ? (unsigned) v[3] : 0, in > 4 ? (unsigned) v[4] : 0, in > 5 ? (unsigned) v[5] : 0, args->structureInputSize,
++                args->structureInputSize >= 8 ? s[0] : 0, args->structureInputSize >= 8 ? s[1] : 0, args->scalarOutputCount, args->structureOutputSize);
++    }
++    /* settings are taken and forgotten: the chip of this camera looks after exposure, white balance and noise itself */
++    for (unsigned i = 0; args->scalarOutput && i < args->scalarOutputCount; ++i) args->scalarOutput[i] = 0;
++    if (args->structureOutput && args->structureOutputSize) bzero(args->structureOutput, args->structureOutputSize);
++    switch (selector) {
++    case 6: {                                                   /* power up */
++        IOLockLock(lock);
++        if (running) { IOLockUnlock(lock); return kIOReturnBusy; }
++        for (unsigned i = 0; i < 6; ++i) power[i] = i < args->scalarInputCount ? (uint32_t) args->scalarInput[i] : 0;
++        wanted = running = true; ready = false; count = 0; given = missed = turn = 0;
++        IOLockUnlock(lock);
++        retain();
++        if (IOCreateThread(thread, this)) return kIOReturnSuccess;
++        IOLockLock(lock); wanted = running = false; IOLockUnlock(lock);
++        release();
++        return kIOReturnNoResources;
++    }
++    case 7: down(); return kIOReturnSuccess;
++    case 8:
++        if (args->scalarOutputCount < 1) return kIOReturnBadArgument;
++        IOLockLock(lock); args->scalarOutput[0] = ready; IOLockUnlock(lock);
++        return kIOReturnSuccess;
++    case 9: {
++        if (args->structureInputSize != sizeof(Gh3Request)) return kIOReturnBadArgument;
++        IOLockLock(lock);
++        const bool ok = running && wanted && count < GH3_REQUESTS;
++        if (ok) memcpy(&waiting[count++], args->structureInput, sizeof(Gh3Request));
++        IOLockUnlock(lock);
++        return ok ? kIOReturnSuccess : kIOReturnNotReady;
++    }
++    case 10: abort(); return kIOReturnSuccess;
++    case 40: {                                                  /* which cameras there are */
++        if (args->structureOutputSize < 56) return kIOReturnBadArgument;
++        uint32_t *m = (uint32_t *) args->structureOutput;
++        m[0] = 1 | GH3_SENSOR << 16;                            /* one at the back */
++        m[3] = power[0];
++        m[10] = power[1];
++        return kIOReturnSuccess;
++    }
++    case 44: colorSpace[args->scalarInputCount > 1 && args->scalarInput[1] == 1] = args->scalarInputCount ? (uint32_t) args->scalarInput[0] : 0; return kIOReturnSuccess;
++    case 45:
++        if (args->scalarOutputCount) args->scalarOutput[0] = colorSpace[args->scalarInputCount > 0 && args->scalarInput[0] == 1];
++        return kIOReturnSuccess;
++    }
++    return kIOReturnSuccess;
++}
++
++IOReturn AppleH3CamIn::newUserClient(task_t task, void *security, UInt32 type, OSDictionary *properties, IOUserClient **handler)
++{
++    if (!handler) return kIOReturnBadArgument;
++    *handler = 0;
++    AppleH3CamInUserClient *client = new AppleH3CamInUserClient;
++    if (!client) return kIOReturnNoMemory;
++    if (!client->initWithTask(task, security, type, properties)) { client->release(); return kIOReturnNoMemory; }
++    if (!client->attach(this)) { client->release(); return kIOReturnError; }
++    if (!client->start(this)) { client->detach(this); client->release(); return kIOReturnError; }
++    char who[20];
++    proc_selfname(who, sizeof(who));
++    gh3_log("opened by %s (type %u)\n", who, (unsigned) type);
++    *handler = client;
++    return kIOReturnSuccess;
++}
++
++/* An entry of the device tree that our loader does not have, for the programs that ask there */
++static IORegistryEntry *gh3_node(IORegistryEntry *parent, const char *path, const char *name)
++{
++    IORegistryEntry *entry = parent ? IORegistryEntry::fromPath(path, gIODTPlane) : 0;
++    if (entry || !parent) return entry;
++    entry = new IORegistryEntry;
++    if (entry && !entry->init()) { entry->release(); entry = 0; }
++    if (!entry) return 0;
++    entry->setName(name);
++    if (!entry->attachToParent(parent, gIODTPlane)) { entry->release(); return 0; }
++    return entry;
++}
++
++static void galaxys_register_h3camera(IOService *platform)
++{
++    if (!PE_parse_boot_argn("galaxys_camera", &gh3Camera, sizeof(gh3Camera)) || !(gh3Camera & 2)) return;
++#if !BOARD_CONFIG_S5PV210_GALAXYS
++    gh3Camera |= 4;
++#endif
++    /* libMobileGestalt: is there a camera at the back? The one at the front is left out: "no" */
++    static const uint32_t one = 1;
++    IORegistryEntry *root = IORegistryEntry::fromPath("/", gIODTPlane), *io = gh3_node(root, "/arm-io", "arm-io"), *isp = gh3_node(io, "/arm-io/isp", "isp");
++    OSData *yes = OSData::withBytes(&one, sizeof(one));
++    if (isp && yes) isp->setProperty("camera-rear", yes); else gh3_log("no entry in the device tree\n");
++    if (yes) yes->release();
++    if (isp) isp->release();
++    if (io) io->release();
++    if (root) root->release();
++    AppleH3CamIn *camera = new AppleH3CamIn;
++    if (camera && !camera->init()) { camera->release(); camera = 0; }
++    galaxys_publish_stub(platform, camera, "AppleH3CamIn");
++    galaxys_register_scaler(platform);
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
+index 4f5bca71723af7988403b7e3778693eec55ec1ba..5e01b18bcb53f68b09e76ea9ea218bbbe8def1f5 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
+@@ -70,7 +70,7 @@ static uint32_t galaxys_dict_u32(OSDictionary *d, const char *key)
+ }
+ 
+ static bool galaxys_surface_request_geometry(const void *xml, uint32_t size, IOS7LabSimpleSurfaceRequest *out,
+-                                            bool *tiled)
++                                            bool *tiled, GplLayout *layout)
+ {
+     static unsigned logs;
+     if (!xml || !size || size > 16384) return false;
+@@ -102,6 +102,20 @@ static bool galaxys_surface_request_geometry(const void *xml, uint32_t size, IOS
+         if (!out->bytesPerElement && (out->pixelFormat == 0x42475241U || out->pixelFormat == 0x52474241U))
+             out->bytesPerElement = 4;
+         ok = out->width && out->height;
++        bzero(layout, sizeof(*layout));             /* D-093: the formats of cameras */
++        layout->width = out->width; layout->height = out->height; layout->format = out->pixelFormat;
++        layout->row = out->bytesPerRow; layout->bytes = out->allocationSize;
++        OSArray *parts = OSDynamicCast(OSArray, d->getObject("IOSurfacePlaneInfo"));
++        for (unsigned i = 0; parts && i < parts->getCount() && i < 2; ++i) {
++            OSDictionary *part = OSDynamicCast(OSDictionary, parts->getObject(i));
++            if (!part) break;
++            GplPlane *p = &layout->plane[i];
++            p->width = galaxys_dict_u32(part, "IOSurfacePlaneWidth");
++            p->height = galaxys_dict_u32(part, "IOSurfacePlaneHeight");
++            p->row = galaxys_dict_u32(part, "IOSurfacePlaneBytesPerRow");
++            p->offset = galaxys_dict_u32(part, "IOSurfacePlaneOffset");
++            layout->planes = i + 1;
++        }
+         *tiled = d->getObject("IOSurfaceBufferTileMode") == kOSBooleanTrue; /* 0098 */
+         IOLog("galaxys surface request: %ux%u format %08x element %u row %u alloc %u -> %s\n",
+               out->width, out->height, out->pixelFormat, out->bytesPerElement, out->bytesPerRow,
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySScaler.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySScaler.cpp
+new file mode 100755
+index 0000000000000000000000000000000000000000..c5793e5bed0f14fafddf5ed833b800c39f4aada4
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySScaler.cpp
+@@ -0,0 +1,153 @@
++/*
++ * galaxys (D-093): the service AppleM2ScalerCSCDriver, the picture scaler of an iPhone, which copies between two IOSurfaces: another size,
++ * another format, turned. Without it Celestial cannot set up the preview of the camera and closes the camera again (phone run 0198).
++ *
++ * Here the processor does the work, before the method returns; then the callback is answered, if there is one. The two structures were read out of
++ * IOSurface.framework of iOS 6.1.3. Only the media server gets a connection: everybody else (CoreAnimation asks too) goes on without a scaler,
++ * as before. Included at the end of IOS7LabDisplay.cpp, before GalaxySH3Camera.cpp, which registers it (galaxys_camera bit 1).
++ */
++#define gsc_log(...)    IOLog("[galaxys-scaler] " __VA_ARGS__)
++
++struct GscRequest {                     /* 104 bytes, "blit"; "transfer" ends behind flags and one more word (56 bytes) */
++    uint32_t callback, zero1, refcon, zero2, argument, zero3;
++    uint32_t from, to;                  /* IOSurfaces */
++    uint32_t frameBuffer, swap, layer;
++    uint32_t flags;                     /* bit 0: with a swap; from bit 1: Transform; bit 7: own filter; bit 8: nearest point */
++    GplRect source, target;
++    uint32_t fast, more[5];             /* fractions of the source and so on: not used */
++};
++typedef char GscRequestMustBe104[sizeof(GscRequest) == 104 ? 1 : -1];
++
++class AppleM2ScalerCSCUserClient : public IOUserClient {
++    OSDeclareDefaultStructors(AppleM2ScalerCSCUserClient);
++    IOLock *lock;
++    mach_port_t port;
++    uint16_t *table;
++    unsigned done, failed;
++    uint64_t spent;
++    IOReturn blit(const void *what, uint32_t size);
++public:
++    virtual bool initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties);
++    virtual void free(void);
++    virtual IOReturn clientClose(void) { if (!isInactive()) terminate(); return kIOReturnSuccess; }
++    virtual IOReturn clientDied(void) { return clientClose(); }
++    virtual IOReturn registerNotificationPort(mach_port_t port, UInt32 type, io_user_reference_t refCon);
++    virtual IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++        IOExternalMethodDispatch *dispatch = 0, OSObject *target = 0, void *reference = 0);
++};
++OSDefineMetaClassAndStructors(AppleM2ScalerCSCUserClient, IOUserClient);
++
++class AppleM2ScalerCSCDriver : public IOService {
++    OSDeclareDefaultStructors(AppleM2ScalerCSCDriver);
++public:
++    virtual IOReturn newUserClient(task_t task, void *security, UInt32 type, OSDictionary *properties, IOUserClient **handler);
++};
++OSDefineMetaClassAndStructors(AppleM2ScalerCSCDriver, IOService);
++
++bool AppleM2ScalerCSCUserClient::initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties)
++{
++    lock = 0; port = MACH_PORT_NULL; table = 0; done = failed = 0; spent = 0;
++    if (!IOUserClient::initWithTask(task, security, type, properties)) return false;
++    lock = IOLockAlloc();
++    table = (uint16_t *) IOMalloc(GPL_MAX_SIDE * sizeof(uint16_t));
++    return lock && table;
++}
++
++void AppleM2ScalerCSCUserClient::free(void)
++{
++    if (done || failed) gsc_log("closed after %u copies in %u ms, %u refused\n", done, (unsigned) (spent / 1000000), failed);
++    if (port) { releaseNotificationPort(port); port = MACH_PORT_NULL; }
++    if (table) { IOFree(table, GPL_MAX_SIDE * sizeof(uint16_t)); table = 0; }
++    if (lock) { IOLockFree(lock); lock = 0; }
++    IOUserClient::free();
++}
++
++IOReturn AppleM2ScalerCSCUserClient::registerNotificationPort(mach_port_t which, UInt32, io_user_reference_t)
++{
++    IOLockLock(lock);
++    const mach_port_t old = port;
++    port = which;
++    IOLockUnlock(lock);
++    if (old) releaseNotificationPort(old);
++    return kIOReturnSuccess;
++}
++
++IOReturn AppleM2ScalerCSCUserClient::blit(const void *what, uint32_t size)
++{
++    GscRequest r;
++    bzero(&r, sizeof(r));
++    memcpy(&r, what, size == 56 ? 48 : sizeof(r));
++    GplLayout f, t;
++    uint8_t *from = galaxys_surface_hold(r.from, &f), *to = galaxys_surface_hold(r.to, &t);
++    IOReturn result = from && to && r.from != r.to ? kIOReturnSuccess : kIOReturnNotFound;
++    if (result == kIOReturnSuccess) {
++        if (size == 56) {
++            r.source.width = f.width; r.source.height = f.height;
++            r.target.width = t.width; r.target.height = t.height;
++        }
++        const uint64_t begin = mach_absolute_time();            /* nanoseconds here */
++        IOLockLock(lock);
++        if (!gpl_blit(from, &f, &r.source, to, &t, &r.target, r.flags >> 1 & 63, table)) result = kIOReturnUnsupported;
++        spent += mach_absolute_time() - begin;
++        const unsigned number = result == kIOReturnSuccess ? ++done : ++failed;
++        IOLockUnlock(lock);
++        if (result == kIOReturnSuccess ? number <= 3 || number % 900 == 0 : number <= 8)
++            gsc_log("%s %u: %08x %ux%u (%u %u %u %u) to %08x %ux%u (%u %u %u %u), flags %x: %x, %u ms in all\n", result ? "refused" : "copy", number,
++                    f.format, f.width, f.height, r.source.x, r.source.y, r.source.width, r.source.height, t.format, t.width, t.height,
++                    r.target.x, r.target.y, r.target.width, r.target.height, r.flags, result, (unsigned) (spent / 1000000));
++    } else if (failed++ < 8) gsc_log("surface %u%s to %u%s: not possible\n", r.from, from ? "" : " (none)", r.to, to ? "" : " (none)");
++    if (from) galaxys_surface_drop(r.from);
++    if (to) galaxys_surface_drop(r.to);
++    if (result == kIOReturnSuccess && r.callback && port) {     /* callback(refcon, result, argument) */
++        OSAsyncReference reference;
++        bzero(reference, sizeof(reference));
++        setAsyncReference(reference, port, (void *) (uintptr_t) r.callback, (void *) (uintptr_t) r.refcon);
++        void *args[1] = { (void *) (uintptr_t) r.argument };
++        const IOReturn sent = sendAsyncResult(reference, kIOReturnSuccess, args, 1);
++        if (sent != kIOReturnSuccess) { gsc_log("answer not sent: %x\n", sent); result = sent; }
++    }
++    return result;
++}
++
++IOReturn AppleM2ScalerCSCUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args, IOExternalMethodDispatch *, OSObject *, void *)
++{
++    static unsigned logs;
++    if (!args || args->structureInputDescriptor || args->structureOutputDescriptor) return kIOReturnUnsupported;
++    switch (selector) {
++    case 0: case 7:                                             /* transfer: all of it */
++    case 4: case 8: {                                           /* blit: parts; 7 and 8: "on condition", the answer is a token for it */
++        const uint32_t size = selector == 0 || selector == 7 ? 56 : sizeof(GscRequest);
++        if (args->structureInputSize != size || !args->structureInput) return kIOReturnBadArgument;
++        if (args->structureOutput && args->structureOutputSize) bzero(args->structureOutput, args->structureOutputSize);
++        return blit(args->structureInput, size);
++    }
++    case 1: return kIOReturnSuccess;                            /* abort: nothing is ever waiting */
++    case 6: if (args->scalarOutputCount < 1) return kIOReturnBadArgument; args->scalarOutput[0] = 1; return kIOReturnSuccess;      /* number of the scaler */
++    case 10: return kIOReturnSuccess;                           /* statistics on or off */
++    }
++    if (logs++ < 8) gsc_log("method %u is not there (%u scalars, %u bytes)\n", selector, args->scalarInputCount, args->structureInputSize);
++    return kIOReturnUnsupported;
++}
++
++IOReturn AppleM2ScalerCSCDriver::newUserClient(task_t task, void *security, UInt32 type, OSDictionary *properties, IOUserClient **handler)
++{
++    char who[20];
++    if (!handler) return kIOReturnBadArgument;
++    *handler = 0;
++    proc_selfname(who, sizeof(who));
++    if (strncmp(who, "mediaserverd", sizeof(who))) return kIOReturnNotPermitted;
++    AppleM2ScalerCSCUserClient *client = new AppleM2ScalerCSCUserClient;
++    if (!client) return kIOReturnNoMemory;
++    if (!client->initWithTask(task, security, type, properties)) { client->release(); return kIOReturnNoMemory; }
++    if (!client->attach(this)) { client->release(); return kIOReturnError; }
++    if (!client->start(this)) { client->detach(this); client->release(); return kIOReturnError; }
++    *handler = client;
++    return kIOReturnSuccess;
++}
++
++static void galaxys_register_scaler(IOService *platform)
++{
++    AppleM2ScalerCSCDriver *scaler = new AppleM2ScalerCSCDriver;
++    if (scaler && !scaler->init()) { scaler->release(); scaler = 0; }
++    galaxys_publish_stub(platform, scaler, "AppleM2ScalerCSCDriver");
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+index 5d06e83afdacbe0254f127375c0b6a812c87a2c8..541e1a2835a1833c04043c32bcf85a06c89f3f8a 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+@@ -114,6 +114,7 @@ IOReturn AppleKeyStore::newUserClient(task_t task, void *security, UInt32 type,
+ }
+ 
+ void galaxys_register_audio(IOService *platform);  /* 0080: GalaxySAudio.cpp */
++static void galaxys_register_h3camera(IOService *platform);  /* D-093: GalaxySH3Camera.cpp */
+ static void galaxys_register_panel(IOService *platform);  /* 0123: GalaxySPanel.cpp */
+ void galaxys_register_usb(IOService *platform);     /* D-083: GalaxySUSB.cpp */
+ void galaxys_register_bluetooth(IOService *platform);     /* D-084: GalaxySBluetooth.cpp */
+@@ -176,6 +177,7 @@ void galaxys_register_stubs(IOService *platform)
+     galaxys_publish_stub(platform, aks, "AppleKeyStore");
+ 
+     galaxys_register_audio(platform);
++    galaxys_register_h3camera(platform);
+     galaxys_register_panel(platform);
+     galaxys_register_usb(platform);
+     galaxys_register_bluetooth(platform);
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab53604fe5e 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
+@@ -24,6 +24,7 @@ extern void galaxys_watch_step(void);
+ extern int galaxys_present_advance(void);        /* D-060 */
+ extern int galaxys_panel_look(uint64_t *now, uint32_t *con1, uint32_t *tcon0, uint32_t *tcon2);     /* platform expert */
+ }
++#include "galaxys_planar.h"    /* D-093: pictures of cameras */
+ #include "GalaxySLabDisplay.h" /* galaxys M6: phone adapter */
+ 
+ #if BOARD_CONFIG_ARMPBA8 || BOARD_CONFIG_S5PV210_GALAXYS
+@@ -47,6 +48,9 @@ struct IOS7LabOffscreenSurface {
+     IOMemoryDescriptor *control;
+     IOMemoryMap *kernelPixels;
+     IOMemoryMap *kernelControl;
++    GplLayout layout;           /* D-093: format 0 = one BGRA picture, described by the fields above */
++    OSDictionary *values;       /* D-093: IOSurfaceSetValue */
++    uint32_t matrix;            /* D-093: IOSurfaceSetYCbCrMatrix */
+ };
+ 
+ static IOS7LabOffscreenSurface offscreenSurfaces[IOS7LAB_MAX_OFFSCREEN];
+@@ -380,6 +384,7 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+     if (retired.kernelControl) retired.kernelControl->release();
+     galaxys_unwrap(retired.pixels, retired.userPrepared, retired.userFile);
+     if (retired.control) retired.control->release();
++    if (retired.values) retired.values->release();
+     return result;
+ }
+ 
+@@ -430,7 +435,8 @@ class IOS7LabSurfaceClient : public IOUserClient {
+     IOReturn describeOffscreen(uint32_t id, IOExternalMethodArguments *args, bool acquireReference);
+     IOReturn createOffscreen(IOExternalMethodArguments *args);
+     IOReturn createSimple(IOExternalMethodArguments *args);
+-    IOReturn createSurface(const IOS7LabSimpleSurfaceRequest *geometry, IOExternalMethodArguments *args, bool tiled = false);
++    IOReturn createSurface(const IOS7LabSimpleSurfaceRequest *geometry, IOExternalMethodArguments *args, bool tiled = false,
++                           const GplLayout *layout = 0);
+     void releaseOffscreen(unsigned index);
+     void releaseMaps(void);
+     IOS7LabSurfaceClient *nextClient;   /* 0122: list of the started clients, under primaryLock */
+@@ -510,6 +516,7 @@ static void galaxys_surface_drop(uint32_t id)
+     IOMemoryMap *kernelControl = 0;
+     IODirection userPrepared = kIODirectionNone;
+     void *userFile = 0;
++    OSDictionary *values = 0;
+     IOLockLock(primaryLock);
+     for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
+         IOS7LabOffscreenSurface *surface = &offscreenSurfaces[i];
+@@ -523,6 +530,7 @@ static void galaxys_surface_drop(uint32_t id)
+             kernelControl = surface->kernelControl;
+             userPrepared = surface->userPrepared;
+             userFile = surface->userFile;
++            values = surface->values;
+             if (surface->userPrepared) --wrapped.now;
+                     else if (!surface->scanoutPhysical) offscreenHeapBytes -= surface->allocationSize;
+             bzero(surface, sizeof(*surface));
+@@ -534,6 +542,71 @@ static void galaxys_surface_drop(uint32_t id)
+     if (kernelControl) kernelControl->release();
+     galaxys_unwrap(pixels, userPrepared, userFile);
+     if (control) control->release();
++    if (values) values->release();
++}
++
++/*
++ * D-093: values that iOS hangs on a surface (IOSurfaceSetValue and so on), XML in and out. Word 5 of the control page is the size of the
++ * buffer with which the library asks for them; as long as it is 0 the library does not ask at all.
++ */
++static IOS7LabOffscreenSurface *galaxys_surface_find(uint32_t id)      /* under primaryLock */
++{
++    for (unsigned i = 0; id && i < IOS7LAB_MAX_OFFSCREEN; ++i)
++        if (offscreenSurfaces[i].id == id) return &offscreenSurfaces[i];
++    return 0;
++}
++
++static bool galaxys_surface_value(uint32_t id, const char *key, OSObject *value)    /* 0: takes it away; without a key too: all */
++{
++    IOLockLock(primaryLock);
++    IOS7LabOffscreenSurface *s = galaxys_surface_find(id);
++    if (s && value && !s->values) s->values = OSDictionary::withCapacity(4);
++    const bool ok = s && (!value || (s->values && s->values->setObject(key, value)));
++    if (s && s->values && !value) { if (key) s->values->removeObject(key); else s->values->flushCollection(); }
++    if (s && s->values && s->kernelControl) ((uint32_t *) s->kernelControl->getAddress())[5] = s->values->getCount() ? 8192 : 0;
++    IOLockUnlock(primaryLock);
++    return ok;
++}
++
++static IOReturn galaxys_surface_get_value(uint32_t id, const char *key, IOExternalMethodArguments *args)
++{
++    IOMemoryDescriptor *large = args->structureOutputDescriptor;
++    const uint32_t room = large ? args->structureOutputDescriptorSize : args->structureOutputSize;
++    IOLockLock(primaryLock);
++    IOS7LabOffscreenSurface *s = galaxys_surface_find(id);
++    OSObject *value = s && s->values ? key ? s->values->getObject(key) : (OSObject *) s->values : 0;
++    OSSerialize *xml = value ? OSSerialize::withCapacity(8192) : 0;
++    const bool ok = xml && value->serialize(xml);
++    IOLockUnlock(primaryLock);
++    IOReturn result = s ? kIOReturnSuccess : kIOReturnNotFound;
++    const uint32_t length = ok ? xml->getLength() : 0;                 /* 0: there is no such value */
++    if (length > room) result = kIOReturnNoSpace;                      /* the library tries again with a larger buffer */
++    else if (length && large) {
++        result = large->prepare();
++        if (result == kIOReturnSuccess) { if (large->writeBytes(0, xml->text(), length) != length) result = kIOReturnVMError; large->complete(); }
++    } else if (length) memcpy(args->structureOutput, xml->text(), length);
++    if (result == kIOReturnSuccess) { if (large) args->structureOutputDescriptorSize = length; else args->structureOutputSize = length; }
++    if (xml) xml->release();
++    return result;
++}
++
++/* D-093: the memory of a surface for a driver, until galaxys_surface_drop(). 0: no such surface, or not in our memory */
++static uint8_t *galaxys_surface_hold(uint32_t id, GplLayout *layout)
++{
++    uint8_t *memory = 0;
++    IOLockLock(primaryLock);
++    IOS7LabOffscreenSurface *s = galaxys_surface_find(id);
++    if (s && s->kernelPixels && (s->layout.format || s->pixelFormat == GPL_BGRA)) {
++        ++s->references;
++        *layout = s->layout;
++        if (!layout->format) {
++            layout->format = s->pixelFormat; layout->width = s->width; layout->height = s->height;
++            layout->row = s->rowBytes; layout->bytes = s->allocationSize;
++        }
++        memory = (uint8_t *) s->kernelPixels->getAddress();
++    }
++    IOLockUnlock(primaryLock);
++    return memory;
+ }
+ 
+ void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
+@@ -656,6 +729,8 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+     IOMemoryMap *kernelControl = 0;
+     IOOptionBits mapPixels = kIOMapAnywhere | kIOMapCopybackCache;
+     IOS7LabSimpleSurfaceRequest geometry;
++    GplLayout layout;
++    bzero(&layout, sizeof(layout));
+     bzero(&geometry, sizeof(geometry));
+     IOLockLock(primaryLock);
+     for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
+@@ -670,6 +745,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+         geometry.bytesPerRow = offscreenSurfaces[i].rowBytes;
+         geometry.allocationSize = offscreenSurfaces[i].allocationSize;
+         geometry.pixelFormat = offscreenSurfaces[i].pixelFormat;
++        layout = offscreenSurfaces[i].layout;
+         if (acquireReference) {
+             ++offscreenSurfaces[i].references;
+             galaxys_frame_note("looked up", &offscreenSurfaces[i]);
+@@ -707,6 +783,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+     info[14] = 0x01010004U; /* uint16 bytes=4, uint8 elementWidth=1, uint8 elementHeight=1 */
+     info[15] = 1;
+     info[16] = ((uint32_t *)kernelControl->getAddress())[2];
++    if (layout.format) gpl_describe(&layout, info);     /* D-093 */
+     memcpy(args->structureOutput, info, sizeof(info));
+     args->structureOutputSize = sizeof(info);
+     static unsigned int mapLogs;
+@@ -726,8 +803,16 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
+          memcmp(args->structureInput, ios7lab_fullscreen_surface_request, sizeof(ios7lab_fullscreen_surface_request)))) {
+         IOS7LabSimpleSurfaceRequest request, geometry;
+         bool tiled = false;
+-        if (!galaxys_surface_request_geometry(args->structureInput, args->structureInputSize, &request, &tiled) ||
+-            !ios7lab_surface_geometry(&request, &geometry)) return kIOReturnUnsupported;
++        GplLayout layout;
++        if (!galaxys_surface_request_geometry(args->structureInput, args->structureInputSize, &request, &tiled, &layout))
++            return kIOReturnUnsupported;
++        if (gpl_ours(request.pixelFormat)) {            /* D-093 */
++            if (!gpl_layout(&layout)) return kIOReturnUnsupported;
++            geometry = request;
++            geometry.bytesPerRow = layout.row; geometry.allocationSize = layout.bytes;
++            return createSurface(&geometry, args, false, &layout);
++        }
++        if (!ios7lab_surface_geometry(&request, &geometry)) return kIOReturnUnsupported;
+         return createSurface(&geometry, args, tiled);
+     }
+ #endif
+@@ -787,7 +872,7 @@ static IOMemoryDescriptor *galaxys_wrap_client(const IOS7LabSimpleSurfaceRequest
+ }
+ 
+ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *geometry,
+-                                           IOExternalMethodArguments *args, bool tiled)
++                                           IOExternalMethodArguments *args, bool tiled, const GplLayout *layout)
+ {
+     uint32_t id = 0;
+     bool userBuffer = geometry->memoryAddressLow != 0;
+@@ -848,6 +933,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+         offscreenSurfaces[i].userPrepared = userPrepared;
+         offscreenSurfaces[i].userFile = userFile;
+         offscreenSurfaces[i].tiled = tiled;
++        if (layout) offscreenSurfaces[i].layout = *layout;
+         offscreenSurfaces[i].pixels = pixels;
+         offscreenSurfaces[i].control = control;
+         offscreenSurfaces[i].kernelPixels = kernelPixels;
+@@ -950,7 +1036,44 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
+     if (logs++ < 96)
+         IOLog("IOS7LAB surface method=%u scalar-in=%u struct-in=%u scalar-out=%u struct-out=%u\n",
+               selector, args->scalarInputCount, args->structureInputSize, args->scalarOutputCount, args->structureOutputSize);
+-    if (args->structureInputDescriptor || args->structureOutputDescriptor) return kIOReturnUnsupported;
++    if (args->structureInputDescriptor || (args->structureOutputDescriptor && selector != 12)) return kIOReturnUnsupported;
++    if (selector >= 11 && selector <= 13 && args->structureInput && args->structureInputSize >= 5 && !args->scalarInputCount) {
++        /* D-093: the number of the surface, then: 11 XML of (value, key); 12, 13 the key as text, empty for all */
++        const uint32_t size = args->structureInputSize - 4;
++        uint32_t id;
++        memcpy(&id, args->structureInput, 4);
++        char *text = (char *) IOMalloc(size + 1);
++        if (!text) return kIOReturnNoMemory;
++        memcpy(text, (const char *) args->structureInput + 4, size); text[size] = 0;
++        IOReturn done = kIOReturnBadArgument;
++        if (selector == 12) done = galaxys_surface_get_value(id, text[0] ? text : 0, args);
++        else if (selector == 13) done = galaxys_surface_value(id, text[0] ? text : 0, 0) ? kIOReturnSuccess : kIOReturnNotFound;
++        else {
++            OSObject *object = OSUnserializeXML(text);
++            OSArray *pair = OSDynamicCast(OSArray, object);
++            OSString *key = pair ? OSDynamicCast(OSString, pair->getObject(1)) : 0;
++            if (key && pair->getObject(0)) done = galaxys_surface_value(id, key->getCStringNoCopy(), pair->getObject(0)) ? kIOReturnSuccess : kIOReturnNotFound;
++            if (object) object->release();
++        }
++        static unsigned valueLogs;
++        if (valueLogs < 12 && selector == 11) { ++valueLogs; IOLog("galaxys surface %u: value %s%.100s (%x)\n", id, "set: ", text, done); }
++        IOFree(text, size + 1);
++        return done;
++    }
++    if ((selector == 7 && args->scalarInputCount == 2) || (selector == 10 && args->scalarInputCount == 1 && args->scalarOutputCount == 1)) {
++        IOLockLock(primaryLock);                /* D-093: the matrix of the colours */
++        IOS7LabOffscreenSurface *s = galaxys_surface_find((uint32_t) args->scalarInput[0]);
++        if (s && selector == 7) s->matrix = (uint32_t) args->scalarInput[1];
++        else if (s) args->scalarOutput[0] = s->matrix;
++        IOLockUnlock(primaryLock);
++        return s ? kIOReturnSuccess : kIOReturnNotFound;
++    }
++    if ((selector == 17 || selector == 18) && args->scalarInputCount == 1) {        /* D-093: "in use" and "no longer", nobody asks for the number */
++        IOLockLock(primaryLock);
++        const bool there = galaxys_surface_find((uint32_t) args->scalarInput[0]) != 0;
++        IOLockUnlock(primaryLock);
++        return there ? kIOReturnSuccess : kIOReturnNotFound;
++    }
+     IOReturn result = kIOReturnUnsupported;
+     IOLockLock(mappingLock);
+     if (selector == 0) {
+@@ -1789,6 +1912,8 @@ void ios7lab_register_display(IOService *platform)
+ #include "GalaxySStubs.cpp"  /* 0062: empty services iOS 6 daemons wait for */
+ #include "GalaxySPanel.cpp"  /* 0123: brightness and vibration */
+ #include "GalaxySAudio.cpp"  /* 0080: silent IOAudio2Device codec (D-035) */
++#include "GalaxySScaler.cpp"  /* D-093: copies between IOSurfaces, for the camera */
++#include "GalaxySH3Camera.cpp" /* D-093: the driver that the camera plug-in of iOS wants */
+ #endif
+ 
+ #endif /* RealView transport is not active in Leo entry-only image. */
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..1267545a214f7fb22b540dc842a566d6829922b5
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h
+@@ -0,0 +1,221 @@
++/*
++ * Galaxy S: pictures in the formats of cameras (D-093). Where the parts of such an IOSurface lie, what the IOSurface library of iOS 6.1.3
++ * reads about them, and copies between them. No hardware here: tools/tests/planar-test.cpp runs this file on a PC.
++ */
++#ifndef GALAXYS_PLANAR_H
++#define GALAXYS_PLANAR_H
++
++enum { GPL_420V = 0x34323076, GPL_420F = 0x34323066, GPL_YUVS = 0x79757673, GPL_YUVF = 0x79757666, GPL_2VUY = 0x32767579, GPL_BGG4 = 0x62676734,
++       GPL_MAX_SIDE = 4096, GPL_MAX_BYTES = 16 * 1024 * 1024 };
++
++struct GplPlane { uint32_t width, height, offset, row, element; };      /* element: bytes, width << 16, height << 24, as the library has it */
++struct GplLayout {
++    uint32_t width, height, format, row, bytes;     /* row: 0 asks for one */
++    uint32_t planes;                                /* 0: all in one piece */
++    GplPlane plane[2];
++};
++
++static bool gpl_two(uint32_t format) { return format == GPL_420V || format == GPL_420F; }
++static bool gpl_picture(uint32_t format) { return gpl_two(format) || format == GPL_YUVS || format == GPL_YUVF || format == GPL_2VUY; }
++static bool gpl_ours(uint32_t format) { return gpl_picture(format) || format == GPL_BGG4; }    /* bgg4: what the sensor says, two bytes for each point; only memory for us */
++
++/* Takes what was asked for, fills in what is missing. false: no such picture. */
++static bool gpl_layout(GplLayout *l)
++{
++    if (!gpl_ours(l->format) || !l->width || !l->height || l->width > GPL_MAX_SIDE || l->height > GPL_MAX_SIDE || l->bytes > GPL_MAX_BYTES) return false;
++    uint64_t end = 0;
++    if (gpl_two(l->format)) {
++        if (l->planes && l->planes != 2) return false;
++        const bool given = l->planes == 2;
++        for (unsigned i = 0; i < 2; ++i) {
++            GplPlane *p = &l->plane[i];
++            const uint32_t width = i ? (l->width + 1) / 2 : l->width, height = i ? (l->height + 1) / 2 : l->height, least = i ? 2 * width : width;
++            if (!given) bzero(p, sizeof(*p));
++            if (!p->width) p->width = width;
++            if (!p->height) p->height = height;
++            if (!p->row) p->row = (least + 63) & ~63U;
++            if (!given) p->offset = (uint32_t) end;
++            p->element = i ? 0x01010002U : 0x01010001U;
++            /* the offsets come from iOS: the second part behind the first one */
++            if (p->width != width || p->height != height || p->row < least || p->row > 4 * GPL_MAX_SIDE || p->offset < end) return false;
++            end = (uint64_t) p->offset + (uint64_t) p->row * p->height;
++        }
++        l->planes = 2;
++        if (!l->row) l->row = l->plane[0].row;
++    } else {
++        if (l->planes > 1) return false;
++        l->planes = 0;
++        if (!l->row) l->row = (2 * l->width + 63) & ~63U;
++        if (l->row < 2 * l->width || l->row > 4 * GPL_MAX_SIDE) return false;
++        end = (uint64_t) l->row * l->height;
++    }
++    if (!l->bytes && end <= GPL_MAX_BYTES) l->bytes = (uint32_t) ((end + 4095) & ~4095ULL);
++    return l->bytes >= end && l->bytes <= GPL_MAX_BYTES;
++}
++
++/* The words of the answer to "create" and "look up" (0x548 bytes): the library reads them at 8 + 4 * index of its own object. */
++static void gpl_describe(const GplLayout *l, uint32_t *info)
++{
++    info[6] = l->width; info[7] = l->height; info[8] = l->row; info[9] = 0; info[10] = l->format;
++    info[12] = l->planes;
++    info[14] = l->planes ? 0x01010001U : 0x01010002U;
++    info[15] = 1;
++    for (unsigned i = 0; i < l->planes; ++i) {
++        uint32_t *w = info + 20 + 10 * i;
++        w[0] = l->plane[i].width; w[1] = l->plane[i].height; w[3] = l->plane[i].offset; w[4] = l->plane[i].row;
++        w[5] = l->plane[i].row * l->plane[i].height; w[6] = l->plane[i].element;
++    }
++}
++
++/* A picture as the capture unit writes it: brightness in one piece, then Cb Cr pairs of half the size, no gaps. */
++struct GplPicture { const uint8_t *luma, *chroma; uint32_t width, height; };
++
++/* Copies it into a surface, larger or smaller where the sizes differ (nearest point). */
++static void gpl_copy(const GplPicture *from, uint8_t *to, const GplLayout *l)
++{
++    const bool same = from->width == l->width && from->height == l->height;
++    const uint32_t across = (from->width << 16) / l->width, down = (from->height << 16) / l->height;
++    #define GPL_AT(i, step)     ((uint32_t) (((uint64_t) (i) * (step)) >> 16))
++    if (gpl_two(l->format)) {
++        for (uint32_t y = 0; y < l->plane[0].height; ++y) {
++            const uint8_t *f = from->luma + (same ? y : GPL_AT(y, down)) * from->width;
++            uint8_t *t = to + l->plane[0].offset + y * l->plane[0].row;
++            if (same) memcpy(t, f, l->width);
++            else for (uint32_t x = 0; x < l->width; ++x) t[x] = f[GPL_AT(x, across)];
++        }
++        for (uint32_t y = 0; y < l->height / 2; ++y) {
++            const uint8_t *f = from->chroma + (same ? y : GPL_AT(y, down)) * from->width;
++            uint8_t *t = to + l->plane[1].offset + y * l->plane[1].row;
++            if (same) memcpy(t, f, l->width & ~1U);
++            else for (uint32_t x = 0; x < l->width / 2; ++x) memcpy(t + 2 * x, f + 2 * GPL_AT(x, across), 2);
++        }
++        return;
++    }
++    const unsigned first = l->format == GPL_2VUY;           /* Cb Y Cr Y; the others Y Cb Y Cr */
++    for (uint32_t y = 0; y < l->height; ++y) {
++        const uint32_t sy = same ? y : GPL_AT(y, down);
++        const uint8_t *f = from->luma + sy * from->width, *c = from->chroma + sy / 2 * from->width;
++        uint8_t *t = to + y * l->row;
++        for (uint32_t x = 0; x + 1 < l->width; x += 2) {
++            const uint32_t a = same ? x : GPL_AT(x, across), b = same ? x + 1 : GPL_AT(x + 1, across), pair = a & ~1U;
++            t[2 * x + first] = f[a]; t[2 * x + 2 + first] = f[b];
++            t[2 * x + 1 - first] = c[pair]; t[2 * x + 3 - first] = c[pair + 1];
++        }
++    }
++    #undef GPL_AT
++}
++
++/* A picture for tests without a camera: eight colour bars and a white square that wanders. */
++static void gpl_draw(uint8_t *luma, uint8_t *chroma, uint32_t width, uint32_t height, uint32_t turn)
++{
++    static const uint8_t bar[8][3] = { { 235, 128, 128 }, { 210, 16, 146 }, { 170, 166, 16 }, { 145, 54, 34 }, { 106, 202, 222 }, { 81, 90, 240 }, { 41, 240, 110 }, { 16, 128, 128 } };
++    for (uint32_t x = 0; x < width; ++x) luma[x] = bar[x * 8 / width][0];
++    for (uint32_t x = 0; x + 1 < width; x += 2) { chroma[x] = bar[x * 8 / width][1]; chroma[x + 1] = bar[x * 8 / width][2]; }
++    for (uint32_t y = 1; y < height; ++y) memcpy(luma + y * width, luma, width);
++    for (uint32_t y = 1; y < height / 2; ++y) memcpy(chroma + y * width, chroma, width);
++    const uint32_t side = height / 8 & ~1U, left = (turn * 8) % (width - side) & ~1U, top = (turn * 4) % (height - side) & ~1U;
++    for (uint32_t y = 0; y < side; ++y) memset(luma + (top + y) * width + left, 235, side);
++    for (uint32_t y = 0; y < side / 2; ++y) memset(chroma + (top / 2 + y) * width + left, 128, side);
++}
++
++/*
++ * What the scaler of an iPhone does: a part of one picture into a part of another, larger or smaller, in another format, turned. The nearest
++ * point, no smoothing. BGRA has a layout too here: planes 0, four bytes for a point.
++ */
++enum { GPL_BGRA = 0x42475241 };
++enum { GPL_FLIP_X = 1, GPL_FLIP_Y = 2, GPL_TURN_90 = 8, GPL_TURN_180 = 16, GPL_TURN_270 = 32 };       /* "Transform" of the IOSurfaceAccelerator */
++struct GplRect { uint32_t x, y, width, height; };
++
++static inline uint32_t gpl_byte(int v) { return v < 0 ? 0 : v > 255 ? 255 : (uint32_t) v; }
++/* A point as one word. Pictures of cameras: Y, Cb, Cr from the lowest byte up; BGRA as it lies in the memory. */
++static inline uint32_t gpl_point(const uint8_t *m, const GplLayout *l, uint32_t x, uint32_t y)
++{
++    if (l->format == GPL_BGRA) { uint32_t v; memcpy(&v, m + y * l->row + 4 * x, 4); return v; }
++    if (gpl_two(l->format)) {
++        const uint8_t *c = m + l->plane[1].offset + y / 2 * l->plane[1].row + (x & ~1U);
++        return m[l->plane[0].offset + y * l->plane[0].row + x] | (uint32_t) c[0] << 8 | (uint32_t) c[1] << 16;
++    }
++    const uint8_t *q = m + y * l->row + 2 * (x & ~1U);
++    return l->format == GPL_2VUY ? q[1 + 2 * (x & 1)] | (uint32_t) q[0] << 8 | (uint32_t) q[2] << 16 : q[2 * (x & 1)] | (uint32_t) q[1] << 8 | (uint32_t) q[3] << 16;
++}
++enum { GPL_KIND_VIDEO, GPL_KIND_FULL, GPL_KIND_RGB };       /* brightness 16 to 235, 0 to 255 */
++static unsigned gpl_kind(uint32_t format) { return format == GPL_BGRA ? GPL_KIND_RGB : format == GPL_420F || format == GPL_YUVF ? GPL_KIND_FULL : GPL_KIND_VIDEO; }
++
++/* The colours of BT.601, in 65536ths */
++static uint32_t gpl_colour(uint32_t v, unsigned from, unsigned to)
++{
++    if (from == to) return v;
++    int a = v & 255, b = v >> 8 & 255, c = v >> 16 & 255;
++    if (from == GPL_KIND_RGB) {                                             /* a blue, b green, c red */
++        const int y = 19595 * c + 38470 * b + 7471 * a, blue = -11059 * c - 21709 * b + 32768 * a, red = 32768 * c - 27439 * b - 5329 * a;
++        a = (y + 32768) >> 16; b = 128 + ((blue + 32768) >> 16); c = 128 + ((red + 32768) >> 16);
++        from = GPL_KIND_FULL;
++    } else if (from == GPL_KIND_VIDEO) {
++        a = (76309 * (a - 16) + 32768) >> 16; b = 128 + ((74606 * (b - 128) + 32768) >> 16); c = 128 + ((74606 * (c - 128) + 32768) >> 16);
++        from = GPL_KIND_FULL;
++    }
++    if (to == GPL_KIND_VIDEO) { a = 16 + ((56284 * a + 32768) >> 16); b = 128 + ((57569 * (b - 128) + 32768) >> 16); c = 128 + ((57569 * (c - 128) + 32768) >> 16); }
++    else if (to == GPL_KIND_RGB) {
++        const int blue = b - 128, red = c - 128;
++        b = a - ((22554 * blue + 46802 * red + 32768) >> 16); c = a + ((91881 * red + 32768) >> 16); a = a + ((116130 * blue + 32768) >> 16);
++        return 0xFF000000U | gpl_byte(c) << 16 | gpl_byte(b) << 8 | gpl_byte(a);
++    }
++    return gpl_byte(c) << 16 | gpl_byte(b) << 8 | gpl_byte(a);
++}
++
++static bool gpl_inside(const GplRect *r, const GplLayout *l)
++{
++    return r->width && r->height && r->x < l->width && r->y < l->height && r->width <= l->width - r->x && r->height <= l->height - r->y;
++}
++
++/* table: room for GPL_MAX_SIDE numbers. false: not possible, nothing has been written. */
++static bool gpl_blit(const uint8_t *from, const GplLayout *f, const GplRect *a, uint8_t *to, const GplLayout *t, const GplRect *b, unsigned turn, uint16_t *table)
++{
++    if ((!gpl_picture(f->format) && f->format != GPL_BGRA) || (!gpl_picture(t->format) && t->format != GPL_BGRA) || !gpl_inside(a, f) || !gpl_inside(b, t)) return false;
++    if (t->format != GPL_BGRA && ((b->x | b->y) & 1)) return false;         /* a pair of points has one colour */
++    const unsigned angle = turn & (GPL_TURN_90 | GPL_TURN_180 | GPL_TURN_270);
++    if (angle & (angle - 1)) return false;
++    const bool side = angle == GPL_TURN_90 || angle == GPL_TURN_270;        /* a line across the new picture goes down in the old one */
++    /* clockwise: the first point of the new picture comes from below left (90), below right (180), above right (270) */
++    bool backX = angle == GPL_TURN_180 || angle == GPL_TURN_270, backY = angle == GPL_TURN_90 || angle == GPL_TURN_180;
++    if (turn & GPL_FLIP_X) backX = !backX;
++    if (turn & GPL_FLIP_Y) backY = !backY;
++    const uint32_t across = side ? a->height : a->width, down = side ? a->width : a->height;
++    const bool backAcross = side ? backY : backX, backDown = side ? backX : backY;
++    #define GPL_FROM(i, old, now, back)  ((back) ? (old) - 1 - (uint32_t) ((2 * (uint64_t) (i) + 1) * (old) / (2 * (now))) : (uint32_t) ((2 * (uint64_t) (i) + 1) * (old) / (2 * (now))))
++    for (uint32_t x = 0; x < b->width; ++x) table[x] = (uint16_t) ((side ? a->y : a->x) + GPL_FROM(x, across, b->width, backAcross));
++    const unsigned kindFrom = gpl_kind(f->format), kindTo = gpl_kind(t->format);
++    const bool quick = !side && gpl_two(f->format) && gpl_two(t->format) && kindFrom == kindTo, plain = quick && !backX && a->width == b->width;
++    for (uint32_t y = 0; y < b->height; ++y) {
++        const uint32_t dy = b->y + y, line = (side ? a->x : a->y) + GPL_FROM(y, down, b->height, backDown);
++        if (quick) {
++            const uint8_t *l = from + f->plane[0].offset + line * f->plane[0].row, *c = from + f->plane[1].offset + line / 2 * f->plane[1].row;
++            uint8_t *tl = to + t->plane[0].offset + dy * t->plane[0].row + b->x, *tc = to + t->plane[1].offset + dy / 2 * t->plane[1].row + b->x;
++            if (plain) memcpy(tl, l + a->x, b->width);
++            else for (uint32_t x = 0; x < b->width; ++x) tl[x] = l[table[x]];
++            if (dy & 1) continue;
++            if (plain && !(a->x & 1) && !(b->width & 1)) memcpy(tc, c + a->x, b->width);
++            else for (uint32_t x = 0; x < b->width; x += 2) { const uint32_t pair = table[x] & ~1U; tc[x] = c[pair]; tc[x + 1] = c[pair + 1]; }
++            continue;
++        }
++        for (uint32_t x = 0; x < b->width; ++x) {
++            const uint32_t dx = b->x + x;
++            const uint32_t v = gpl_colour(side ? gpl_point(from, f, line, table[x]) : gpl_point(from, f, table[x], line), kindFrom, kindTo);
++            if (t->format == GPL_BGRA) { memcpy(to + dy * t->row + 4 * dx, &v, 4); continue; }
++            if (gpl_two(t->format)) {
++                to[t->plane[0].offset + dy * t->plane[0].row + dx] = (uint8_t) v;
++                if ((dx | dy) & 1) continue;
++                uint8_t *c = to + t->plane[1].offset + dy / 2 * t->plane[1].row + dx;
++                c[0] = (uint8_t) (v >> 8); c[1] = (uint8_t) (v >> 16);
++                continue;
++            }
++            uint8_t *q = to + dy * t->row + 2 * (dx & ~1U);
++            const unsigned first = t->format == GPL_2VUY;
++            q[first + 2 * (dx & 1)] = (uint8_t) v;
++            if (!(dx & 1)) { q[1 - first] = (uint8_t) (v >> 8); q[3 - first] = (uint8_t) (v >> 16); }
++        }
++    }
++    #undef GPL_FROM
++    return true;
++}
++#endif

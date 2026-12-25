@@ -3475,3 +3475,20 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **What is on them**: the small pictures show a real scene, a lit screen in a dark room, sharp, upright and in the same place in all of them. The colour bars of the capture unit come out right too.
 - **Not checked**: whether blue and red are in the right order (the scene was one blue screen), focus, bright light, long running, the front camera. iOS does not know about the camera yet.
 - **Next**: step 2 of D-093, the service `AppleH3CamIn`, in QEMU with a drawn picture.
+
+## 2026-12-25 — Camera, steps 2 and 3: the service for iOS (booters 0198, 0199, 0200; 0200 not run on the phone yet)
+- **New** (patch 0031, `galaxys_camera=2`): the service `AppleH3CamIn` for the camera plug-in of iOS, joined with the real camera on the phone and with a drawn picture in QEMU (or with bit 2, value 4);
+  IOSurfaces in the formats of cameras (two planes) and with values; the entry `arm-io/isp` with `camera-rear` in the device tree, without which the Camera application does not even ask.
+- **Phone run 0198** (`56a1fd1d…`): only the closed iris. iOS opened the service, set it up and closed it again, about ten times in 3 s; the camera was never switched on. **Cause**: the media server also needs
+  `AppleM2ScalerCSCDriver`, the unit that makes the picture of the preview out of the one of the camera.
+- **New for that**: this service too. It scales, turns and converts on the processor. It is there for `mediaserverd` only, so nothing else of iOS changes its way of drawing.
+- **Phone run 0199** (`21ffae1d…`, `docs/hw/logs/phone-ios6-0199-camera.log`): the iris again, but iOS switches the camera on and it runs 0.7 s after the command. No panic. Then iOS gave up without asking for a
+  picture, for two reasons, the same as in QEMU: seven surfaces of 2592x1936 (7.5 MB each) fill the 64 MB we have for surfaces, and we refused one in the format `bgg4` (what the sensor says, before any processing).
+- **Changed for 0200**: `bgg4` surfaces are given (only memory: nothing is written into them, and the scaler refuses them). The size of a photograph is in a file of iOS, `AVCaptureSession.plist`; whoever reads it gets
+  640x480 instead of 2592x1936 from the kernel, which is what our camera delivers. The card is not touched. Photographs therefore have 640x480 for now.
+- **Checked on the host**: new `planar-test` (4419 checks: layout as the library of iOS reads it, copies, the scaler against a plain model). All 22 programs pass.
+- **Ran in QEMU**, two runs of 280 s without a panic. In one the Camera application got 30 drawn pictures in about 2 s and the scaler made pictures of 640x852 of them; one took 0.15 s there. The other run ended before
+  the camera was opened. What the screen showed was not looked at.
+- **Built** for the phone: `51b3173a…`, arguments as 0196 plus `galaxys_camera=2`.
+- **Not known**: whether the picture is on the screen, how fast the scaler is on the phone, the order of blue and red, the direction of the picture, whether a photograph can be taken.
+- **Next**: phone run 0200, the Camera application.

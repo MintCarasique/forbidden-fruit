@@ -47,7 +47,7 @@ static bool near(uint32_t a, uint32_t b, int off) { for (unsigned i = 0; i < 24;
 
 static void scaler()
 {
-    static uint16_t table[GPL_MAX_SIDE];
+    static uint16_t table[2 * GPL_MAX_SIDE];
     const unsigned turns[] = { 0, 1, 2, 3, 8, 16, 32, 8 | 2, 16 | 1, 32 | 2 };
     const uint32_t formats[] = { GPL_420V, GPL_420F, GPL_YUVS, GPL_YUVF, GPL_2VUY, GPL_BGRA };
     for (uint32_t ff : formats) for (uint32_t tf : formats) for (unsigned turn : turns) for (unsigned size = 0; size < 3; ++size) {
@@ -103,9 +103,55 @@ static void scaler()
     CHECK(to == before);
 }
 
+// the quick way for the preview: against the definition, point by point, at the sizes of iOS and at odd ones, in memory of exactly the size
+static void quarter()
+{
+    static uint16_t table[2 * GPL_MAX_SIDE];
+    const struct { uint32_t fw, fh, fr, tw, th, tr; GplRect a, b; } sizes[] = {
+        { 640, 480, 964, 640, 852, 968, { 0, 0, 640, 480 }, { 0, 0, 640, 852 } }, { 640, 480, 640, 640, 852, 640, { 81, 33, 401, 300 }, { 2, 4, 634, 846 } },
+        { 640, 480, 641, 480, 640, 482, { 0, 0, 640, 480 }, { 0, 0, 480, 640 } }, { 64, 48, 64, 130, 66, 131, { 3, 1, 61, 47 }, { 2, 0, 126, 66 } }, { 64, 48, 64, 24, 32, 24, { 0, 0, 64, 48 }, { 0, 0, 24, 32 } } };
+    for (auto &s : sizes) for (unsigned turn : { 8U, 32U, 8U | 1, 8U | 2, 32U | 1, 32U | 2, 32U | 3 }) {
+        GplLayout f = wanted(GPL_420F, s.fw, s.fh), t = wanted(GPL_420F, s.tw, s.th);
+        auto set = [](GplLayout &l, uint32_t row) { l.planes = 2; l.plane[0] = { l.width, l.height, 0, row, 0 }; l.plane[1] = { l.width / 2, l.height / 2, row * l.height, row, 0 }; l.bytes = row * l.height * 3 / 2; };
+        set(f, s.fr); set(t, s.tr); CHECK(gpl_layout(&f) && gpl_layout(&t));
+        const std::vector<uint8_t> from = memory(f, 21); std::vector<uint8_t> to = memory(t, 5); const std::vector<uint8_t> before = to;
+        CHECK(gpl_blit(from.data(), &f, &s.a, to.data(), &t, &s.b, turn, table));
+        const bool backY = (turn & GPL_TURN_90 ? true : false) != ((turn & GPL_FLIP_Y) != 0), backX = (turn & GPL_TURN_270 ? true : false) != ((turn & GPL_FLIP_X) != 0);
+        auto old = [](uint32_t i, uint32_t was, uint32_t now, bool back) { const uint32_t v = (uint32_t) ((2ULL * i + 1) * was / (2 * now)); return back ? was - 1 - v : v; };
+        unsigned wrong = 0;
+        for (uint32_t y = 0; y < t.height; ++y) for (uint32_t x = 0; x < t.width; ++x) {
+            const uint32_t now = gpl_point(to.data(), &t, x, y);
+            if (x < s.b.x || y < s.b.y || x >= s.b.x + s.b.width || y >= s.b.y + s.b.height) { wrong += now != gpl_point(before.data(), &t, x, y); continue; }
+            auto point = [&](uint32_t px, uint32_t py) { return gpl_point(from.data(), &f, s.a.x + old(py, s.a.width, s.b.height, backX), s.a.y + old(px, s.a.height, s.b.width, backY)); };
+            const uint32_t px = x - s.b.x, py = y - s.b.y;
+            wrong += (now & 0xFF) != (point(px, py) & 0xFF) || (now & 0xFFFF00) != (point(px & ~1U, py & ~1U) & 0xFFFF00);
+        }
+        if (wrong) printf("  %ux%u to %ux%u, turn %u: %u points wrong\n", s.a.width, s.a.height, s.b.width, s.b.height, turn, wrong);
+        CHECK(!wrong);
+    }
+}
+
+// a picture that moves as a whole: the shift comes out, noise and light do not count
+static void shifts()
+{
+    static GplProfile a, b;
+    GplLayout l = wanted(GPL_420F, 640, 480); gpl_layout(&l);
+    std::vector<uint8_t> scene(800 * 600); uint32_t seed = 3;
+    for (uint32_t y = 0; y < 600; ++y) for (uint32_t x = 0; x < 800; ++x) scene[y * 800 + x] = (uint8_t) (90 + 60 * ((x / 37 * 7 + y / 29 * 5) % 3) - (x * y / 4000) % 30);
+    auto shot = [&](int dx, int dy) { std::vector<uint8_t> m(l.bytes); for (uint32_t y = 0; y < 480; ++y) for (uint32_t x = 0; x < 640; ++x) m[y * l.plane[0].row + x] = (uint8_t) (scene[(y + 60 + dy) * 800 + x + 80 + dx] + ((seed = seed * 1103515245 + 12345) >> 16 & 7)); return m; };
+    CHECK(gpl_profile(shot(0, 0).data(), &l, &a));
+    for (int d : { 0, 1, -2, 5, -8, 12 }) {
+        CHECK(gpl_profile(shot(0, d).data(), &l, &b)); CHECK(gpl_shift(a.line, b.line, GPL_LINES) == d); CHECK(gpl_shift(a.column, b.column, GPL_COLUMNS) == 0);
+        CHECK(gpl_profile(shot(d, 0).data(), &l, &b)); CHECK(gpl_shift(a.column, b.column, GPL_COLUMNS) == d); CHECK(gpl_shift(a.line, b.line, GPL_LINES) == 0);
+    }
+    GplLayout other = wanted(GPL_420F, 852, 640); gpl_layout(&other); CHECK(!gpl_profile(scene.data(), &other, &a));
+}
+
 int main()
 {
     scaler();
+    quarter();
+    shifts();
     GplLayout l = wanted(GPL_420V, 640, 480);
     CHECK(gpl_layout(&l) && l.planes == 2 && l.bytes == 462848 && l.row == 640);
     Library a = ask(l);

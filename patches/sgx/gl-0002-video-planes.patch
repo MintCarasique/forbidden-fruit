@@ -1,0 +1,43 @@
+Pictures of video have 8 bits for each point, or two times 8 (L8, A8L8): the driver takes them in place too, so that a texture shows
+what is in the memory now. The camera writes a new picture into the same surface, and iOS does not hand it over again (D-093).
+--- a/eurasiacon/opengles2/eglimage.c
++++ b/eurasiacon/opengles2/eglimage.c
+@@ -54,0 +55,14 @@
++		case PVRSRV_PIXEL_FORMAT_L8:
++		{
++			psTexFormat = &TexFormatLuminance;
++			ui32InternalFormat = GL_LUMINANCE;
++			ui32BytesPerPixel = 1;
++			break;
++		}
++		case PVRSRV_PIXEL_FORMAT_A8L8:
++		{
++			psTexFormat = &TexFormatLuminanceAlpha;
++			ui32InternalFormat = GL_LUMINANCE_ALPHA;
++			ui32BytesPerPixel = 2;
++			break;
++		}
+--- a/eurasiacon/opengles2/texmgmt.c
++++ b/eurasiacon/opengles2/texmgmt.c
+@@ -1977,0 +1978,10 @@
++		case PVRSRV_PIXEL_FORMAT_L8:
++		{
++			psTexFormat = &TexFormatLuminance;
++			break;
++		}
++		case PVRSRV_PIXEL_FORMAT_A8L8:
++		{
++			psTexFormat = &TexFormatLuminanceAlpha;
++			break;
++		}
+@@ -2122,0 +2133,3 @@
++	if(psTexFormat == &TexFormatLuminance) psMipLevel->eRequestedFormat = GL_LUMINANCE;
++	if(psTexFormat == &TexFormatLuminanceAlpha) psMipLevel->eRequestedFormat = GL_LUMINANCE_ALPHA;
++
+@@ -2215,0 +2229,6 @@
++		case PVRSRV_PIXEL_FORMAT_L8:
++		{
++			ui32StrideInPixels = ui32Stride;
++			break;
++		}
++		case PVRSRV_PIXEL_FORMAT_A8L8:

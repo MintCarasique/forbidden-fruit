@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <dlfcn.h>
 #include <sys/ioctl.h>
+#include <sys/time.h>
 #include "egl_internal.h"
 #include "srv.h"
 #define GL_GLEXT_PROTOTYPES
@@ -1091,13 +1092,31 @@ static PVRSRV_PIXEL_FORMAT pixel_format(unsigned format, unsigned type)
 	return PVRSRV_PIXEL_FORMAT_UNKNOWN;
 }
 
-/* Formats the driver does not take in place (8 bits: masks, video planes) are copied: right for as long as nobody draws there. */
+/* The parts of a picture of the camera too (patches/sgx/gl-0002). iOS hands such a surface over once and then expects the texture to show
+ * what is in the memory: with a copy the preview went round between old pictures (phone run 0201). */
+static PVRSRV_PIXEL_FORMAT surface_format(unsigned format, unsigned type)
+{
+	if (format == GL_LUMINANCE && type == GL_UNSIGNED_BYTE) return PVRSRV_PIXEL_FORMAT_L8;
+	if (format == GL_LUMINANCE_ALPHA && type == GL_UNSIGNED_BYTE) return PVRSRV_PIXEL_FORMAT_A8L8;
+	return pixel_format(format, type);
+}
+
+/* What the driver does not take in place (masks of 8 bits, rows of odd length) is copied: right for as long as nobody draws there. */
 static int surface_copy(GX_CONTEXT *ctx, unsigned target, unsigned w, unsigned h, unsigned format, unsigned type, const char *base, unsigned row)
 {
+	static unsigned count, us;
 	unsigned before = ctx->row_bytes;
+	struct timeval a, b;
+	gettimeofday(&a, NULL);
 	ctx->row_bytes = row;
 	x_glTexImage2D(ctx, target, 0, format, w, h, 0, format, type, base);
 	ctx->row_bytes = before;
+	gettimeofday(&b, NULL);
+	us += (b.tv_sec - a.tv_sec) * 1000000 + b.tv_usec - a.tv_usec;
+	if (++count % 600 == 0) {
+		gx_log("gl: 600 parts of surfaces copied, %u us each, the last one %ux%u, format %#x", us / 600, w, h, format);
+		us = 0;
+	}
 	return 0;
 }
 
@@ -1271,10 +1290,10 @@ static int surface_odd(const void *base, unsigned row) { return ((unsigned) base
 /* The memory of an IOSurface for the GPU, with a reference for the caller. 0: failed */
 static GX_SURFACE *surface_get(unsigned id, unsigned plane, unsigned w, unsigned h, unsigned format, unsigned type)
 {
-	static int logs, odd;
+	static int logs, odd, parts;
 	SrvSysContext *sys = gx_gl_sys();
 	PVRSRV_CLIENT_MEM_INFO *mem = IMG_NULL;
-	PVRSRV_PIXEL_FORMAT pf = pixel_format(format, type);
+	PVRSRV_PIXEL_FORMAT pf = surface_format(format, type);
 	GX_SURFACE *s;
 	void *surface, *base;
 	unsigned row;
@@ -1314,7 +1333,8 @@ static GX_SURFACE *surface_get(unsigned id, unsigned plane, unsigned w, unsigned
 	surfaces = s;
 	pthread_mutex_unlock(&lock);
 	if (surface_odd(base, row) && odd++ < 10) gx_log("gl: surface %u at %08x, %u bytes a row: only good as a texture", id, (unsigned) base, row);
-	if (logs++ < 30 || w * h >= 640 * 480) gx_log("gl: surface %u, %ux%u, %u bytes a row, format %#x type %#x: %08x here, %08x for the GPU", id, w, h, row, format, type,
+	if (logs++ < 30 || ((format == GL_LUMINANCE || format == GL_LUMINANCE_ALPHA) ? parts++ < 24 : w * h >= 640 * 480))
+		gx_log("gl: surface %u, %ux%u, %u bytes a row, format %#x type %#x: %08x here, %08x for the GPU", id, w, h, row, format, type,
 							(unsigned) base, (unsigned) mem->sDevVAddr.uiAddr);
 	return s;
 }
@@ -1334,7 +1354,7 @@ static int surface_bind(GX_CONTEXT *ctx, const unsigned *v)
 	/* Textures start at a 32-bit word. Rows of 10 pixels are read one pixel short by the chip, those of 12, 14 and 16 are right (measured
 	 * at the start, phone run 0137); the "+" of Messages, 58 pixels, came out slanted too. Whatever is no multiple of 16 bytes is copied, to be
 	 * on the safe side. Only pictures have such rows, layers advance by 32 bytes */
-	if (pixel_format(format, type) == PVRSRV_PIXEL_FORMAT_UNKNOWN || ((unsigned) base & 3) || (row & (target == GL_TEXTURE_2D ? 15 : 3))) {
+	if (surface_format(format, type) == PVRSRV_PIXEL_FORMAT_UNKNOWN || ((unsigned) base & 3) || (row & (target == GL_TEXTURE_2D ? 15 : 3))) {
 		int r = target == GL_TEXTURE_2D ? surface_copy(ctx, target, w, h, format, type, base, row) : GLI_BAD_VALUE;
 		if (copies++ < 12) gx_log("gl: surface %u, %ux%u, format %#x type %#x: copied, result %d", id, w, h, format, type, r);
 		ios.release(surface);

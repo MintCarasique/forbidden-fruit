@@ -206,10 +206,10 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..bc5c95edf8658867e175f39e9a260313a7011d9b
+index 0000000000000000000000000000000000000000..79b56796f788f22b66fcda09a14335a679c7bfa7
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,388 @@
 +/*
 + * galaxys (D-093): the service AppleH3CamIn, the driver below the camera plug-in of iOS (H3ISP.mediacapture, in the media server).
 + *
@@ -219,7 +219,8 @@ index 0000000000000000000000000000000000000000..bc5c95edf8658867e175f39e9a260313
 + * The meaning of the 85 methods: read out of the plug-in of iOS 6.1.3 (10B329).
 + *
 + * The pictures: from GalaxySCamera.cpp on the phone, or drawn here (QEMU lab, or galaxys_camera bit 2 on the phone).
-+ * Boot argument galaxys_camera: bit 1 this service, bit 2 the drawn picture. Without bit 1 iOS finds no camera, as before.
++ * Boot argument galaxys_camera: bit 1 this service, bit 2 the drawn picture, bit 3 all 30 pictures of a second where iOS wants 15. Without
++ * bit 1 iOS finds no camera, as before.
 + *
 + * Included at the end of IOS7LabDisplay.cpp, for the IOSurfaces.
 + */
@@ -240,6 +241,48 @@ index 0000000000000000000000000000000000000000..bc5c95edf8658867e175f39e9a260313
 +
 +struct Gh3Request { uint32_t callback, zero1, refcon, zero2, surface, width, height, format, word32, flags, surface2, kind; };     /* 48 bytes */
 +typedef char Gh3RequestMustBe48[sizeof(Gh3Request) == 48 ? 1 : -1];
++
++/* Which picture a surface has, for the scaler: does it get them in their order? */
++static struct { uint32_t surface; unsigned number; uint64_t when; } gh3Filled[16];
++static unsigned gh3Number;
++static unsigned gh3_number(uint32_t surface, uint64_t *when)
++{
++    for (unsigned i = 0; i < 16; ++i) if (surface && gh3Filled[i].surface == surface) { *when = gh3Filled[i].when; return gh3Filled[i].number; }
++    return 0;
++}
++static void gh3_filled(uint32_t surface, uint64_t when)
++{
++    unsigned at = 0;
++    for (unsigned i = 0; i < 16; ++i) {
++        if (gh3Filled[i].surface == surface) { at = i; break; }
++        if (gh3Filled[i].number < gh3Filled[at].number) at = i;
++    }
++    gh3Filled[at].surface = surface; gh3Filled[at].when = when; gh3Filled[at].number = ++gh3Number;
++}
++
++/* Does the picture jump as a whole although the phone lies still? In the surfaces that iOS gets, from one to the next: lines, columns. */
++static struct { GplProfile was, is; bool there; int last[2]; unsigned far[2][4], back[2], logs; uint64_t fill, longest, gap; } gh3Look;
++static void gh3_look(const uint8_t *m, const GplLayout *l)
++{
++    if (!gpl_profile(m, l, &gh3Look.is)) return;
++    if (gh3Look.there) for (unsigned k = 0; k < 2; ++k) {
++        const int s = k ? gpl_shift(gh3Look.was.column, gh3Look.is.column, GPL_COLUMNS) : gpl_shift(gh3Look.was.line, gh3Look.is.line, GPL_LINES), far = s < 0 ? -s : s, old = gh3Look.last[k];
++        ++gh3Look.far[k][far == 0 ? 0 : far < 3 ? 1 : far < 6 ? 2 : 3];
++        if (far > 2 && (old > 2 || old < -2) && (s < 0) != (old < 0)) {
++            ++gh3Look.back[k];
++            if (gh3Look.logs++ < 12) gh3_log("picture %u jumps back: %s %d, then %d\n", gh3Number, k ? "columns" : "lines", old, s);
++        }
++        gh3Look.last[k] = s;
++    }
++    gh3Look.was = gh3Look.is; gh3Look.there = true;
++}
++static void gh3_report(unsigned given)
++{
++    gh3_log("fill %u us each, %u at most; longest time between two pictures %u ms; shift by 0, 1-2, 3-5, more: lines %u %u %u %u, back %u; columns %u %u %u %u, back %u\n",
++            (unsigned) (gh3Look.fill / (given ? given : 1) / 1000), (unsigned) (gh3Look.longest / 1000), (unsigned) (gh3Look.gap / 1000000),
++            gh3Look.far[0][0], gh3Look.far[0][1], gh3Look.far[0][2], gh3Look.far[0][3], gh3Look.back[0],
++            gh3Look.far[1][0], gh3Look.far[1][1], gh3Look.far[1][2], gh3Look.far[1][3], gh3Look.back[1]);
++}
 +
 +class AppleH3CamInUserClient : public IOUserClient {
 +    OSDeclareDefaultStructors(AppleH3CamInUserClient);
@@ -356,8 +399,13 @@ index 0000000000000000000000000000000000000000..bc5c95edf8658867e175f39e9a260313
 +    uint8_t *to = galaxys_surface_hold(surface, &layout);
 +    if (!to) return false;
 +    if (!gpl_picture(layout.format)) { galaxys_surface_drop(surface); return false; }
++    const uint64_t begin = mach_absolute_time();
 +    gpl_copy(from, to, &layout);
 +    if (facts) {
++        const uint64_t took = mach_absolute_time() - begin;
++        gh3Look.fill += took;
++        if (took > gh3Look.longest) gh3Look.longest = took;
++        gh3_look(to, &layout);
 +        OSData *data = gh3_facts(given);
 +        if (data) { galaxys_surface_value(surface, "H3ISPFrameMetaData", data); data->release(); }
 +    }
@@ -380,7 +428,9 @@ index 0000000000000000000000000000000000000000..bc5c95edf8658867e175f39e9a260313
 +    ready = real || drawn;
 +    IOLockUnlock(lock);
 +    gh3_log("size %u (%u x %u), %s\n", (unsigned) power[0], width, height, real ? "camera runs" : drawn ? "drawn pictures" : "NOTHING");
-+    uint64_t began = mach_absolute_time(), next = began;
++    const bool half = power[2] && power[2] <= 15 && !(gh3Camera & 8);     /* the camera gives 30, whatever iOS wants */
++    uint64_t began = mach_absolute_time(), next = began, before = 0;
++    bzero(&gh3Look, sizeof(gh3Look));
 +    while (real || drawn) {
 +        GplPicture picture = { drawn, drawn + 640 * 480, 640, 480 };
 +        uint64_t when = 0;
@@ -399,17 +449,22 @@ index 0000000000000000000000000000000000000000..bc5c95edf8658867e175f39e9a260313
 +            when = mach_absolute_time();
 +        }
 +        ++turn;
++        if (half && (turn & 1)) continue;
 +        Gh3Request r;
 +        IOLockLock(lock);
 +        const bool have = count != 0;
 +        if (have) { r = waiting[0]; --count; memmove(waiting, waiting + 1, count * sizeof(waiting[0])); }
 +        IOLockUnlock(lock);
 +        if (!have) { ++missed; continue; }
++        gh3_filled(r.surface, when);
 +        const bool ok = fill(r.surface, &picture, true);
++        if (before && when - before > gh3Look.gap) gh3Look.gap = when - before;
++        before = when;
 +        if ((r.flags & 1) && r.surface2 != 0xFFFFFFFFU && r.surface2 != r.surface) (void) fill(r.surface2, &picture, false);
 +        if (!ok && failed++ < 8) gh3_log("no surface %u\n", r.surface);
 +        answer(&r, ok ? kIOReturnSuccess : kIOReturnNotFound, when);
 +        ++given;
++        if (given == 30 || given % 300 == 0) gh3_report(given);
 +        if (given == 1 || given == 30 || given % 900 == 0)
 +            gh3_log("%u pictures given in %u ms, %u without a request, %u failed\n", given, (unsigned) ((mach_absolute_time() - began) / 1000000), missed, failed);
 +    }
@@ -418,6 +473,7 @@ index 0000000000000000000000000000000000000000..bc5c95edf8658867e175f39e9a260313
 +#endif
 +    if (drawn) IOFree(drawn, 640 * 480 * 3 / 2);
 +    gh3_log("stopped after %u pictures, %u without a request, %u failed\n", given, missed, failed);
++    if (given) gh3_report(given);
 +    IOLockLock(lock);
 +    ready = running = false;
 +    IOLockWakeup(lock, &running, false);
@@ -578,10 +634,10 @@ index 4f5bca71723af7988403b7e3778693eec55ec1ba..5e01b18bcb53f68b09e76ea9ea218bbb
                out->width, out->height, out->pixelFormat, out->bytesPerElement, out->bytesPerRow,
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySScaler.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySScaler.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..c5793e5bed0f14fafddf5ed833b800c39f4aada4
+index 0000000000000000000000000000000000000000..00852f37fad77f5b0a0f02693353a7d9546068f1
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySScaler.cpp
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,176 @@
 +/*
 + * galaxys (D-093): the service AppleM2ScalerCSCDriver, the picture scaler of an iPhone, which copies between two IOSurfaces: another size,
 + * another format, turned. Without it Celestial cannot set up the preview of the camera and closes the camera again (phone run 0198).
@@ -590,6 +646,7 @@ index 0000000000000000000000000000000000000000..c5793e5bed0f14fafddf5ed833b800c3
 + * IOSurface.framework of iOS 6.1.3. Only the media server gets a connection: everybody else (CoreAnimation asks too) goes on without a scaler,
 + * as before. Included at the end of IOS7LabDisplay.cpp, before GalaxySH3Camera.cpp, which registers it (galaxys_camera bit 1).
 + */
++static unsigned gh3_number(uint32_t surface, uint64_t *when);  /* GalaxySH3Camera.cpp: which picture of the camera it has, from when; 0: none */
 +#define gsc_log(...)    IOLog("[galaxys-scaler] " __VA_ARGS__)
 +
 +struct GscRequest {                     /* 104 bytes, "blit"; "transfer" ends behind flags and one more word (56 bytes) */
@@ -608,8 +665,16 @@ index 0000000000000000000000000000000000000000..c5793e5bed0f14fafddf5ed833b800c3
 +    mach_port_t port;
 +    uint16_t *table;
 +    unsigned done, failed;
-+    uint64_t spent;
++    uint64_t spent, longest, age, oldest;                       /* ns; age: from the picture in the surface to the end of the copy */
++    unsigned last, backwards, twice, left, overwritten, used;   /* order of the pictures, see gh3_number() */
 +    IOReturn blit(const void *what, uint32_t size);
++    void report(void)
++    {
++        const unsigned n = done ? done : 1;
++        gsc_log("%u copies, %u us each, %u at most; ready %u ms after the picture, %u at most; older than the one before %u, the same %u, left out %u; "
++                "source written meanwhile %u, target in use %u\n", done, (unsigned) (spent / n / 1000), (unsigned) (longest / 1000), (unsigned) (age / n / 1000000),
++                (unsigned) (oldest / 1000000), backwards, twice, left, overwritten, used);
++    }
 +public:
 +    virtual bool initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties);
 +    virtual void free(void);
@@ -630,18 +695,18 @@ index 0000000000000000000000000000000000000000..c5793e5bed0f14fafddf5ed833b800c3
 +
 +bool AppleM2ScalerCSCUserClient::initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties)
 +{
-+    lock = 0; port = MACH_PORT_NULL; table = 0; done = failed = 0; spent = 0;
++    lock = 0; port = MACH_PORT_NULL; table = 0; done = failed = 0; spent = longest = age = oldest = 0; last = backwards = twice = left = overwritten = used = 0;
 +    if (!IOUserClient::initWithTask(task, security, type, properties)) return false;
 +    lock = IOLockAlloc();
-+    table = (uint16_t *) IOMalloc(GPL_MAX_SIDE * sizeof(uint16_t));
++    table = (uint16_t *) IOMalloc(2 * GPL_MAX_SIDE * sizeof(uint16_t));
 +    return lock && table;
 +}
 +
 +void AppleM2ScalerCSCUserClient::free(void)
 +{
-+    if (done || failed) gsc_log("closed after %u copies in %u ms, %u refused\n", done, (unsigned) (spent / 1000000), failed);
++    if (done || failed) { gsc_log("closed, %u refused\n", failed); report(); }
 +    if (port) { releaseNotificationPort(port); port = MACH_PORT_NULL; }
-+    if (table) { IOFree(table, GPL_MAX_SIDE * sizeof(uint16_t)); table = 0; }
++    if (table) { IOFree(table, 2 * GPL_MAX_SIDE * sizeof(uint16_t)); table = 0; }
 +    if (lock) { IOLockFree(lock); lock = 0; }
 +    IOUserClient::free();
 +}
@@ -670,15 +735,29 @@ index 0000000000000000000000000000000000000000..c5793e5bed0f14fafddf5ed833b800c3
 +            r.target.width = t.width; r.target.height = t.height;
 +        }
 +        const uint64_t begin = mach_absolute_time();            /* nanoseconds here */
++        uint64_t when = 0, later;
++        const unsigned picture = gh3_number(r.from, &when);
++        const bool shown = galaxys_surface_used(r.to);
 +        IOLockLock(lock);
 +        if (!gpl_blit(from, &f, &r.source, to, &t, &r.target, r.flags >> 1 & 63, table)) result = kIOReturnUnsupported;
-+        spent += mach_absolute_time() - begin;
++        const uint64_t now = mach_absolute_time(), took = now - begin;
++        spent += took;
++        if (took > longest) longest = took;
++        if (shown) ++used;
++        if (picture) {
++            if (now - when > oldest) oldest = now - when;
++            age += now - when;
++            if (gh3_number(r.from, &later) != picture) ++overwritten;
++            if (last && picture < last) ++backwards; else if (picture == last) ++twice; else if (last) left += picture - last - 1;
++            last = picture;
++        }
 +        const unsigned number = result == kIOReturnSuccess ? ++done : ++failed;
 +        IOLockUnlock(lock);
-+        if (result == kIOReturnSuccess ? number <= 3 || number % 900 == 0 : number <= 8)
++        if (result == kIOReturnSuccess ? number <= 3 : number <= 8)
 +            gsc_log("%s %u: %08x %ux%u (%u %u %u %u) to %08x %ux%u (%u %u %u %u), flags %x: %x, %u ms in all\n", result ? "refused" : "copy", number,
 +                    f.format, f.width, f.height, r.source.x, r.source.y, r.source.width, r.source.height, t.format, t.width, t.height,
 +                    r.target.x, r.target.y, r.target.width, r.target.height, r.flags, result, (unsigned) (spent / 1000000));
++        if (result == kIOReturnSuccess && (number == 30 || number % 300 == 0)) report();
 +    } else if (failed++ < 8) gsc_log("surface %u%s to %u%s: not possible\n", r.from, from ? "" : " (none)", r.to, to ? "" : " (none)");
 +    if (from) galaxys_surface_drop(r.from);
 +    if (to) galaxys_surface_drop(r.to);
@@ -756,7 +835,7 @@ index 5d06e83afdacbe0254f127375c0b6a812c87a2c8..541e1a2835a1833c04043c32bcf85a06
      galaxys_register_usb(platform);
      galaxys_register_bluetooth(platform);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab53604fe5e 100644
+index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2fd84f61eba8392a7bead02636ddfba76dc61ad5 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -24,6 +24,7 @@ extern void galaxys_watch_step(void);
@@ -785,7 +864,13 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
      return result;
  }
  
-@@ -430,7 +435,8 @@ class IOS7LabSurfaceClient : public IOUserClient {
+@@ -425,12 +430,14 @@ class IOS7LabSurfaceClient : public IOUserClient {
+         uint32_t id;
+         IOMemoryMap *pixels;
+         IOMemoryMap *control;
++        bool used;
+     } offscreenMaps[IOS7LAB_MAX_OFFSCREEN];
+     IOReturn describe(IOExternalMethodArguments *args);
      IOReturn describeOffscreen(uint32_t id, IOExternalMethodArguments *args, bool acquireReference);
      IOReturn createOffscreen(IOExternalMethodArguments *args);
      IOReturn createSimple(IOExternalMethodArguments *args);
@@ -795,7 +880,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
      void releaseOffscreen(unsigned index);
      void releaseMaps(void);
      IOS7LabSurfaceClient *nextClient;   /* 0122: list of the started clients, under primaryLock */
-@@ -510,6 +516,7 @@ static void galaxys_surface_drop(uint32_t id)
+@@ -510,6 +517,7 @@ static void galaxys_surface_drop(uint32_t id)
      IOMemoryMap *kernelControl = 0;
      IODirection userPrepared = kIODirectionNone;
      void *userFile = 0;
@@ -803,7 +888,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
      IOLockLock(primaryLock);
      for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
          IOS7LabOffscreenSurface *surface = &offscreenSurfaces[i];
-@@ -523,6 +530,7 @@ static void galaxys_surface_drop(uint32_t id)
+@@ -523,6 +531,7 @@ static void galaxys_surface_drop(uint32_t id)
              kernelControl = surface->kernelControl;
              userPrepared = surface->userPrepared;
              userFile = surface->userFile;
@@ -811,7 +896,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
              if (surface->userPrepared) --wrapped.now;
                      else if (!surface->scanoutPhysical) offscreenHeapBytes -= surface->allocationSize;
              bzero(surface, sizeof(*surface));
-@@ -534,6 +542,71 @@ static void galaxys_surface_drop(uint32_t id)
+@@ -534,12 +543,101 @@ static void galaxys_surface_drop(uint32_t id)
      if (kernelControl) kernelControl->release();
      galaxys_unwrap(pixels, userPrepared, userFile);
      if (control) control->release();
@@ -880,10 +965,40 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
 +    }
 +    IOLockUnlock(primaryLock);
 +    return memory;
++}
++
++/*
++ * D-093: word 3 of the control page is the number of programs that use the surface; IOSurfaceIsInUse() reads it there. CoreVideo asks before it
++ * takes a buffer again: without the number the next picture was written into the buffer that was still being shown.
++ */
++static void galaxys_surface_use(uint32_t id, bool *used, bool on)
++{
++    if (*used == on) return;
++    *used = on;
++    IOLockLock(primaryLock);
++    IOS7LabOffscreenSurface *s = galaxys_surface_find(id);
++    if (s && s->kernelControl) ((uint32_t *) s->kernelControl->getAddress())[3] += on ? 1 : -1;
++    IOLockUnlock(primaryLock);
++}
++
++static bool galaxys_surface_used(uint32_t id)
++{
++    IOLockLock(primaryLock);
++    IOS7LabOffscreenSurface *s = galaxys_surface_find(id);
++    const bool used = s && s->kernelControl && ((uint32_t *) s->kernelControl->getAddress())[3];
++    IOLockUnlock(primaryLock);
++    return used;
  }
  
  void IOS7LabSurfaceClient::releaseOffscreen(unsigned index)
-@@ -656,6 +729,8 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+ {
+     if (index >= IOS7LAB_MAX_OFFSCREEN || !offscreenMaps[index].id) return;
+     uint32_t id = offscreenMaps[index].id;
++    galaxys_surface_use(id, &offscreenMaps[index].used, false);
+     if (offscreenMaps[index].pixels) offscreenMaps[index].pixels->release();
+     if (offscreenMaps[index].control) offscreenMaps[index].control->release();
+     bzero(&offscreenMaps[index], sizeof(offscreenMaps[index]));
+@@ -656,6 +754,8 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
      IOMemoryMap *kernelControl = 0;
      IOOptionBits mapPixels = kIOMapAnywhere | kIOMapCopybackCache;
      IOS7LabSimpleSurfaceRequest geometry;
@@ -892,7 +1007,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
      bzero(&geometry, sizeof(geometry));
      IOLockLock(primaryLock);
      for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
-@@ -670,6 +745,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+@@ -670,6 +770,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
          geometry.bytesPerRow = offscreenSurfaces[i].rowBytes;
          geometry.allocationSize = offscreenSurfaces[i].allocationSize;
          geometry.pixelFormat = offscreenSurfaces[i].pixelFormat;
@@ -900,7 +1015,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
          if (acquireReference) {
              ++offscreenSurfaces[i].references;
              galaxys_frame_note("looked up", &offscreenSurfaces[i]);
-@@ -707,6 +783,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+@@ -707,6 +808,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
      info[14] = 0x01010004U; /* uint16 bytes=4, uint8 elementWidth=1, uint8 elementHeight=1 */
      info[15] = 1;
      info[16] = ((uint32_t *)kernelControl->getAddress())[2];
@@ -908,7 +1023,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
      memcpy(args->structureOutput, info, sizeof(info));
      args->structureOutputSize = sizeof(info);
      static unsigned int mapLogs;
-@@ -726,8 +803,16 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
+@@ -726,8 +828,16 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
           memcmp(args->structureInput, ios7lab_fullscreen_surface_request, sizeof(ios7lab_fullscreen_surface_request)))) {
          IOS7LabSimpleSurfaceRequest request, geometry;
          bool tiled = false;
@@ -927,7 +1042,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
          return createSurface(&geometry, args, tiled);
      }
  #endif
-@@ -787,7 +872,7 @@ static IOMemoryDescriptor *galaxys_wrap_client(const IOS7LabSimpleSurfaceRequest
+@@ -787,7 +897,7 @@ static IOMemoryDescriptor *galaxys_wrap_client(const IOS7LabSimpleSurfaceRequest
  }
  
  IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *geometry,
@@ -936,7 +1051,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
  {
      uint32_t id = 0;
      bool userBuffer = geometry->memoryAddressLow != 0;
-@@ -848,6 +933,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+@@ -848,6 +958,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
          offscreenSurfaces[i].userPrepared = userPrepared;
          offscreenSurfaces[i].userFile = userFile;
          offscreenSurfaces[i].tiled = tiled;
@@ -944,7 +1059,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
          offscreenSurfaces[i].pixels = pixels;
          offscreenSurfaces[i].control = control;
          offscreenSurfaces[i].kernelPixels = kernelPixels;
-@@ -950,7 +1036,44 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
+@@ -950,7 +1061,51 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
      if (logs++ < 96)
          IOLog("IOS7LAB surface method=%u scalar-in=%u struct-in=%u scalar-out=%u struct-out=%u\n",
                selector, args->scalarInputCount, args->structureInputSize, args->scalarOutputCount, args->structureOutputSize);
@@ -981,16 +1096,23 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
 +        IOLockUnlock(primaryLock);
 +        return s ? kIOReturnSuccess : kIOReturnNotFound;
 +    }
-+    if ((selector == 17 || selector == 18) && args->scalarInputCount == 1) {        /* D-093: "in use" and "no longer", nobody asks for the number */
-+        IOLockLock(primaryLock);
-+        const bool there = galaxys_surface_find((uint32_t) args->scalarInput[0]) != 0;
-+        IOLockUnlock(primaryLock);
-+        return there ? kIOReturnSuccess : kIOReturnNotFound;
++    if ((selector == 17 || selector == 18) && args->scalarInputCount == 1) {        /* D-093: "in use" and "no longer", once for each program */
++        const uint32_t id = (uint32_t) args->scalarInput[0];
++        IOReturn done = id == primarySurfaceID ? kIOReturnSuccess : kIOReturnNotFound;
++        IOLockLock(mappingLock);
++        for (unsigned i = 0; id && i < IOS7LAB_MAX_OFFSCREEN; ++i) {
++            if (offscreenMaps[i].id != id) continue;
++            galaxys_surface_use(id, &offscreenMaps[i].used, selector == 17);
++            done = kIOReturnSuccess;
++            break;
++        }
++        IOLockUnlock(mappingLock);
++        return done;
 +    }
      IOReturn result = kIOReturnUnsupported;
      IOLockLock(mappingLock);
      if (selector == 0) {
-@@ -1789,6 +1912,8 @@ void ios7lab_register_display(IOService *platform)
+@@ -1789,6 +1944,8 @@ void ios7lab_register_display(IOService *platform)
  #include "GalaxySStubs.cpp"  /* 0062: empty services iOS 6 daemons wait for */
  #include "GalaxySPanel.cpp"  /* 0123: brightness and vibration */
  #include "GalaxySAudio.cpp"  /* 0080: silent IOAudio2Device codec (D-035) */
@@ -1001,10 +1123,10 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..18af10ca3dccf5030778a9439401fab5
  #endif /* RealView transport is not active in Leo entry-only image. */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..1267545a214f7fb22b540dc842a566d6829922b5
+index 0000000000000000000000000000000000000000..357cca27228e209e4b5d7fdacc1c20f63021de92
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,283 @@
 +/*
 + * Galaxy S: pictures in the formats of cameras (D-093). Where the parts of such an IOSurface lie, what the IOSurface library of iOS 6.1.3
 + * reads about them, and copies between them. No hardware here: tools/tests/planar-test.cpp runs this file on a PC.
@@ -1175,7 +1297,62 @@ index 0000000000000000000000000000000000000000..1267545a214f7fb22b540dc842a566d6
 +    return r->width && r->height && r->x < l->width && r->y < l->height && r->width <= l->width - r->x && r->height <= l->height - r->y;
 +}
 +
-+/* table: room for GPL_MAX_SIDE numbers. false: not possible, nothing has been written. */
++/*
++ * The preview of the camera: 420 to 420, turned by a quarter. A strip of the new picture of 64 points is a few lines of the old one, which fit
++ * into the first cache; a line of the new picture that shows the same column as the one before is copied from there. unit: 1 or 2 bytes.
++ * lines, columns: where the points of a new line, and where the new lines come from; half: 2 for the colours, which take every second of both.
++ */
++static void gpl_quarter(const uint8_t *from, uint32_t fromRow, uint8_t *to, uint32_t toRow, uint32_t width, uint32_t height, const uint16_t *lines, const uint16_t *columns,
++                        uint32_t half, uint32_t unit)
++{
++    uint32_t at[64];
++    for (uint32_t left = 0; left < width; left += 64 / unit) {
++        const uint32_t n = width - left < 64 / unit ? width - left : 64 / unit;
++        for (uint32_t x = 0; x < n; ++x) at[x] = (uint32_t) (lines[(left + x) * half] / half) * fromRow;
++        uint32_t last = ~0U;
++        for (uint32_t y = 0; y < height; ++y) {
++            const uint32_t column = columns[y * half] / half * unit;
++            uint8_t *t = to + y * toRow + left * unit;
++            const uint8_t *f = from + column;
++            if (column == last) { memcpy(t, t - toRow, n * unit); continue; }
++            last = column;
++            uint32_t x = 0;
++            if (unit == 1) {
++                if (!((uintptr_t) t & 3)) for (; x + 4 <= n; x += 4) *(uint32_t *) (t + x) = f[at[x]] | (uint32_t) f[at[x + 1]] << 8 | (uint32_t) f[at[x + 2]] << 16 | (uint32_t) f[at[x + 3]] << 24;
++                for (; x < n; ++x) t[x] = f[at[x]];
++            } else if (!(((uintptr_t) t | (uintptr_t) f | fromRow) & 1)) for (; x < n; ++x) ((uint16_t *) t)[x] = *(const uint16_t *) (f + at[x]);
++            else for (; x < n; ++x) { t[2 * x] = f[at[x]]; t[2 * x + 1] = f[at[x] + 1]; }
++        }
++    }
++}
++
++/* Does the picture as a whole jump? Sums of its lines and columns, thinly; the shift between two of them. Numbers only, for the log. */
++enum { GPL_LINES = 480, GPL_COLUMNS = 640, GPL_SHIFT = 12 };
++struct GplProfile { uint32_t line[GPL_LINES], column[GPL_COLUMNS]; };
++static bool gpl_profile(const uint8_t *m, const GplLayout *l, GplProfile *p)
++{
++    if (!gpl_two(l->format) || l->width != GPL_COLUMNS || l->height != GPL_LINES) return false;
++    m += l->plane[0].offset;
++    const uint32_t row = l->plane[0].row;
++    for (uint32_t y = 0; y < GPL_LINES; ++y) { const uint8_t *q = m + y * row; uint32_t s = 0; for (uint32_t x = 1; x < GPL_COLUMNS; x += 4) s += q[x]; p->line[y] = s; }
++    bzero(p->column, sizeof(p->column));
++    for (uint32_t y = 1; y < GPL_LINES; y += 4) { const uint8_t *q = m + y * row; for (uint32_t x = 0; x < GPL_COLUMNS; ++x) p->column[x] += q[x]; }
++    return true;
++}
++static int gpl_shift(const uint32_t *was, const uint32_t *is, uint32_t n)      /* by how much it has moved up (or left); 0 too if nothing fits clearly better */
++{
++    uint32_t best = ~0U, still = 0;
++    int at = 0;
++    for (int s = -GPL_SHIFT; s <= GPL_SHIFT; ++s) {
++        uint32_t sum = 0;
++        for (uint32_t i = GPL_SHIFT; i < n - GPL_SHIFT; ++i) { const int d = (int) was[(int) i + s] - (int) is[i]; sum += d < 0 ? -d : d; }
++        if (!s) still = sum;
++        if (sum < best) { best = sum; at = s; }
++    }
++    return best < still / 4 * 3 ? at : 0;
++}
++
++/* table: room for 2 * GPL_MAX_SIDE numbers. false: not possible, nothing has been written. */
 +static bool gpl_blit(const uint8_t *from, const GplLayout *f, const GplRect *a, uint8_t *to, const GplLayout *t, const GplRect *b, unsigned turn, uint16_t *table)
 +{
 +    if ((!gpl_picture(f->format) && f->format != GPL_BGRA) || (!gpl_picture(t->format) && t->format != GPL_BGRA) || !gpl_inside(a, f) || !gpl_inside(b, t)) return false;
@@ -1192,6 +1369,13 @@ index 0000000000000000000000000000000000000000..1267545a214f7fb22b540dc842a566d6
 +    #define GPL_FROM(i, old, now, back)  ((back) ? (old) - 1 - (uint32_t) ((2 * (uint64_t) (i) + 1) * (old) / (2 * (now))) : (uint32_t) ((2 * (uint64_t) (i) + 1) * (old) / (2 * (now))))
 +    for (uint32_t x = 0; x < b->width; ++x) table[x] = (uint16_t) ((side ? a->y : a->x) + GPL_FROM(x, across, b->width, backAcross));
 +    const unsigned kindFrom = gpl_kind(f->format), kindTo = gpl_kind(t->format);
++    if (side && gpl_two(f->format) && gpl_two(t->format) && kindFrom == kindTo && !((b->width | b->height) & 1)) {
++        uint16_t *columns = table + GPL_MAX_SIDE;
++        for (uint32_t y = 0; y < b->height; ++y) columns[y] = (uint16_t) (a->x + GPL_FROM(y, down, b->height, backDown));
++        gpl_quarter(from + f->plane[0].offset, f->plane[0].row, to + t->plane[0].offset + b->y * t->plane[0].row + b->x, t->plane[0].row, b->width, b->height, table, columns, 1, 1);
++        gpl_quarter(from + f->plane[1].offset, f->plane[1].row, to + t->plane[1].offset + b->y / 2 * t->plane[1].row + b->x, t->plane[1].row, b->width / 2, b->height / 2, table, columns, 2, 2);
++        return true;
++    }
 +    const bool quick = !side && gpl_two(f->format) && gpl_two(t->format) && kindFrom == kindTo, plain = quick && !backX && a->width == b->width;
 +    for (uint32_t y = 0; y < b->height; ++y) {
 +        const uint32_t dy = b->y + y, line = (side ? a->x : a->y) + GPL_FROM(y, down, b->height, backDown);

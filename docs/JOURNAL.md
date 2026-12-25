@@ -3492,3 +3492,37 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built** for the phone: `51b3173a…`, arguments as 0196 plus `galaxys_camera=2`.
 - **Not known**: whether the picture is on the screen, how fast the scaler is on the phone, the order of blue and red, the direction of the picture, whether a photograph can be taken.
 - **Next**: phone run 0200, the Camera application.
+
+## 2026-12-25 — Phone run 0200: the Camera application shows the picture, much too slowly
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0200-camera.log`), booter `51b3173a…`. **Seen by the owner**: the picture of the camera at the back, the right way up. It came late, jerked, and from time to time it
+  trembled and moved to the side although the phone was held still. After leaving the application and opening it again the phone seemed to hang. No panic.
+- **Slow**: the scaler needed 73 to 88 ms for each picture of 640x852, so 7 to 10 pictures of the 30 per second got through. It went the general way, point by point, with the quarter turn that the preview needs.
+- **The hang**: the kernel went on, and the camera gave its 30 pictures per second to the end of the log. But the thread of the media server that waits for the scaler has a high fixed priority and kept the processor:
+  50 to 66 threads stood in the queue, and the interface was "ready and not run" for 150 ms at a time. Leaving the application the first time took 9 s from the button; the second time the button had no effect within
+  60 s. So starved, not stuck; that it is only this is likely, not proven.
+- **The trembling**: one fault found that fits. CoreVideo asks `IOSurfaceIsInUse()` before it takes a buffer again, and that reads word 3 of the control page, which we never wrote. So the scaler could write the next
+  picture into the buffer that was being shown.
+
+## 2026-12-25 — Camera: a faster preview, buffers in use are left alone (booter 0201, not run on the phone yet)
+- **The scaler** (patch 0031) has a way of its own for a quarter turn between two 420 pictures: strips that fit into the first cache, equal lines copied. 7 times as fast on the PC (0.26 instead of 1.85 ms).
+- **15 pictures per second**, as iOS asks for in its call, instead of the camera's 30. `galaxys_camera` bit 3 (value 8) gives all 30.
+- **The number of users of a surface** is kept: methods 17 and 18, once for each program, taken back when the program gives the surface up or ends.
+- **Measured in the log**, numbers only: time per copy, age of a picture when it is ready, order of the pictures, a source written or a target in use during the copy, time in the texture copies of the GL plug-in, and by how
+  much a picture has moved as a whole against the one before, in the surfaces that iOS gets. That tells whether a jump comes from the camera or from later.
+- **Checked on the host**: `planar-test`, 4562 checks (the quick way point by point against the definition; the shift of a moved picture). All 22 programs pass.
+- **Built** for the phone: `e44be46c…`, arguments as 0200.
+- **Ran in QEMU**, twice, without a panic: the Camera application got drawn pictures, one run made 300 copies, none out of order. QEMU has no GPU.
+
+## 2026-12-25 — Phone run 0201: the preview goes round between old pictures
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0201-camera.log`), booter `e44be46c…`. **Seen by the owner** (a video): with the phone held still the preview changes several times a second between the picture of now and one
+  from before, taken when the phone pointed somewhere else.
+- **Better**: 8 ms for a copy instead of 73 to 88, 434 copies for 435 pictures, none out of order, 16 ms from the picture to the finished copy. The home button closed the application within 3 s.
+- **The cause**: the four surfaces of the preview were copied into textures when iOS handed them over, and it does that once. On an iPhone the texture is the memory of the surface. The log shows it: 32 textures loaded at frame
+  800 of the display and still 32 at frame 1100, while 15 pictures per second came in. So the display went round between four pictures that never changed. The "trembling" of run 0200 was most likely the same.
+
+## 2026-12-25 — Camera: the GPU reads the preview where it is (booter 0202, not run on the phone yet)
+- **The GL driver takes pictures of 8 and of two times 8 bits in place** (`patches/sgx/gl-0002-video-planes.patch`), as it did with those of 16 and 32 bits, and the plug-in hands them over (`surface_format()` in
+  `userland/gleng/gx_eagl.c`). The preview fits: rows of 640 bytes, both parts start at a multiple of 64 bytes, and memory is written through, so the GPU sees what the processor wrote. The copy into textures is gone too.
+- Masks of 8 bits and rows of odd length are copied as before.
+- **Checked on the host**: all 22 programs pass, none of them reaches the GPU. **Built** for the phone: `e77ed84b…`, arguments as before.
+- **Next**: the quarter turn (8 ms of the processor for each picture) goes to the GPU as well. The transfer queue with which the kernel scales the frames for the panel can turn a picture by itself.

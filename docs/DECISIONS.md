@@ -1227,3 +1227,8 @@ the next steps, once it is confirmed that iOS accepts the events.
   - iOS takes the size of a photograph for the preview as well: 2592x1936 from `AVCaptureSession.plist`. The kernel changes these two numbers to 640x480 while a program reads the file. **Rejected**: more memory for
     surfaces (seven of 7.5 MB and more, on a phone with 512 MB, all filled by enlarging a picture of 640x480); a changed file (the system partition stays read-only, D-076). Photographs in full size are step 4 and need another way.
   - In QEMU the Camera application got its pictures (drawn ones). On the phone: not proven yet.
+- **Addition, 2026-12-25 (what the phone runs 0200 and 0201 showed).**
+  - The preview works on the phone, with the quarter turn on the processor. At 30 pictures per second that starved the interface, so there is a quick way for this one case, and 15 pictures where iOS asks for 15.
+  - A surface has a number of users in its control page, because CoreVideo asks for it before it takes a buffer again.
+  - iOS hands a surface to the GPU once and expects the texture to be that memory. A copy is wrong for everything that changes later. So the GL driver now takes the two parts of a camera picture in place.
+  - The quarter turn will go to the GPU, through the transfer queue of the kernel. **Not chosen**: the FIMC, which needs contiguous memory for each surface; a pass of our own in the GL plug-in, which would have to keep the state of CoreAnimation intact.

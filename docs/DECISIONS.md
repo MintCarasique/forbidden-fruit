@@ -1219,3 +1219,4 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Privacy.** The test writes small pictures of what is in front of the camera into the log. Such lines are not published.
 - **Sources**, for facts only (GPL): `ce147.c`, `mach-aries.c`, the FIMC driver and `clock.c` of CyanogenMod's kernel for this phone; `drivers/regulator/max8998.c` of Linux. The names and numbers of the
   methods: read out of the plug-in of iOS 6.1.3.
+- **Step 1 ran on the phone** (0197): 30 pictures per second, 640x480 and 720p scaled down.

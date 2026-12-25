@@ -3466,3 +3466,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Ran in QEMU**, two starts of 130 s: iOS starts as before, no panic. QEMU has neither the camera nor the power chip, and the argument was not set there: this only shows that the changes do no harm.
 - **Built** for the phone: `6db77228…`, arguments as 0196 plus `galaxys_camera=1`.
 - **Next**: phone run 0197 with the camera towards something bright and colourful.
+
+## 2026-12-25 — Phone run 0197: the camera at the back works for the kernel
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0197-camera.log`, without the small pictures), booter `6db77228…`. Both rounds good at the first try, no panic, iOS went on.
+- **The supplies**: all seven on, and off again after each round; the switches of processor, memory and panel read the same before and after (`2b 50 10`).
+- **The CE147 answers** at 3C, takes all commands, and its preview runs 0.5 s (640x480) or 0.7 s (720p) after the command. With the 0.7 s it needs to wake up, the first picture is there about 1.5 s after power on.
+- **The pictures**: 45 in 1.5 s, one every 31 to 34 ms, so 30 per second; no overflow in the capture unit. 720p scaled to 640x480 runs as fast. The interrupt of FIMC0 is bit 5 of VIC2, as expected.
+- **What is on them**: the small pictures show a real scene, a lit screen in a dark room, sharp, upright and in the same place in all of them. The colour bars of the capture unit come out right too.
+- **Not checked**: whether blue and red are in the right order (the scene was one blue screen), focus, bright light, long running, the front camera. iOS does not know about the camera yet.
+- **Next**: step 2 of D-093, the service `AppleH3CamIn`, in QEMU with a drawn picture.

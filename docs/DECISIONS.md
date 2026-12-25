@@ -1127,6 +1127,11 @@ the next steps, once it is confirmed that iOS accepts the events.
   - The layout of `0C0A` is not documented anywhere we know. The text is therefore looked for: the alphabet, a length and a text that begins as the one in the terminal; if that fails, by its
     beginning alone, and at last the text of the terminal is taken. The log tells which way it was, and the bytes before the text, never the text.
   - The name of the network goes to iOS in hexadecimal digits too; a bare number of the network is not taken for a name.
+- **Addition, 2026-12-25, after run 0193**:
+  - `0C0A` begins with a length that counts one byte more than the text (25 for 24 bytes), then one unknown byte (`0B`), then the text; what follows is not part of it.
+  - `+XCOPS=7` is the name of the seller of the SIM card and stays as the modem says it, empty or not. The name of the network iOS asks for with `+XCOPS=9`, 6 and 2 (short) and 8, 5 and 1 (long),
+    and it tells its programs only when it has both; this modem says `ERROR` to the first one, and iOS gives up. Once the kernel knows the name it answers these itself: nothing for the names out of
+    the SIM card (5, 6, 8, 9), its own name for 1 and 2, the same for both. Another number in `+COPS: 0,2` makes it forget the name and ask again.
 
 ## D-090 · 2026-12-25 · Activation: Legacy-iOS-Kit's lockdownd hacktivation patch, applied in memory
 - **Context.** The device has been Unactivated: Setup is skipped (D-036), but lockdownd still answers Unactivated and SpringBoard says so.

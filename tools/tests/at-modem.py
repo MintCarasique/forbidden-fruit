@@ -79,6 +79,7 @@ def one(line, c):
         if m[1] == '+clck' and re.search(r',2(,|$)', c): return '+CLCK: %d' % (locked and '"sc"' in c), 'OK'
         if m[1] == '+xmer' and not locked: later.append((time.time() + 0.5, lambda: news('+xmer', '+XCIEV: 5,')))
     if m and c.startswith('+cops=3,'): oper['format'] = c[8:]
+    if re.match(r'\+xcops=\d,', c): return '', 'ERROR'
     if c == '+cops?' and oper.get('format') != '0': return '+COPS: 0,2,"00101",2', 'OK'
     if c.startswith('+cusd=1,'): later.append((time.time() + 2, lambda: news('+cusd', '+CUSD: 0,"Lab",15')))
     for name, a in CONST.items():

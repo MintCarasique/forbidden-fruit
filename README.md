@@ -39,7 +39,7 @@ not something for daily use.
 | USB (usbmux) | Windows takes the phone for an iPhone and the kernel's log can be read over the cable; iTunes reached the activation before D-090, not tried since; no pictures (PTP) |
 | Sleep | iOS sleeps and wakes up with Home, Power or the cable; the processor keeps its power for now, so the battery gains little |
 | Bluetooth (the other half of the BCM4329) | headphones pair, connect by themselves and play music, their volume buttons work, pause from them does not hold; calls and Voice Memos have no sound there |
-| Cellular modem (XMM6180) | iOS takes the PIN of the SIM card, stays in the network and shows its strength, but not its name; calls, messages and data are not there yet |
+| Cellular modem (XMM6180) | iOS takes the PIN of the SIM card, stays in the network and shows its strength, but not its name; codes such as `*100#` are answered; calls, messages and data are not there yet |
 | Activation | works |
 | Cameras | not yet |
 

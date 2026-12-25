@@ -3368,3 +3368,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **No call** in the log, neither in nor out.
 - **Booter 0193**: built, `local/booters/booter-0193-10bec4da.bin`, SHA-256 `10bec4da7ef01d72e5c2402abc825fc6023d550b9403f18685401b34b3c28778`; arguments as in 0192. **Not run on the phone yet.**
 - **Next step**: phone run: `*100#`, the name of the network, a call in each direction.
+
+## 2026-12-25 — Phone run 0193: the answer to *100# can be read; one letter too many, still no name of the network (booter 0194)
+- **Booter**: 0193 (`10bec4da…`), log over the cable, 161 s, not published. A photo of the owner shows the window (not in git).
+- **Proven on the phone**: `*100#` works: the network answers 4.5 s after the call button, and iOS shows the text, Russian letters included.
+- **Two faults**: one strange letter after the text, and no name of the network in the status bar.
+  - The letter: `0C0A` begins with 25 for a text of 24 bytes; the length was not recognised, so everything up to the end of the message was taken (132 bytes).
+  - The name: the modem does tell one, but it was given to iOS as the name of the seller of the SIM card. For the network iOS asks with `+XCOPS=9`, the modem says `ERROR`, and iOS gives up.
+- **Done**: the length of `0C0A` is used; the kernel answers the questions about the name of the network itself once it knows the name (D-089).
+- **Checked, host**: 75049 checks of the lines, 0 failed; 20 test programs, 0 failed.
+- **Checked, QEMU**, the pretend modem now says `ERROR` as the real one: iOS goes through all six questions and sends `kOperatorNameNotification`, for the first time. No panic.
+- **iTunes** shows the phone with its summary page (iOS 6.1.3, capacity, battery), as an "iPod touch" without a serial number. Nothing was synchronised, backed up or restored.
+- **No call** in the log, neither in nor out.
+- **Booter 0194**: built, `local/booters/booter-0194-457314a7.bin`, SHA-256 `457314a7b12963b4c14f8dd8eb0ce7b31de7a045458497c345e2181fc3c091a2`; arguments as in 0193. **Not run on the phone yet.**
+- **Next step**: phone run: the name in the status bar, `*100#` without the extra letter, a call in each direction.

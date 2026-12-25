@@ -3308,3 +3308,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Not known before the phone has run it**: whether the real modem keeps the network now, answers `+CSQ`, and still knows its commands after a reset. Data is refused by the network (`+CGREG: 3`).
 - **Booter 0190**: built, `local/booters/booter-0190-a8038d5e.bin`, SHA-256 `a8038d5e05036fd04c7f775552aeda63b27881fe36fd2c90e10f0b56ffec21d0`, boot arguments as in 0189. **Not run on the phone yet.**
 - **Next step**: phone run: PIN, name of the operator and bars for some minutes, an incoming call (without sound), activation in Setup; log over the cable.
+
+## 2026-12-25 — Phone run 0190: the network stays, and the phone is activated
+- **Booter**: 0190 (`a8038d5e…`), log over the cable, 370 s, [excerpt](hw/logs/phone-ios6-0190-modem.log).
+- **Works on the phone**:
+  - PIN taken at 55 s, SIM card ready at 63 s, registered (roaming) at 71 s, and it stayed so to the end of the log, 5 minutes, through several changes of the cell. No reset, no panic.
+  - The strength is alive: the modem tells it by itself (`0706`), iOS draws 3 and 4 bars. `AT+CSQ` was never needed.
+  - Activation (D-090): lockdownd takes its short circuit, SpringBoard says `[Activated], state is 3`.
+- **Does not work**: no name of the operator. The modem answers `+XCOPS=7` with an empty name and `+XCOPS=9` with an error; its name has to come from somewhere else (`+COPS=3,0` perhaps).
+  Data is still refused by the network (`+CGREG: 3`).
+- **Not seen**: there is no incoming call in the log; whether somebody called is not known.

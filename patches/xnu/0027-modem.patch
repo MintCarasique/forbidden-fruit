@@ -720,10 +720,10 @@ index 0000000000000000000000000000000000000000..c9c5e6e143095c5f1be63b245167ac2f
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..5cc684b20730065a847247934fe9ae80651698f0
+index 0000000000000000000000000000000000000000..3b200844134217549385310cf079d3f6906de689
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,62 @@
 +/*
 + * What may stand in the log of what a modem says (D-088): no numbers of people, cards, phones and places, no PIN. Also for C.
 + */
@@ -739,6 +739,25 @@ index 0000000000000000000000000000000000000000..5cc684b20730065a847247934fe9ae80
 +    while (i < n && o + 12 < room) {
 +        const char c = from[i];
 +        uint32_t k = i, h = i, q = i + 1, digits = 0, s;
++        if (c == '*' && n - i > 2 && from[i + 1] == '*' && from[i + 2] == '0') {       /* **04*old*new*new#: a PIN is changed */
++            to[o++] = '*'; to[o++] = '*'; to[o++] = '0'; to[o++] = '#';
++            while (i < n && from[i] != '\r' && from[i] != '\n') ++i;
++            continue;
++        }
++        if ((c | 32) == 'c' && n - i > 5 && (from[i + 1] | 32) == 'u' && (from[i + 2] | 32) == 's' && (from[i + 3] | 32) == 'd' && from[i + 4] == ':') {
++            /* what the network says to *100#: money, telephone numbers. +CUSD: 0,"h24",15 - 24 characters, all of them hexadecimal digits; t: some are not */
++            uint32_t end, v, ten = 1;
++            int hex = 1;
++            while (i < n && from[i] != '"' && from[i] != '\r' && from[i] != '\n' && o + 24 < room) to[o++] = from[i++];
++            if (i == n || from[i] != '"') continue;
++            for (end = ++i; end < n && from[end] != '"'; ++end) hex &= galaxys_hex_digit(from[end]);
++            to[o++] = '"'; to[o++] = hex ? 'h' : 't';
++            for (v = end - i; v / ten >= 10; ten *= 10) { }
++            for (; ten; ten /= 10) to[o++] = (char) ('0' + v / ten % 10);
++            to[o++] = '"';
++            i = end < n ? end + 1 : n;
++            continue;
++        }
 +        if ((c | 32) == 'c' && n - i > 5) {                             /* a PIN has four digits only */
 +            for (s = 0; s < sizeof(secrets) / sizeof(secrets[0]); ++s) {
 +                for (k = 0; k < 5 && ((from[i + k] >= 'A' && from[i + k] <= 'Z') ? from[i + k] + 32 : from[i + k]) == secrets[s][k]; ++k) { }
@@ -769,10 +788,10 @@ index 0000000000000000000000000000000000000000..5cc684b20730065a847247934fe9ae80
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_lines.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_lines.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fca3b38350
+index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752843462e2
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_lines.h
-@@ -0,0 +1,532 @@
+@@ -0,0 +1,599 @@
 +/*
 + * The lines between iOS and the terminal of the modem (D-089). CommCenter of an iPhone 4 has a line of its own for each subject ("call",
 + * "reg", "sms", ...), each with commands, answers and news. The modem of the Galaxy S has one terminal. Here one is made of the other:
@@ -820,6 +839,8 @@ index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fc
 +    bool info, stray;                   /* the owner has got more than OK; an OK that was not for it was thrown away */
 +    char creg[64]; bool creg_due; unsigned creg_line; uint32_t creg_at;         /* the last news about the network, to be said again */
 +    bool manual;                        /* iOS has chosen a network by hand */
++    char ussd[64];                      /* the code that is being asked in the first of two ways of writing it */
++    char name[48]; unsigned name_tries; uint32_t name_at;                       /* of the network, asked by ourselves */
 +    struct { char what[16]; unsigned line; } wants[24]; unsigned wants_n;
 +    unsigned told, bad_frames, odd_told;
 +    unsigned mute, unheard;             /* commands without an answer, one after the other; openings of the terminal without a word */
@@ -944,6 +965,27 @@ index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fc
 +}
 +static void gln_state(GLn *g, unsigned state, uint32_t now) { g->state = state; g->since = now; g->tries = 0; }
 +
++/* ---- codes such as *100# ---- */
++/* iOS dials them: its modem knows from the ATD what they are. This one says ERROR at once (run 0191); it wants +CUSD. iOS has set the
++ * alphabet "HEX", so the code goes over as its own +CUSD does, two hexadecimal digits for each character; if that is refused, as it is.
++ * Not the codes that change a PIN (**04, **05): those are for the card, and must not go out to the network. */
++static bool gln_ussd(GLn *g, GLnText *t)
++{
++    static const char hex[] = "0123456789ABCDEF", head[] = "at+cusd=1,\"", tail[] = "\",15";
++    uint32_t n = 0, o = sizeof(head) - 1;
++    if (!gln_begins(t->t, "atd") || (t->t[3] != '*' && t->t[3] != '#') || gln_begins(t->t + 3, "**0")) return false;
++    for (const char *c = t->t + 3; *c; ++c) {
++        if ((*c != '*' && *c != '#' && (*c < '0' || *c > '9')) || n == sizeof(g->ussd) - 1) { g->ussd[0] = 0; return false; }
++        g->ussd[n++] = *c;
++    }
++    g->ussd[n] = 0;
++    if (g->ussd[n - 1] != '#') { g->ussd[0] = 0; return false; }        /* a call with a prefix */
++    memcpy(t->t, head, o);
++    for (uint32_t k = 0; k < n; ++k) { t->t[o++] = hex[g->ussd[k] >> 4 & 15]; t->t[o++] = hex[g->ussd[k] & 15]; }
++    memcpy(t->t + o, tail, sizeof(tail)); t->n = o + sizeof(tail) - 1;
++    return true;
++}
++
 +/* ---- to the modem ---- */
 +/* line 0 of the multiplexer is its own; the one of iOS without a name (0) is the last one there */
 +static void gln_send(GLn *g, unsigned i, const void *d, uint32_t n)
@@ -1014,6 +1056,8 @@ index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fc
 +        gln_tell(g, l->name, "->", t->t, t->n);
 +        if (i >= GLN_REAL - 1) { ++l->ours; gln_say(g, l, gln_has(t->t, "+cgdata") || gln_begins(t->t, "atd") ? "ERROR" : "OK"); t->n = 0; continue; }
 +        if (!gln_sort(g, i, t, &answer)) { ++l->ours; gln_say(g, l, answer); t->n = 0; continue; }
++        g->ussd[0] = 0;
++        if (g->state == GLN_QUEUE) (void) gln_ussd(g, t);
 +        l->sent = *t;
 +        if (g->state == GLN_QUEUE) { gln_remember(g, i, t->t); g->owner = (int) i; g->info = g->stray = false; }
 +        t->t[t->n++] = '\r';
@@ -1067,6 +1111,20 @@ index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fc
 +    if (!gln_begins(t, "+creg:")) return;
 +    while (t[n] && n < sizeof(g->creg) - 1) { g->creg[n] = t[n]; ++n; }
 +    g->creg[n] = 0;
++    for (n = 6; g->creg[n] == ' '; ++n) { }
++    if (g->creg[n] != '1' && g->creg[n] != '5') { g->name[0] = 0; g->name_tries = 0; }          /* no network: the next one may be another one */
++}
++static bool gln_in_network(const GLn *g) { uint32_t n = 6; if (!g->creg[0]) return false; while (g->creg[n] == ' ') ++n; return g->creg[n] == '1' || g->creg[n] == '5'; }
++/* +COPS: 0,0,"Name",2. iOS asks for it with +XCOPS=7, to which this modem answers with an empty name (run 0190). */
++static void gln_learn_name(GLn *g, const char *t)
++{
++    uint32_t n = 0;
++    while (*t && *t != '"') ++t;
++    if (!*t) return;
++    for (++t; t[n] && t[n] != '"' && n < sizeof(g->name) - 1; ++n) g->name[n] = t[n];
++    g->name[n] = 0;
++    if (!n) return;
++    g->creg_line = gln_news_for(g, "+creg:"); g->creg_at = 0; g->creg_due = true;               /* and iOS asks again */
 +}
 +static void gln_csq(GLn *g, const char *t)                       /* +CSQ: 0 to 31 is -113 to -51 dBm, 99 unknown */
 +{
@@ -1082,6 +1140,16 @@ index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fc
 +    GLnLine *o = g->owner >= 0 ? &g->line[g->owner] : 0;
 +    const bool dialing = o && (gln_begins(o->sent.t, "atd") || gln_begins(o->sent.t, "ata"));
 +    if (g->news_follow) { g->news_follow = false; gln_say(g, &g->line[g->news_to], t); return; }
++    if (o == &g->line[GLN_KERNEL] && gln_begins(t, "+cops:")) { g->info = true; gln_tell(g, o->name, "<-", t, (uint32_t) strlen(t)); gln_learn_name(g, t); return; }
++    if (o && g->ussd[0] && gln_final(t) && t[0] != 'O') {                /* the second way */
++        GLnText *s = &o->sent;
++        uint32_t n = 11, k = 0;
++        gln_tell(g, "nobody", "<-", t, (uint32_t) strlen(t)); gln_log("lines: the code once more, in plain letters\n");
++        while (g->ussd[k]) s->t[n++] = g->ussd[k++];                    /* after at+cusd=1," */
++        memcpy(s->t + n, "\",15", 5); s->n = n + 4; g->ussd[0] = 0;
++        gln_put(&g->out, s->t, s->n); gln_put(&g->out, "\r", 1);
++        return;
++    }
 +    if (o == &g->line[GLN_KERNEL] && gln_begins(t, "+csq:")) { g->info = true; gln_csq(g, t); return; }
 +    /* the news that follow the PIN (+XLOCK, +XSIM) end with an OK of their own; taken for the answer it shifts all answers by one (run 0187) */
 +    if (o && t[0] == 'O' && gln_final(t) && !g->info && !g->stray && gln_tells(o->sent.t)) { g->stray = true; gln_tell(g, "nobody", "<-", t, 2); return; }
@@ -1094,6 +1162,13 @@ index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fc
 +        name[n] = 0;
 +        mine = gln_has(o->sent.t, name) || (gln_has(o->sent.t, "+cpin?") && gln_begins(t, "+cpin"));
 +    } else if (o) mine = !gln_begins(t, "ring") && !gln_final(t);
++    if (mine && g->name[0] && gln_begins(o->sent.t, "at+xcops=7") && gln_begins(t, "+xcops: 7,\"\"")) {
++        char s[80] = "+XCOPS: 7,\"";
++        uint32_t n = 11, k = 0;
++        while (g->name[k]) s[n++] = g->name[k++];
++        s[n++] = '"'; s[n] = 0;
++        g->info = true; gln_say(g, o, s); return;
++    }
 +    if (mine) { g->info = true; gln_say(g, o, t); return; }
 +    gln_keep_creg(g, t);
 +    const unsigned i = gln_news_for(g, t);
@@ -1219,6 +1294,15 @@ index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fc
 +    for (unsigned i = 0; i < sizeof(card) / sizeof(card[0]); ++i) if (gln_has(t, card[i])) return 30000;
 +    return 6000;                                                        /* 20 ms is what they take; two of 82 got no answer at all (run 0185) */
 +}
++/* a question of our own, while nobody else has one */
++static void gln_self(GLn *g, const char *t, uint32_t now)
++{
++    GLnLine *l = &g->line[GLN_KERNEL];
++    const uint32_t n = (uint32_t) strlen(t);
++    memcpy(l->name, "kernel", 7); memcpy(l->sent.t, t, n + 1);
++    g->owner = GLN_KERNEL; g->info = g->stray = false; g->ussd[0] = 0; l->busy = true; l->asked_at = now;
++    gln_put(&g->out, t, n); gln_put(&g->out, "\r", 1);
++}
 +/* called often; now in ms */
 +static void gln_step(GLn *g, uint32_t now)
 +{
@@ -1279,10 +1363,12 @@ index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fc
 +        }
 +        if (g->signal_new) { g->signal_new = false; g->signal_at = now; }
 +        if (g->state == GLN_QUEUE && g->signal_wanted && g->owner < 0 && now - g->signal_at >= 15000 && now - g->csq_at >= 10000 && gln_room(&g->out) > 64) {   /* it is silent about the strength: asked */
-+            GLnLine *l = &g->line[GLN_KERNEL];
-+            g->csq_at = now; memcpy(l->name, "kernel", 7); memcpy(l->sent.t, "at+csq", 7);
-+            g->owner = GLN_KERNEL; g->info = g->stray = false; l->busy = true; l->asked_at = now;
-+            gln_put(&g->out, "at+csq\r", 7);
++            g->csq_at = now; gln_self(g, "at+csq", now);
++        }
++        if (!gln_in_network(g)) g->name_at = now;
++        else if (g->state == GLN_QUEUE && !g->manual && !g->name[0] && g->name_tries < 3 && g->owner < 0 && (int32_t) (now - g->name_at) >= 5000 && gln_room(&g->out) > 64) {
++            g->name_at = now + 15000; ++g->name_tries;                  /* the numbers, which iOS wants, are switched on again at once */
++            gln_self(g, "at+cops=3,0;+cops?;+cops=3,2", now);
 +        }
 +        if (g->signal_due && g->dbm && !g->line[g->signal_line].busy && !g->line[g->signal_line].said.n) {
 +            char t[32] = "+XSIGSTR: ";

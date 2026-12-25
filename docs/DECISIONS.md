@@ -1112,6 +1112,12 @@ the next steps, once it is confirmed that iOS accepts the events.
   - The strength: if the modem has sent nothing for 15 s, `AT+CSQ` is asked every 10 s between the commands of iOS. The value is what the modem says.
   - A reset by CommCenter leaves a healthy terminal open; the modem itself is not reset, so the PIN is not needed again.
   - No answer is awaited for longer than CommCenter's own 45 s, except a list of networks.
+- **Addition, 2026-12-25, after run 0191**:
+  - Codes such as `*100#`: iOS dials them (`ATD*100#`), and this modem says `ERROR` within 20 ms. The kernel turns them into `+CUSD=1,"...",15`, written in hexadecimal digits as CommCenter writes
+    its own `+CUSD` (it has set `+CSCS="HEX"`); if the modem refuses that, once more in plain letters. Codes that change a PIN (`**04`, `**05`) are left as they are: they are for the
+    card and must not go out to the network. They are masked in the log.
+  - The name of the network: the kernel asks for it (`+COPS=3,0;+COPS?;+COPS=3,2`) five seconds after the registration, three times at most, puts it in place of the empty name in the modem's
+    `+XCOPS: 7`, and says the last `+CREG` again so that iOS asks. Whether CommCenter takes a name in this form is not known; the log shows it.
 
 ## D-090 · 2026-12-25 · Activation: Legacy-iOS-Kit's lockdownd hacktivation patch, applied in memory
 - **Context.** The device has been Unactivated: Setup is skipped (D-036), but lockdownd still answers Unactivated and SpringBoard says so.

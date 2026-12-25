@@ -21,10 +21,10 @@ SILENT = '+xemc=1 +xtrlev=1 +xcfc'.split()
 WANT_PIN = '+csq +xcops +cops? +clip +ccwa +cnap +cusd +csvm +cpbs +cgatt +cgdcont +cgdata +cgact +xpincnt +xcspaging +cnum +cimi'.split()
 CONST = {
     'i': 'XMM6180', '+cgmi': 'Infineon', '+cgmm': 'XMM6180', '+cgmr': 'I9000LAB', '+cgsn': '004999010640000', '+cimi': '001010123456789', '+xsimstate?': '+XSIM: %(sim)d', '+creg?': '+CREG: 2,%(reg)s',
-    '+cgreg?': '+CGREG: 2,%(reg)s', '+csq': '+CSQ: 21,99', '+cops?': '+COPS: 0,0,"Lab",2', '+xcops=7': '+XCOPS: 7,"Lab"', '+xcops=10': '+XCOPS: 10,"001","01"', '+cpin?': '+CPIN: %(pin)s',
+    '+cgreg?': '+CGREG: 2,%(reg)s', '+csq': '+CSQ: 21,99', '+cops?': '+COPS: 0,0,"Lab",2', '+xcops=7': '+XCOPS: 7,"",3', '+xcops=10': '+XCOPS: 10,"001","01"', '+cpin?': '+CPIN: %(pin)s',
     '+cfun?': '+CFUN : 1 0', '+cgatt?': '+CGATT: 1', '+ccid': '+CCID: "8900100000000000000"', '+cnum': '+CNUM: "","+10000000000",145', '+xpincnt': '+XPINCNT: 3, 3, 10, 10', '+csca?': '+CSCA: "+10000000001",145',
 }
-quiet, typed, text, seen, wants, muxed = {}, {}, {}, {}, {}, False
+quiet, typed, text, seen, wants, oper, muxed = {}, {}, {}, {}, {}, {}, False
 later = []
 
 
@@ -78,7 +78,9 @@ def one(line, c):
         if c == '+cfun=1' and not locked: later.append((time.time() + 1, lambda: news('+xsimstate', '+XSIM: 7'))); registered(4)
         if m[1] == '+clck' and re.search(r',2(,|$)', c): return '+CLCK: %d' % (locked and '"sc"' in c), 'OK'
         if m[1] == '+xmer' and not locked: later.append((time.time() + 0.5, lambda: news('+xmer', '+XCIEV: 5,')))
-    if c == '+cops?' and seen.get('at+cops=3,2'): return '+COPS: 0,2,"00101",2', 'OK'
+    if m and c.startswith('+cops=3,'): oper['format'] = c[8:]
+    if c == '+cops?' and oper.get('format') != '0': return '+COPS: 0,2,"00101",2', 'OK'
+    if c.startswith('+cusd=1,'): later.append((time.time() + 2, lambda: news('+cusd', '+CUSD: 0,"4C6162",15')))
     for name, a in CONST.items():
         if c == name: return a % values(), 'OK'
     if c.startswith('+crsm') or c.startswith('+csim'): return '+CRSM: 106,130', 'OK'
@@ -96,6 +98,7 @@ def command(line, t):
         quiet[line] = low.startswith('e0'); out(line, '\r\nOK\r\n')
         return
     if low.startswith('+cmux='): out(line, '\r\nOK\r\n'); muxed = True; quiet.clear(); typed.clear(); say('multiplexer'); return
+    if low.startswith('d') and low.endswith('#'): out(line, '\r\nERROR\r\n'); return
     if low.startswith('d'): out(line, '\r\nNO CARRIER\r\n'); return
     parts, quoted, cut = [], False, 0
     for i, ch in enumerate(low + ';'):

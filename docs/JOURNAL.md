@@ -3338,3 +3338,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   ones, so the direction is certain, the size is not. Setup of iOS up to CommCenter's "Initialized": 24.3 s, 26.7 s before.
 - **Temperature** of the battery: 32.3 C at the start, 39.4 C after a minute, 39.5 C at 73 s. In 0187 it was 30.9 and 36.2 C. The charger stops charging when the battery is too hot (D-042).
 - **Not known yet**: how it behaves after half an hour, and how much longer or shorter the battery lasts. Again no incoming call in the log.
+
+## 2026-12-25 — Codes such as *100#, and the name of the network (addition to D-089, booter 0192)
+- **Seen on the phone** (booter 0191, second log, 275 s): `*100#` ends with "Error performing request". iOS sends `ATD*100#`, the modem says `ERROR` 20 to 30 ms later, twice. So the
+  network was never asked.
+- **Done**: such a dial string becomes `+CUSD=1,"...",15` in hexadecimal digits, and once more in plain letters if the modem refuses that. The kernel asks for the name of the network and puts
+  it in place of the empty one. The log hides what the network says: only the length and the kind of the letters are shown; a `**04` with a PIN is hidden as well.
+- **Checked, host**: both ways, a refusal of both, a code that is too long, a call with a prefix (`*31#...;`) and a change of the PIN that stay as they are; the name after a loss of the
+  network. About 44300 checks, 0 failed; 20 test programs, 0 failed.
+- **Checked, QEMU**, against the pretend modem: iOS gets the name with `+XCOPS: 7` and tells its programs about it (`kServiceProviderNameNotification`); no panic, no new error. This was the build before
+  the last change of the masking. The codes were not dialled there.
+- **Not known**: whether this modem takes `+CUSD` with a text, in which of the two ways, and whether the network answers; whether it knows the name with `+COPS=3,0`.
+- **Temperature** at 1 GHz in the same log: at most 39.8 C, 37.4 C after four minutes, no panic.
+- **Booter 0192**: built, `local/booters/booter-0192-d9cfefd4.bin`, SHA-256 `d9cfefd4ee1b3df9994cc9a7a48e9900107a908461655cdf0090b8d14403a4da`; arguments as in 0191. **Not run on the phone yet.**
+- **Next step**: phone run: PIN, wait for the network, look for its name in the status bar, dial `*100#`; also one call to the phone and one from it.

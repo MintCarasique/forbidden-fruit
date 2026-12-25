@@ -3244,3 +3244,20 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   - The log shows what the terminal says when nobody expects it.
 - **Checked**: 19 host tests pass (`lines-test` knows a terminal like this one now); in QEMU with the pretend modem CommCenter asks for the PIN with a locked card, and without a PIN it registers and draws 5 bars, all over one line. The new start of the modem is only built, the lab has no modem to reset.
 - **Built**: booter 0187 (`ec9c7369…`). **Next**: the same run as before with it.
+
+## 2026-12-25 — Activation: lockdownd says Activated (booter 0188, not on the phone yet)
+- **Owner asked to activate the system.** Done in D-090: the table of changes in memory (D-076) gets an entry for `lockdownd`
+  of 10B329. At Mach-O header offset `0x1ae7c` (64 bytes, CRC32 `0xb89e7e4b`), offset `+0x20`, `02 46` (`mov r2, r0`) becomes
+  `01 22` (`movs r2, #1`): the answer to MobileGestalt's `ShouldHactivate` is 1. lockdownd then takes its own short circuit to
+  Activated. The card is not changed. `galaxys_activate=0` leaves it as before; the default is on.
+- **Ran in QEMU** (realview-pb-a8, kernel rebuilt from all 28 patches), without a modem: `galaxys: lockdownd: 1 of 1 changes
+  made in its memory`; lockdownd: `has_telephony: false, should_hactivate: true`; SpringBoard first says `lockdown says the
+  device is: [Unactivated], state is 1`, then four times `[Activated], state is 3`; no panic in 180 s, the interface and the GPU
+  carry on (`docs/logs/qemu-activation.log`). With `galaxys_activate=0`: no change in lockdownd, `should_hactivate: false`,
+  SpringBoard stays `[Unactivated], state is 1` (`docs/logs/qemu-activation-off.log`). All 19 host tests pass.
+- **Built for the phone**: booter 0188 `bf5caff4fff145758efd76fa806fe821e797c6d45268721502b8e2884e889ba0`, with the
+  arguments of 0187 plus `galaxys_activate=1`; it also carries the modem change of 0187 (not run on the phone yet).
+- **Not known**: what iOS on the phone does with the activated state (the lab has `has_telephony: false`, a real baseband is
+  there); there is no Apple activation record or ticket; iTunes after the change is not tried.
+- **Next**: copy booter 0188 to the card and run as 0187 was planned (same files, SIM card); look for
+  `lockdown says the device is: [Activated], state is 3` in the log, and at the modem flow.

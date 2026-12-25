@@ -40,6 +40,7 @@ itself; a value that is not given is the default.
 | `galaxys_stubs=0` | 1 | without the replacements for iPhone hardware that daemons ask for |
 | `galaxys_sleep=N` | 0 | bit 0: iOS may put the whole phone to sleep when no cable is in; Home or Power wake it (D-086). Bit 1: the processor has no power meanwhile (D-087). Bits 8 and up: wake after so many seconds, for tests (`5121` = 1 + 20 × 256: 20 s) |
 | `galaxys_modem=N` | 0 | bit 0: start the modem with `galaxys-modem.bin` and `galaxys-nv.bin` from the card; bit 1: its radio on; bit 2: open its AT terminal and try the commands of iOS (D-088). Wants `galaxys_sleep=0` |
+| `galaxys_activate=0` | 1 | 0: lockdownd is left as Apple wrote it and reports the device Unactivated; 1: two bytes of `lockdownd` are changed in its memory, so that its own short circuit reports Activated (D-090, needs no activation record) |
 | `galaxys_time=N` | build date | seconds since 1970 for the clock at the start, if later than the build date |
 | `galaxys_pclk_hz=N` | read from the chip | clock of the timers |
 

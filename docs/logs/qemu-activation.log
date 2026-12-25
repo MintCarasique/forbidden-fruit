@@ -1,0 +1,2104 @@
+debug_init()
+=======================================
+::
+:: GenericBooter for RealView, Copyright 2013, winocm.
+::
+::	BUILD_TAG: 
+::
+::	BUILD_STYLE: DEVELOPMENT
+::
+::	COMPILE_DATE: Dec 25 2026 15:20:24
+::
+=======================================
+- Preparing system...
+image3_get_tag_data: data at 0x84010080 of size 0x0072f11c for image type 'krnl'
+Loading kernel at 0x70001000
+Slidden address at 0x80001000
+image3_get_tag_data: data at 0x85f3f220 of size 0x00001378 for image type 'dtre'
+image3_get_tag_data: data at 0x8473f1e0 of size 0x01800000 for image type 'rdsk'
+creating ramdisk at 0x70815000 of size 0x1800000, from image at 0x8473f1e0
+creating device tree at 0x72015000 of size 0x1790
+gBootArgs.commandLine = [rd=disk0s2 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 debug=0x8 serial=3 galaxys_sgx=3 -v galaxys_diag=2]
+kernel prepped at 0x7009a8e0, transferring control out of booter now!
+PE_RealView: pic at 0xc0002000, distribution at 0xc0003000
+cache: initializing i+dcache ... done
+Serial mode specified: 00000003
+CPU: Cortex A8-r0 rev 0 (Cortex-A core)
+ Supported features: ARM_ISA THUMB2 THUMBEE ARMv4
+ WB enabled LABT branch prediction enabled
+LoUU:2 LoC:2 LoUIS:1 
+Cache level 1: 
+ 16KB/64B 4-way data cache WT WB Read-Alloc
+ 16KB/64B 4-way instruction cache Read-Alloc
+Darwin Kernel Version 13.0.0: Fri Dec 25 15:20:17 UTC 2026; root:xnu/BUILD/obj//RELEASE_ARM_ARMPBA8
+pmap_steal_memory: C025F000 - C0261000; size=00002000
+pmap_steal_memory: C0261000 - C0262000; size=00001000
+pmap_steal_memory: C0262000 - C0268000; size=00006000
+pmap_steal_memory: C0268000 - C02E8000; size=00080000
+pmap_steal_memory: C02E8000 - C0338000; size=00050000
+pmap_steal_memory: C0338000 - C08425A0; size=0050A5A0
+vm_page_bootstrap: 120120 free pages and 10952 wired pages
+[ASID configuration start]
+PMAP: enabled ASID support
+All ASID/asids enabled: real_ncpus: 1, pmap_asid_ncpus: 1
+kext submap [0x80000000 - 0xfffeffff], kernel text [0x80001000 - 0x80640000]
+zone leak detection disabled
+Scheduler: Default of traditional
+standard timeslicing quantum is 10000 us
+standard background quantum is 2500 us
+mig_table_max_displ = 74
+PE_RealView: decrementer frequency = 5000
+PE_RealView: RealView Timer initialized, Timer value 4875
+rtclock_bus_configure: Configuring RTCLOCK...
+[RTCLOCK] Frequency =      1.000000MHz, cvtt2n = 000003E8.00000000, cvtn2t = 00000000.00418937
+Initializing serial KDP
+Kernel boot args: 'rd=disk0s2 ios7lab_sdroot=1 ios7lab_vmabi=1 galaxys_ios6=1 debug=0x8 serial=3 galaxys_sgx=3 -v galaxys_diag=2'
+iBoot version: iBoot-1234.56.7
+PE_init_iokit: starting IOKit now!
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc0007000 (640x960x32)
+[31mC[32mO[33mL[34mO[35mR[0m video console at 0xc0007000 (640x960x32)
+IOS7LAB commpage cpus: configured=1 active=1 physical=1 logical=1
+Copyright (c) 1982, 1986, 1989, 1991, 1993
+	The Regents of the University of California. All rights reserved.
+
+MAC Framework successfully initialized
+using 2621 buffer headers and 2621 cluster IO buffer headers
+AppleARMPE::start: Welcome to the NeXT generation.
+IOS7LAB IOSurfaceRoot primary CPU backing published
+IOS7LAB framebuffer discovery service registered: actual 640x960 rowbytes=2560 depth=32; surfaces pending
+AppleARMCPU::start: Starting ARM CPU IOKit provider...
+AppleARMIO::start: Publishing device tree entries to IOService plane...
+[galaxys-sgx] DDK bring-up in 5 s
+AppleARMCPU::initCPU(0xc0decc80): we are here to serve!
+AppleARMCPU::start: registered processor with Mach subsystem.
+Trying to change a collection in the registry
+Backtrace 0x802ddaf5 0x8035f499 0x803615c1 0x80352651 0x8030ddbf 0x8030d989 0x8030e5d7
+         can't perform kext scan: no kext summaryIOS7LAB native HID event service ready: physical PL050, usage13/4, queue4096
+IOS7LAB PS2 AUX_POLL request=1 decoder-count=0
+IOMemoryMap::getVirtualAddress(0x802db735ca6b6000) called on 64b map; use ::getAddress()
+Backtrace 0x803746e1 0x80352657 0x8030ddbf 0x8030d989 0x8030e5d7 0x8030e38d 0x8009784c
+         can't perform kext scan: no kext summaryIOMemoryMap::getVirtualAddress(0x802db735ca6bd000) called on 64b map; use ::getAddress()
+Backtrace 0x803746e1 0x80352657 0x8030ddbf 0x8030d989 0x8030e5d7 0x8030e38d 0x8009784c
+         can't perform kext scan: no kext summary[ios7lab-sd] PL181 sectors=8388608 sector-bytes=512 readonly=0
+galaxys amfi: AppleMobileFileIntegrity entitlement service published
+galaxys stubs: AppleDiagnosticDataAccess published
+galaxIOS7LAB PS2 AUX_POLL ACK command=1 phase=2 count=0
+IOS7LAB PS2 AUX_POLL request=2 decoder-count=0
+IOS7LAB PS2 AUX_POLL ACK command=2 phase=2 count=0
+IOS7LAB PS2 AUX_POLL request=3 decoder-count=0
+IOS7LAB PS2 AUX_POLL ACK command=3 phase=2 count=0
+IOS7LAB PS2 AUX_POLL request=4 decoder-count=0
+ys stubs: no-sdio-devices = 1 (no Wi-Fi driver)
+galaxys stubs: wlan published
+galaxys stubs: /chosen display-scale = 2
+galaxys stubs: AppleKeyStore published
+IOS7LAB PS2 AUX_POLL ACK command=4 phase=2 count=0
+galaxys stubs: IOAudio2Device published
+galaxys stubs: backlight published
+galaxys stubs: vibrator published
+galaxys sound: WM8994 revision 0000 set up, FLL1 locked (0020)
+galaxys sound: master clock 24000 kHz
+galaxys sound: the codec plays 44100 frames a second
+galaxys sound: stream: the DMA moved 2647 frames in 60031 us: 44093 Hz
+galaxys sound: stream: simulated
+galaxys mic: input ring at 73248000, moved 2627 frames while 2628 were played, 66 behind
+galaxys sound: headphones not plugged in
+galaxys sound: volume -12 dB
+galaxys sound: output speaker
+galaxys sound: codec for speaker: 1:1003 3:0100 ears 1c:01ed 1d:01ed 2d:0000 2e:0000 4c:1f25 54:0000 57:0000 60:0000 speaker 26:0179 27:0100 36:0002 level 402:01a0 420:0080
+mbinit: done [32 MB total pool size, (21/10) split]
+Pthread support ABORTS when sync kernel primitives misused
+bsd_autoconf: calling kminit
+Added memory device md0/rmd0 (02000000/0D000000) at 0000000080815000 for 0000000001800000
+Waiting on <dict ID="0"><key>IOProviderClass</key><string ID="1">IOService</string><key>BSD Name</key><string ID="2">disk0s2</string></dict>
+Got boot device = IOService:/AppleARMPE/IOS7LabPL181/IOBlockStorageDriver/QEMU PL181 SD Media/IOFDiskPartitionScheme/Untitled 2@2
+BSD root: disk0s2, major 14, minor 2
+disk0s2: ioctl(_IOW,'d',198,256) is unsupported.
+HFS: Vol: BrightonMaps10B329.N90OS Very Low Disk: freeblks: 4095, dangerlimit: 7960
+disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+Serial keyboard started
+attempting to start init of /sbin/launchd
+galaxys sound: output off
+galaxys sound: codec for off: 1:0003 3:0000 ears 1c:01ed 1d:01ed 2d:0000 2e:0000 4c:1f25 54:0000 57:0000 60:0000 speaker 26:0179 27:0100 36:0000 level 402:01a0 420:0200
+IOS7LAB cache mapping 0 va=307a7000 size=09320000 offset=00000000 max=5 init=5
+IOS7LAB cache mapping 1 va=39ac7000 size=01a76000 offset=09320000 max=23 init=23
+IOS7LAB cache mapping 2 va=3b53d000 size=01b0f000 offset=0ad96000 max=1 init=1
+IOS7LAB cache mapping 3 va=3d04c000 size=00122000 offset=0e772000 max=1 init=1
+[gx] GLEngine path at 0x32d3c9a5 -> "/../../../../var/GLENGINE" (kr 0)
+[galaxys-sgx] memory write-through, 128 KiB: clear 36 us, copy half 25 us, blend 88 us
+[galaxys-sgx] memory write-through, 1024 KiB: clear 286 us, copy half 199 us, blend 713 us
+[galaxys-sgx] memory write-back, 128 KiB: clear 35 us, copy half 25 us, blend 89 us
+[galaxys-sgx] memory write-back, 1024 KiB: clear 291 us, copy half 199 us, blend 715 us
+[galaxys-sgx] bring-up: services init (DDK 1.8@869593, SGX540 rev 120)
+[galaxys-sgx] WRN GalaxySSGXSys.c:76: G3D clock: 66700 kHz (SCLK_A2M 200000 kHz, VDD_INT 0 mV, asked for 200 MHz)
+[galaxys-sgx] WRN GalaxySSGXSys.c:103: G3D clock: SRC2 00000000 DIV2 00000000 -> 00000001 00000009
+[galaxys-sgx] bring-up: core init ok (0) after 11 ms
+[galaxys-sgx] LISR for IRQ 74 polled
+[galaxys-sgx] WRN GalaxySSGXSys.c:306: SysFinalise: SGX revision = 1.2.0
+[galaxys-sgx] WRN GalaxySSGXStub.c:222: stub: microkernel start faked, HostCtl dev 0f003140, sleeps after 101 ms
+[galaxys-sgx] SGXInit: HW core rev (10200) check skipped.
+[galaxys-sgx] bring-up: srvinit ok (0) after 64 ms, 244 KiB of GPU pages
+[galaxys-sgx] WRN GalaxySSGXSys.c:526: report after srvinit: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:531: report after srvinit: uKernelTimerClock 66700 TimeWraps 0 HostClock 5315085 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:540: report after srvinit: EVENT_STATUS 80004000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 014597f4 BIF_DIR_LIST_BASE0 73919000 clocks on
+IOS7LAB absolute_time=00000001:4a599c50 actual-kernel-clock
+[galaxys-sgx] WRN GalaxySSGXSys.c:526: report 2 s later: HostCtl InitStatus 00000001 PowerStatus 00000008 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:531: report 2 s later: uKernelTimerClock 66700 TimeWraps 0 HostClock 5315085 AssertFail 00000000 InterruptFlags 00000006 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:540: report 2 s later: EVENT_STATUS dead0003 STATUS2 dead0003 HOST_ENABLE dead0003 HOST_ENABLE2 dead0003 TIMER dead0003 BIF_DIR_LIST_BASE0 dead0003 clocks off
+[galaxys-sgx] interrupts: LISR polls 11 (on 1, node 0xc0e3b408, ISR 0x803a6055), handled 3, MISR runs 3, timer runs 1, last EVENT_STATUS 80004000
+[galaxys-sgx] interrupts: polling; real ones 0, for nothing 0, found by polling 0
+[galaxys-sgx] bring-up: 3 SGX interrupts handled
+[galaxys-sgx] WRN GalaxySSGXSys.c:127: GPU power: switched off 1 times, for 1912 ms of the last 1912 ms
+[galaxys-sgx] WRN GalaxySSGXStub.c:222: stub: microkernel start faked, HostCtl dev 0f003140, sleeps after 101 ms
+[galaxys-sgx] WRN GalaxySSGXSys.c:606: ping: microkernel says core rev 010200 id 01140000, DDK 010812 build 869593, 12159 us
+[galaxys-sgx] WRN GalaxySSGXSys.c:609: ping: 20 of 20 commands answered, slowest 12159 us
+[galaxys-sgx] interrupts: LISR polls 72 (on 1, node 0xc0e3b408, ISR 0x803a6055), handled 24, MISR runs 24, timer runs 11, last EVENT_STATUS 00000000
+[galaxys-sgx] interrupts: polling; real ones 0, for nothing 0, found by polling 0
+[galaxys-sgx] bring-up: 20 of 20 test commands answered, 21 interrupts for them
+[galaxys-sgx] WRN GalaxySSGXTQ.c:62: tq: 11 heaps, surface 64x64 dev 00001000 cpu 0xd3315000, transfer context ok
+[galaxys-sgx] WRN GalaxySSGXTQ.c:477: stub: transfer: size 448 flags 0 bgobj tag 00000500 render 00000003 rgn 00000000 box 00000000-00030003 pds exec 00000000 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:496: stub: transfer kick served in 10225 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:123: tq: fill (0,0)-(64,64) ff336699 queued in 23122 us, finished 20 us later
+[galaxys-sgx] WRN GalaxySSGXTQ.c:477: stub: transfer: size 448 flags 0 bgobj tag 00000500 render 00000003 rgn 00000000 box 00000000-00020003 pds exec 00000000 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:496: stub: transfer kick served in 9629 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:123: tq: fill (5,9)-(43,50) 80c0ffee queued in 18150 us, finished 3 us later
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (0,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (1,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (2,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (3,0) is deadbeef, expected ff336699
+[galaxys-sgx] WRN GalaxySSGXTQ.c:147: tq: 0 of 4096 pixels right, 4096 never written
+[galaxys-sgx] WRN GalaxySSGXTQ.c:72: tq: regs after the fills: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73919000 3D_REQ 00000000 EVENT_STATUS 80004000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:75: tq: regs after the fills: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:78: tq: regs after the fills: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] interrupts: LISR polls 78 (on 1, node 0xc0e3b408, ISR 0x803a6055), handled 25, MISR runs 25, timer runs 12, last EVENT_STATUS 00000000
+[galaxys-sgx] interrupts: polling; real ones 0, for nothing 0, found by polling 0
+[galaxys-sgx] bring-up: GPU fill test FAILED: wrong pixels (4096), 2 interrupts
+[galaxys-sgx] WRN GalaxySSGXSys.c:526: report after the fills: HostCtl InitStatus 00000001 PowerStatus 00000000 CleanupStatus 00000000
+[galaxys-sgx] WRN GalaxySSGXSys.c:531: report after the fills: uKernelTimerClock 66700 TimeWraps 0 HostClock 7347755 AssertFail 00000000 InterruptFlags 00000004 lockups uk 0 host 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:540: report after the fills: EVENT_STATUS 00000000 STATUS2 00000000 HOST_ENABLE 00004000 HOST_ENABLE2 00000000 TIMER 01ea2f0c BIF_DIR_LIST_BASE0 73919000 clocks on
+[galaxys-sgx] WRN GalaxySSGXSys.c:127: GPU power: switched off 2 times, for 1913 ms of the last 2699 ms
+[galaxys-sgx] WRN GalaxySSGXStub.c:222: stub: microkernel start faked, HostCtl dev 0f003140, sleeps after 101 ms
+[galaxys-sgx] WRN GalaxySSGXTQ.c:477: stub: transfer: size 448 flags 0 bgobj tag 00000500 render 00000003 rgn 00000000 box 00000000-00030003 pds exec 00000000 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:496: stub: transfer kick served in 10618 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:123: tq: fill (0,0)-(64,64) ff336699 queued in 22326 us, finished 5 us later
+[galaxys-sgx] WRN GalaxySSGXTQ.c:477: stub: transfer: size 448 flags 0 bgobj tag 00000500 render 00000003 rgn 00000000 box 00000000-00020003 pds exec 00000000 data 00000008 info 00004cfe
+[galaxys-sgx] WRN GalaxySSGXTQ.c:496: stub: transfer kick served in 4759 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:123: tq: fill (5,9)-(43,50) 80c0ffee queued in 8121 us, finished 4 us later
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (0,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (1,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (2,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (3,0) is deadbeef, expected ff336699
+[galaxys-sgx] WRN GalaxySSGXTQ.c:147: tq: 0 of 4096 pixels right, 4096 never written
+[galaxys-sgx] WRN GalaxySSGXTQ.c:72: tq: regs after the fills: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73919000 3D_REQ 00000000 EVENT_STATUS 80004000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:75: tq: regs after the fills: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:78: tq: regs after the fills: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:501: GPU power: asleep after about 50 ms, then two fills in 33637 us: right
+[galaxys-sgx] WRN GalaxySSGXSys.c:127: GPU power: switched off 3 times, for 1913 ms of the last 2834 ms
+[galaxys-sgx] WRN GalaxySSGXStub.c:222: stub: microkernel start faked, HostCtl dev 0f003140, sleeps after 101 ms
+[galaxys-sgx] WRN GalaxySSGXTQ.c:496: stub: transfer kick served in 4898 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:123: tq: fill (0,0)-(64,64) ff336699 queued in 16482 us, finished 4 us later
+[galaxys-sgx] WRN GalaxySSGXTQ.c:496: stub: transfer kick served in 4201 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:123: tq: fill (5,9)-(43,50) 80c0ffee queued in 7671 us, finished 3 us later
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (0,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (1,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (2,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (3,0) is deadbeef, expected ff336699
+[galaxys-sgx] WRN GalaxySSGXTQ.c:147: tq: 0 of 4096 pixels right, 4096 never written
+[galaxys-sgx] WRN GalaxySSGXTQ.c:72: tq: regs after the fills: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73919000 3D_REQ 00000000 EVENT_STATUS 80004000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:75: tq: regs after the fills: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:78: tq: regs after the fills: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:501: GPU power: asleep after about 50 ms, then two fills in 32595 us: right
+[galaxys-sgx] WRN GalaxySSGXSys.c:127: GPU power: switched off 4 times, for 1913 ms of the last 2959 ms
+[galaxys-sgx] WRN GalaxySSGXTQ.c:496: stub: transfer kick served in 9307 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:123: tq: fill (0,0)-(64,64) ff336699 queued in 20501 us, finished 3 us later
+[galaxys-sgx] WRN GalaxySSGXTQ.c:496: stub: transfer kick served in 10056 us
+[galaxys-sgx] WRN GalaxySSGXTQ.c:123: tq: fill (5,9)-(43,50) 80c0ffee queued in 13329 us, finished 3 us later
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (0,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (1,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (2,0) is deadbeef, expected ff336699
+[galaxys-sgx] ERR GalaxySSGXTQ.c:144: tq: pixel (3,0) is deadbeef, expected ff336699
+[galaxys-sgx] WRN GalaxySSGXTQ.c:147: tq: 0 of 4096 pixels right, 4096 never written
+[galaxys-sgx] WRN GalaxySSGXTQ.c:72: tq: regs after the fills: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73919000 3D_REQ 00000000 EVENT_STATUS 80004000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:75: tq: regs after the fills: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:78: tq: regs after the fills: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] WRN GalaxySSGXSys.c:501: GPU power: asleep after about 45 ms, then two fills in 42000 us: right
+[galaxys-sgx] WRN GalaxySSGXTQ.c:193: tq: 73c4f000+4000 is at 00024000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:312: tq: blit 64x64 -> 48x48: queued in 26484 us, finished 38 us later; 2304 of 2304 pixels right, 0 never written, 0 touched outside; largest error 0 (position), 1 (filter), shift 0,0 thousandths of a pixel
+[galaxys-sgx] WRN GalaxySSGXTQ.c:72: tq: regs after the blits: BIF_INT_STAT 00000000 BIF_FAULT 00000000 PD0 73919000 3D_REQ 00000000 EVENT_STATUS 80004000 STATUS2 00000000 CLKGATE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:75: tq: regs after the blits: ISP render 00000000 rgn 00000000 box 00000000-00000000 ipfmisc 00000000 bgobj 00000000 tag 00000000 status 00000000 00000000 PIXELBE 00000000
+[galaxys-sgx] WRN GalaxySSGXTQ.c:78: tq: regs after the blits: PDS exec base 0dc00000 pixel event exec 00000000 data 00000000 info 00000000 ISP reads 0 USE pixel reads 0 event reads 0
+[galaxys-sgx] WRN GalaxySSGXTQ.c:373: tq: blit test PASSED
+[galaxys-sgx] WRN GalaxySSGXTQ.c:193: tq: 3e000000+1808000 is at 00028000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:193: tq: 73c53000+177000 is at 01830000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:193: tq: 73e3f000+177000 is at 019a7000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:193: tq: 73fb6000+177000 is at 01b1e000 for the GPU
+[galaxys-sgx] WRN GalaxySSGXTQ.c:193: tq: 7412d000+177000 is at 01c95000 for the GPU
+PE_RealView: GPU present: ready, frames go through the SGX540
+PE_RealView: GPU present: four buffers, a frame waits for its picture
+[galaxys-sgx] bring-up: iOS frames go through the GPU (0)
+[galaxys-sgx] user processes can use the GPU now (/dev/gx)
+[galaxys-sgx] WRN GalaxySSGXStub.c:294: stub: 40 kicks, 35 commands, 0 page faults, 40 HOST_CLEAR writes
+[galaxys-sgx] bring-up: finished
+galaxys top 2: idle 32% kernel 0% | launchd[1] 66%
+galaxys mem 2: pages free 113968 active 191 inactive 241 speculative 788 throttled 211 wired 15652; looked at to free 0, unwritten 0, of these from programs 0
+galaxys top 3: idle 0% kernel 0% | launchd[1] 99%
+galaxys mem 3: pages free 112136 active 444 inactive 241 speculative 2357 throttled 211 wired 15652; looked at to free 0, unwritten 0, of these from programs 0
+IOS7LAB absolute_time=00000006:0f150aa8 actual-kernel-clock
+IOS7LAB absolute_time=00000006:0f1bcd20 actual-kernel-clock
+IOS7LAB absolute_time=00000006:121bc2c8 actual-kernel-clock
+IOS7LAB absolute_time=00000006:254049f0 actual-kernel-clock
+IOS7LAB absolute_time=00000006:259b9120 actual-kernel-clock
+galaxys vm_deallocate64 addr=00000000:000a6000 size=00000000:0000000c -> 0
+galaxys sandbox: launchd[1] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB thread_create start=399cd1d0 sp=20080ff0 pthread=20081000 cpsr=00000010 function=00068141
+com.apple.launchd                1        com.apple.launchd                                                1         *** launchd[1] has started up. ***
+com.apple.launchd                1        com.apple.launchd                                                1         *** Verbose boot, will log to /dev/console. ***
+IOS7LAB thread_create start=399cd1d0 sp=20102ff0 pthread=20103000 cpsr=00000010 function=00067725
+galaxys vm_deallocate64 addr=00000000:000a6000 size=00000000:0000000c -> 0
+IOS7LAB spawn_args pid=10 attr_size=72 native_attr=72 file_size=0 port_size=0
+IOS7LAB spawn trace parent=10 child=10 preferences=0 stage=activate error=0 flags=0 path=/bin/launchctl
+galaxys vm_deallocate64 addr=00000000:0011e000 size=00000000:0000000c -> 0
+galaxys sandbox: launchctl[10] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+galaxys top 4: idle 93% kernel 0% | launchctl[10] 6%
+galaxys mem 4: pages free 110109 active 954 inactive 251 speculative 3598 throttled 327 wired 15722; looked at to free 0, unwritten 0, of these from programs 0
+galaxys sandbox: launchd[1] call 2 -> 0
+galaxys sandbox: launchd[1] call 2 -> 0
+galaxys sandbox: launchd[1] call 2 -> 0
+galaxys vm_deallocate64 addr=00000000:00056000 size=00000000:0000000c -> 0
+galaxys sandbox: fsck[11] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+galaxys vm_deallocate64 addr=00000000:00056000 size=00000000:0000000c -> 0
+galaxys vm_deallocate64 addr=00000000:0007d000 size=00000000:0000000c -> 0
+galaxys sandbox: fsck_hfs[12] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+galaxys sandbox: launchd[1] call 2 -> 0
+** /dev/rdisk0s2 (NO WRITE)
+disk0s2: ioctl(_IOR,'d',80,8) is unsupported.
+** Root file system
+   Executing fsck_hfs (version diskdev_cmds-558.1~378).
+galaxys vm_deallocate64 addr=00000000:0207d000 size=00000000:0000000c -> 0
+galaxys exit: fsck_hfs[12] status 0 sig 0 code 0
+galaxys vm_deallocate64 addr=00000000:00056000 size=00000000:0000000c -> 0
+galaxys vm_deallocate64 addr=00000000:000b8000 size=00000000:0000000c -> 0
+galaxys sandbox: fsck_hfs[14] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+galaxys sandbox: launchd[1] call 2 -> 0
+** /dev/rdisk0s3 (NO WRITE)
+disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+   Executing fsck_hfs (version diskdev_cmds-558.1~378).
+QUICKCHECK ONLY; FILESYSTEM CLEAN
+galaxys vm_deallocate64 addr=00000000:020b8000 size=00000000:0000000c -> 0
+galaxys exit: fsck_hfs[14] status 0 sig 0 code 0
+galaxys exit: fsck[11] status 0 sig 0 code 0
+galaxys vm_deallocate64 addr=00000000:0010a000 size=00000000:0000000c -> 0
+galaxys sandbox: mount[16] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+galaxys vm_deallocate64 addr=00000000:0010a000 size=00000000:0000000c -> 0
+galaxys sandbox: mount_hfs[17] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+galaxys sandbox: launchd[1] call 2 -> 0
+galaxys exit: mount_hfs[17] status 0 sig 0 code 0
+/dev/disk0s2 on / (hfs, local, read-only, journaled, noatime)
+galaxys sandbox: mount_hfs[18] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+galaxys sandbox: launchd[1] call 2 -> 0
+disk0s3: ioctl(_IOW,'d',198,256) is unsupported.
+hfs: Initializing the journal (joffset 0x9000 sz 0x800000)...
+disk0s3: ioctl(_IOR,'d',80,8) is unsupported.
+galaxys exit: mount_hfs[18] status 0 sig 0 code 0
+/dev/disk0s3 on /private/var (hfs, local, nodev, nosuid, journaled, noatime)
+galaxys exit: mount[16] status 0 sig 0 code 0
+galaxys sandbox: FinishRestoreFro[19] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+galaxys exit: FinishRestoreFro[19] status 0 sig 0 code 0
+galaxys sandbox: cc_fips_test[20] call 2 -> 0
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+galaxys exit: fsck_hfs[15] status 0 sig 0 code 0
+FIPS User Space Integrity Check Success
+galaxys exit: fsck_hfs[13] status 0 sig 0 code 0
+FIPS USER Space POST Success!
+galaxys exit: cc_fips_test[20] status 0 sig 0 code 0
+IOS7LAB vm_allocate64 size=00000000:01400000 flags=14000001 result=0 address=000a6000
+IOS7LAB vm_allocate64 size=00000000:01400000 flags=14000001 result=0 address=000a6000
+galaxys top 5: idle 99% kernel 0% | launchctl[10] 0%
+galaxys mem 5: pages free 109138 active 1377 inactive 272 speculative 3804 throttled 437 wired 16018; looked at to free 0, unwritten 0, of these from programs 0
+galaxys sandbox: launchd[1] call 2 -> 0
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=3 address=000aa000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=000b1000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=000b3000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=000b5000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=000b7000
+IOS7LAB vm_allocate64 size=00000000:00002000 flags=6000000 result=0 address=000b9000
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB port_context64 operation=set result=0 reply_bytes=36
+IOS7LAB spawn_args pid=21 attr_size=72 native_attr=72 file_size=0 port_size=0
+IOS7LAB spawn trace parent=21 child=21 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/UserEventAgent
+IOS7LAB spawn_args pid=22 attr_size=72 native_attr=72 file_size=0 port_size=0
+IOS7LAB spawn_args pid=23 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=23 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_args pid=24 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=24 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_args pid=25 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=25 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_args pid=26 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=26 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_args pid=27 attr_size=72 native_attr=72 file_size=0 port_size=80
+IOS7LAB spawn_port pid=27 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_port pid=27 index=1 type=3 port=b03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_port pid=27 index=2 type=3 port=c03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_args pid=28 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=28 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_args pid=29 attr_size=72 native_attr=72 file_size=0 port_size=0
+IOS7LAB spawn_args pid=30 attr_size=72 native_attr=72 file_size=0 port_size=56
+IOS7LAB spawn_port pid=30 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_port pid=30 index=1 type=3 port=b03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn_args pid=31 attr_size=72 native_attr=72 file_size=0 port_size=32
+IOS7LAB spawn_port pid=31 index=0 type=3 port=a03 which=0 flags=40
+IOS7LAB spawn priority-watch hint bypassed
+IOS7LAB spawn trace parent=40 child=40 preferences=0 stage=activate error=2 flags=0 path=/sbin/mount_nfs
+galaxys exit: launchd[40] status 200 sig 0 code 2
+galaxys: /usr/libexec/backboardd stays at priority 33 or above
+IOS7LAB spawn trace parent=34 child=34 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/backboardd
+galaxys: updates of iOS: off from the next start on (0)
+galaxys sandbox: backboardd[34] call 2 -> 0
+galaxys rq 6: cur kernel_task p81 | highq 33 count 23 bm 00000000 00000000 40000000 88100001 mis 0 | q33:1 q31:17 q11:1 q4:4
+galaxys top 6: idle 34% kernel 0% | backboardd[34] 49% launchd[1] 3% UserEventAgent[21] 1% launchd[23] 1%
+galaxys mem 6: pages free 104181 active 1837 inactive 366 speculative 4622 throttled 2165 wired 17619; looked at to free 0, unwritten 0, of these from programs 0
+IOS7LAB spawn trace parent=23 child=23 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/WirelessDiagnostics.framework/Support/awdd
+IOS7LAB spawn trace parent=22 child=22 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/wifid
+IOS7LAB spawn trace parent=37 child=37 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/hpfd
+IOS7LAB spawn trace parent=38 child=38 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/HomeSharing.framework/Support/itunescloudd
+IOS7LAB spawn trace parent=24 child=24 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/timed
+IOS7LAB spawn trace parent=26 child=26 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/misd
+IOS7LAB spawn trace parent=27 child=27 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted
+IOS7LAB spawn trace parent=39 child=39 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponder
+IOS7LAB spawn trace parent=59 child=59 preferences=0 stage=activate error=0 flags=0 path=/Applications/kbd.app/kbd
+IOS7LAB SYSLOGARGV COPIED exec=1 pid=43 range-valid=1 argc=1 argv-bytes=18 target=syslogd
+IOS7LAB SYSLOGARGV ARG exec=1 index=0 terminated=1 truncated=0 value=/usr/sbin/syslogd
+IOS7LAB spawn trace parent=49 child=49 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/wifiFirmwareLoader
+galaxys sandbox: launchd[1] call 2 -> 0
+IOS7LAB spawn trace parent=47 child=47 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mediaserverd
+galaxys sandbox: hpfd[37] call 2 -> 0
+IOS7LAB spawn trace parent=46 child=46 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/keybagd
+IOS7LAB SYSLOGARGV COPYOUT exec=1 pid=43 error=0 ptr-size=4 argc=1 ptrs-built=1 argv-null=00000000
+IOS7LAB spawn trace parent=43 child=43 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/syslogd
+IOS7LAB spawn trace parent=56 child=56 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/configd
+IOS7LAB spawn trace parent=62 child=62 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/installd
+IOS7LAB spawn trace parent=30 child=30 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IAP.framework/Support/iaptransportd
+IOS7LAB spawn trace parent=50 child=50 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/fairplayd.N90
+galaxys sandbox: launchd[1] call 2 -> 0
+IOS7LAB spawn trace parent=63 child=63 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/fseventsd
+galaxys: lockdownd: 1 of 1 changes made in its memory
+IOS7LAB spawn trace parent=53 child=53 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockdownd
+galaxys sandbox: launchd[1] call 2 -> 0
+IOS7LAB spawn trace parent=57 child=57 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/IMCore.framework/imagent.app/imagent
+IOS7LAB spawn trace parent=48 child=48 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/powerd.bundle/powerd
+IOS7LAB SYSLOGIO ENTER call=1 pid=43 code=5 name=open fd=-1 flags=2 mode=5765274060 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=18 path=/dev/dtracehelper
+IOS7LAB SYSLOGIO EXIT call=1 pid=43 code=5 error=2 result0=00000000 result1=00000000
+IOS7LAB spawn trace parent=45 child=45 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterClassic
+IOS7LAB spawn trace parent=64 child=64 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/PassKit.framework/passd
+IOS7LAB spawn trace parent=70 child=70 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaStream.framework/Support/mstreamd
+IOS7LAB spawn trace parent=69 child=69 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atc
+galaxys sandbox: wifiFirmwareLoad[49] call 2 -> 0
+galaxys sandbox: syslogd[43] call 2 -> 0
+galaxys: locationd: 1 of 1 changes made in its memory
+IOS7LAB spawn trace parent=54 child=54 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/locationd
+galaxys: BTServer: 1 of 1 changes made in its memory
+IOS7LAB spawn trace parent=61 child=61 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/BTServer
+IOS7LAB SYSLOGIO ENTER call=2 pid=43 code=398 name=open_nocancel fd=-1 flags=601 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=20 path=/var/run/syslog.pid
+IOS7LAB SYSLOGIO EXIT call=2 pid=43 code=398 error=0 result0=00000003 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=3 pid=43 code=339 name=fstat64 fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB spawn trace parent=71 child=71 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/notifyd
+galaxys sandbox: fseventsd[63] call 2 -> 0
+galaxys sandbox: launchd[1] call 2 -> 0
+galaxys sandbox: launchd[1] call 2 -> 0
+IOS7LAB SYSLOGIO EXIT call=3 pid=43 code=339 error=0 result0=00000000 result1=00000000
+galaxys sandbox: powerd[48] call 2 -> 0
+IOS7LAB SYSLOGIO ENTER call=4 pid=43 code=397 name=write_nocancel fd=3 flags=0 mode=0 count=3 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=4 pid=43 code=397 error=0 result0=00000003 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=5 pid=43 code=399 name=close_nocancel fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+galaxys sandbox: fairplayd.N90[50] call 2 -> 0
+galaxys sandbox: keybagd[46] call 2 -> 0
+IOS7LAB SYSLOGIO EXIT call=5 pid=43 code=399 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=6 pid=43 code=398 name=open_nocancel fd=-1 flags=2 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=15 path=/var/run/utmpx
+IOS7LAB SYSLOGIO EXIT call=6 pid=43 code=398 error=0 result0=00000003 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=7 pid=43 code=406 name=fcntl_nocancel fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=7 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=8 pid=43 code=339 name=fstat64 fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=8 pid=43 code=339 error=0 result0=00000000 result1=00000000
+[gx] /private/var/GLENGINE written, 1535524 bytes -> err 0 resid 0
+IOS7LAB SYSLOGIO ENTER call=9 pid=43 code=339 name=fstat64 fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=9 pid=43 code=339 error=0 result0=00000000 result1=00000000
+IOS7LAB spawn trace parent=67 child=67 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/AppleIDAuthAgent
+IOS7LAB spawn trace parent=68 child=68 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lskdd
+IOS7LAB spawn trace parent=65 child=65 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/deleted
+IOS7LAB spawn trace parent=66 child=66 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/MobileStorageMounter.app/MobileStorageMounter
+IOS7LAB spawn trace parent=51 child=51 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/atwakeup
+IOS7LAB spawn trace parent=42 child=42 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Resources/fud
+galaxys sandbox: mDNSResponder[39] call 2 -> 0
+galaxys sandbox: launchd[1] call 2 -> 0
+IOS7LAB SYSLOGIO ENTER call=10 pid=43 code=397 name=write_nocancel fd=3 flags=0 mode=0 count=628 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=10 pid=43 code=397 error=0 result0=00000274 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=11 pid=43 code=199 name=lseek fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=628 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=11 pid=43 code=199 error=0 result0=00000274 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=12 pid=43 code=199 name=lseek fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=1 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=12 pid=43 code=199 error=0 result0=00000274 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=13 pid=43 code=406 name=fcntl_nocancel fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=9 arg=2fd57770 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=13 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=14 pid=43 code=199 name=lseek fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=2 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=14 pid=43 code=199 error=0 result0=00000274 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=15 pid=43 code=397 name=write_nocancel fd=3 flags=0 mode=0 count=628 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=15 pid=43 code=397 error=0 result0=00000274 result1=00000000
+galaxys sandbox: launchd[1] call 2 -> 0
+galaxys sandbox: launchd[1] call 2 -> 0
+galaxys sandbox: configd[56] call 2 -> 0
+galaxys rq 7: cur kernel_task p81 | highq 31 count 41 bm 00000000 00000000 00000000 88354aa1 mis 0 | q31:1 q26:2 q24:2 q22:3 q20:1 q17:1 q15:1 q13:1 q11:1 q10:1 q4:27
+galaxys top 7: idle 92% kernel 0% | fud[42] 0%
+galaxys mem 7: pages free 102494 active 2228 inactive 543 speculative 6018 throttled 1836 wired 17806; looked at to free 0, unwritten 0, of these from programs 0
+IOS7LAB thread_create start=399cd1d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3999c089
+IOS7LAB workqueue pid=48 start=399c289c sp=20092ff0 pthread=20093000 port=1403 flags=50001 cpsr=00000010
+IOS7LAB spawn trace parent=52 child=52 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/DumpPanic
+IOS7LAB spawn trace parent=41 child=41 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/OTACrashCopier
+IOS7LAB spawn trace parent=31 child=31 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptpd
+IOS7LAB spawn trace parent=32 child=32 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/prdaily
+IOS7LAB spawn trace parent=25 child=25 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/audio_device_arbitrator
+IOS7LAB spawn trace parent=33 child=33 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileSoftwareUpdate.framework/Versions/A/Resources/softwareupdated
+IOS7LAB spawn trace parent=29 child=29 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mtmergeprops
+IOS7LAB spawn trace parent=35 child=35 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/CrashHousekeeping
+IOS7LAB spawn trace parent=28 child=28 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MobileBackup.framework/backupd
+IOS7LAB spawn trace parent=55 child=55 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/vendor_device_arbitrator
+IOS7LAB spawn trace parent=58 child=58 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/accessory_device_arbitrator
+IOS7LAB spawn trace parent=60 child=60 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/ptp_device_arbitrator
+IOS7LAB spawn trace parent=44 child=44 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/USBDeviceArbitrator.app/USBDeviceArbitrator
+galaxys sandbox: notifyd[71] call 2 -> 0
+galaxys sandbox: launchd[1] call 2 -> 0
+galaxys: pmap 0xc10fd000 wired_count 0 < 1, clamped (per-page wired bit)
+galaxys sandbox: launchd[1] call 2 -> 0
+galaxys sandbox: launchd[1] call 2 -> 0
+IOS7LAB thread_create start=399cd1d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3999c089
+IOS7LAB workqueue pid=71 start=399c289c sp=20092ff0 pthread=20093000 port=1403 flags=40001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=399c289c sp=20114ff0 pthread=20115000 port=1603 flags=50001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=399c289c sp=20114ff0 pthread=20115000 port=1603 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=399cd1d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3999c089
+IOS7LAB workqueue pid=71 start=399c289c sp=20114ff0 pthread=20115000 port=1603 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=34 start=399c289c sp=20092ff0 pthread=20093000 port=1703 flags=50001 cpsr=00000010
+IOS7LAB thread_create start=399cd1d0 sp=20114ff0 pthread=20115000 cpsr=00000010 function=3357b1c9
+IOS7LAB framebuffer open type=0
+IOS7LAB iokit method64 selector=7 native_request_bytes=68
+IOS7LAB framebuffer method=7 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB iokit method64 selector=15 native_request_bytes=84
+IOS7LAB framebuffer method=15 scalar-in=2 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB iokit method64 selector=22 native_request_bytes=76
+IOS7LAB framebuffer method=22 scalar-in=1 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB iokit method64 selector=8 native_request_bytes=68
+IOS7LAB framebuffer method=8 scalar-in=0 struct-in=0 scalar-out=2 struct-out=0
+IOS7LAB iokit method64 selector=33 native_request_bytes=76
+IOS7LAB framebuffer method=33 scalar-in=1 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB iokit method64 selector=27 native_request_bytes=68
+IOS7LAB framebuffer method=27 scalar-in=0 struct-in=0 scalar-out=0 struct-out=3072
+IOS7LAB iokit method64 selector=19 native_request_bytes=76
+IOS7LAB framebuffer method=19 scalar-in=1 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB iokit method64 selector=3 native_request_bytes=68
+IOS7LAB framebuffer method=3 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB primary surface id=1 actual-PL111 physical=7228c000 bytes=2457600
+IOS7LAB surface open type=0
+IOS7LAB workqueue pid=34 start=399c289c sp=20092ff0 pthread=20093000 port=1703 flags=60001 cpsr=00000010
+IOS7LAB iokit method64 selector=16 native_request_bytes=68
+IOS7LAB surface method=16 scalar-in=0 struct-in=0 scalar-out=0 struct-out=20
+IOS7LAB native surface capabilities row-align=64 offset-align=4096 max-row=16384 max-width=2048 max-height=2048
+IOS7LAB iokit method64 selector=6 native_request_bytes=76
+IOS7LAB surface method=6 scalar-in=1 struct-in=0 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB iokit method64 selector=25 native_request_bytes=76
+IOS7LAB surface method=25 scalar-in=1 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB workqueue pid=71 start=399c289c sp=20114ff0 pthread=20115000 port=1603 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=34 start=399c289c sp=20092ff0 pthread=20093000 port=1703 flags=70002 cpsr=00000010
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=50001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB SYSLOGIO ENTER call=16 pid=43 code=406 name=fcntl_nocancel fd=3 flags=0 mode=0 count=0 iov-count=0 cmd=8 arg=2fd57770 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=16 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=17 pid=43 code=399 name=close_nocancel fd=4 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=17 pid=43 code=399 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=18 pid=43 code=406 name=fcntl_nocancel fd=40 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=18 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB SYSLOGIO ENTER call=19 pid=43 code=406 name=fcntl_nocancel fd=4 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=19 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB SYSLOGIO ENTER call=20 pid=43 code=406 name=fcntl_nocancel fd=4 flags=0 mode=0 count=0 iov-count=0 cmd=4 arg=4 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=20 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=21 pid=43 code=406 name=fcntl_nocancel fd=40 flags=0 mode=0 count=0 iov-count=0 cmd=4 arg=4 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=21 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB SYSLOGIO ENTER call=22 pid=43 code=406 name=fcntl_nocancel fd=5 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=22 pid=43 code=406 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=23 pid=43 code=406 name=fcntl_nocancel fd=6 flags=0 mode=0 count=0 iov-count=0 cmd=2 arg=1 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=23 pid=43 code=406 error=0 result0=00000000 result1=00000000
+vm_map_pmap_enter:map: 0xc0261360, addr: 115000, object: 0xc1178600, offset: 0
+IOS7LAB SYSLOGIO ENTER call=24 pid=43 code=398 name=open_nocancel fd=-1 flags=1100004 mode=2521561 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=9 path=/etc/asl
+IOS7LAB SYSLOGIO EXIT call=24 pid=43 code=398 error=0 result0=00000007 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=25 pid=43 code=398 name=open_nocancel fd=-1 flags=0 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=40 path=/etc/asl/com.apple.networking.IPMonitor
+IOS7LAB SYSLOGIO EXIT call=25 pid=43 code=398 error=0 result0=00000008 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=26 pid=43 code=339 name=fstat64 fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=26 pid=43 code=339 error=0 result0=00000000 result1=00000000
+vm_map_pmap_enter:map: 0xc10a6dd0, addr: 2e000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a7ac0, addr: 104000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a7b50, addr: f2000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a7910, addr: 144000, object: 0xc1178600, offset: 0
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=399cd1d0 sp=20080ff0 pthread=20081000 cpsr=00000010 function=0000af45
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=399cd1d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3999c089
+IOS7LAB workqueue pid=56 start=399c289c sp=20092ff0 pthread=20093000 port=1603 flags=50001 cpsr=00000010
+vm_map_pmap_enter:map: 0xc02611b0, addr: 113000, object: 0xc1178600, offset: 0
+IOS7LAB SYSLOGIO ENTER call=27 pid=43 code=399 name=close_nocancel fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB thread_create start=399cd1d0 sp=20114ff0 pthread=20115000 cpsr=00000010 function=000f5c6d
+IOS7LAB thread_create start=399cd1d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3999c089
+IOS7LAB thread_create start=399cd1d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3999c089
+IOS7LAB workqueue pid=49 start=399c289c sp=20092ff0 pthread=20093000 port=1b03 flags=50001 cpsr=00000010
+IOS7LAB SYSLOGIO EXIT call=27 pid=43 code=399 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=28 pid=43 code=398 name=open_nocancel fd=-1 flags=0 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=38 path=/etc/asl/com.apple.networking.captive
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB workqueue pid=71 start=399c289c sp=20196ff0 pthread=20197000 port=1a03 flags=70001 cpsr=00000010
+IOS7LAB iokit method64 selector=0 native_request_bytes=68
+galaxys keystore: selector 0 from keybagd (open)
+IOS7LAB workqueue pid=30 start=399c289c sp=20092ff0 pthread=20093000 port=1603 flags=40001 cpsr=00000010
+IOS7LAB SYSLOGIO EXIT call=28 pid=43 code=398 error=0 result0=00000008 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=29 pid=43 code=339 name=fstat64 fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=29 pid=43 code=339 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=30 pid=43 code=399 name=close_nocancel fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=30 pid=43 code=399 error=0 result0=00000000 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=31 pid=43 code=398 name=open_nocancel fd=-1 flags=0 mode=666 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=44 path=/etc/asl/com.apple.networking.mDNSResponder
+IOS7LAB SYSLOGIO EXIT call=31 pid=43 code=398 error=0 result0=00000008 result1=00000000
+IOS7LAB SYSLOGIO ENTER call=32 pid=43 code=339 name=fstat64 fd=8 flags=0 mode=0 count=0 iov-count=0 cmd=0 arg=0 offset=0 whence=0 path-copy-error=0 path-bytes=0 path=<none>
+IOS7LAB SYSLOGIO EXIT call=32 pid=43 code=339 error=0 result0=00000000 result1=00000000
+IOS7LAB iokit method64 selector=14 native_request_bytes=68
+galaxys keystore: selector 14 from keybagd -> unsupported
+galaxys rq 8: cur kernel_task p81 | highq 33 count 46 bm 00000000 00000000 40000000 8b15084f mis 0 | q33:1 q31:2 q30:5 q29:2 q28:4 q25:1 q20:1 q15:2 q13:1 q11:3 q7:1 q6:1 q4:22
+galaxys top 8: idle 91% kernel 0% | kbd[59] 1% backboardd[34] 1%
+galaxys mem 8: pages free 99611 active 2837 inactive 610 speculative 6906 throttled 2870 wired 18072; looked at to free 0, unwritten 0, of these from programs 0
+IOS7LAB thread_create start=399cd1d0 sp=20010ff0 pthread=20011000 cpsr=00000010 function=3999c089
+vm_map_pmap_enter:map: 0xc10a71c0, addr: f0000, object: 0xc1178600, offset: 0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=1 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys asl: wifiFirmwareLoader: [    61.841 sec] Waiting for AppleBCMWLANCore to enumerate...
+IOS7LAB ASLIPC COPYOUT seq=2 pid=43 tid=172 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=3 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=4 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys asl: keybagd: 3b52db88 connect_to_service: Falling back to slow lookup
+IOS7LAB ASLIPC COPYOUT seq=5 pid=43 tid=172 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=6 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=7 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys asl: keybagd: 3b52db88 connect_to_service: Obtained connection
+IOS7LAB ASLIPC COPYOUT seq=8 pid=43 tid=172 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=9 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=10 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys asl: fseventsd: could not open <</private/var/.fseventsd/fseventsd-uuid>> (No such file or directory)
+IOS7LAB ASLIPC COPYOUT seq=11 pid=43 tid=172 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=12 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=13 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys exit: hpfd[37] status 0 sig 0 code 0
+vm_map_pmap_enter:map: 0xc10a68c0, addr: aa000, object: 0xc1178600, offset: 0
+galaxys asl: fseventsd: log dir: /private/var/.fseventsd getting new uuid: 9C3343E1-C795-49C6-9452-B67062C259DA
+IOS7LAB ASLIPC COPYOUT seq=14 pid=43 tid=172 id=118 internal-size=56 converted-user-size=52 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-RESULT seq=15 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+IOS7LAB ASLIPC RECEIVE-PRE-COPYOUT seq=16 pid=43 tid=172 id=118 internal-size=56 converted-user-size=0 bits=80000011 option=3000002 result=0
+galaxys asl: fseventsd: failed to make the directory /.fseventsd (30/Read-only file system)
+galaxys asl: fseventsd: could not open <</tmp/fseventsd-uuid>> (No such file or directory)
+galaxys asl: fseventsd: log dir: /tmp getting new uuid: 89E6187D-3225-4AC2-AA53-921C1F093B83
+galaxys asl: mDNSResponder: mDNSResponder mDNSResponder-397.36 (Dec 16 2012 20:39:37) starting iOSVers 10
+galaxys asl: hpfd: Error: libhpd condition "hpDriverFound" FAILED, hpd_deviceCheck() line 114, status: (os/kern) successful(0x0)
+vm_map_pmap_enter:map: 0xc10a7760, addr: e0000, object: 0xc1178600, offset: 0
+galaxys asl: com.apple.misd: allowing special port forwarding for test fixtures
+galaxys asl: lockdownd: 3b52db88 main: Starting Up
+vm_map_pmap_enter:map: 0xc10a7be0, addr: 6a000, object: 0xc1178600, offset: 0
+galaxys asl: lockdownd: 3b52db88 _load_dict: Could not open /private/var/root//Library/Lockdown/data_ark.plist: No such file or directory
+galaxys asl: lockdownd: 3b52db88 : Can't stat /private/var/root//Library/Lockdown/data_ark.plist: No such file or directory
+galaxys asl: lockdownd: 3b52db88 : stat /private/var/root//Library/Lockdown uid=0 gid=0 p=40700
+galaxys asl: lockdownd: 3b52db88 data_ark_load: Could not load /private/var/root//Library/Lockdown/data_ark.plist
+vm_map_pmap_enter:map: 0xc10a7880, addr: 17e000, object: 0xc1178600, offset: 0
+galaxys asl: installd: 0x3b52db88 check_stale_maps: Install cache not found; it will be generated.
+galaxys rq 9: cur kernel_task p81 | highq 31 count 43 bm 00000000 00000000 00000000 893009b9 mis 0 | q31:1 q28:1 q27:2 q26:2 q24:1 q23:3 q20:1 q11:1 q10:1 q7:1 q4:29
+galaxys top 9: idle 83% kernel 0% | fairplayd.N90[50] 6% lockdownd[53] 1% powerd[48] 1%
+galaxys mem 9: pages free 97257 active 3565 inactive 770 speculative 7647 throttled 3321 wired 18245; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: com.apple.misd: checking for carrier provisioning
+vm_map_pmap_enter:map: 0xc02616c0, addr: 6a000, object: 0xc1178600, offset: 0
+galaxys asl: UserEventAgent: jetsam: Setting jetsam_diagnostic_mode using sysctl failed with 2: No such file or directory
+galaxys asl: com.apple.misd: entitlement returned is NULL
+galaxys asl: com.apple.misd: carrier service is not available
+galaxys asl: com.apple.misd: cellular data plan is enabled
+galaxys asl: com.apple.misd: unable to read plist for gettingmax wireless hosts
+galaxys asl: com.apple.misd: maximum number of wireless tethered hosts is 3
+IOS7LAB spawn trace parent=72 child=72 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+vm_map_pmap_enter:map: 0xc10a6680, addr: 30e000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a7a30, addr: 9b000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc0261000, addr: 10e000, object: 0xc1178600, offset: 0
+galaxys rq 10: cur kernel_task p81 | highq 31 count 42 bm 00000000 00000000 00000000 8c50cad9 mis 0 | q31:1 q28:1 q27:2 q25:1 q24:1 q22:1 q20:1 q17:2 q16:1 q11:1 q9:1 q5:1 q4:28
+galaxys top 10: idle 97% kernel 0% | mediaremoted[27] 0%
+galaxys mem 10: pages free 94638 active 4366 inactive 927 speculative 8464 throttled 4002 wired 18490; looked at to free 0, unwritten 0, of these from programs 0
+IOS7LAB spawn trace parent=36 child=36 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/daily
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 53 (lockdownd) -> 814 bytes, error 0, result 0
+vm_map_pmap_enter:map: 0xc10a7370, addr: d8000, object: 0xc1178600, offset: 0
+IOS7LAB iokit method64 selector=0 native_request_bytes=68
+galaxys keystore: selector 0 from securityd (open)
+IOS7LAB iokit method64 selector=0 native_request_bytes=68
+galaxys keystore: selector 0 from securityd (open)
+IOS7LAB iokit method64 selector=17 native_request_bytes=68
+galaxys keystore: selector 17 from securityd (lock state -> 3, no passcode)
+galaxys exit: launchctl[10] status 0 sig 0 code 0
+galaxys asl: securityd: aes codec not initialized
+galaxys asl: securityd: unable to access hwaes key
+vm_map_pmap_enter:map: 0xc10a7010, addr: 7e000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a7d90, addr: 6a2000, object: 0xc1178600, offset: 0
+galaxys ios6 syscall: securityd[72] 441 -> error 0 fd/ret 4
+galaxys: /System/Library/CoreServices/SpringBoard.app/SpringBoard stays at priority 33 or above
+IOS7LAB spawn trace parent=73 child=73 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+galaxys rq 11: cur kernel_task p81 | highq 33 count 40 bm 00000000 00000000 40000000 88000047 mis 0 | q33:1 q31:8 q30:5 q29:4 q25:1 q4:21
+galaxys top 11: idle 78% kernel 0% | SpringBoard[73] 9% CommCenterClassi[45] 1% atc[69] 1% itunescloudd[38] 1% kbd[59] 1% timed[24] 1%
+galaxys mem 11: pages free 92700 active 5099 inactive 1047 speculative 9207 throttled 4295 wired 18575; looked at to free 0, unwritten 0, of these from programs 0
+galaxys exit: keybagd[46] status 0 sig 0 code 0
+vm_map_pmap_enter:map: 0xc10a7490, addr: ad000, object: 0xc1178600, offset: 0
+galaxys asl: mstreamd: (Note ) mstreamd: mstreamd starting up.
+galaxys asl: timed: (Note ) CoreTime: Cache is empty.
+galaxys ios6 syscall: itunescloudd[38] 441 -> error 2 fd/ret 0
+galaxys asl: iaptransportd: ERROR - /SourceCache/iapd/iapd-1065.38/iaptransportd/IAP/link/IapPortBT.mm:AttachToBTServer - 684 failed attaching to BT server
+galaxys asl: UserEventAgent: Error calling IOServiceAddInterestNotification (0x10000003)
+galaxys asl: UserEventAgent: Unable to look up battery voltage
+galaxys rq 12: cur kernel_task p81 | highq 31 count 41 bm 00000000 00000000 00000000 884d2169 mis 0 | q31:1 q28:1 q26:1 q25:2 q23:1 q18:2 q15:1 q13:1 q12:1 q9:1 q4:29
+galaxys top 12: idle 98% kernel 0% | mediaserverd[47] 0%
+galaxys mem 12: pages free 90488 active 6193 inactive 1184 speculative 9798 throttled 4570 wired 18655; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: UserEventAgent: Unable to look up battery voltage
+vm_map_pmap_enter:map: 0xc10a79a0, addr: 157000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc0261120, addr: 133000, object: 0xc1178600, offset: 0
+galaxys asl: passd: Error getting Passes directory file attributes. Removing and recreating directory. (Error = Error Domain=NSCocoaErrorDomain Code=260 "The operation couldnM-bM^@M^Yt be completed. (Cocoa error 260.)" UserInfo=0x1e58a160 {NSFilePath=/var/mobile/Library/Passes, NSUnderlyingError=0x1e58a090 "The operati
+galaxys asl: itunescloudd: SSSQLiteDatabase: Could not setup database: [14, /var/mobile/Library/com.apple.itunesstored/kvs.sqlitedb]
+galaxys asl: mDNSResponder: Note: SetDomainSecrets: no keychain support
+galaxys asl: mDNSResponder: Note: Compiled without SnowLeopard Fine-Grained Power Management support
+IOS7LAB spawn trace parent=74 child=74 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/AggregateDictionary.framework/Support/aggregated
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+IOS7LAB spawn trace parent=75 child=75 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mDNSResponderHelper
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+IOS7LAB iokit method64 selector=9 native_request_bytes=76
+galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+IOS7LAB iokit method64 selector=0 native_request_bytes=84
+galaxys ios6 syscall: securityd[72] 441 -> error 0 fd/ret 5
+galaxys ios6 syscall: securityd[72] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: securityd[72] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 4
+vm_map_pmap_enter:map: 0xc0261090, addr: 131000, object: 0xc1178600, offset: 0
+IOS7LAB spawn trace parent=76 child=76 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/iTunesStore.framework/Support/itunesstored
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 5
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 5
+galaxys ios6 syscall: securityd[72] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: securityd[72] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 5
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 5
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys asl: mDNSResponder: D2DInitialize succeeded
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 5
+galaxys ios6 syscall: passd[64] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+IOS7LAB iokit method64 selector=0 native_request_bytes=68
+IOS7LAB iokit method64 selector=17 native_request_bytes=68
+galaxys keystore: selector 17 from imagent (lock state -> 3, no passcode)
+IOS7LAB iokit method64 selector=7 native_request_bytes=76
+galaxys keystore: selector 7 from imagent -> unsupported
+vm_map_pmap_enter:map: 0xc10a7520, addr: 13f000, object: 0xc1178600, offset: 0
+galaxys asl: imagent: Unexpected AppleKeyStore error: -536870212
+galaxys ios6 syscall: passd[64] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: securityd[72] 442 -> error 0 fd/ret 0
+galaxys asl: imagent: WiFi:[819849715.967278]: bootstrap_look_up of WiFiManager server failed
+galaxys asl: imagent: WiFi:[819849715.971860]: bootstrap_look_up of WiFiManager server failed
+galaxys asl: imagent: WiFi:[819849715.974934]: bootstrap_look_up of WiFiManager server failed
+galaxys asl: imagent: WiFi:[819849715.984402]: bootstrap_look_up of WiFiManager server failed
+galaxys asl: lockdownd: 3b52db88 _load_activation_keypair: Creating activation keypair
+galaxys top 13: idle 95% kernel 0% | lockdownd[53] 1%
+galaxys mem 13: pages free 88177 active 6920 inactive 1430 speculative 10598 throttled 5001 wired 18870; looked at to free 0, unwritten 0, of these from programs 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 61 (BTServer) -> 1140 bytes, error 0, result 0
+galaxys ios6 syscall: imagent[57] 441 -> error 0 fd/ret 4
+galaxys exit: BTServer[61] status 0 sig 0 code 0
+IOS7LAB spawn trace parent=77 child=77 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/networkd
+galaxys ios6 syscall: imagent[57] 441 -> error 0 fd/ret 5
+galaxys ios6 syscall: imagent[57] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: imagent[57] 442 -> error 0 fd/ret 0
+galaxys ios6 syscall: imagent[57] 441 -> error 0 fd/ret 6
+galaxys ios6 syscall: imagent[57] 442 -> error 0 fd/ret 0
+[galaxys-vibrator] stop
+galaxys ios6 syscall: imagent[57] 442 -> error 0 fd/ret 0
+galaxys asl: mDNSResponder: SCNetworkReachability fallback status not available, timeout
+galaxys ios6 syscall: imagent[57] 441 -> error 0 fd/ret 5
+galaxys ios6 syscall: imagent[57] 441 -> error 0 fd/ret 6
+galaxys asl: imagent: [Warning] Setting up a new messages database.
+vm_map_pmap_enter:map: 0xc02615a0, addr: 105000, object: 0xc1178600, offset: 0
+galaxys asl: kbd: Timed out trying to acquire capabilities data.
+galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not get software behavior data from the registry
+galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not convert region code
+galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region CH
+galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region KH
+galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+vm_map_pmap_enter:map: 0xc10a6ef0, addr: 10d000, object: 0xc1178600, offset: 0
+IOS7LAB spawn trace parent=78 child=78 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/ReportCrash
+IOS7LAB spawn trace parent=79 child=79 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/networkd_privileged
+galaxys exit: securityd[72] status 0 sig 0 code 0
+IOS7LAB iokit method64 selector=0 native_request_bytes=68
+IOS7LAB iokit method64 selector=17 native_request_bytes=68
+galaxys keystore: selector 17 from wifid (lock state -> 3, no passcode)
+IOS7LAB iokit method64 selector=7 native_request_bytes=76
+galaxys keystore: selector 7 from wifid -> unsupported
+IOS7LAB iokit method64 selector=17 native_request_bytes=68
+IOS7LAB iokit method64 selector=7 native_request_bytes=76
+galaxys keystore: selector 7 from wifid -> unsupported
+galaxys rq 14: cur kernel_task p81 | highq 25 count 37 bm 00000000 00000000 00000000 88200040 mis 0 | q25:1 q10:1 q4:35
+galaxys top 14: idle 84% kernel 0% | lockdownd[53] 8% backupd[28] 1%
+galaxys mem 14: pages free 86325 active 7580 inactive 1575 speculative 11241 throttled 5207 wired 19023; looked at to free 0, unwritten 0, of these from programs 0
+vm_map_pmap_enter:map: 0xc10a6d40, addr: f8000, object: 0xc1178600, offset: 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 77 (networkd) -> 309 bytes, error 0, result 0
+galaxys asl: ReportCrash: task_set_exception_ports(A07, 400, 1103, 0, 0) failed with error (4: (os/kern) invalid argument)
+vm_map_pmap_enter:map: 0xc0261750, addr: 1e8000, object: 0xc1178600, offset: 0
+galaxys asl: lockdownd: 3b52db88 lockstart_local: Build= 10B329
+galaxys asl: lockdownd: 3b52db88 getDeviceTreeInt: no class property of IODeviceTree:/baseband
+galaxys asl: lockdownd: 3b52db88 getDeviceTreeInt: no lockdown-certtype property of IODeviceTree:/product
+galaxys asl: lockdownd: 3b52db88 __get_device_type_internal_block_invoke_0: no hactivation override detected
+galaxys asl: lockdownd: 3b52db88 __get_device_type_internal_block_invoke_0: product_type: iPhone3,1
+galaxys asl: lockdownd: 3b52db88 __get_device_type_internal_block_invoke_0: has_telephony: false, should_hactivate: true
+galaxys asl: lockdownd: 3b52db88 __get_device_type_internal_block_invoke_0: baseband_class: -1, cert_type -1
+galaxys asl: lockdownd: 3b52db88 _load_product_type: old school Certs
+galaxys asl: lockdownd: 3b52db88 _load_dict: Could not open /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist: No such file or directory
+galaxys asl: lockdownd: 3b52db88 : Can't stat /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist: No such file or directory
+galaxys asl: lockdownd: 3b52db88 : stat /System/Library/PrivateFrameworks/Preferences.framework uid=0 gid=0 p=40755
+galaxys asl: lockdownd: 3b52db88 load_additional_languages: Could not load /System/Library/PrivateFrameworks/Preferences.framework/AdditionalLanguages.plist
+vm_map_pmap_enter:map: 0xc10a6f80, addr: 9a000, object: 0xc1178600, offset: 0
+galaxys asl: lockdownd: 3b52db88 special_case_get: MGCopyAnswer(kMGQUniqueDeviceIDData) returned NULL
+galaxys asl: lockdownd: 3b52db88 create_cesm_context: Could not retrieve necessary ID
+galaxys asl: lockdownd: 3b52db88 special_case_get: MGCopyAnswer(kMGQUniqueDeviceIDData) returned NULL
+galaxys asl: lockdownd: 3b52db88 extract_cesm_certificate: Could not retrieve necessary ID
+galaxys asl: lockdownd: 3b52db88 _load_cesm_certificate: Could not extract necessary certificate
+galaxys asl: lockdownd: 3b52db88 _load_cached_activation_state: No cached activation state
+galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+galaxys top 15: idle 94% kernel 0% | mediaserverd[47] 2% locationd[54] 1%
+galaxys mem 15: pages free 83149 active 8207 inactive 2004 speculative 11942 throttled 6052 wired 19664; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: ReportCrash: Not internal build
+galaxys: kernel bkpt handled by KDP, resuming at 0x802735e2
+galaxys asl: mediaserverd: 2026-12-24 04:02:18.431011 PM [AirPlay] HAL plugin initializing
+IOS7LAB spawn trace parent=80 child=80 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockbot
+galaxys asl: ReportCrash: libMobileGestalt copyInverseDeviceID: CrashReporter-ID is not the expected length.
+galaxys asl: mediaserverd: 2026-12-24 04:02:18.871129 PM [AirPlay] HAL plugin initialized
+galaxys asl: ReportCrash: Saved crashreport to /Library/Logs/CrashReporter/mediaserverd-2026-12-24-160219.plist using uid: 0 gid: 0, synthetic_euid: 0 egid: 0
+galaxys sigkill 2000: mediaserverd[47] -> mediaserverd[47]
+galaxys ubt mediaserverd: 8 threads, slide 007a7000
+galaxys ubt t7b st 4 wait 00000000 pc 2fe22ebe lr 2fe1955d sp 2fdee6b4 | 2fe1955d 2fe18939 2fe12e2b 2fe169af 399ad949 3185e6ed 3185e569 31889975 315f0e1d 315f0c77 31628351 31627f75 3162a027 315eec85
+galaxys ubt tc3 st 1 wait 00000000 pc 39a64648 lr 3999d4f1 sp 200106d0 | 3998fdf8 00000000
+galaxys ubt t126 st 1 wait 00000000 pc 39a63eb4 lr 39a6404d sp 20196060 | 318a6045 318a4da3 31817ebd 318769bb 328ee1d9 31e1b893 399cd311 399cd1d8
+galaxys ubt t128 st 4 wait 00000000 pc 39a73838 lr 31e4b26f sp 20217da4 | 31e4ad45 31e4af43 31e4b451 3189b5db 318a6173 318a6117 318a4f99 31817ebd 318769bb 31e4b147 31e1b893 399cd311 399cd1d8
+galaxys ubt t129 st 1 wait 00000000 pc 39a63eb4 lr 39a6404d sp 2029a080 | 318a6045 318a4da3 31817ebd 318769bb 328ee405 31e1b893 399cd311 399cd1d8
+galaxys ubt t12a st 1 wait 00000000 pc 39a63eb4 lr 39a6404d sp 2031c070 | 318a6045 318a4da3 31817ebd 318769bb 328ee59b 31e1b893 399cd311 399cd1d8
+galaxys ubt t13a st 1 wait c1401ff0 pc 39a7408c lr 399c5d2f sp 2039ed9c | 399cff19 31dfd8b1 31e458dd 31e1b893 399cd311 399cd1d8
+galaxys ubt t15c st 1 wait c13bd2c0 pc 39a74d98 lr 399c2cfb sp 20092fac | 399c2a16 399c28a4
+galaxys ubt image 00010000 /usr/sbin/mediaserverd
+galaxys ubt image 000c0000 /Library/Audio/Plug-Ins/HAL/AirTunesHAL.pdev/AirTunesHAL
+galaxys ubt image 001bd000 /Library/Audio/Plug-Ins/HAL/BTAudioHALPlugIn.pdev/BTAudioHALPlugIn
+vm_map_pmap_enter:map: 0xc10a6b90, addr: ab000, object: 0xc1178600, offset: 0
+galaxys asl: lockdownd: 3b52db88 _set_brick_state: Enabling the brick state
+vm_map_pmap_enter:map: 0xc10a69e0, addr: 17d000, object: 0xc1178600, offset: 0
+galaxys exit: ReportCrash[78] status 0 sig 0 code 0
+galaxys exit: mediaserverd[47] status 9 sig 9 code -1
+galaxys asl: backboardd: Posting 'com.apple.iokit.hid.displayStatus' notifyState=1
+IOS7LAB HID matching registration type=IOServiceFirstMatch master-valid=1 ref-bytes=32
+IOS7LAB HID matching delivery service=IOS7LabPL050Touch queued-before=0 ping=0
+IOS7LAB HID matching registration result=0 notifier=1
+IOS7LAB HID iterator returned service=IOS7LabPL050Touch
+IOS7LAB HID property request name=IOCFPlugInTypes present=1
+IOS7LAB native HID user client type=0 caller-pid=34
+IOS7LAB native HID queue memory requested bytes=4136
+Data/Stack execution not permitted: backboardd[pid 34] at virtual address 0x445000, protections were read-write
+IOS7LAB native HID notification port registered
+IOS7LAB iokit method64 selector=0 native_request_bytes=76
+IOS7LAB native HID method=0 sin=1 stin=0 sout=0 stout=0
+IOS7LAB native HID reader opened
+galaxys asl: backboardd: void __IOHIDLoadBundles(): Loaded 3 HID plugins
+galaxys asl: backboardd: ALS: open: legacy auto brightness plugin _plugInEnabled=false
+galaxys asl: backboardd: HID: Display IOHIDDisplaySetProperty: LogLevel = 6
+IOS7LAB iokit method64 selector=2 native_request_bytes=140
+IOS7LAB native HID method=2 sin=2 stin=56 sout=0 stout=56
+IOS7LAB native HID copy-event type=3 options=0
+galaxys asl: backboardd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 73 (SpringBoard) -> 3900 bytes, error 0, result 0
+galaxys exit: misd[26] status 0 sig 0 code 0
+galaxys asl: com.apple.misd: exit: 0
+galaxys asl: CLTM: CLTM: could not find IOPMPowerSource
+galaxys asl: UserEventAgent: watchdog: could not find IOWatchDogTimer service
+galaxys exit: mediaremoted[27] status 0 sig 0 code 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 73 (SpringBoard) -> 3900 bytes, error 0, result 0
+galaxys asl: com.apple.AppleHDQGasGauge: could not find AppleHDQGasGaugeControl service
+IOS7LAB spawn trace parent=81 child=81 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/mediaserverd
+IOS7LAB spawn trace parent=83 child=83 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenterRootHelper
+galaxys asl: installd: 0x3b52db88 __load_application_type_block_invoke_0: Ignoring Setup.app.off for type System
+galaxys asl: backboardd: -[BKSystemAppSentinel lock_bootstrapEmbedded] Found running system app (com.apple.SpringBoard, pid 73). Attempting to stop it...
+IOS7LAB spawn trace parent=82 child=82 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/TCC.framework/tccd
+com.apple.launchd                1        com.apple.SpringBoard                                            73        (com.apple.SpringBoard) Stopping job...
+galaxys exit: SpringBoard[73] status f sig 15 code -1
+galaxys asl: backboardd: Telling the system app that it can start immediately
+galaxys top 16: idle 94% kernel 0% | UserEventAgent[21] 1% configd[56] 1%
+galaxys mem 16: pages free 81563 active 8846 inactive 2364 speculative 12491 throttled 6126 wired 19629; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: imagent: SCNetworkReachability fallback status not available, timeout
+galaxys asl: imagent: [Warning] GS is not yet ready, we'll wait for it to come alive
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 45 (CommCenterClassi) -> 914 bytes, error 0, result 0
+galaxys: /System/Library/CoreServices/SpringBoard.app/SpringBoard stays at priority 33 or above
+IOS7LAB spawn trace parent=84 child=84 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+galaxys asl: itunesstored: SCNetworkReachability fallback status not available, timeout
+galaxys asl: networkd: notifying connection 2 (connect-by hostname data.iana.org-443)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: locationd: SCNetworkReachability fallback status not available, timeout
+vm_map_pmap_enter:map: 0xc10a68c0, addr: c8000, object: 0xc1178600, offset: 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 84 (SpringBoard) -> 3900 bytes, error 0, result 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 84 (SpringBoard) -> 3900 bytes, error 0, result 0
+galaxys asl: backboardd: Telling the system app that it can start immediately
+galaxys asl: imagent: SCNetworkReachability fallback status not available, timeout
+galaxys asl: imagent: WiFi:[819849750.673159]: WiFiManager now available
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 76 (itunesstored) -> 1406 bytes, error 0, result 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+vm_map_pmap_enter:map: 0xc10a6950, addr: 348000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc02612d0, addr: 1b7000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a6f80, addr: 3b000, object: 0xc1178600, offset: 0
+galaxys asl: SpringBoard: No AppleBaseband service detected. Cellular data disabled.
+galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: UserEventAgent: Factory called
+galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+galaxys asl: SpringBoard: WiFi: no WiFi Hardware!
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 59 (kbd) -> 514 bytes, error 0, result 0
+galaxys amfi: sel 1 pid 57 (imagent) -> 1406 bytes, error 0, result 0
+galaxys asl: awdd: CoreLocation: CLClient is deprecated. Will be obsolete soon.
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 84 (SpringBoard) -> 3900 bytes, error 0, result 0
+galaxys asl: SpringBoard: libMobileGestalt getDeviceTreeInt: value for camera-rear property of IODeviceTree:/arm-io/isp is invalid ((null))
+vm_map_pmap_enter:map: 0xc10a7520, addr: 1ce000, object: 0xc1546b58, offset: 0
+galaxys asl: UserEventAgent: (Note ) PIH: MCUEAPlugin initialized.
+galaxys asl: UserEventAgent: Querying interface
+galaxys asl: networkd: client_connection_cellular_start no interface match
+galaxys asl: SpringBoard: lockdown says the device is: [Unactivated], state is 1
+galaxys asl: SpringBoard: +[SBPushStore migratePushStore] Migrating push store: /var/mobile/Library/SpringBoard/PushStore
+galaxys asl: SpringBoard: +[SBPushStore migratePushStore] Push store does not exist; no migration needed.
+[galaxys-vibrator] stop
+galaxys asl: networkd: notifying connection 4 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+IOS7LAB spawn trace parent=85 child=85 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/ApplePushService.framework/apsd
+galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not get software behavior data from the registry
+galaxys asl: mediaserverd: libMobileGestalt __getRegionalBehaviors_block_invoke_0: Could not convert region code
+galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region CH
+galaxys asl: mediaserverd: libMobileGestalt isRegion: Could not get region code; assuming device is not in region KH
+galaxys asl: installd: 0x3b52db88 __load_application_type_block_invoke_0: Ignoring Utilities for type System
+galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+galaxys rq 17: cur kernel_task p81 | highq 33 count 44 bm 00000000 00000000 40000000 8800147f mis 0 | q33:1 q31:1 q30:5 q29:4 q28:2 q27:1 q26:4 q25:1 q21:1 q19:1 q4:23
+galaxys top 17: idle 89% kernel 0% | SpringBoard[84] 2% itunesstored[76] 2% kbd[59] 1% lockdownd[53] 1% apsd[85] 1%
+galaxys mem 17: pages free 79857 active 9420 inactive 2394 speculative 12360 throttled 7048 wired 19911; looked at to free 0, unwritten 0, of these from programs 0
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 38 (itunescloudd) -> 344 bytes, error 0, result 0
+IOS7LAB spawn trace parent=86 child=86 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/ManagedConfiguration.framework/Support/profiled
+galaxys asl: SpringBoard: ERROR: _xpc_handle_outgoing_request error: Connection invalid
+IOS7LAB iokit method64 selector=1 native_request_bytes=100
+galaxys amfi: sel 1 pid 56 (configd) -> 655 bytes, error 0, result 0
+galaxys asl: networkd: notifying connection 5 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+IOS7LAB iokit method64 selector=12 native_request_bytes=76
+IOS7LAB framebuffer method=12 scalar-in=1 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=0 options=2147483651 timeout=0
+IOS7LAB framebuffer initial-fence no-submission=1 result=0
+IOS7LAB waitmeta phase=0 seq=1 reason=10 known=1 result=0 requested=0 options=80000003 timeout=0 observed=0 surface=0 completed=0 begin=163169438000 backend-begin=0 end=163188127000
+IOS7LAB framebuffer notification-port type=0 port=c1585578 refcon=0
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000001,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,80000007,80000007,ff000000,00000000,00000000,00000000,00000000,00000000
+galaxys: presents return before the copy has ended
+galaxys swap6: transaction=1 layer0 surface=1 masks=80000007,80000007 -> 0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+galaxys panel: iOS draws to a clock of 60 Hz; 0 lines, 0 visible, counted up
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB vsync notification count=1 result=0 now=164541624000 interval=16667000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000002,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,00000000
+galaxys swap6: transaction=2 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB vsync notification count=2 result=0 now=164558291000 interval=16667000
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=1 options=2147483648 timeout=1000
+IOS7LAB waitmeta phase=0 seq=2 reason=15 known=7 result=0 requested=1 options=80000000 timeout=1000 observed=1 surface=1 completed=1 begin=164560408000 backend-begin=0 end=164560661000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000003,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,00000000
+IOS7LAB vsync notification count=3 result=0 now=164574958000 interval=16667000
+galaxys swap6: transaction=3 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=2 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000004,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,00000000
+galaxys swap6: transaction=4 layer0 surface=1 masks=1,1 -> 0
+galaxys amfi: sel 1 pid 84 (SpringBoard) -> 3900 bytes, error 0, result 0
+galaxys amfi: sel 1 pid 84 (SpringBoard) -> 3900 bytes, error 0, result 0
+galaxys exit: CommCenterRootHe[83] status 0 sig 0 code 0
+galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+IOS7LAB LSIPC SEND pid=84 id=14007 size=24 destination-name=6007 bits=1513 option=3 receive-limit=1344
+IOS7LAB LSIPC SEND-RESULT pid=84 id=14007 result=0
+IOS7LAB LSIPC RECEIVE-WAIT pid=84 request-id=14007 receive-name=1707 limit=1344 option=3
+galaxys asl: mediaserverd: 2026-12-24 04:02:44.148651 PM [AirPlay] HAL plugin initializing
+galaxys asl: mediaserverd: 2026-12-24 04:02:44.325306 PM [AirPlay] HAL plugin initialized
+galaxys amfi: sel 1 pid 38 (itunescloudd) -> 344 bytes, error 0, result 0
+galaxys asl: itunescloudd: [HSCloudClientMigration] MIGRATION: isMatchAuthenticated: NO, isMatchCellularDataEnabled: YES, hasAutomaticDownloads: NO, isAutomaticDownloadCellularDataEnabled: NO. New cellular data state: NO
+IOS7LAB spawn trace parent=88 child=88 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lsd
+IOS7LAB spawn trace parent=87 child=87 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/distnoted
+vm_map_pmap_enter:map: 0xc10a6cb0, addr: d2000, object: 0xc1178600, offset: 0
+galaxys asl: installd: 0x3b52db88 setup_new_system_app_container: Container B97FC392-6BF3-4582-A657-8EAEBE1FDB0D assigned to com.apple.weather
+galaxys amfi: sel 1 pid 54 (locationd) -> 1404 bytes, error 0, result 0
+galaxys asl: locationd: Uh oh, APSConnection timed out trying to communicate with apsd. Please file a bug with a system stackshot and samples of apsd and the client process.
+galaxys asl: installd: 0x3b52db88 create_directory: Could not set protection class 1 on /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D/tmp: Inappropriate ioctl for device
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D/tmp uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 populate_container: Could not create /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D/tmp
+galaxys asl: installd: 0x3b52db88 create_directory: Could not set protection class 1 on /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D/Documents: Inappropriate ioctl for device
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D/Documents uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D uid=501 gid=501 p=40755
+galaxys asl: apsd: PCLogging cleanup - Error reading /var/mobile/Library/Logs/CrashReporter/PersistentConnection: Error Domain=NSCocoaErrorDomain Code=260 "The operation couldnM-bM^@M^Yt be completed. (Cocoa error 260.)" UserInfo=0x1cd428c0 {NSUnderlyingError=0x1cd42790 "The operation couldnM-bM^@M^Yt be completed. No
+vm_map_pmap_enter:map: 0xc0261120, addr: 135000, object: 0xc1546b58, offset: 0
+galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: installd: 0x3b52db88 populate_container: Could not create /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D/Documents
+galaxys asl: installd: 0x3b52db88 create_directory: Could not set protection class 1 on /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D/Library: Inappropriate ioctl for device
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D/Library uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 populate_container: Could not create /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D/Library
+galaxys asl: installd: 0x3b52db88 setclass_recursive: Failed to setclass(1) (null): (25) Inappropriate ioctl for device
+galaxys asl: installd: 0x3b52db88 __upgrade_container_protection_block_invoke_0: Failed to upgrade protection class on container at: /private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D
+galaxys rq 18: cur kernel_task p81 | highq 31 count 29 bm 00000000 00000000 00000000 88000001 mis 0 | q31:1 q4:28
+galaxys top 18: idle 94% kernel 0% | itunescloudd[38] 2%
+galaxys mem 18: pages free 81509 active 9822 inactive 1326 speculative 10593 throttled 7607 wired 20123; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+vm_map_pmap_enter:map: 0xc10a7c70, addr: b0000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a7370, addr: a9000, object: 0xc1178600, offset: 0
+galaxys amfi: sel 1 pid 64 (passd) -> 410 bytes, error 0, result 0
+galaxys amfi: sel 1 pid 85 (apsd) -> 634 bytes, error 0, result 0
+galaxys asl: mediaserverd: <LEAudio> BTAudioXpcServer.cpp[51]: Start(): Starting Audio Plugin XPC Server
+galaxys asl: installd: 0x3b52db88 setup_new_system_app_container: Set container path for signing id com.apple.weather to "/private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D"
+galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+vm_map_pmap_enter:map: 0xc10a77f0, addr: ca000, object: 0xc1178600, offset: 0
+IOS7LAB LSSEMA WAIT-ENTRY seq=1 pid=88 name=lsd tid=525 port-name=1503 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-ENTRY seq=2 pid=88 name=lsd tid=498 port-name=1503 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-RETURN seq=3 pid=88 name=lsd tid=498 port-name=1503 port-known=1 result=0
+IOS7LAB LSSEMA CONTINUATION-RETURN seq=4 pid=88 name=lsd tid=525 port-name=0 port-known=0 result=0
+IOS7LAB LSIPC RECEIVE pid=88 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=88 tid=498 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=88 id=14007 result=0
+galaxys asl: networkd: notifying connection 4 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+Data/Stack execution not permitted: mediaserverd[pid 81] at virtual address 0xfc000, protections were read-write
+galaxys asl: distnoted: # distnote server daemon  absolute time: 170.568923000   civil time: Thu Dec 24 16:02:48 2026   pid: 87 uid: 0  root: yes
+IOS7LAB spawn trace parent=89 child=89 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/AddressBook.framework/Support/ABDatabaseDoctor
+galaxys asl: locationd: libMobileGestalt getDeviceTreeInt: value for udid-version property of IODeviceTree:/product is invalid ((null))
+galaxys asl: locationd: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+galaxys exit: lockbot[80] status 0 sig 0 code 0
+IOS7LAB spawn trace parent=90 child=90 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+galaxys asl: installd: 0x3b52db88 setup_new_system_app_container: Container 8F988B2B-F504-4119-9FD8-D64ACD46F12A assigned to com.apple.WebViewService
+galaxys asl: installd: 0x3b52db88 create_directory: Could not set protection class 4 on /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A/tmp: Inappropriate ioctl for device
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A/tmp uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 populate_container: Could not create /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A/tmp
+galaxys asl: installd: 0x3b52db88 create_directory: Could not set protection class 4 on /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A/Documents: Inappropriate ioctl for device
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A/Documents uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 populate_container: Could not create /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A/Documents
+galaxys asl: installd: 0x3b52db88 create_directory: Could not set protection class 4 on /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A/Library: Inappropriate ioctl for device
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A/Library uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 stat /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A uid=501 gid=501 p=40755
+galaxys asl: installd: 0x3b52db88 populate_container: Could not create /private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A/Library
+galaxys asl: installd: 0x3b52db88 setup_new_system_app_container: Set container path for signing id com.apple.WebViewService to "/private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A"
+galaxys asl: installd: 0x3b52db88 load_application_info: Info plist for /Applications/WhatsNew.app was missing or empty
+galaxys amfi: sel 0 pid 59 (kbd) -> 514 bytes, error 0, result 0
+galaxys amfi: sel 1 pid 85 (apsd) -> 634 bytes, error 0, result 0
+IOS7LAB spawn trace parent=91 child=91 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/librariand
+vm_map_pmap_enter:map: 0xc10a6b90, addr: d8000, object: 0xc1178600, offset: 0
+galaxys asl: securityd: aes codec not initialized
+galaxys asl: securityd: unable to access hwaes key
+galaxys exit: audio_device_arb[25] status 0 sig 0 code 0
+galaxys rq 19: cur kernel_task p81 | highq 31 count 36 bm 00000000 00000000 00000000 88000009 mis 0 | q31:1 q28:1 q4:34
+galaxys top 19: idle 98% kernel 0% | installd[62] 0%
+galaxys mem 19: pages free 79996 active 10389 inactive 1203 speculative 10859 throttled 8096 wired 20370; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: apsd: Could not lookup device certification
+galaxys amfi: sel 1 pid 85 (apsd) -> 634 bytes, error 0, result 0
+galaxys amfi: sel 1 pid 85 (apsd) -> 634 bytes, error 0, result 0
+galaxys asl: installd: 0x3b52db88 copy_next_sequence_number: Install map was missing sequence number; resetting and re-generating GUID.
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.DemoApp got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.camera got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.mobilemail got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.ShoeboxUIService got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.WebSheet got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.AdSheetPhone got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.AppStore got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.mobileipod got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.fieldtest got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.Preferences got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.social.remoteui.SocialUIService got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.gamecenter.GameCenterUIService got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.MobileAddressBook got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.mobiletimer got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.iosdiagnostics got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.TextInput.kbd got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.mobilephone got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.MobileSMS got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.stocks got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.Shoebox got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.webapp got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.reminders got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.iad.iAdOptOut got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.datadetectors.DDActionsService got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.Maps got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.TrustMe got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.weather got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.mobilesms.compose got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.videos got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.FacebookAccountMigrationDialog got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.WebViewService got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.mobileslideshow got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.VoiceMemos got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.iphoneos.iPodOut got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.mobilecal got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.MailCompositionService got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.compass got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.gamecenter got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.ios.StoreKitUIService got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.mobilenotes got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.nike got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.calculator got added
+vm_map_pmap_enter:map: 0xc10a7eb0, addr: 14d000, object: 0xc1178600, offset: 0
+galaxys asl: profiled: (Note ) profiled: Service starting...
+vm_map_pmap_enter:map: 0xc10a6e60, addr: 89000, object: 0xc1178600, offset: 0
+galaxys amfi: sel 1 pid 59 (kbd) -> 514 bytes, error 0, result 0
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.mobilesafari got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.quicklook.quicklookd got added
+galaxys asl: installd: 0x3b52db88 __reconcileApps_block_invoke_0550: com.apple.MobileStore got added
+galaxys asl: profiled: (Note ) MC: Managed Configuration migrating...
+galaxys asl: lockdownd: SCPreferences(com.apple.mobile.lockdown:(null)) lock held for 39.522 seconds
+galaxys amfi: sel 0 pid 38 (itunescloudd) -> 344 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 91 (librariand) -> 248 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 85 (apsd) -> 634 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 82 (tccd) -> 0 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 81 (mediaserverd) -> 1412 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 84 (SpringBoard) -> 3900 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 76 (itunesstored) -> 1406 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 77 (networkd) -> 309 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 57 (imagent) -> 1406 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 64 (passd) -> 410 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 24 (timed) -> 0 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 56 (configd) -> 655 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 21 (UserEventAgent) -> 460 bytes, error 0, result 0
+galaxys amfi: sel 0 pid 34 (backboardd) -> 497 bytes, error 0, result 0
+galaxys amfi: sel 1 pid 59 (kbd) -> 514 bytes, error 0, result 0
+galaxys asl: profiled: (Note ) MC: Beginning manifest migration...
+galaxys asl: profiled: (Note ) MC: Removing duplicated hidden profile identifiers...
+galaxys asl: profiled: (Note ) MC: Completed removing duplicated hidden profile identifiers.
+galaxys asl: profiled: (Note ) MC: Creating stubs...
+galaxys asl: profiled: (Note ) MC: Removing orphaned profiles...
+galaxys asl: profiled: (Note ) MC: Transferring profile signer certificates...
+galaxys asl: profiled: (Note ) MC: Migrating removal passwords...
+IOS7LAB LSIPC SEND pid=62 id=14007 size=24 destination-name=1903 bits=1513 option=3 receive-limit=1344
+IOS7LAB LSIPC SEND-RESULT pid=62 id=14007 result=0
+IOS7LAB LSIPC RECEIVE-WAIT pid=62 request-id=14007 receive-name=1607 limit=1344 option=3
+galaxys asl: installd: 0x3b52db88 generate_application_map: Saved updated install map for -|system|internal
+galaxys asl: installd: 0x3b52db88 main: Initializing once-per-boot data
+galaxys asl: installd: 0x3b52db88 __install_sandbox_container_map_block_invoke_0: Set container path for signing id com.apple.weather to "/private/var/mobile/Applications/B97FC392-6BF3-4582-A657-8EAEBE1FDB0D"
+galaxys asl: installd: 0x3b52db88 __install_sandbox_container_map_block_invoke_0: Set container path for signing id com.apple.WebViewService to "/private/var/mobile/Applications/8F988B2B-F504-4119-9FD8-D64ACD46F12A"
+galaxys asl: installd: 0x20115000 __load_application_type_block_invoke_0: Ignoring 8F988B2B-F504-4119-9FD8-D64ACD46F12A for type User
+galaxys asl: installd: 0x20115000 __load_application_type_block_invoke_0: Ignoring B97FC392-6BF3-4582-A657-8EAEBE1FDB0D for type User
+galaxys asl: installd: 0x20115000 load_application_type: No applications of type User found in /private/var/mobile/Applications
+IOS7LAB XPCIPC SEND-PRE-COPYIN seq=1 pid=62 tid=625 id=268435456 internal-size=132 converted-user-size=0 bits=1513 option=3000007 result=0
+IOS7LAB XPCIPC SEND-RESULT seq=2 pid=62 tid=625 id=268435456 internal-size=132 converted-user-size=0 bits=1513 option=3000007 result=0
+galaxys asl: itunescloudd: Could not prepare SELECT value FROM _MLDatabaseProperties WHERE key = ?: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare SELECT value FROM _MLDatabaseProperties WHERE key = ?: no such table: _MLDatabaseProperties
+galaxys asl: installd: 0x20115000 __load_application_type_block_invoke_0: Ignoring 8F988B2B-F504-4119-9FD8-D64ACD46F12A for type VPNPlugin
+galaxys asl: installd: 0x20115000 __load_application_type_block_invoke_0: Ignoring B97FC392-6BF3-4582-A657-8EAEBE1FDB0D for type VPNPlugin
+IOS7LAB XPCIPC RECEIVE-PRE-COPYOUT seq=3 pid=62 tid=189 id=1999646836 internal-size=60 converted-user-size=0 bits=80000011 option=4000006 result=0
+IOS7LAB XPCIPC COPYOUT seq=4 pid=62 tid=189 id=1999646836 internal-size=60 converted-user-size=52 bits=80000011 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-RESULT seq=5 pid=62 tid=189 id=1999646836 internal-size=60 converted-user-size=0 bits=80000011 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-PRE-COPYOUT seq=6 pid=62 tid=189 id=1999646836 internal-size=60 converted-user-size=0 bits=80000011 option=4000006 result=0
+IOS7LAB XPCIPC COPYOUT seq=7 pid=62 tid=189 id=1999646836 internal-size=60 converted-user-size=52 bits=80000011 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-RESULT seq=8 pid=62 tid=189 id=1999646836 internal-size=60 converted-user-size=0 bits=80000011 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-PRE-COPYOUT seq=9 pid=62 tid=189 id=268435456 internal-size=8284 converted-user-size=0 bits=11 option=4000006 result=0
+IOS7LAB XPCIPC COPYOUT seq=10 pid=62 tid=189 id=268435456 internal-size=8284 converted-user-size=8284 bits=11 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-RESULT seq=11 pid=62 tid=189 id=268435456 internal-size=8284 converted-user-size=0 bits=11 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-PRE-COPYOUT seq=12 pid=62 tid=189 id=268435456 internal-size=4188 converted-user-size=0 bits=11 option=4000006 result=0
+IOS7LAB XPCIPC COPYOUT seq=13 pid=62 tid=189 id=268435456 internal-size=4188 converted-user-size=4188 bits=11 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-RESULT seq=14 pid=62 tid=189 id=268435456 internal-size=4188 converted-user-size=0 bits=11 option=4000006 result=0
+IOS7LAB XPCIPC SEND-PRE-COPYIN seq=15 pid=62 tid=627 id=268435456 internal-size=4188 converted-user-size=0 bits=13 option=11 result=0
+IOS7LAB XPCIPC SEND-RESULT seq=16 pid=62 tid=627 id=268435456 internal-size=4188 converted-user-size=0 bits=13 option=11 result=0
+galaxys asl: installd: 0x20115000 load_application_type: No applications of type VPNPlugin found in /private/var/mobile/Applications
+IOS7LAB XPCIPC SEND-PRE-COPYIN seq=17 pid=62 tid=628 id=268435456 internal-size=4188 converted-user-size=0 bits=13 option=11 result=0
+IOS7LAB XPCIPC SEND-RESULT seq=18 pid=62 tid=628 id=268435456 internal-size=4188 converted-user-size=0 bits=13 option=11 result=0
+galaxys asl: profiled: (Note ) MC: Completed migrating removal passwords.
+galaxys asl: profiled: (Note ) MC: Migrating defaults to managed preferences area...
+galaxys asl: locationd: could not attach bluetooth session
+galaxys asl: profiled: (Note ) MC: Completed migrating defaults.
+galaxys asl: profiled: (Note ) MC: Migrating OTA profiles...
+galaxys asl: profiled: (Note ) MC: Completed migrating OTA profiles.
+galaxys asl: imagent: [Warning] Creating empty account: 761AA7D9-0382-4E9C-9E63-EBC69162F8CD for service: IMDService (SMS)
+IOS7LAB spawn trace parent=92 child=92 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/Ubiquity.framework/Versions/A/Support/ubd
+galaxys asl: profiled: (Note ) MC: Transferring installation dates...
+galaxys asl: profiled: (Note ) MC: Completed transferring installation dates.
+galaxys asl: profiled: (Note ) MC: Transferring tags to profiles...
+galaxys asl: networkd: notifying connection 1 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: mDNSResponder: User updated Computer Name from M-bM^@M^N90AP-000000000000M-bM^@M^
+galaxys asl: mDNSResponder: User updated Local Hostname from M-bM^@M^N90AP-000000000000M-bM^@M^
+galaxys asl: networkd: notifying connection 6 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: profiled: (Note ) MC: Completed transferring tags.
+galaxys asl: profiled: (Note ) MC: Removing old profile copies...
+galaxys asl: profiled: (Note ) MC: Completed removing old profile copies.
+galaxys asl: profiled: (Note ) MC: Migrating diagnostic submission settings...
+galaxys asl: profiled: (Note ) MC: No user setting found. Using what's found in lockdown.
+galaxys asl: installd: 0x20115000 generate_application_map: Saved updated install map for user|-|-
+galaxys asl: itunescloudd: Could not prepare SELECT value FROM _MLDatabaseProperties WHERE key = ?: no such table: _MLDatabaseProperties
+galaxys asl: mDNSResponder: mDNSPlatformSetDNSConfig: Error: dns_configuration_copy returned NULL
+galaxys asl: mDNSResponder: mDNSPlatformSetDNSConfig: Error: dns_configuration_copy returned NULL
+galaxys asl: itunescloudd: Could not prepare SELECT value FROM _MLDatabaseProperties WHERE key = ?: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+IOS7LAB spawn trace parent=93 child=93 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/misd
+galaxys asl: profiled: (Note ) MC: lockdown reports setting: 0
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare SELECT value FROM _MLDatabaseProperties WHERE key = ?: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare SELECT value FROM _MLDatabaseProperties WHERE key = ?: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: locationd: libMobileGestalt __computeUniqueDeviceID_block_invoke_0: Could not determine UDID version
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: itunescloudd: Could not prepare INSERT OR REPLACE INTO _MLDatabaseProperties (value, key) VALUES (?, ?);: no such table: _MLDatabaseProperties
+galaxys asl: UserEventAgent: BTA <ERROR>: BackgroundTaskAgentMonitor: init - Error calling IOServiceAddInterestNotification (0x10000003)
+galaxys asl: UserEventAgent: BTA <ERROR>: initWithUserEventAgentProvider: BackgroundTaskAgentMonitor Init returned NULL
+galaxys rq 20: cur kernel_task p81 | highq 19 count 36 bm 00000000 00000000 00000000 88823000 mis 0 | q19:1 q18:1 q14:1 q8:1 q4:32
+galaxys top 20: idle 82% kernel 0% | lsd[88] 4% lockdownd[53] 3% launchd[1] 3% installd[62] 1% itunesstored[76] 1% ubd[92] 1%
+galaxys mem 20: pages free 77933 active 10903 inactive 1485 speculative 11190 throttled 8951 wired 20447; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: profiled: (Note ) MC: Applying setting after restrictions: No
+galaxys asl: passd: Updating all passes. This should only occur once.
+galaxys asl: profiled: (Note ) MC: Applying default user settings...
+galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+galaxys asl: profiled: (Error) MC: Applying iPhone defaults
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+vm_map_pmap_enter:map: 0xc10a76d0, addr: 12e000, object: 0xc1178600, offset: 0
+galaxys asl: com.apple.misd: allowing special port forwarding for test fixtures
+galaxys asl: profiled: (Note ) MC: Turning off FIPS verification.
+galaxys asl: locationd: opening /dev/dlci.spi-baseband.cl1 - 2 No such file or directory
+galaxys asl: locationd: **** baseband crash collect CSI logs, file a Radar* ****
+galaxys asl: imagent: mms: ***** isMmsConfigured = 0
+galaxys audio: user client for mediaserverd (type 0)
+galaxys audio: notification port c16c1e38 type 0 refcon 21
+galaxys asl: profiled: (Note ) MC: Completed applying default user settings.
+galaxys asl: profiled: (Note ) MC: Migrating settings...
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+galaxys asl: timed: (Note ) CoreTime: Received source unavailable from "Location"
+galaxys asl: timed: (Note ) CoreTime: Want active time in -0.00hrs. Need active time in -0.00hrs.
+galaxys exit: awdd[23] status 0 sig 0 code 0
+galaxys asl: profiled: libMobileGestalt getDeviceTreeInt: value for camera-front property of IODeviceTree:/arm-io/isp is invalid ((null))
+galaxys asl: profiled: (Note ) MC: Completed migrating settings.
+galaxys asl: profiled: (Note ) MC: Updating client restrictions...
+galaxys asl: locationd: Location icon should now be in state 'Inactive'
+galaxys asl: lsd: LaunchServices: Seeding database
+IOS7LAB LSCV ENTRY seq=1 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd5327c lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB XPCIPC SEND-PRE-COPYIN seq=19 pid=88 tid=525 id=1999646836 internal-size=52 converted-user-size=0 bits=80000013 option=91 result=0
+IOS7LAB XPCIPC SEND-RESULT seq=20 pid=88 tid=525 id=1999646836 internal-size=52 converted-user-size=0 bits=80000013 option=91 result=0
+IOS7LAB XPCIPC SEND-PRE-COPYIN seq=21 pid=88 tid=525 id=268435456 internal-size=4188 converted-user-size=0 bits=13 option=91 result=0
+IOS7LAB XPCIPC SEND-RESULT seq=22 pid=88 tid=525 id=268435456 internal-size=4188 converted-user-size=0 bits=13 option=91 result=0
+IOS7LAB XPCIPC RECEIVE-PRE-COPYOUT seq=23 pid=62 tid=189 id=1999646836 internal-size=60 converted-user-size=0 bits=80000011 option=4000006 result=0
+IOS7LAB XPCIPC COPYOUT seq=24 pid=62 tid=189 id=1999646836 internal-size=60 converted-user-size=52 bits=80000011 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-RESULT seq=25 pid=62 tid=189 id=1999646836 internal-size=60 converted-user-size=0 bits=80000011 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-PRE-COPYOUT seq=26 pid=62 tid=189 id=268435456 internal-size=4188 converted-user-size=0 bits=11 option=4000006 result=0
+IOS7LAB XPCIPC COPYOUT seq=27 pid=62 tid=189 id=268435456 internal-size=4188 converted-user-size=4188 bits=11 option=4000006 result=0
+IOS7LAB XPCIPC RECEIVE-RESULT seq=28 pid=62 tid=189 id=268435456 internal-size=4188 converted-user-size=0 bits=11 option=4000006 result=0
+IOS7LAB spawn trace parent=94 child=94 preferences=0 stage=activate error=0 flags=0 path=/usr/sbin/filecoordinationd
+IOS7LAB XPCIPC SEND-PRE-COPYIN seq=29 pid=62 tid=709 id=268435456 internal-size=108 converted-user-size=0 bits=80000013 option=11 result=0
+IOS7LAB XPCIPC SEND-RESULT seq=30 pid=62 tid=709 id=268435456 internal-size=108 converted-user-size=0 bits=80000013 option=11 result=0
+IOS7LAB XPCIPC RECEIVE-PRE-COPYOUT seq=31 pid=88 tid=525 id=268435456 internal-size=112 converted-user-size=0 bits=80000011 option=4000006 result=0
+IOS7LAB XPCDESC RECEIVE-PRE-COPYOUT seq=1 pid=88 tid=525 id=268435456 internal-size=112 count=1 inspected=1 d0=0/17/0 d1=255/0/0 d2=255/0/0 d3=255/0/0
+IOS7LAB XPCIPC COPYOUT seq=32 pid=88 tid=525 id=268435456 internal-size=112 converted-user-size=108 bits=80000011 option=4000006 result=0
+IOS7LAB LSCV ENTRY seq=2 pid=88 name=lsd tid=703 code=304 args-known=1 cv-key=1cd5327c lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV RETURN seq=3 pid=88 name=lsd tid=703 code=304 args-known=1 cv-key=1cd5327c lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=101
+IOS7LAB LSCV CONTINUATION-RETURN seq=4 pid=88 name=lsd tid=498 code=305 args-known=0 cv-key=0 lsgen=0 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=0
+IOS7LAB LSSEMA WAIT-ENTRY seq=5 pid=88 name=lsd tid=498 port-name=2607 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-ENTRY seq=6 pid=88 name=lsd tid=710 port-name=2607 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-RETURN seq=7 pid=88 name=lsd tid=710 port-name=2607 port-known=1 result=0
+IOS7LAB LSSEMA CONTINUATION-RETURN seq=8 pid=88 name=lsd tid=498 port-name=0 port-known=0 result=0
+galaxys asl: com.apple.misd: checking for carrier provisioning
+galaxys asl: profiled: (Note ) MC: Done updating. 0 client restrictions processed.
+galaxys asl: profiled: (Note ) MC: Updating profile restrictions...
+galaxys asl: com.apple.misd: entitlement returned is NULL
+galaxys asl: profiled: (Note ) MC: Done updating. 0 profile restrictions processed.
+galaxys asl: profiled: (Note ) MC: Migrating identities...
+galaxys asl: profiled: (Note ) MC: Completed migrating 0 identities.
+galaxys asl: profiled: (Note ) MC: Migrating certificates...
+galaxys asl: com.apple.misd: carrier service is not available
+galaxys asl: com.apple.misd: cellular data plan is enabled
+galaxys asl: com.apple.misd: unable to read plist for gettingmax wireless hosts
+galaxys asl: profiled: (Note ) MC: Completed migrating 0 certificates.
+galaxys asl: com.apple.misd: maximum number of wireless tethered hosts is 3
+galaxys asl: profiled: (Note ) MC: Waking daemons post migration
+vm_map_pmap_enter:map: 0xc10a68c0, addr: fe000, object: 0xc1546b58, offset: 0
+vm_map_pmap_enter:map: 0xc10a6a70, addr: 79000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a7b50, addr: 115000, object: 0xc1178600, offset: 0
+IOS7LAB spawn trace parent=95 child=95 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/mobileassetd
+galaxys asl: profiled: (Note ) MC: Managed Configuration completed migration.
+galaxys asl: profiled: (Note ) profiled: Performing boot time checks.
+galaxys asl: profiled: (Note ) MC: Checking for MDM installation...
+galaxys asl: profiled: (Note ) MC: ...finished checking for MDM installation.
+IOS7LAB spawn trace parent=96 child=96 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/WirelessDiagnostics.framework/Support/awdd
+galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: networkd: notifying connection 2 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys rq 21: cur kernel_task p81 | highq 31 count 25 bm 00000000 00000000 00000000 88000001 mis 0 | q31:1 q4:24
+galaxys top 21: idle 89% kernel 0% | lockdownd[53] 6%
+galaxys mem 21: pages free 75853 active 11418 inactive 1780 speculative 11547 throttled 9557 wired 20781; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: softwareupdated: 3b52db88 : Cleaning up unused prepared updates
+galaxys asl: softwareupdated: 3b52db88 : Could not open '/var/MobileSoftwareUpdate/restore.log': No such file or directory
+galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+galaxys audio: method 2 from mediaserverd in 2 [133 1 0] struct 0 out 1/0 -> 0
+galaxys audio: method 2 from mediaserverd in 2 [135 1 0] struct 0 out 1/0 -> 0
+galaxys audio: method 2 from mediaserverd in 2 [137 1 0] struct 0 out 1/0 -> 0
+galaxys audio: control 315: 0 -> 1
+galaxys audio: method 2 from mediaserverd in 2 [13b 1 0] struct 0 out 1/0 -> 0
+galaxys audio: method 2 from mediaserverd in 2 [13f 0 0] struct 0 out 1/0 -> 0
+galaxys audio: method 2 from mediaserverd in 2 [140 0 0] struct 0 out 1/0 -> 0
+galaxys audio: method 2 from mediaserverd in 2 [130 0 0] struct 0 out 1/0 -> 0
+galaxys audio: control 315: 1 -> 0
+galaxys audio: method 2 from mediaserverd in 2 [13b 0 0] struct 0 out 1/0 -> 0
+Data/Stack execution not permitted: MobileStorageMou[pid 66] at virtual address 0x6c000, protections were read-write
+galaxys exit: USBDeviceArbitra[44] status 0 sig 0 code 0
+disk0s1: ioctl(_IOR,'d',80,8) is unsupported.
+vm_map_pmap_enter:map: 0xc0261630, addr: 65000, object: 0xc1178600, offset: 0
+galaxys asl: networkd: notifying connection 3 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+vm_map_pmap_enter:map: 0xc10a6560, addr: 5d000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a7250, addr: 57000, object: 0xc1178600, offset: 0
+galaxys exit: ptp_device_arbit[60] status 0 sig 0 code 0
+galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+vm_map_pmap_enter:map: 0xc10a7d00, addr: 51000, object: 0xc1178600, offset: 0
+galaxys asl: networkd: notifying connection 1 (connect-by hostname configuration.apple.com-443)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: networkd: client_connection_cellular_start no interface match
+galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+galaxys audio: method 6 from mediaserverd in 2 [64 1 0] struct 0 out 0/0 -> 0
+galaxys asl: networkd: notifying connection 2 (connect-by unknown, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys asl: locationd: Could not open database /var/root/Library/Caches/locationd/cache_encryptedA.db, error code = 14
+galaxys exit: DumpPanic[52] status 0 sig 0 code 0
+galaxys asl: networkd: notifying connection 7 (connect-by address 0.0.0.0-0, passive)n  new reachability: satisfied, prefer: none, interface: 0, fallback: 0, since: 0
+galaxys exit: daily[36] status 0 sig 0 code 0
+vm_map_pmap_enter:map: 0xc10a64d0, addr: 1da000, object: 0xc1178600, offset: 0
+galaxys exit: CrashHousekeepin[35] status 0 sig 0 code 0
+vm_map_pmap_enter:map: 0xc10a7640, addr: fa000, object: 0xc1178600, offset: 0
+galaxys exit: accessory_device[58] status 0 sig 0 code 0
+galaxys audio: method 6 from mediaserverd in 2 [64 0 0] struct 0 out 0/0 -> 0
+galaxys audio: method 6 from mediaserverd in 2 [c8 1 0] struct 0 out 0/0 -> 0
+galaxys exit: vendor_device_ar[55] status 0 sig 0 code 0
+galaxys rq 22: cur kernel_task p81 | highq 31 count 17 bm 00000000 00000000 00000000 88000001 mis 0 | q31:1 q4:16
+galaxys top 22: idle 87% kernel 0% | lockdownd[53] 10%
+galaxys mem 22: pages free 74580 active 11873 inactive 1933 speculative 12123 throttled 9703 wired 20713; looked at to free 0, unwritten 0, of these from programs 0
+galaxys exit: securityd[90] status 0 sig 0 code 0
+vm_map_pmap_enter:map: 0xc10a7e20, addr: 57000, object: 0xc1178600, offset: 0
+vm_map_pmap_enter:map: 0xc10a70a0, addr: 119000, object: 0xc1178600, offset: 0
+galaxys exit: passd[64] status 0 sig 0 code 0
+galaxys audio: control 314: 50 -> 62
+galaxys sound: volume 0 dB
+galaxys exit: MobileStorageMou[66] status 0 sig 0 code 0
+galaxys exit: lskdd[68] status 0 sig 0 code 0
+galaxys asl: mediaserverd: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+galaxys exit: prdaily[32] status 0 sig 0 code 0
+galaxys asl: mediaserverd: 16:03:37.475243 com.apple.AVConference: /SourceCache/GameKitServices/GameKitServices-490.5/AVConference.subproj/Sources/AVConferenceServer.m:109: AVConferenceServerStart
+galaxys rq 23: cur kernel_task p81 | highq 31 count 17 bm 00000000 00000000 00000000 a9000001 mis 0 | q31:1 q7:1 q4:14 q2:1
+galaxys top 23: idle 80% kernel 0% | lockdownd[53] 8% lsd[88] 5% mobileassetd[95] 1% mediaserverd[81] 1%
+galaxys mem 23: pages free 73620 active 12047 inactive 2023 speculative 13390 throttled 9321 wired 20541; looked at to free 0, unwritten 0, of these from programs 0
+galaxys exit: atwakeup[51] status 0 sig 0 code 0
+IOS7LAB spawn trace parent=97 child=97 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockbot
+galaxys exit: mDNSResponderHel[75] status 0 sig 0 code 0
+IOS7LAB LSIPC SEND pid=88 id=14107 size=1336 destination-name=1d03 bits=80000012 option=1 receive-limit=0
+IOS7LAB LSIPC SEND-RESULT pid=88 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=84 id=14107 size=1340 bits=80000012 descriptors=1 option=3
+IOS7LAB LSIPC COPYOUT pid=84 tid=399 id=14107 internal-size=1340 converted-user-size=1336 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=84 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=88 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=88 tid=498 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=88 id=14007 result=0
+IOS7LAB LSIPC SEND pid=88 id=14107 size=1336 destination-name=1d07 bits=80000012 option=1 receive-limit=0
+IOS7LAB LSIPC SEND-RESULT pid=88 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=62 id=14107 size=1340 bits=80000012 descriptors=1 option=3
+IOS7LAB LSIPC COPYOUT pid=62 tid=622 id=14107 internal-size=1340 converted-user-size=1336 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=62 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=88 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=88 tid=498 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=88 id=14007 result=0
+IOS7LAB LSIPC SEND pid=88 id=14107 size=1336 destination-name=1d0b bits=80000012 option=1 receive-limit=0
+IOS7LAB LSIPC SEND-RESULT pid=88 id=14107 result=0
+IOS7LAB LSIPC SEND pid=84 id=14007 size=24 destination-name=6007 bits=1513 option=3 receive-limit=1344
+IOS7LAB LSIPC SEND-RESULT pid=84 id=14007 result=0
+IOS7LAB LSIPC RECEIVE-WAIT pid=84 request-id=14007 receive-name=1707 limit=1344 option=3
+vm_map_pmap_enter:map: 0xc10a6830, addr: d3000, object: 0xc1178600, offset: 0
+IOS7LAB LSIPC SEND pid=62 id=14007 size=24 destination-name=1903 bits=1513 option=3 receive-limit=1344
+IOS7LAB LSIPC SEND-RESULT pid=62 id=14007 result=0
+IOS7LAB LSIPC RECEIVE-WAIT pid=62 request-id=14007 receive-name=1607 limit=1344 option=3
+vm_map_pmap_enter:map: 0xc0261510, addr: 160000, object: 0xc1178600, offset: 0
+galaxys exit: softwareupdated[33] status 0 sig 0 code 0
+IOS7LAB LSCV ENTRY seq=5 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd5339c lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV ENTRY seq=6 pid=88 name=lsd tid=977 code=304 args-known=1 cv-key=1cd5339c lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV RETURN seq=7 pid=88 name=lsd tid=977 code=304 args-known=1 cv-key=1cd5339c lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=2
+IOS7LAB LSCV RETURN seq=8 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd5339c lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=101
+IOS7LAB LSIPC RECEIVE pid=88 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=88 tid=498 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=88 id=14007 result=0
+IOS7LAB LSIPC SEND pid=88 id=14107 size=1336 destination-name=1d1b bits=80000012 option=1 receive-limit=0
+IOS7LAB LSIPC SEND-RESULT pid=88 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=84 id=14107 size=1340 bits=80000012 descriptors=1 option=3
+IOS7LAB LSIPC COPYOUT pid=84 tid=399 id=14107 internal-size=1340 converted-user-size=1336 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=84 id=14107 result=0
+IOS7LAB LSIPC SEND pid=84 id=14007 size=24 destination-name=6007 bits=1513 option=3 receive-limit=1344
+IOS7LAB LSIPC SEND-RESULT pid=84 id=14007 result=0
+IOS7LAB LSIPC RECEIVE-WAIT pid=84 request-id=14007 receive-name=1707 limit=1344 option=3
+IOS7LAB LSIPC RECEIVE pid=88 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=88 tid=498 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=88 id=14007 result=0
+IOS7LAB LSIPC SEND pid=88 id=14107 size=1336 destination-name=1d1f bits=80000012 option=1 receive-limit=0
+IOS7LAB LSIPC SEND-RESULT pid=88 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=62 id=14107 size=1340 bits=80000012 descriptors=1 option=3
+IOS7LAB LSIPC COPYOUT pid=62 tid=622 id=14107 internal-size=1340 converted-user-size=1336 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=62 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=88 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=88 tid=498 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=88 id=14007 result=0
+IOS7LAB LSIPC SEND pid=88 id=14107 size=1336 destination-name=1d23 bits=80000012 option=1 receive-limit=0
+IOS7LAB LSIPC SEND-RESULT pid=88 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=88 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=88 tid=498 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=88 id=14007 result=0
+IOS7LAB LSIPC SEND pid=88 id=14107 size=1336 destination-name=1d27 bits=80000012 option=1 receive-limit=0
+IOS7LAB LSIPC SEND-RESULT pid=88 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=84 id=14107 size=1340 bits=80000012 descriptors=1 option=3
+IOS7LAB LSIPC COPYOUT pid=84 tid=399 id=14107 internal-size=1340 converted-user-size=1336 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=84 id=14107 result=0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: LaunchServices:(called by PID 62) Identifiers file does not exist.
+galaxys asl: lsd: LaunchServices:(called by PID 62) Creating new identifiers file.
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys rq 24: cur kernel_task p81 | highq 47 count 25 bm 00000000 00000000 42090000 8800002f mis 0 | q47:1 q44:1 q38:1 q33:4 q31:2 q30:1 q29:1 q28:1 q26:1 q4:12
+galaxys top 24: idle 78% kernel 0% | lockdownd[53] 6% SpringBoard[84] 5% fairplayd.N90[50] 4% mobileassetd[95] 1%
+galaxys mem 24: pages free 72481 active 12309 inactive 2163 speculative 14222 throttled 9350 wired 20466; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+vm_map_pmap_enter:map: 0xc10a6950, addr: 3dc2000, object: 0xc1546b58, offset: 0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB vsync notification count=4 result=0 now=239593125000 interval=16667000
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=3 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000005,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,00000000
+galaxys swap6: transaction=5 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB vsync notification count=5 result=0 now=239609792000 interval=16667000
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=4 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: valid=1 words=00000006,00000001,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000280,000003c0,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,00000001,ff000000,00000000,00000000,00000000,00000000,00000000
+galaxys swap6: transaction=6 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB vsync notification count=6 result=0 now=239626459000 interval=16667000
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=5 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=7 layer0 surface=1 masks=1,1 -> 0
+galaxys rq 25: cur kernel_task p81 | highq 47 count 20 bm 00000000 00000000 40010000 88000007 mis 0 | q47:1 q33:1 q31:6 q30:1 q29:1 q4:10
+galaxys top 25: idle 95% kernel 0% | SpringBoard[84] 1% lockdownd[53] 1%
+galaxys mem 25: pages free 71309 active 12894 inactive 2506 speculative 14263 throttled 9506 wired 20505; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: SpringBoard: libMobileGestalt __getProductHash_block_invoke_0: invalid product id '(null)'
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB vsync notification count=7 result=0 now=242126509000 interval=16667000
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=6 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=8 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB vsync notification count=8 result=0 now=242159843000 interval=16667000
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=7 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=9 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB vsync notification count=9 result=0 now=242176510000 interval=16667000
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=8 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=10 layer0 surface=1 masks=1,1 -> 0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+IOS7LAB LSCV ENTRY seq=9 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd543dc lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV ENTRY seq=10 pid=88 name=lsd tid=1050 code=304 args-known=1 cv-key=1cd543dc lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV RETURN seq=11 pid=88 name=lsd tid=1050 code=304 args-known=1 cv-key=1cd543dc lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=101
+IOS7LAB LSCV CONTINUATION-RETURN seq=12 pid=88 name=lsd tid=498 code=305 args-known=0 cv-key=0 lsgen=0 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=0
+IOS7LAB LSSEMA WAIT-ENTRY seq=9 pid=88 name=lsd tid=498 port-name=2007 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-ENTRY seq=10 pid=88 name=lsd tid=1050 port-name=2007 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-RETURN seq=11 pid=88 name=lsd tid=1050 port-name=2007 port-known=1 result=0
+IOS7LAB LSSEMA CONTINUATION-RETURN seq=12 pid=88 name=lsd tid=498 port-name=0 port-known=0 result=0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+IOS7LAB LSCV ENTRY seq=13 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd543dc lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB spawn trace parent=98 child=98 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+galaxys asl: SpringBoard: BTM: attaching to BTServer
+IOS7LAB LSCV ENTRY seq=14 pid=88 name=lsd tid=1050 code=304 args-known=1 cv-key=1cd543dc lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV RETURN seq=15 pid=88 name=lsd tid=1050 code=304 args-known=1 cv-key=1cd543dc lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=101
+galaxys asl: SpringBoard: BTM: failed to attach with error 9
+IOS7LAB LSCV CONTINUATION-RETURN seq=16 pid=88 name=lsd tid=498 code=305 args-known=0 cv-key=0 lsgen=0 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+IOS7LAB spawn trace parent=99 child=99 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/MediaRemote.framework/Support/mediaremoted
+IOS7LAB LSCV ENTRY seq=17 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd543dc lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+vm_map_pmap_enter:map: 0xc10a7520, addr: 1ce000, object: 0xc1546b58, offset: 0
+IOS7LAB LSCV ENTRY seq=18 pid=88 name=lsd tid=1050 code=304 args-known=1 cv-key=1cd543dc lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV RETURN seq=19 pid=88 name=lsd tid=1050 code=304 args-known=1 cv-key=1cd543dc lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=101
+IOS7LAB LSCV CONTINUATION-RETURN seq=20 pid=88 name=lsd tid=498 code=305 args-known=0 cv-key=0 lsgen=0 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=0
+galaxys asl: lsd: updating identifier store
+galaxys rq 26: cur kernel_task p81 | highq 21 count 18 bm 00000000 00000000 00000000 8c120400 mis 0 | q21:1 q14:1 q11:1 q5:1 q4:14
+galaxys top 26: idle 94% kernel 0% | lockdownd[53] 2%
+galaxys mem 26: pages free 69569 active 13448 inactive 2517 speculative 14745 throttled 9999 wired 20634; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: lsd: Attempting to store identifiers file
+vm_map_pmap_enter:map: 0xc0261630, addr: 170000, object: 0xc1178600, offset: 0
+galaxys asl: lsd: Launch Services: For app identifier com.apple.MobileSMS, corrected resources URL from file://localhost/Applications/MobileSMS.app/ to file://localhost/Applications/MobileSMS.app
+IOS7LAB spawn trace parent=100 child=100 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/VoiceServices.framework/Support/vsassetd
+galaxys exit: awdd[96] status 0 sig 0 code 0
+IOS7LAB spawn trace parent=101 child=101 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/VoiceServices.framework/Support/voiced
+galaxys exit: itunescloudd[38] status 0 sig 0 code 0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: Launch Services: For app identifier com.apple.mobilecal, corrected resources URL from file://localhost/Applications/MobileCal.app/ to file://localhost/Applications/MobileCal.app
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+IOS7LAB LSCV ENTRY seq=21 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd5b6fc lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV ENTRY seq=22 pid=88 name=lsd tid=1139 code=304 args-known=1 cv-key=1cd5b6fc lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV RETURN seq=23 pid=88 name=lsd tid=1139 code=304 args-known=1 cv-key=1cd5b6fc lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=101
+IOS7LAB LSCV CONTINUATION-RETURN seq=24 pid=88 name=lsd tid=498 code=305 args-known=0 cv-key=0 lsgen=0 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+IOS7LAB LSCV ENTRY seq=25 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd5475c lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV ENTRY seq=26 pid=88 name=lsd tid=1139 code=304 args-known=1 cv-key=1cd5475c lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV RETURN seq=27 pid=88 name=lsd tid=1139 code=304 args-known=1 cv-key=1cd5475c lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=2
+IOS7LAB LSCV RETURN seq=28 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd5475c lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=101
+IOS7LAB LSSEMA WAIT-ENTRY seq=13 pid=88 name=lsd tid=498 port-name=2313 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-ENTRY seq=14 pid=88 name=lsd tid=1050 port-name=2313 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-RETURN seq=15 pid=88 name=lsd tid=1050 port-name=2313 port-known=1 result=0
+IOS7LAB LSSEMA CONTINUATION-RETURN seq=16 pid=88 name=lsd tid=498 port-name=0 port-known=0 result=0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+IOS7LAB LSCV ENTRY seq=29 pid=88 name=lsd tid=498 code=305 args-known=1 cv-key=1cd5793c lsgen=100000100 ugen=0 flags=60 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV ENTRY seq=30 pid=88 name=lsd tid=1139 code=304 args-known=1 cv-key=1cd5793c lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=0 error=0 kernel-rval=0
+IOS7LAB LSCV RETURN seq=31 pid=88 name=lsd tid=1139 code=304 args-known=1 cv-key=1cd5793c lsgen=100 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=101
+IOS7LAB LSCV CONTINUATION-RETURN seq=32 pid=88 name=lsd tid=498 code=305 args-known=0 cv-key=0 lsgen=0 ugen=0 flags=0 target-port=0 target-tid=0 sec=0 nsec=0 result-known=1 error=0 kernel-rval=0
+IOS7LAB LSSEMA WAIT-ENTRY seq=17 pid=88 name=lsd tid=498 port-name=163b port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-ENTRY seq=18 pid=88 name=lsd tid=1050 port-name=163b port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-RETURN seq=19 pid=88 name=lsd tid=1050 port-name=163b port-known=1 result=0
+IOS7LAB LSSEMA CONTINUATION-RETURN seq=20 pid=88 name=lsd tid=498 port-name=0 port-known=0 result=0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys exit: fud[42] status 0 sig 0 code 0
+galaxys asl: lsd: updating identifier store
+galaxys exit: lockbot[97] status 0 sig 0 code 0
+galaxys asl: lsd: Attempting to store identifiers file
+vm_map_pmap_enter:map: 0xc02617e0, addr: 89000, object: 0xc1178600, offset: 0
+galaxys asl: lsd: Launch Services: For app identifier com.apple.mobileslideshow, corrected resources URL from file://localhost/Applications/MobileSlideShow.app/ to file://localhost/Applications/MobileSlideShow.app
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: Launch Services: For app identifier com.apple.camera, corrected resources URL from file://localhost/Applications/Camera.app/ to file://localhost/Applications/Camera.app
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: Launch Services: For app identifier com.apple.videos, corrected resources URL from file://localhost/Applications/Videos.app/ to file://localhost/Applications/Videos.app
+galaxys top 27: idle 93% kernel 0% | locationd[54] 3% launchd[1] 1% voiced[101] 1%
+galaxys mem 27: pages free 69517 active 13637 inactive 2307 speculative 15219 throttled 9683 wired 20587; looked at to free 0, unwritten 0, of these from programs 0
+vm_map_pmap_enter:map: 0xc10a67a0, addr: 2f3000, object: 0xc1546b58, offset: 0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys exit: securityd[98] status 0 sig 0 code 0
+IOS7LAB LSIPC SEND pid=62 id=14007 size=24 destination-name=1903 bits=1513 option=3 receive-limit=1344
+IOS7LAB LSIPC SEND-RESULT pid=62 id=14007 result=0
+IOS7LAB LSIPC RECEIVE-WAIT pid=62 request-id=14007 receive-name=1607 limit=1344 option=3
+IOS7LAB LSIPC SEND pid=84 id=14007 size=24 destination-name=6007 bits=1513 option=3 receive-limit=1344
+IOS7LAB LSIPC SEND-RESULT pid=84 id=14007 result=0
+IOS7LAB LSIPC RECEIVE-WAIT pid=84 request-id=14007 receive-name=1707 limit=1344 option=3
+IOS7LAB LSIPC RECEIVE pid=88 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=88 tid=498 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=88 id=14007 result=0
+IOS7LAB LSIPC SEND pid=88 id=14107 size=1336 destination-name=1dd7 bits=80000012 option=1 receive-limit=0
+IOS7LAB LSIPC SEND-RESULT pid=88 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=62 id=14107 size=1340 bits=80000012 descriptors=1 option=3
+IOS7LAB LSIPC COPYOUT pid=62 tid=622 id=14107 internal-size=1340 converted-user-size=1336 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=62 id=14107 result=0
+vm_map_pmap_enter:map: 0xc10a6b00, addr: 2b000, object: 0xc1178600, offset: 0
+IOS7LAB LSIPC RECEIVE pid=88 id=14007 size=24 bits=1211 descriptors=0 option=7000006
+IOS7LAB LSIPC COPYOUT pid=88 tid=498 id=14007 internal-size=24 converted-user-size=24 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=88 id=14007 result=0
+IOS7LAB LSIPC SEND pid=88 id=14107 size=1336 destination-name=1ddb bits=80000012 option=1 receive-limit=0
+IOS7LAB LSIPC SEND-RESULT pid=88 id=14107 result=0
+IOS7LAB LSIPC RECEIVE pid=84 id=14107 size=1340 bits=80000012 descriptors=1 option=3
+IOS7LAB LSIPC COPYOUT pid=84 tid=399 id=14107 internal-size=1340 converted-user-size=1336 result=0
+IOS7LAB LSIPC RECEIVE-RESULT pid=84 id=14107 result=0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys exit: mtmergeprops[29] status 0 sig 0 code 0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: Launch Services: For app identifier com.apple.reminders, corrected resources URL from file://localhost/Applications/Reminders.app/ to file://localhost/Applications/Reminders.app
+galaxys exit: OTACrashCopier[41] status 0 sig 0 code 0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: Launch Services: For app identifier com.apple.mobiletimer, corrected resources URL from file://localhost/Applications/MobileTimer.app/ to file://localhost/Applications/MobileTimer.app
+galaxys top 28: idle 96% kernel 0% | lsd[88] 1%
+galaxys mem 28: pages free 68510 active 13849 inactive 2503 speculative 16144 throttled 9452 wired 20580; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: lsd: Launch Services: For app identifier com.apple.gamecenter, corrected resources URL from file://localhost/Applications/Game%20Center~iphone.app/ to file://localhost/Applications/Game%20Center~iphone.app
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys exit: ABDatabaseDoctor[89] status 0 sig 0 code 0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys exit: voiced[101] status 0 sig 0 code 0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: Launch Services: For app identifier com.apple.Preferences, corrected resources URL from file://localhost/Applications/Preferences.app/ to file://localhost/Applications/Preferences.app
+galaxys keystore: selector 23 from backupd -> no such key bag
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: Launch Services: For app identifier com.apple.mobilephone, corrected resources URL from file://localhost/Applications/MobilePhone.app/ to file://localhost/Applications/MobilePhone.app
+galaxys top 29: idle 96% kernel 0% | mobileassetd[95] 3%
+galaxys mem 29: pages free 68292 active 14112 inactive 2330 speculative 16482 throttled 9275 wired 20451; looked at to free 0, unwritten 0, of these from programs 0
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: Launch Services: For app identifier com.apple.mobilemail, corrected resources URL from file://localhost/Applications/MobileMail.app/ to file://localhost/Applications/MobileMail.app
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+IOS7LAB LSSEMA WAIT-ENTRY seq=21 pid=88 name=lsd tid=498 port-name=2803 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-ENTRY seq=22 pid=88 name=lsd tid=1255 port-name=2803 port-known=1 result=0
+IOS7LAB LSSEMA SIGNAL-RETURN seq=23 pid=88 name=lsd tid=1255 port-name=2803 port-known=1 result=0
+IOS7LAB LSSEMA CONTINUATION-RETURN seq=24 pid=88 name=lsd tid=498 port-name=0 port-known=0 result=0
+galaxys asl: lsd: Launch Services: For app identifier com.apple.mobilesafari, corrected resources URL from file://localhost/Applications/MobileSafari.app/ to file://localhost/Applications/MobileSafari.app
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+galaxys asl: lsd: Attempting to store identifiers file
+galaxys asl: lsd: updating identifier store
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB vsync notification count=10 result=0 now=285344040000 interval=16667000
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=9 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=11 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB vsync notification count=11 result=0 now=285377374000 interval=16667000
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=10 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+IOS7LAB vsync notification count=12 result=0 now=285394041000 interval=16667000
+galaxys swap6: transaction=12 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=11 options=2147483648 timeout=1000
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=13 layer0 surface=1 masks=1,1 -> 0
+galaxys asl: lsd: Attempting to store identifiers file
+IOS7LAB spawn trace parent=102 child=102 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+PE_RealView: idle timer before the first frame: 45 s instead of 8
+galaxys rq 30: cur kernel_task p81 | highq 47 count 41 bm 00000000 00000000 42010000 88000001 mis 0 | q47:1 q38:2 q33:12 q31:12 q4:14
+galaxys top 30: idle 72% kernel 0% | SpringBoard[84] 19% mobileassetd[95] 5%
+galaxys mem 30: pages free 65914 active 14582 inactive 2624 speculative 16717 throttled 10381 wired 20535; looked at to free 0, unwritten 0, of these from programs 0
+IOS7LAB spawn trace parent=103 child=103 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/SyncedDefaults.framework/Support/syncdefaultsd
+galaxys asl: backboardd: CoreAnimation: timed out fence 6753
+galaxys asl: SpringBoard: Application windows are expected to have a root view controller at the end of application launch
+IOS7LAB REMAPMETA ENTRY seq=1 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=8192 mask=fff flags=1 rejected-flags=0 source-address=6712000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=1 pid=34 path=vm_map_remap result=0 address=16f2000 cur=1 max=1
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=2 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=2457600 mask=fff flags=1 rejected-flags=0 source-address=3e6c000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=2 pid=34 path=vm_map_remap result=0 address=16f4000 cur=1 max=5
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=3 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=229376 mask=fff flags=1 rejected-flags=0 source-address=671d000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=3 pid=34 path=vm_map_remap result=0 address=1950000 cur=1 max=1
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=4 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=16384 mask=fff flags=1 rejected-flags=0 source-address=6714000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=4 pid=34 path=vm_map_remap result=0 address=1989000 cur=1 max=1
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=5 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=262144 mask=fff flags=1 rejected-flags=0 source-address=66b1000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=5 pid=34 path=vm_map_remap result=0 address=198e000 cur=3 max=7
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=6 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=417792 mask=fff flags=1 rejected-flags=0 source-address=664b000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=6 pid=34 path=vm_map_remap result=0 address=19ce000 cur=3 max=7
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=7 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=65536 mask=fff flags=1 rejected-flags=0 source-address=663b000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=7 pid=34 path=vm_map_remap result=0 address=1a34000 cur=3 max=7
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=8 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=102400 mask=fff flags=1 rejected-flags=0 source-address=6622000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=8 pid=34 path=vm_map_remap result=0 address=1a44000 cur=3 max=7
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=9 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=61440 mask=fff flags=1 rejected-flags=0 source-address=60ab000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=9 pid=34 path=vm_map_remap result=0 address=1a5f000 cur=3 max=7
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=10 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=49152 mask=fff flags=1 rejected-flags=0 source-address=6702000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=10 pid=34 path=vm_map_remap result=0 address=1a6e000 cur=1 max=1
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=11 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=24576 mask=fff flags=1 rejected-flags=0 source-address=66fc000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=11 pid=34 path=vm_map_remap result=0 address=1a7a000 cur=1 max=1
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=12 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=28672 mask=fff flags=1 rejected-flags=0 source-address=66f5000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=12 pid=34 path=vm_map_remap result=0 address=1a80000 cur=1 max=1
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=13 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=495616 mask=fff flags=1 rejected-flags=0 source-address=65a9000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=13 pid=34 path=vm_map_remap result=0 address=1a87000 cur=3 max=7
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB vsync notification count=13 result=0 now=300011000000 interval=16667000
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=12 options=2147483648 timeout=1000
+IOS7LAB vsync notification count=14 result=0 now=300027667000 interval=16667000
+IOS7LAB vsync notification count=15 result=0 now=300044334000 interval=16667000
+CODE SIGNING: cs_invalid_page(0x1b02000): p=34[backboardd] clearing CS_VALID
+IOS7LAB vsync notification count=16 result=0 now=300061001000 interval=16667000
+IOS7LAB vsync notification count=17 result=0 now=300077668000 interval=16667000
+IOS7LAB vsync notification count=18 result=0 now=300094335000 interval=16667000
+IOS7LAB vsync notification count=19 result=0 now=300111002000 interval=16667000
+IOS7LAB vsync notification count=20 result=0 now=300127669000 interval=16667000
+IOS7LAB vsync notification count=21 result=0 now=300144336000 interval=16667000
+IOS7LAB vsync notification count=22 result=0 now=300161003000 interval=16667000
+IOS7LAB vsync notification count=23 result=0 now=300177670000 interval=16667000
+IOS7LAB vsync notification count=24 result=0 now=300194337000 interval=16667000
+[gx] backboardd[34]: GLENGINE loaded, 0 accelerator service(s), options 0x40000000, GPU ready, gliInitializeLibrary at 0x1b032e1
+galaxys rq 31: cur kernel_task p81 | highq 54 count 21 bm 00000000 00000000 40010200 88000061 mis 0 | q54:1 q47:1 q33:1 q31:1 q26:1 q25:1 q4:15
+galaxys top 31: idle 91% kernel 0% | backboardd[34] 4% launchd[1] 2%
+galaxys mem 31: pages free 64554 active 14823 inactive 3002 speculative 17845 throttled 10010 wired 20556; looked at to free 0, unwritten 0, of these from programs 0
+IOS7LAB REMAPMETA ENTRY seq=14 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=8192 mask=fff flags=1 rejected-flags=0 source-address=6712000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=14 pid=34 path=vm_map_remap result=0 address=1cb8000 cur=1 max=1
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=15 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=2457600 mask=fff flags=1 rejected-flags=0 source-address=40fe000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=15 pid=34 path=vm_map_remap result=0 address=1cba000 cur=1 max=5
+IOS7LAB remap64 result=0 reply_bytes=52
+IOS7LAB REMAPMETA ENTRY seq=16 pid=34 target-map=1 source-map=1 address-known=1 address=0 size=65536 mask=fff flags=1 rejected-flags=0 source-address=4aab000 copy=0 inheritance=2
+IOS7LAB REMAPMETA EXIT seq=16 pid=34 path=vm_map_remap result=0 address=1f12000 cur=1 max=5
+IOS7LAB remap64 result=0 reply_bytes=52
+galaxys asl: SpringBoard: CoreAnimation: failed to receive fence reply: 10004003
+vm_map_pmap_enter:map: 0xc10a7e20, addr: 130000, object: 0xc1178600, offset: 0
+[gx] backboardd[34]: test: connected, 11 heaps, surface at 00001000 for the GPU, 0x1c96000 here
+[gx] backboardd[34]: test: memory ok, 0 wrong words, page entry 742ad133 = normal uncached
+[gx] backboardd[34]: test: fill (0,0)-(64,64) ff336699 queued in 70118 us, finished within 155 us
+[gx] backboardd[34]: test: fill (5,9)-(43,50) 80c0ffee queued in 15115 us, finished within 51 us
+[gx] backboardd[34]: test: GPU fills from a user process FAILED: 0 of 4096 pixels right, 4096 untouched
+[gx] backboardd[34]: test: closed (transfer context 0, surface 0, memory context 0, connection 0)
+[gx] backboardd[34]: self-test FAILED
+[gx] backboardd[34]: no GL yet: the software renderer stays
+IOS7LAB surface method=0 scalar-in=0 struct-in=560 scalar-out=0 struct-out=1352
+galaxys frame surface 2 at 3e000000: created by backboardd[34], 1 references
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=25 scalar-in=1 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+[galaxys-sgx] WRN GalaxySSGXTQ.c:338: tq: first frame queued: 00028000 -> 019a7000, at least 7368 bytes of kernel stack were free
+PE_RealView: GPU present: blit queued in 827209 us
+PE_RealView: GPU present: frame 1 from 3e000000 on the panel after 827479 us (827479 us on average), 3456 of 3456 samples right
+galaxys swap6: transaction=14 layer0 surface=2 masks=1,1 -> 0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=13 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=15 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=14 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=16 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=15 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=17 layer0 surface=1 masks=1,1 -> 0
+vm_map_pmap_enter:map: 0xc10a6950, addr: 3d60000, object: 0xc1546b58, offset: 0
+galaxys asl: SpringBoard: lockdown says the device is: [Activated], state is 3
+galaxys asl: SpringBoard: lockdown says the device is: [Activated], state is 3
+galaxys asl: SpringBoard: lockdown says the device is: [Activated], state is 3
+galaxys asl: SpringBoard: lockdown says the device is: [Activated], state is 3
+galaxys asl: SpringBoard: BTM: attaching to BTServer
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+galaxys asl: SpringBoard: BTM: failed to attach with error 9
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=16 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+PE_RealView: GPU present: blit queued in 813300 us
+PE_RealView: GPU present: frame 2 from 3e000000 on the panel after 813454 us (820466 us on average), 3456 of 3456 samples right
+galaxys swap6: transaction=18 layer0 surface=2 masks=1,1 -> 0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=17 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+[galaxys-sgx] WRN GalaxySSGXSys.c:127: GPU power: switched off 8 times, for 299171 ms of the last 302185 ms
+galaxys swap6: transaction=19 layer0 surface=2 masks=1,1 -> 0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=18 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=20 layer0 surface=2 masks=1,1 -> 0
+galaxys asl: SpringBoard: Could not prepare SELECT MAX(revision) FROM entity_revision;: no such table: entity_revision
+galaxys top 32: idle 67% kernel 0% | backboardd[34] 24% launchd[1] 6% syncdefaultsd[103] 1%
+galaxys mem 32: pages free 64208 active 14853 inactive 3015 speculative 17767 throttled 10397 wired 20626; looked at to free 0, unwritten 0, of these from programs 0
+vm_map_pmap_enter:map: 0xc10a6950, addr: 3d82000, object: 0xc1546b58, offset: 0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=19 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=21 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=20 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=22 layer0 surface=1 masks=1,1 -> 0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=21 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys swap6: transaction=23 layer0 surface=1 masks=1,1 -> 0
+galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+galaxys asl: SpringBoard: WiFi: no WiFi Hardware!
+galaxys asl: SpringBoard: SMS Plugin initialized.
+galaxys asl: SpringBoard: SIMToolkit plugin for SpringBoard initialized.
+galaxys asl: SpringBoard: WiFi: Consulting "no-sdio-devices" property.
+galaxys asl: SpringBoard: WiFi: no WiFi Hardware!
+galaxys asl: SpringBoard: WiFi picker plugin initialized
+vm_map_pmap_enter:map: 0xc10a7520, addr: 1ce000, object: 0xc1546b58, offset: 0
+galaxys asl: SpringBoard: libMobileGestalt copySystemVersionDictionaryValue: Could not lookup ReleaseType from system version dictionary
+galaxys exit: securityd[102] status 0 sig 0 code 0
+IOS7LAB spawn trace parent=104 child=104 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/VoiceServices.framework/Support/voiced
+vm_map_pmap_enter:map: 0xc10a7520, addr: 1f6000, object: 0xc1546b58, offset: 0
+vm_map_pmap_enter:map: 0xc10a69e0, addr: 1ca6000, object: 0xc1546b58, offset: 0
+IOS7LAB spawn trace parent=105 child=105 preferences=0 stage=activate error=0 flags=0 path=/System/Library/Frameworks/EventKit.framework/Support/calaccessd
+galaxys exit: vsassetd[100] status 0 sig 0 code 0
+IOS7LAB spawn trace parent=106 child=106 preferences=0 stage=activate error=0 flags=0 path=/System/Library/PrivateFrameworks/SoftwareUpdateServices.framework/Support/softwareupdateservicesd
+IOS7LAB spawn trace parent=107 child=107 preferences=0 stage=activate error=0 flags=0 path=/Applications/MobileMail.app/MobileMail
+vm_map_pmap_enter:map: 0xc10a65f0, addr: 160000, object: 0xc1178600, offset: 0
+IOS7LAB spawn trace parent=108 child=108 preferences=0 stage=activate error=0 flags=0 path=/Applications/MobilePhone.app/MobilePhone
+vm_map_pmap_enter:map: 0xc10a6950, addr: 6050000, object: 0xc1546b58, offset: 0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=22 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+galaxys top 33: idle 90% kernel 0% | mediaserverd[81] 2% MobileMail[107] 2% atc[69] 1% MobilePhone[108] 1%
+galaxys mem 33: pages free 63367 active 15076 inactive 2910 speculative 17864 throttled 10780 wired 20907; looked at to free 0, unwritten 0, of these from programs 0
+galaxys swap6: transaction=24 layer0 surface=2 masks=1,1 -> 0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer swap-wait transaction=23 options=2147483648 timeout=1000
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+PE_RealView: GPU present: 8 frames given to the panel, 0 replaced before it showed them, 0 waited for their picture
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+IOS7LAB framebuffer method=9 scalar-in=2 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB framebuffer method=6 scalar-in=3 struct-in=0 scalar-out=0 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer method=4 scalar-in=0 struct-in=0 scalar-out=1 struct-out=0
+IOS7LAB framebuffer method=5 scalar-in=0 struct-in=216 scalar-out=0 struct-out=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface method=3 scalar-in=0 struct-in=12 scalar-out=0 struct-out=4
+IOS7LAB surface method=2 scalar-in=0 struct-in=12 scalar-out=0 struct-out=1352
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+[galaxys-sgx] WRN GalaxySSGXSys.c:127: GPU power: switched off 16 times, for 309937 ms of the last 320447 ms
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB framebuffer vsync disabled callback=0 refcon=0
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB offscreen surface id=2 mapped-pixels=0219d000 mapped-control=016eb000 bytes=2457600
+IOS7LAB framebuffer vsync enabled callback=35726f3d refcon=1e37e400
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+IOS7LAB surface lookup id=1 mapped-pixels=001c0000 mapped-control=00177000 bytes=2457600
+

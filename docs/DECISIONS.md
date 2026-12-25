@@ -1104,3 +1104,24 @@ the next steps, once it is confirmed that iOS accepts the events.
   answers to commands that were not asked in run 0185.
 - **Addition, 2026-12-25, after run 0186.** On the phone the terminal gave no answer to `AT+CMUX` and none to anything after it. Point 1 is therefore off (bit 32 of `galaxys_modem`
   switches it on for tests), point 2 is the way it works from the start. The cost: a slow command of one line, such as a search for networks, holds up the others.
+
+## D-090 · 2026-12-25 · Activation: lockdownd's own hactivation path is forced in memory
+- **Context.** The device has been Unactivated: Setup is skipped (D-036), but lockdownd still answers Unactivated and SpringBoard says so.
+  The owner asked to activate the system. An Apple activation record needs Apple's signature, and the port has none. lockdownd 10B329
+  carries its own path for phones that must not wait for a record: when the MobileGestalt answer to `ShouldHactivate` is true it
+  short-circuits the activation state to Activated (the string is in the same function that tests the flag). This is Apple's
+  "hactivation" switch; it needs no activation record and no ticket.
+- **Decision.** The table of changes in memory (D-076) gets one entry for `lockdownd`: 64 bytes from Mach-O header offset `0x1ae7c`,
+  CRC32 `0xb89e7e4b`; at `+0x20` the instruction `02 46` (`mov r2, r0`) becomes `01 22` (`movs r2, #1`). The answer to `ShouldHactivate`
+  is therefore taken as 1. The change is made only in the private memory of the process, and only if the checksum of those 64
+  bytes matches, as for every other entry. `galaxys_activate=0` switches it off; without the argument it is on.
+- **What it is not.** No activation record is forged or written and Apple's servers are not involved. lockdownd takes its built-in
+  shortcut, so iOS reports the device as Activated; anything that still needs a genuine record or ticket may not work.
+- **Checked in QEMU**, ARMPBA8 kernel rebuilt from all 28 patches: `galaxys: lockdownd: 1 of 1 changes made in its memory`;
+  lockdownd logs `has_telephony: false, should_hactivate: true`; SpringBoard first says `[Unactivated], state is 1`, then four
+  times `[Activated], state is 3`; no panic in the 180 s log, the interface and the GPU carry on (`docs/logs/qemu-activation.log`).
+  With `galaxys_activate=0`: no change in lockdownd's memory, `should_hactivate: false`, SpringBoard stays at `[Unactivated], state is 1`
+  (`docs/logs/qemu-activation-off.log`). All 19 host tests pass.
+- **Built, not run on the phone.** Booter 0188 `bf5caff4…` has the modem fix of 0187 (not yet run either) and these arguments
+  plus `galaxys_activate=1`. The RealView lab has no baseband (`has_telephony: false`); the patched assignment does not depend on it.
+- **Supersedes** the part of D-036 that left activation untouched. Setup Assistant stays skipped.

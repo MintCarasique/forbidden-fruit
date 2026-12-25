@@ -11,7 +11,7 @@ Inspired by [xnu-hd2](https://github.com/Garysss123/xnu-hd2) (iOS 7 on the HTC H
 > **There is no ready image here, and there will not be one.** The repository holds only our own patches, code, scripts and
 > notes. Apple's files and the PowerVR driver sources are not included; see [What is not included](#what-is-not-included).
 
-## Status (2026-12-24)
+## Status (2026-12-25)
 
 The phone boots from a microSD card to the lock screen and the Home screen, reacts to touch and buttons, draws its UI with
 the GPU, joins Wi-Fi, plays sound through the speaker or headphones and records with the microphone. It is an experiment,
@@ -36,13 +36,14 @@ not something for daily use.
 | Light sensor (GP2AP002) | works |
 | Compass (YAS529) | works after calibration; sometimes the arrow stops or iOS reports interference until it is calibrated again |
 | Proximity sensor (GP2AP002) | iOS switches it on and gets near and far; its real use comes with phone calls |
-| USB (usbmux) | Windows takes the phone for an iPhone and the kernel's log can be read over the cable; iTunes stops at the activation; no pictures (PTP) |
+| USB (usbmux) | Windows takes the phone for an iPhone and the kernel's log can be read over the cable; iTunes reached the activation before D-090, not tried since; no pictures (PTP) |
 | Sleep | iOS sleeps and wakes up with Home, Power or the cable; the processor keeps its power for now, so the battery gains little |
 | Bluetooth (the other half of the BCM4329) | headphones pair, connect by themselves and play music, their volume buttons work, pause from them does not hold; calls and Voice Memos have no sound there |
 | Cellular modem (XMM6180) | the kernel starts it and it sees the SIM card; iOS does not use it on the phone yet, no calls, messages or data |
+| Activation | lockdownd reports the device Activated in QEMU with D-090; built for the phone, not run there yet |
 | Cameras | not yet |
 
-Setup Assistant is skipped in the SD image, and there is no App Store or activation.
+Setup Assistant is skipped in the SD image. lockdownd is made to report the device as activated (D-090); this is not an Apple activation, and there is no App Store.
 
 ## How it works
 

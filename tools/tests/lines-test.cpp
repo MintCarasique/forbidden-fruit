@@ -28,7 +28,7 @@ struct Modem {
     S typed[70], text[70]; bool there[70] = {}, message[70] = {}, quiet[70] = {};
     std::vector<std::pair<unsigned, S>> asked;  // every command and its line
     std::vector<std::pair<uint32_t, std::pair<unsigned, S>>> later;
-    unsigned at_once = 0, most_at_once = 0, ready_lines = 0, ended = 0;
+    unsigned csq = 99, csqs = 0; unsigned at_once = 0, most_at_once = 0, ready_lines = 0, ended = 0;
     S f; bool in = false;
     void frame(unsigned line, uint8_t kind, const S &d, bool command = false)
     {
@@ -58,6 +58,9 @@ struct Modem {
         if (c == "at+cmgl") a = "\r\n+CMGL: 1,1,,23\r\n0791947106004034040C9194\r\n\r\nOK\r\n";
         if (c.compare(0, 8, "at+cmgs=") == 0) { message[line] = true; say(line, "\r\n> "); return; }
         if (c == "at+never") { --at_once; return; }
+        if (c == "at+csq") { a = "\r\n+CSQ: " + std::to_string(csq) + ",99\r\n\r\nOK\r\n"; asked.pop_back(); ++csqs; }
+        if (c == "at+ccid") a = "\r\nOK\r\n";
+        if (c == "at+xpincnt") a = "\r\n+XPINCNT: 3, 3, 10, 10\r\n\r\nOK\r\n";
         later.push_back({ now + rand() % 300, { line, a } });
     }
     void bytes(unsigned line, const S &d)
@@ -133,7 +136,7 @@ int main()
         modem.asked.clear();
         CHECK(talk(1, "at+xdrv=0,1,2,3") == "\r\nOK\r\n" && talk(1, "at+xdrv=10,6") == "\r\nERROR\r\n" && talk(1, "at+xdrv=5,3,1;+xpow=0") == "\r\nOK\r\n" && modem.asked.empty());
         CHECK(talk(2, "at+xemc=1;+creg=2;+xtrlev=1;+cgreg=2") == "\r\nOK\r\n"); CHECK(modem.asked.size() == 1 && modem.asked[0].second == "at+creg=2;+cgreg=2");
-        CHECK(talk(1, "at+cops=0,0,\"a;+xdrv=1\"") == "\r\nOK\r\n" && modem.asked.back().second == "at+cops=0,0,\"a;+xdrv=1\""); CHECK(talk(1, "atd+15550123456;") == "\r\nOK\r\n" && modem.asked.back().second == "atd+15550123456;");
+        CHECK(talk(1, "at+cops=1,0,\"a;+xdrv=1\"") == "\r\nOK\r\n" && modem.asked.back().second == "at+cops=1,0,\"a;+xdrv=1\""); CHECK(talk(1, "atd+15550123456;") == "\r\nOK\r\n" && modem.asked.back().second == "atd+15550123456;");
         {   /* the radio: the modem does it, or another way is taken */
             const S r = kind == NONE ? "\r\nERROR\r\n" : "\r\nOK\r\n"; const bool k = kind == NONE;
             CHECK(radio == -1 && talk(1, "at+cfun=1") == r && radio == (k ? 1 : -1) && talk(1, "at+cfun=4") == r && radio == (k ? 0 : -1)); radio = -1; CHECK(talk(1, "at+cfun=6") == r && radio == -1); }
@@ -161,6 +164,26 @@ int main()
         /* how strong the signal is */
         CHECK(talk(2, "at+xsigstr=1") == "\r\nOK\r\n"); gln_signal(&g, 2, -80); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 2,36,33\r\n"); gln_signal(&g, 2, -80); run(50); CHECK(read(2) == ""); gln_signal(&g, 0, -113); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 0,0\r\n");
         CHECK(talk(2, "at+xsigstr=1") == "\r\nOK\r\n\r\n+XSIGSTR: 0,0\r\n"); gln_signal(&g, 0, -40); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 0,63\r\n"); CHECK(talk(2, "at+xsigstr=0") == "\r\nOK\r\n"); gln_signal(&g, 0, -60); run(50); CHECK(read(2) == "");
+        if (kind != REAL) {
+            /* "choose by yourself" is what it does; after a choice by hand (above) the modem hears it once */
+            CHECK(talk(2, "at+cops=0") == "\r\nOK\r\n" && modem.asked.back().second == "at+cops=0"); modem.asked.clear();
+            CHECK(talk(2, "at+cops=0", 300) == "\r\nOK\r\n" && modem.asked.empty()); run(1500); CHECK(read(2) == "\r\n+CREG: 1,\"00A5\",\"01A2\"\r\n");
+            CHECK(talk(2, "at+cops=3,2") == "\r\nOK\r\n" && modem.asked.size() == 1); CHECK(talk(1, "at+xcfc") == "\r\nERROR\r\n" && talk(2, "at+xmer=0") == "\r\nOK\r\n" && modem.asked.size() == 1);
+            /* an OK too many in the news, and the answers stay with their questions */
+            write(1, "at+xpincnt\r"); while (modem.asked.size() < 2) run(1);
+            modem.to_us += "\r\n+XLOCK: \r\n\r\n+XSIM: 7\r\n\r\nOK\r\n"; const uint32_t t0 = now; for (auto &x : modem.later) x.first = t0 + 1500;
+            write(1, "at+cpin?\r"); run(1000); CHECK(read(1) == "\r\n+XLOCK: \r\n\r\n+XSIM: 7\r\n"); run(2000); CHECK(read(1) == "\r\n+XPINCNT: 3, 3, 10, 10\r\n\r\nOK\r\n\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n");
+            CHECK(talk(1, "at+ccid", 3500) == ""); run(2000); CHECK(read(1) == "\r\nOK\r\n" && talk(1, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n");       /* that OK was all */
+            /* no news about the strength: it is asked, and only then */
+            modem.csq = 99; CHECK(talk(2, "at+xsigstr=1") != ""); gln_signal(&g, 2, -80); run(100); (void) read(2); const unsigned q = modem.csqs; run(13000); CHECK(modem.csqs == q && read(2) == "");
+            run(6000); CHECK(modem.csqs == q + 1 && read(2) == ""); modem.csq = 21; run(12000); CHECK(read(2) == "\r\n+XSIGSTR: 2,45,33\r\n"); gln_signal(&g, 0, 0); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 0,39\r\n"); run(30000); CHECK(read(2) == "");
+            CHECK(talk(2, "at+xsigstr=0") == "\r\nOK\r\n"); const unsigned r = modem.csqs; run(30000); CHECK(modem.csqs == r); modem.asked.clear();
+            /* a reset while the terminal is well: it stays open, and the late answer of before goes to nobody */
+            const unsigned o = opened; write(3, "at+cmgl\r"); while (modem.asked.empty()) run(1);
+            for (auto &x : modem.later) x.first = now + 3000;
+            gln_reset(&g, now); CHECK(!g.alive); write(1, "at+cpin?\r"); run(2500); CHECK(!g.alive); run(2500); CHECK(g.alive && opened == o && read(3) == "" && read(1) == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n");
+            write(3, "at+never\r"); run(50); gln_reset(&g, now); run(30000); CHECK(g.alive && opened == o + 1); (void) read(3); CHECK(talk(3, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n");
+        }
         /* iOS resets the modem: everything from the beginning, and it works as before */
         { const unsigned o = opened, e = modem.ended; write(3, "at+never\r"); run(50); gln_again(&g, now); CHECK(!g.alive); run(30000); CHECK(g.alive && opened == o + 1 && modem.ended == e + (kind == REAL)); (void) read(3); CHECK(talk(1, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); CHECK(talk(3, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); }
         /* three times nothing: from the beginning */

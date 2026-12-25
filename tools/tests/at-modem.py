@@ -17,12 +17,12 @@ while True:
 port.settimeout(0.2); port.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); say('modem connected')
 
 UNKNOWN = '+xdrv +xciph +xsigstr +xpow +xsms +xdns +xgauth +xlock +xcellinfo +xdatachannel? +xdev +xmux +xtdev +xlgexti +xencr'.split()
-SILENT = '+xemc=1 +xtrlev=1'.split()
+SILENT = '+xemc=1 +xtrlev=1 +xcfc'.split()
 WANT_PIN = '+csq +xcops +cops? +clip +ccwa +cnap +cusd +csvm +cpbs +cgatt +cgdcont +cgdata +cgact +xpincnt +xcspaging +cnum +cimi'.split()
 CONST = {
     'i': 'XMM6180', '+cgmi': 'Infineon', '+cgmm': 'XMM6180', '+cgmr': 'I9000LAB', '+cgsn': '004999010640000', '+cimi': '001010123456789', '+xsimstate?': '+XSIM: %(sim)d', '+creg?': '+CREG: 2,%(reg)s',
     '+cgreg?': '+CGREG: 2,%(reg)s', '+csq': '+CSQ: 21,99', '+cops?': '+COPS: 0,0,"Lab",2', '+xcops=7': '+XCOPS: 7,"Lab"', '+xcops=10': '+XCOPS: 10,"001","01"', '+cpin?': '+CPIN: %(pin)s',
-    '+cfun?': '+CFUN : 1 0', '+cgatt?': '+CGATT: 1', '+ccid': '+CCID: "8900100000000000000"', '+cnum': '+CNUM: "","+10000000000",145', '+csca?': '+CSCA: "+10000000001",145',
+    '+cfun?': '+CFUN : 1 0', '+cgatt?': '+CGATT: 1', '+ccid': '+CCID: "8900100000000000000"', '+cnum': '+CNUM: "","+10000000000",145', '+xpincnt': '+XPINCNT: 3, 3, 10, 10', '+csca?': '+CSCA: "+10000000001",145',
 }
 quiet, typed, text, seen, wants, muxed = {}, {}, {}, {}, {}, False
 later = []
@@ -72,7 +72,8 @@ def one(line, c):
     if m:
         wants.setdefault(m[1], set()).add(line)
         if m[1] == '+xsimstate': later.append((time.time() + 0.1, lambda: news('+xsimstate', '+XSIM: %(sim)d' % values())))
-        if (m[1] in ('+creg', '+cgreg') or c == '+cops=0') and not locked: registered(3)
+        if m[1] in ('+creg', '+cgreg') and not locked: registered(3)
+        if c == '+cops=0': say('+cops=0 reached the modem')       # the real one lost the network
         if c == '+cfun=4': later.append((time.time() + 0.5, lambda: (news('+creg', '+CREG: 0'), news('+cgreg', '+CGREG: 0'))))
         if c == '+cfun=1' and not locked: later.append((time.time() + 1, lambda: news('+xsimstate', '+XSIM: 7'))); registered(4)
         if m[1] == '+clck' and re.search(r',2(,|$)', c): return '+CLCK: %d' % (locked and '"sc"' in c), 'OK'

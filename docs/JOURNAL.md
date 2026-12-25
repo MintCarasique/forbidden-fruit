@@ -3285,3 +3285,26 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   there); there is no Apple activation record or ticket; iTunes after the change is not tried.
 - **Next**: copy booter 0189 to the card and run as 0187 was planned (same files, SIM card); look for
   `lockdown says the device is: [Activated], state is 3` in the log, and at the modem flow.
+
+## 2026-12-25 — Phone run 0187: iOS takes the PIN and enters the network, for a minute (written down after the activation above, the run was before it)
+- **Booter**: 0187 (`ec9c7369…`), log over the cable, [excerpt](hw/logs/phone-ios6-0187-modem.log).
+- **Works on the phone, for the first time**: the terminal answers all of CommCenter's start; "SIM is PIN-locked", the window for the PIN, the PIN typed by the owner is taken at once;
+  the SIM card is ready 58 s after the start of the kernel, 65 s: registered, roaming. This was without activation, which therefore does not decide it.
+- **Does not work**: 57 s later the registration is gone, 15 s after that CommCenter resets the modem ("AT response timeout"). No name of the operator, one bar that never changes.
+- **Read out of the log**:
+  - `+XCFC` gets no answer, and all lines waited 30 s for it.
+  - `+COPS=0` ("choose a network by yourself") came when the modem had already chosen. 30 s later it had lost the network, after 36 s it answered with an error. The questions for the
+    name of the operator come after this command and were never put.
+  - A command waits in the line of the others, but CommCenter's patience (45 s) counts from the moment it has written it. So a long one of one line brings down another.
+  - After the PIN the modem says `+XLOCK`, `+XSIM: 7` and an `OK` nobody asked for. We took it for the answer of `+XPINCNT`, and for 7 s every answer went to the question after its own.
+  - No message about the strength (`0706`) came after `+XMER=0`; in run 0186, without that command, they came.
+  - After the reset the modem did not know `+XSIMSTATE`, `+XMER`, `+XREG` any more. Between lie `+XLOG=2` and the shutting of the terminal; which of the two it was is not known, both are avoided now.
+- **Changed (0190)**: see the second addition to D-089. CommCenter's lines that come each second are left out of our log, up to 4000 others are kept.
+- **Booter 0190 also has the activation of 0189** (D-090), which has not been on the phone either.
+- **Checked, host**: the tests of the lines have the cases of run 0187 now (an `OK` too many, `+COPS=0`, a silent modem, a reset with a healthy terminal): 41871 checks, 19 test programs, 0 failed.
+- **Checked, QEMU with the pretend modem** (no phone, no real modem): without a PIN CommCenter registers, asks the name of the operator and gets it, shows 5 bars; with a PIN it asks for it;
+  no reset in 245 s, no panic; lockdownd goes from Unactivated to Activated in the same runs. The run of a build before, the same but for one question in the list of those that need data,
+  had CommCenter reset the modem once for new settings of the carrier bundle: 3 s later the lines were ready again and it registered again.
+- **Not known before the phone has run it**: whether the real modem keeps the network now, answers `+CSQ`, and still knows its commands after a reset. Data is refused by the network (`+CGREG: 3`).
+- **Booter 0190**: built, `local/booters/booter-0190-a8038d5e.bin`, SHA-256 `a8038d5e05036fd04c7f775552aeda63b27881fe36fd2c90e10f0b56ffec21d0`, boot arguments as in 0189. **Not run on the phone yet.**
+- **Next step**: phone run: PIN, name of the operator and bars for some minutes, an incoming call (without sound), activation in Setup; log over the cable.

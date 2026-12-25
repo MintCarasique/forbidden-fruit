@@ -1104,6 +1104,14 @@ the next steps, once it is confirmed that iOS accepts the events.
   answers to commands that were not asked in run 0185.
 - **Addition, 2026-12-25, after run 0186.** On the phone the terminal gave no answer to `AT+CMUX` and none to anything after it. Point 1 is therefore off (bit 32 of `galaxys_modem`
   switches it on for tests), point 2 is the way it works from the start. The cost: a slow command of one line, such as a search for networks, holds up the others.
+- **Addition, 2026-12-25, after run 0187** (PIN taken, registered for a minute, then reset by CommCenter). One terminal for all lines needs more care than point 3 had:
+  - `+COPS=0` is answered by the kernel with `OK` and the last `+CREG` is said once more, as long as iOS has not chosen a network by hand: the modem chooses by itself anyway,
+    and the command made it lose the network. After a choice by hand it is passed on.
+  - `+XCFC` and `+XTHUMB` get `ERROR`, `+XMER=` and `+XLOG=` get `OK` from the kernel.
+  - An `OK` without the data that a question must bring (`+XPINCNT`, `+CRSM`, `+CIMI`...) is not taken for its answer, once, for 4 s.
+  - The strength: if the modem has sent nothing for 15 s, `AT+CSQ` is asked every 10 s between the commands of iOS. The value is what the modem says.
+  - A reset by CommCenter leaves a healthy terminal open; the modem itself is not reset, so the PIN is not needed again.
+  - No answer is awaited for longer than CommCenter's own 45 s, except a list of networks.
 
 ## D-090 · 2026-12-25 · Activation: Legacy-iOS-Kit's lockdownd hacktivation patch, applied in memory
 - **Context.** The device has been Unactivated: Setup is skipped (D-036), but lockdownd still answers Unactivated and SpringBoard says so.

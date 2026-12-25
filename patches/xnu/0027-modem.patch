@@ -51,7 +51,7 @@ index 20c2a6e4e40ca2b86943cd0f136d9f22346eecf2..3642cc2be10f30d25cea5ae053049eb2
  		at = header + c->at;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBaseband.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBaseband.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..3d0ecb0d1520bf8d2ea9f9bd059c56a76d81dc33
+index 0000000000000000000000000000000000000000..a93b16119325f6907a97e2fec5e80cfbe364a30d
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBaseband.cpp
 @@ -0,0 +1,321 @@
@@ -304,7 +304,7 @@ index 0000000000000000000000000000000000000000..3d0ecb0d1520bf8d2ea9f9bd059c56a7
 +{
 +    static uint32_t told;
 +    IOLockLock(glnLock);
-+    if (glnReset) { glnReset = false; if (gln.alive) gln_again(&gln, now); }
++    if (glnReset) { glnReset = false; if (gln.alive) gln_reset(&gln, now); }
 +    gln_step(&gln, now);
 +    const uint32_t n = gln_take(&gln.out, to, most);
 +    want->radio = gln.radio; gln.radio = -1;
@@ -346,7 +346,7 @@ index 0000000000000000000000000000000000000000..3d0ecb0d1520bf8d2ea9f9bd059c56a7
 +        GalaxysLinesWant want;
 +        const uint32_t k = galaxys_lines_turn(gln_now(), out, sizeof(out), &want);
 +        for (uint32_t i = 0; i < k; ++i) { while (r[0x18 / 4] & 0x20) IOSleep(1); r[0] = out[i]; }
-+        galaxys_lines_signal(2, -71);
++        galaxys_lines_signal(2, 0);
 +        if (want.reopen) { r[0] = 0; IOSleep(500); galaxys_lines_opened(gln_now()); }
 +        if (!n && !k) IOSleep(5);
 +    }
@@ -378,7 +378,7 @@ index 0000000000000000000000000000000000000000..3d0ecb0d1520bf8d2ea9f9bd059c56a7
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..7dea98fdb9693b08f495db84e2b429e5e27fbe18
+index 0000000000000000000000000000000000000000..d4f482bb888c582ee7265de35d0ab38a971ac4ba
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
 @@ -0,0 +1,229 @@
@@ -574,7 +574,7 @@ index 0000000000000000000000000000000000000000..7dea98fdb9693b08f495db84e2b429e5
 +                if (shut) { shut = false; gmd_carrier(&gmd, true); open_at = now + 1000; }
 +                else galaxys_lines_opened(now);
 +            } else if (!open_at && !gmd.lines) { gmd.lines = galaxys_lines_heard; open_at = now; }
-+            if (gmd.dbm) galaxys_lines_signal(gmd.act == 4 ? 2 : 0, gmd.dbm);
++            galaxys_lines_signal(gmd.act == 4 ? 2 : 0, gmd.dbm_new ? gmd.dbm : 0); gmd.dbm_new = false;
 +            GalaxysLinesWant want;
 +            const uint32_t n = galaxys_lines_turn(now, d, sizeof(d), &want);
 +            if (n) { gmd_send_raw(&gmd, GMD_AT, d, n); moved = now; }
@@ -700,7 +700,7 @@ index 92554d2e9aab58edf4d3080d85cca71094438c27..5d06e83afdacbe0254f127375c0b6a81
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_baseband.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_baseband.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c8c63e17466ac38b5d1487b8c2ebf7cda7ba8e49
+index 0000000000000000000000000000000000000000..c9c5e6e143095c5f1be63b245167ac2fdd1e5e83
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_baseband.h
 @@ -0,0 +1,14 @@
@@ -715,7 +715,7 @@ index 0000000000000000000000000000000000000000..c8c63e17466ac38b5d1487b8c2ebf7cd
 +void galaxys_lines_opened(uint32_t now);                        /* the terminal is open */
 +void galaxys_lines_heard(const uint8_t *d, uint32_t n);         /* what it says */
 +uint32_t galaxys_lines_turn(uint32_t now, uint8_t *to, uint32_t most, GalaxysLinesWant *want);          /* what it is to be told */
-+void galaxys_lines_signal(int rat, int dbm);                    /* 0 GSM, 2 UMTS; -51 is strong, -110 nothing */
++void galaxys_lines_signal(int rat, int dbm);                    /* 0 GSM, 2 UMTS; -51 is strong, -110 nothing, 0 no news about it */
 +void galaxys_lines_gone(void);                                  /* the modem runs no more */
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h
@@ -769,10 +769,10 @@ index 0000000000000000000000000000000000000000..5cc684b20730065a847247934fe9ae80
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_lines.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_lines.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba30772b472
+index 0000000000000000000000000000000000000000..9a6b415c05ead221c413ccf8aeb990fca3b38350
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_lines.h
-@@ -0,0 +1,469 @@
+@@ -0,0 +1,532 @@
 +/*
 + * The lines between iOS and the terminal of the modem (D-089). CommCenter of an iPhone 4 has a line of its own for each subject ("call",
 + * "reg", "sms", ...), each with commands, answers and news. The modem of the Galaxy S has one terminal. Here one is made of the other:
@@ -790,7 +790,8 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +/* line 0: /dev/mux.spi-baseband itself, before CommCenter splits it; 1 to 7: call, reg, sms, low, pdp_ctl, chatty, cl1. These 8 the modem gets
 + * to see. The rest (pdp_0 to pdp_3) carry packets on an iPhone; here packets have channels of their own in the shared memory. */
 +enum { GLN_LINES = 20, GLN_REAL = 8, GLN_LONGEST = 700, GLN_FRAME = 1500 };
-+enum { GLN_SHUT, GLN_CALL, GLN_ASK, GLN_CONTROL, GLN_OPEN, GLN_MUX, GLN_AGAIN, GLN_QUEUE };
++enum { GLN_KERNEL = GLN_LINES - 1 };                           /* nobody has this one open: what we ask the modem ourselves */
++enum { GLN_SHUT, GLN_CALL, GLN_ASK, GLN_CONTROL, GLN_OPEN, GLN_MUX, GLN_AGAIN, GLN_QUEUE, GLN_PAUSE };
 +
 +typedef struct { uint8_t d[8192]; uint32_t in, out; } GLnRing;
 +static uint32_t gln_used(const GLnRing *r) { return r->in - r->out; }
@@ -816,6 +817,9 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +    GLnText heard;                      /* before the lines exist */
 +    uint8_t frame[GLN_FRAME + 8]; uint32_t frame_n, frame_was, frame_at; bool in_frame;
 +    int owner; bool news_follow; unsigned news_to;   /* GLN_QUEUE */
++    bool info, stray;                   /* the owner has got more than OK; an OK that was not for it was thrown away */
++    char creg[64]; bool creg_due; unsigned creg_line; uint32_t creg_at;         /* the last news about the network, to be said again */
++    bool manual;                        /* iOS has chosen a network by hand */
 +    struct { char what[16]; unsigned line; } wants[24]; unsigned wants_n;
 +    unsigned told, bad_frames, odd_told;
 +    unsigned mute, unheard;             /* commands without an answer, one after the other; openings of the terminal without a word */
@@ -823,6 +827,7 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +    int radio;                          /* the modem did not take +CFUN: switch the radio in another way, 0 off, 1 on; -1 nothing to do */
 +    bool alive, reopen, no_mux;         /* ready for iOS; the terminal is to be closed and opened again; do not try the multiplexer */
 +    bool signal_wanted, signal_due; unsigned signal_line; int rat, dbm;         /* +XSIGSTR: 0 GSM, 2 UMTS; dbm 0: not known */
++    bool signal_new; uint32_t signal_at, csq_at;
 +} GLn;
 +
 +/* ---- text ---- */
@@ -859,12 +864,20 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +static const char *gln_ours(GLn *g, unsigned line, const char *t)
 +{
 +    static const char *const yes[] = { "+xdrv=", "+xtrlev", "+xemc", "+xpow", "+xtrint", "+xtdev", "+trace", "+xtraceconfig", "+xlgloglev", "+xmux=", "+xcelltrack", "+xtxpwrlimit=", "+xciph=", "+xcellinfo=",
-+        "+xsms=", "+xl1set", "+xfdor", "+xdchstatus=", "+cmux" };
-+    static const char *const no[] = { "+cgdata", "+cpwroff" };
++        "+xsms=", "+xl1set", "+xfdor", "+xdchstatus=", "+cmux",
++        "+xmer=", "+xlog=" };              /* these two the modem knows, but after +XMER=0 it tells no strength any more, and after +XLOG=2 it did not know its own +XSIMSTATE (run 0187) */
++    static const char *const no[] = { "+cgdata", "+cpwroff", "+xcfc", "+xthumb" };            /* +XCFC gets no answer at all */
 +    static const char *const asks[] = { "+xdrv=10,6", "+xdrv=10,7", "+xdrv=9,3", "+xdrv=14,3", "+xdrv=0,6" };           /* a value of the iPhone's board: there is none */
 +    if (gln_begins(t, "+xsigstr=")) {                                   /* unknown to this modem; it tells the strength in another way (gln_signal) */
 +        g->signal_wanted = g->signal_due = t[9] == '1'; g->signal_line = line;
 +        return "OK";
++    }
++    if (g->state == GLN_QUEUE && gln_begins(t, "+cops=")) {
++        /* "choose by yourself": that is what it does anyway. Asked for it all the same it lost the network and answered after 36 s, with an
++         * error (run 0187). iOS gets its OK and hears once more how things stand. After a choice by hand the modem gets it. */
++        if (t[6] == '0' && !gln_name_char(t[7]) && !g->manual) { g->creg_due = true; g->creg_line = line; g->creg_at = 0; return "OK"; }
++        if (t[6] == '0') g->manual = false;
++        if (t[6] == '1' || t[6] == '2' || t[6] == '4') g->manual = true;
 +    }
 +    for (unsigned i = 0; i < sizeof(asks) / sizeof(asks[0]); ++i) if (gln_begins(t, asks[i]) && !(t[10] >= '0' && t[10] <= '9' && i < 2)) return "ERROR";
 +    for (unsigned i = 0; i < sizeof(no) / sizeof(no[0]); ++i) if (gln_begins(t, no[i])) return "ERROR";
@@ -1002,7 +1015,7 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +        if (i >= GLN_REAL - 1) { ++l->ours; gln_say(g, l, gln_has(t->t, "+cgdata") || gln_begins(t->t, "atd") ? "ERROR" : "OK"); t->n = 0; continue; }
 +        if (!gln_sort(g, i, t, &answer)) { ++l->ours; gln_say(g, l, answer); t->n = 0; continue; }
 +        l->sent = *t;
-+        if (g->state == GLN_QUEUE) { gln_remember(g, i, t->t); g->owner = (int) i; }
++        if (g->state == GLN_QUEUE) { gln_remember(g, i, t->t); g->owner = (int) i; g->info = g->stray = false; }
 +        t->t[t->n++] = '\r';
 +        gln_send(g, i, t->t, t->n);
 +        t->n = 0; l->busy = true; l->asked_at = now;
@@ -1041,12 +1054,37 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +        }
 +    }
 +}
++/* these are not answered by OK alone */
++static bool gln_tells(const char *t)
++{
++    static const char *const asks[] = { "at+crsm=", "at+csim=", "at+cimi", "at+ccid", "at+cgsn", "at+csq", "at+xpincnt", "at+cpin?", "at+creg?", "at+cgreg?", "at+cops?", "at+csca?" };
++    for (unsigned i = 0; i < sizeof(asks) / sizeof(asks[0]); ++i) if (gln_begins(t, asks[i])) return true;
++    return false;
++}
++static void gln_keep_creg(GLn *g, const char *t)
++{
++    uint32_t n = 0;
++    if (!gln_begins(t, "+creg:")) return;
++    while (t[n] && n < sizeof(g->creg) - 1) { g->creg[n] = t[n]; ++n; }
++    g->creg[n] = 0;
++}
++static void gln_csq(GLn *g, const char *t)                       /* +CSQ: 0 to 31 is -113 to -51 dBm, 99 unknown */
++{
++    unsigned v = 0;
++    for (t += 5; *t == ' '; ++t) { }
++    if (*t < '0' || *t > '9') return;
++    for (; *t >= '0' && *t <= '9' && v < 100; ++t) v = v * 10 + (unsigned) (*t - '0');
++    if (v <= 31) { const int dbm = -113 + 2 * (int) v; if (dbm != g->dbm) { g->dbm = dbm; g->signal_due = g->signal_wanted; } }
++}
 +/* GLN_QUEUE: a line of the one terminal; whose is it? */
 +static void gln_route(GLn *g, const char *t)
 +{
 +    GLnLine *o = g->owner >= 0 ? &g->line[g->owner] : 0;
 +    const bool dialing = o && (gln_begins(o->sent.t, "atd") || gln_begins(o->sent.t, "ata"));
 +    if (g->news_follow) { g->news_follow = false; gln_say(g, &g->line[g->news_to], t); return; }
++    if (o == &g->line[GLN_KERNEL] && gln_begins(t, "+csq:")) { g->info = true; gln_csq(g, t); return; }
++    /* the news that follow the PIN (+XLOCK, +XSIM) end with an OK of their own; taken for the answer it shifts all answers by one (run 0187) */
++    if (o && t[0] == 'O' && gln_final(t) && !g->info && !g->stray && gln_tells(o->sent.t)) { g->stray = true; gln_tell(g, "nobody", "<-", t, 2); return; }
 +    if (o && gln_final(t) && (dialing || t[0] == 'O' || t[0] == 'E' || t[0] == '+' || t[0] == 'C')) { gln_answered(g, o, t); gln_done(g, o); gln_say(g, o, t); return; }
 +    if (!o && gln_final(t) && t[0] != 'N' && t[0] != 'B') { gln_tell(g, "nobody", "<-", t, (uint32_t) strlen(t)); return; }     /* the end of something that nobody waits for any more */
 +    bool mine = false;
@@ -1056,7 +1094,8 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +        name[n] = 0;
 +        mine = gln_has(o->sent.t, name) || (gln_has(o->sent.t, "+cpin?") && gln_begins(t, "+cpin"));
 +    } else if (o) mine = !gln_begins(t, "ring") && !gln_final(t);
-+    if (mine) { gln_say(g, o, t); return; }
++    if (mine) { g->info = true; gln_say(g, o, t); return; }
++    gln_keep_creg(g, t);
 +    const unsigned i = gln_news_for(g, t);
 +    ++g->line[i].news;
 +    g->news_follow = gln_begins(t, "+cmt:") || gln_begins(t, "+cds:") || gln_begins(t, "+cbm:");
@@ -1121,6 +1160,7 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +        if (!s->n) continue;
 +        s->t[s->n] = 0; s->n = 0;
 +        if (g->state == GLN_QUEUE) { gln_route(g, s->t); continue; }
++        if (g->state == GLN_PAUSE) { gln_keep_creg(g, s->t); if (gln_final(s->t)) g->owner = -1; }
 +        gln_tell(g, "terminal", "<-", s->t, (uint32_t) strlen(s->t));
 +        if (gln_final(s->t)) g->tries = s->t[0] == 'O' ? 100 : 200;     /* yes or no */
 +    }
@@ -1148,8 +1188,9 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +    }
 +    gln_log("lines: ready, %s\n", state == GLN_MUX ? "each one by itself through the multiplexer of the modem" : "one command at a time");
 +}
-+static void gln_signal(GLn *g, int rat, int dbm)                 /* the modem tells it in its own way */
++static void gln_signal(GLn *g, int rat, int dbm)                 /* the modem tells it in its own way; dbm 0: only the kind of the network is known */
 +{
++    if (dbm) g->signal_new = true; else dbm = g->dbm;
 +    if (dbm == g->dbm && rat == g->rat) return;
 +    g->dbm = dbm; g->rat = rat; g->signal_due = g->signal_wanted;
 +}
@@ -1158,17 +1199,23 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +{
 +    static const uint8_t end[2] = { 0xC3, 1 };                          /* the multiplexer is to end; the terminal takes commands as before it */
 +    if (g->state == GLN_MUX || g->state == GLN_CONTROL || g->state == GLN_OPEN) (void) gln_frame(g, 0, GLN_UIH, end, 2);
-+    g->alive = false; g->signal_wanted = g->signal_due = false; g->wants_n = 0; g->news_follow = false;
++    g->alive = false; g->signal_wanted = g->signal_due = g->creg_due = false; g->wants_n = 0; g->news_follow = false;
 +    gln_state(g, GLN_AGAIN, now);
++}
++/* iOS resets the modem. While the terminal is well it is not shut: what is still to be answered is waited for, and iOS begins anew. */
++static void gln_reset(GLn *g, uint32_t now)
++{
++    if (g->state != GLN_QUEUE || g->mute) { gln_again(g, now); return; }
++    g->alive = false; g->signal_wanted = g->signal_due = g->creg_due = false; g->wants_n = 0; g->news_follow = false; g->heard.n = 0;
++    gln_state(g, GLN_PAUSE, now);
 +}
 +/* how long an answer may take: the network is asked, the card is asked, or nobody has to be asked */
 +static uint32_t gln_patience(const char *t)
 +{
 +    static const char *const network[] = { "+cops", "+xcops", "+cusd", "+cgatt", "+cgact" };
 +    static const char *const card[] = { "+cfun", "+cpin", "+clck", "+cpwd", "+cmgs", "+cmss", "+cmgw", "+ccfc", "+xcfc", "+ccwa", "+clir", "+clip", "+colp", "+colr", "+cnap", "+chld", "+crsm", "+csim", "+csca", "+cpbs", "+cpbr", "+cpbw", "+cnum", "+cimi", "+ccid" };
-+    if (gln_begins(t, "atd") || gln_begins(t, "ata")) return 200000;
-+    if (gln_begins(t, "ath")) return 30000;
-+    for (unsigned i = 0; i < sizeof(network) / sizeof(network[0]); ++i) if (gln_has(t, network[i])) return 200000;
++    if (gln_begins(t, "atd") || gln_begins(t, "ata") || gln_begins(t, "ath")) return 30000;
++    for (unsigned i = 0; i < sizeof(network) / sizeof(network[0]); ++i) if (gln_has(t, network[i])) return gln_has(t, "+cops=?") ? 180000 : 40000;      /* CommCenter gives up after 45 s, on any line */
 +    for (unsigned i = 0; i < sizeof(card) / sizeof(card[0]); ++i) if (gln_has(t, card[i])) return 30000;
 +    return 6000;                                                        /* 20 ms is what they take; two of 82 got no answer at all (run 0185) */
 +}
@@ -1191,6 +1238,10 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +            gln_again(g, now); return;
 +        }
 +        ++g->tries; g->since = now; gln_ask(g, "ATE0"); return;
++    case GLN_PAUSE:
++        if (g->owner >= 0 && waited >= 8000) { gln_again(g, now); return; }
++        if (g->owner < 0 && waited >= 500) gln_ready(g, GLN_QUEUE, now);
++        return;
 +    case GLN_ASK:
 +        if (yes) { gln_state(g, GLN_CONTROL, now); g->since = now - 10000; g->frame_n = 0; g->in_frame = false; return; }
 +        if (!no && waited < 3000) return;
@@ -1216,11 +1267,23 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +        for (unsigned k = 0; k < GLN_LINES; ++k) {
 +            const unsigned i = (k + g->told) % GLN_LINES;               /* nobody is always the first */
 +            GLnLine *l = &g->line[i];
++            if (g->state == GLN_QUEUE && l->busy && g->owner == (int) i && g->stray && !g->info && now - l->asked_at > 4000) { gln_done(g, l); gln_say(g, l, "OK"); }       /* that OK was the answer after all */
 +            const uint32_t patience = l->busy ? gln_patience(l->sent.t) : 0;
 +            if (l->busy && now - l->asked_at > patience) { gln_log("lines: no answer for %s after %u s\n", l->name, patience / 1000); gln_done(g, l); if (l->hush) l->hush = 0; else gln_say(g, l, "ERROR"); ++g->mute; }
 +            if (waited >= 500) gln_from_ios(g, i, now);                 /* iOS hears that the modem runs before it gets the first answer, or it takes that for a crash */
 +        }
 +        if (g->mute >= 3) { gln_log("lines: three commands without an answer; from the beginning\n"); g->mute = 0; gln_again(g, now); return; }
++        if (g->creg_due) {
++            if (!g->creg_at) g->creg_at = now ? now : 1;
++            else if (now - g->creg_at >= 1000 && !g->line[g->creg_line].busy) { g->creg_due = false; if (g->creg[0]) gln_say(g, &g->line[g->creg_line], g->creg); }
++        }
++        if (g->signal_new) { g->signal_new = false; g->signal_at = now; }
++        if (g->state == GLN_QUEUE && g->signal_wanted && g->owner < 0 && now - g->signal_at >= 15000 && now - g->csq_at >= 10000 && gln_room(&g->out) > 64) {   /* it is silent about the strength: asked */
++            GLnLine *l = &g->line[GLN_KERNEL];
++            g->csq_at = now; memcpy(l->name, "kernel", 7); memcpy(l->sent.t, "at+csq", 7);
++            g->owner = GLN_KERNEL; g->info = g->stray = false; l->busy = true; l->asked_at = now;
++            gln_put(&g->out, "at+csq\r", 7);
++        }
 +        if (g->signal_due && g->dbm && !g->line[g->signal_line].busy && !g->line[g->signal_line].said.n) {
 +            char t[32] = "+XSIGSTR: ";
 +            uint32_t n = 10;
@@ -1244,7 +1307,7 @@ index 0000000000000000000000000000000000000000..098fbf83ddb48c3646764ca2dd071ba3
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..9cc9c3ec8cfa9246d95d25df41ac2c74ab4a00da
+index 0000000000000000000000000000000000000000..86612d6f6f0aa9940cf9c97aa4cb839246b22dc7
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
 @@ -0,0 +1,476 @@
@@ -1302,7 +1365,7 @@ index 0000000000000000000000000000000000000000..9cc9c3ec8cfa9246d95d25df41ac2c74
 +    unsigned told;
 +    uint32_t raw_in[32]; bool raw_told[32]; uint8_t raw[1600];
 +    /* the interview: what is asked of a modem that nobody uses yet */
-+    unsigned mode, step; uint32_t up_at, asked_up, next_at; int act, dbm;
++    unsigned mode, step; uint32_t up_at, asked_up, next_at; int act, dbm; bool dbm_new;
 +    uint8_t power, sim, sim_lock; bool sms_ready;
 +    struct { unsigned at, tried, silent; bool waits, found, gone; uint32_t since; char text[4096]; uint32_t n; } at;
 +    void (*lines)(const uint8_t *, uint32_t);                           /* GMD_IOS: who gets what the terminal says */
@@ -1470,7 +1533,7 @@ index 0000000000000000000000000000000000000000..9cc9c3ec8cfa9246d95d25df41ac2c74
 +    if (what == 0x0107 && k) g->power = d[0];
 +    if (what == 0x0501 && k >= 2) { g->sim = d[0]; g->sim_lock = d[1]; }
 +    if (what == 0x0805 && k >= 3 && d[1] == 2) g->act = d[0];           /* the network for calls: 4 is UMTS */
-+    if (what == 0x0706 && k) g->dbm = -(int) d[0];
++    if (what == 0x0706 && k) { g->dbm = -(int) d[0]; g->dbm_new = true; }
 +    if (what == 0x0407) g->sms_ready = true;
 +}
 +static void gmd_terminal_in(GMd *g, const uint8_t *d, uint32_t n);
@@ -1738,7 +1801,7 @@ index cccdd2bb2a0e6ee2e2a92ac26805eda524f2ac9d..7b25c6ab9f4dc49f3acfa83db936acec
  # Retained actual018 read-only Leo SD/HFS source objects
  iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoSDCC2.cpp optional iokitcpp
 diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
-index a797d7cacbfaf8cbe463dc40566dbc5c7c873a13..c1e9f45032be30ecf2964bd3f5a2e0edc1381ab0 100644
+index a797d7cacbfaf8cbe463dc40566dbc5c7c873a13..5de776b964aa1baff6d60c15bb744e8d2d4fc727 100644
 --- a/osfmk/arm/galaxys_diag.c
 +++ b/osfmk/arm/galaxys_diag.c
 @@ -391,6 +391,7 @@ void galaxys_user_trap(arm_saved_state_t *ctx)
@@ -1749,7 +1812,7 @@ index a797d7cacbfaf8cbe463dc40566dbc5c7c873a13..c1e9f45032be30ecf2964bd3f5a2e0ed
  /* From ipc_kmsg_copyout_ool_descriptor: if syslogd has received a message, print its Sender and Message ("[Key value]" text). */
  void galaxys_syslog_note(mach_vm_offset_t text, uint32_t size);
  void galaxys_syslog_note(mach_vm_offset_t text, uint32_t size)
-@@ -461,6 +462,16 @@ void galaxys_syslog_note(mach_vm_offset_t text, uint32_t size)
+@@ -461,6 +462,18 @@ void galaxys_syslog_note(mach_vm_offset_t text, uint32_t size)
              wifi = sender && (!strncmp(sender, "wifid", 5) || !strncmp(sender, "Preferences", 11)) && galaxys_asl_wifi++ < 400;
              galaxys_air_mask(message);
  #endif
@@ -1759,7 +1822,9 @@ index a797d7cacbfaf8cbe463dc40566dbc5c7c873a13..c1e9f45032be30ecf2964bd3f5a2e0ed
 +                if (modem < 0 && !PE_parse_boot_argn("galaxys_modem", &modem, sizeof(modem))) modem = 0;
 +                if ((modem & 16) && sender && !strncmp(sender, "CommCenter", 10)) {
 +                    galaxys_modem_mask(message);
-+                    if (lines++ < 2500) printf("CommCenter: %.300s\n", message);
++                    static const char *const often[] = { "ratio ", "changed ==", "Signal strength (last", "Ecn0 smoothing", "  ====", "  ----" };      /* each second, or of no use */
++                    for (unsigned o = 0; o < sizeof(often) / sizeof(often[0]); ++o) if (!strncmp(message, often[o], strlen(often[o]))) return;
++                    if (lines++ < 4000) printf("CommCenter: %.300s\n", message);
 +                    return;
 +                }
 +            }

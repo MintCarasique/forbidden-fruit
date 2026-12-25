@@ -19,6 +19,9 @@ static void test_delay(uint32_t bank, volatile uint32_t *gpio, unsigned sda)
 static int bad, checks;
 #define CHECK(x) do { ++checks; if (!(x)) { ++bad; printf("FAILED line %d: %s\n", __LINE__, #x); } } while (0)
 
+static unsigned stood;
+static void still(unsigned us) { stood += us; }
+
 int main()
 {
     GSimBus *P = &gsim_bus[1];
@@ -49,7 +52,12 @@ int main()
                     (r == 0x11 && (v ^ o) == 4 && (o & 0x29) == 0x29) || (r == 0x12 && (v ^ o) == 0x20 && (o & 0x40)) ||
                     (r == 0x1D && (v >> 4) == (o >> 4) && (o >> 4) && (v & 15) == 6) || (r == 0x22 && (v & 15) == (o & 15) && (v >> 4) == 3) ||
                     /* the processor (D-091): from 1100 mV and more up to 1275 mV, never down and never higher */
-                    (r >= 0x15 && r <= 0x18 && v == 0x15 && o >= 0x0E && o < v);
+                    (r >= 0x15 && r <= 0x18 && v == 0x15 && o >= 0x0E && o < v) ||
+                    /* the cameras (D-093): one bit of their own while the panel reads on, one voltage each */
+                    (r == 0x11 && (v ^ o) == 0x10 && (o & 0x29) == 0x29) || (r == 0x12 && ((v ^ o) == 4 || (v ^ o) == 2 || (v ^ o) == 1) && (o & 0x40)) ||
+                    (r == 0x13 && ((v ^ o) == 0x80 || (v ^ o) == 0x40 || (v ^ o) == 0x20) && (o & 0x10)) || (r == 0x1C && v == 4) ||
+                    (r == 0x23 && (v >> 5) == (o >> 5) && (v & 31) == 14) || (r == 0x24 && v == 4) || (r == 0x25 && v == 20) || (r == 0x26 && v == 6) ||
+                    (r == 0x27 && v == 16) || (r == 0x28 && v == 12);
         if (!sane) { ++bad; printf("FAILED filter %02x %02x -> %02x\n", r, o, v); }
     }
     ++checks;
@@ -109,6 +117,42 @@ int main()
         CHECK(okv);
     }
     printf("USB power, bus disturbed at %d points: %d attempts refused\n", reached, refused);
+
+    /* the power of the cameras: the same, from the switches the phone shows at start and voltages of a chip that nobody has set */
+    {
+        static const uint8_t at[10] = { 0x11, 0x12, 0x13, 0x1C, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28 };
+        static const uint8_t off[10] = { 0x2B, 0x50, 0x10, 0x02, 0x4A, 0x02, 0x11, 0x0C, 0x0C, 0x0A }, lit[10] = { 0x3B, 0x57, 0xF0, 4, 0x4E, 4, 20, 6, 16, 12 };
+        #define CPUT(v) do { for (int r = 0; r < 64; ++r) P->reg[r] = before[r]; for (int i = 0; i < 10; ++i) P->reg[at[i]] = (v)[i]; } while (0)
+        #define CARE(v, from) ({ bool same = true; for (int i = from; i < 10; ++i) same &= P->reg[at[i]] == (v)[i]; same; })
+        #define COFF() (P->reg[0x11] == 0x2B && P->reg[0x12] == 0x50 && P->reg[0x13] == 0x10)
+        CPUT(off); writes = P->writes;
+        CHECK(gpm_camera(&pmic, true, still) == 0 && CARE(lit, 0) && P->writes == writes + 14 && stood == 1300);
+        CHECK(gpm_camera(&pmic, true, still) == 0 && P->writes == writes + 14);
+        CHECK(gpm_camera(&pmic, false, still) == 0 && COFF() && CARE(lit, 3) && P->writes == writes + 21);
+        CHECK(gpm_camera(&pmic, true, still) == 0 && CARE(lit, 0) && P->writes == writes + 28);      /* the voltages are still there */
+        P->reg[0x11] = 0x3F; P->reg[0x12] = 0x77; CHECK(gpm_camera(&pmic, false, still) == 0 && P->reg[0x11] == 0x2F && P->reg[0x12] == 0x70);    /* USB stays on */
+        CPUT(off); P->reg[0x11] = 0x3B; writes = P->writes;     /* one is on already, with another voltage: hands off */
+        CHECK(gpm_camera(&pmic, true, still) == 1 && P->reg[0x1C] == 2 && P->reg[0x12] == 0x50 && P->reg[0x13] == 0x10);
+        CPUT(off); P->reg[0x1C] = 0x42; CHECK(gpm_camera(&pmic, true, still) == 1 && P->reg[0x1C] == 0x42 && COFF());   /* bits nobody knows */
+        CPUT(off); P->reg[0x13] = 0x00; CHECK(gpm_camera(&pmic, true, still) == 0x10 && P->reg[0x11] == 0x2B && P->reg[0x12] == 0x50 && !P->reg[0x13]);  /* the panel does not read on */
+        reached = refused = 0;
+        for (int turn = 0; turn < 2; ++turn) for (int g = 0; g < 24000; g += 1 + g % 3) {
+            const uint8_t *from = turn ? lit : off;
+            CPUT(from); glitch = g;
+            const unsigned rc = gpm_camera(&pmic, !turn, still);
+            refused += rc != 0; reached += glitch < 0; glitch = -1;
+            uint8_t v; gbb_read_regs(&pmic, GBAT_MAX8998, 0, &v, 1);
+            bool okv = (P->reg[0x11] & 0xEF) == 0x2B && (P->reg[0x12] & 0xF8) == 0x50 && (P->reg[0x13] & 0x1F) == 0x10;
+            for (int i = 3; i < 10; ++i) okv &= P->reg[at[i]] == off[i] || P->reg[at[i]] == lit[i];
+            if (!turn && !rc) okv &= CARE(lit, 0);
+            if (turn && !rc) okv &= COFF();
+            for (int i = 0; i < 7; ++i) if (P->reg[gpmCamera[i].onoff] & gpmCamera[i].bit) okv &= P->reg[gpmCamera[i].voltage] == lit[3 + i];    /* on only with the right voltage */
+            for (int r = 0; r < 64; ++r) { bool ours = false; for (int i = 0; i < 10; ++i) ours |= at[i] == r; if (!ours && P->reg[r] != before[r]) okv = false; }
+            if (!okv) printf("  camera, turn %d, step %d: %02x %02x %02x\n", turn, g, P->reg[0x11], P->reg[0x12], P->reg[0x13]);
+            CHECK(okv);
+        }
+        printf("camera power, bus disturbed at %d points: %d attempts refused\n", reached, refused);
+    }
 
     /* temperature: Samsung's own points, monotonic, limits */
     CHECK(gchg_temp(966) == 250 && gchg_temp(457) == 500 && gchg_temp(1559) == 0 && gchg_temp(264) == 650 && gchg_temp(1667) == -70);

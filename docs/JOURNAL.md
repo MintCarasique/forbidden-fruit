@@ -3452,3 +3452,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **The connector of this phone is worn out** (owner). It fits: four of the eight connections were gone again within 4 s, and both refusals came 2 s after such a loss. The chip sees a voltage, but probably gets too
   little power to start its charger. Against a loose contact as the only reason: no new event of the cable in IRQ1 between two looks of a refusal. So this is likely, not proven.
 - **Decided**: nothing more in the driver. It goes on trying, which catches the case where the contact gets better, and the log tells. iOS may show "charging" while the chip refuses.
+
+## 2026-12-25 — Camera, first step: the kernel switches it on and takes pictures (booter 0197, not run on the phone yet)
+- **Plan**: D-093. iOS keeps its own camera plug-in; our kernel will answer in the place of Apple's driver. This first step does not touch iOS at all.
+- **New** (patch 0030, only with `galaxys_camera=1`): 60 s and 100 s after the start the kernel switches the seven supplies of the camera at the back on, wakes the CE147 on its two wires, asks for its versions, starts
+  the preview and lets FIMC0 write pictures of 640x480 in the format of iOS (420v) into memory for 1.5 s. First round: also the colour bars of the capture unit itself and 720p scaled down. Second round: only 640x480.
+  Then everything goes off again, also after a failure.
+- **In the log**: the switches and voltages before and after, the answers of the chip (or, if it is silent, the level of the wires and which addresses answer), number and distance of the pictures, the state of the
+  interrupt, brightness per picture, and two small pictures. If no picture comes: how often clock, line and frame wires change.
+- **The MAX8998 also feeds processor and memory**, so its filter lets only these seven supplies through, each with one voltage; battery driver and camera take turns with a lock.
+- **Checked on the host**: new `camera-test` (4088 checks: wires against a model of the chip, registers against the values of Samsung's driver); `charge-test` with the bus disturbed at every point while the supplies go
+  on and off (55768 checks): processor, memory and panel are never touched. All 21 programs pass.
+- **Ran in QEMU**, two starts of 130 s: iOS starts as before, no panic. QEMU has neither the camera nor the power chip, and the argument was not set there: this only shows that the changes do no harm.
+- **Built** for the phone: `6db77228…`, arguments as 0196 plus `galaxys_camera=1`.
+- **Next**: phone run 0197 with the camera towards something bright and colourful.

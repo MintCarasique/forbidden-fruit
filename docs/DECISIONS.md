@@ -1200,3 +1200,22 @@ the next steps, once it is confirmed that iOS accepts the events.
     stays where it is and the log says so.
 - **Not possible to test here**: that a call wakes the phone. The SIM card is in roaming, so nobody calls it; this is only tested against the pretend modem.
 - **Sources**, for facts only (GPL): `modem_ctl.c` of CyanogenMod's kernel for this phone; `misc.c` of libsamsung-ril (nothing is told to the modem when the screen goes dark).
+
+## D-093 · 2026-12-25 · The camera: our kernel in the place of Apple's camera driver
+- **Context.** The last large piece of hardware. At the back sits a CE147 (NEC), an image processor with its own 5 megapixel sensor: it sends finished pictures over eight wires into the capture unit of the
+  S5PV210 (FIMC), which scales them and writes them to memory. At the front a bare VGA sensor (S5KA3DFX).
+- **What iOS expects.** Its media server loads one plug-in for the camera of the iPhone 4, `H3ISP.mediacapture`, which is part of the shared cache and complete. Everything below it is Apple's kernel driver:
+  the plug-in looks for a service `AppleH3CamIn` and calls 85 numbered methods, nearly all of them one or two numbers (exposure, white balance, focus). The pictures: it hands the kernel three IOSurfaces
+  (number, width, height; two planes, format `420v`), and each comes back through a notification when it is full, with 4656 bytes of facts about the picture attached to the surface.
+- **Decision.** We answer as that service. No program of iOS is replaced or changed. The FIMC writes exactly this format, so no picture has to be converted.
+- **Rejected**: a plug-in of our own in the place of Apple's. It would have to do all that Apple's does above the kernel (streams, clocks, format lists), and the system partition stays read-only (D-076).
+- **Steps.**
+  1. The kernel alone (`galaxys_camera=1`): switch the camera on, ask what it is, take pictures into memory, tell in the log what came, switch it off.
+  2. The service `AppleH3CamIn` in QEMU with a drawn picture, until the Camera application shows it.
+  3. Both together on the phone: the preview.
+  4. Focus, photographs in full size, the front camera, video. Video needs an encoder; the one of the iPhone is hardware we do not have.
+- **The supplies** come from the MAX8998, which also feeds the processor and the memory. The filter for writes (D-042, D-083, D-091) gets seven entries: BUCK4 and LDO11 to LDO16, one voltage each and only their
+  own switch, and only while the supplies of processor, memory and panel read as on. A voltage is only changed while the supply is off. If one step fails, all seven go off again.
+- **Privacy.** The test writes small pictures of what is in front of the camera into the log. Such lines are not published.
+- **Sources**, for facts only (GPL): `ce147.c`, `mach-aries.c`, the FIMC driver and `clock.c` of CyanogenMod's kernel for this phone; `drivers/regulator/max8998.c` of Linux. The names and numbers of the
+  methods: read out of the plug-in of iOS 6.1.3.

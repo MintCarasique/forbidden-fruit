@@ -1,0 +1,573 @@
+Subject: The camera at the back (only with galaxys_camera=1), first step: its supplies, and a test that switches it on after the start, asks what it is and takes pictures into the memory (D-093).
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+index f64fd3901a355957b880b74489e885b58b653472..0a17429bb3c41ede749639da9c08c66628bd9705 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
+@@ -159,6 +159,27 @@ static volatile uint32_t *gadc_regs;
+ static IOLock *gadc_lock;
+ int galaxys_adc_read(unsigned channel);
+ 
++/* The camera asks for its supplies on the wires of the battery driver (D-093). The lock: two drivers change bits of the same registers. */
++static IOLock *gpmLock;
++static const GalaxySBitBang *gpmBus;
++unsigned galaxys_camera_power(bool on);
++#if !GBAT_SIM
++static void gpm_wait(unsigned us) { IODelay(us); }
++unsigned galaxys_camera_power(bool on)
++{
++    uint8_t lit[3] = { 0, 0, 0 }, v[7] = { 0, 0, 0, 0, 0, 0, 0 };
++    if (!gpmBus) return 0xFF;
++    IOLockLock(gpmLock);
++    const unsigned bad = gpm_camera(gpmBus, on, gpm_wait);
++    gbb_read_regs(gpmBus, GBAT_MAX8998, GPM_ONOFF1, lit, 3);
++    for (unsigned i = 0; i < 7; ++i) gbb_read_regs(gpmBus, GBAT_MAX8998, gpmCamera[i].voltage, v + i, 1);
++    IOLockUnlock(gpmLock);
++    IOLog("[galaxys-battery] camera power %s%s (%02x); ONOFF %02x %02x %02x, BUCK4 %02x, LDO11 %02x, 12 %02x, 13 %02x, 14 %02x, 15 %02x, 16 %02x\n", on ? "on" : "off",
++          bad ? " FAILED" : "", bad, lit[0], lit[1], lit[2], v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
++    return bad;
++}
++#endif
++
+ class GalaxySBattery : public IOPMPowerSource {
+     OSDeclareDefaultStructors(GalaxySBattery)
+     IOMemoryDescriptor *gpioMem;
+@@ -193,6 +214,7 @@ bool GalaxySBattery::init(void)
+ {
+     if (!IOPMPowerSource::init()) return false;
+     if (!gadc_lock && !(gadc_lock = IOLockAlloc())) return false;
++    if (!gpmLock && !(gpmLock = IOLockAlloc())) return false;
+     gpioMem = 0; gpioMap = adcMap = 0; loop = 0; timer = 0;
+     bzero(&charge, sizeof(charge)); ticks = sincePlug = writeFailures = chargeLogs = 0;
+     topoff = false; dev[0] = dev[1] = cableStatus = 0; usbState = USB_OFF; usbTicks = 0;
+@@ -238,6 +260,7 @@ bool GalaxySBattery::start(IOService *provider)
+     setTimeRemaining(0); setAdapterInfo(0); setLocation(0);
+     chargeStart();
+     poll();
++    if (gbb_charge) gpmBus = &pmic;
+     loop = IOWorkLoop::workLoop();
+     timer = IOTimerEventSource::timerEventSource(this, tick);
+     if (!loop || !timer || loop->addEventSource(timer) != kIOReturnSuccess) return false;
+@@ -247,6 +270,7 @@ bool GalaxySBattery::start(IOService *provider)
+ 
+ void GalaxySBattery::free(void)
+ {
++    IOLockLock(gpmLock); gpmBus = 0; IOLockUnlock(gpmLock);
+     if (timer) timer->cancelTimeout();
+     if (loop && timer) loop->removeEventSource(timer);
+     if (timer) timer->release(); if (loop) loop->release();
+@@ -261,7 +285,9 @@ void GalaxySBattery::free(void)
+ void GalaxySBattery::tick(OSObject *owner, IOTimerEventSource *source)
+ {
+     GalaxySBattery *battery = OSDynamicCast(GalaxySBattery, owner);
++    IOLockLock(gpmLock);
+     if (battery) battery->look();
++    IOLockUnlock(gpmLock);
+     source->setTimeoutMS(2000);
+ }
+ 
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
+@@ -0,0 +1,261 @@
++/*
++ * Galaxy S: the camera at the back (D-093), first step: the kernel itself switches it on, asks what it is, lets it send pictures into the
++ * memory, tells in the log what came, and switches it off again. Nothing of it reaches iOS yet.
++ *
++ * Included behind GalaxySCompass.cpp, see GalaxySMotion.cpp. Boot argument galaxys_camera: 1 looks 60 s and 100 s after the start. The log then
++ * holds two small pictures of what is in front of the camera: not for others.
++ */
++#include <IOKit/IOBufferMemoryDescriptor.h>
++#include "galaxys_camera.h"
++extern "C" void flush_dcache(vm_offset_t addr, unsigned length, int phys);
++unsigned galaxys_camera_power(bool on);             /* GalaxySBattery.cpp */
++
++enum { GCM_GPB = 0x040, GCM_GPD1 = 0x0C0, GCM_GPE0 = 0x0E0, GCM_GPE1 = 0x100, GCM_GPJ0 = 0x240, GCM_GPJ1 = 0x260 };
++#define GCM_BUFFER  (640U * 480 * 3 / 2)            /* one picture of the test */
++
++static GalaxySBitBang gcmBus;
++static volatile uint8_t *gcmUnit, *gcmClock, *gcmPower, *gcmVic;
++static IOBufferMemoryDescriptor *gcmMemory;
++static uint32_t gcmPlace;                           /* physical */
++
++#define gcm_log(...)    IOLog("[galaxys-camera] " __VA_ARGS__)
++static uint32_t gcm_rd(volatile uint8_t *page, unsigned at) { return *(volatile uint32_t *) (page + at); }
++static void gcm_wr(volatile uint8_t *page, unsigned at, uint32_t v) { *(volatile uint32_t *) (page + at) = v; }
++static void gcm_bits(volatile uint8_t *page, unsigned at, uint32_t clear, uint32_t set)
++{
++    GBB_IRQ_OFF();
++    gcm_wr(page, at, (gcm_rd(page, at) & ~clear) | set);
++    GBB_IRQ_ON();
++}
++static void gcm_pin(unsigned bank, unsigned pin, unsigned function, int level = -1)     /* without a pull of its own; the level first */
++{
++    volatile uint8_t *g = (volatile uint8_t *) gcmBus.gpio;
++    if (level >= 0) gcm_bits(g, bank + 4, 1U << pin, level ? 1U << pin : 0);
++    gcm_bits(g, bank, 0xFU << 4 * pin, function << 4 * pin);
++    gcm_bits(g, bank + 8, 3U << 2 * pin, 0);
++}
++static unsigned gcm_look(unsigned bank) { return gcm_rd((volatile uint8_t *) gcmBus.gpio, bank); }
++
++static void gcm_show(const char *when)
++{
++    gcm_log("%s: GPB %08x %02x, GPD1 %08x %02x, GPE0 %08x %02x, GPE1 %08x %02x, GPJ0 %08x %02x, GPJ1 %08x %02x\n", when, gcm_look(GCM_GPB), gcm_look(GCM_GPB + 4),
++            gcm_look(GCM_GPD1), gcm_look(GCM_GPD1 + 4), gcm_look(GCM_GPE0), gcm_look(GCM_GPE0 + 4), gcm_look(GCM_GPE1), gcm_look(GCM_GPE1 + 4), gcm_look(GCM_GPJ0),
++            gcm_look(GCM_GPJ0 + 4), gcm_look(GCM_GPJ1), gcm_look(GCM_GPJ1 + 4));
++    gcm_log("%s: SRC1 %08x SRC3 %08x DIV1 %08x DIV3 %08x masks %08x %08x gates %08x block %08x, power %08x/%08x\n", when, gcm_rd(gcmClock, 0x204),
++            gcm_rd(gcmClock, 0x20C), gcm_rd(gcmClock, 0x304), gcm_rd(gcmClock, 0x30C), gcm_rd(gcmClock, 0x280), gcm_rd(gcmClock, 0x284), gcm_rd(gcmClock, 0x460),
++            gcm_rd(gcmClock, 0x480), gcm_rd(gcmPower, 0x010), gcm_rd(gcmPower, 0x204));
++}
++
++/* The order is Samsung's. The front camera (its reset and stand-by) hangs on the same supplies and is brought into its stand-by first. */
++static bool gcm_on(void)
++{
++    gcm_pin(GCM_GPB, 7, 1, 0); gcm_pin(GCM_GPB, 0, 1, 0); gcm_pin(GCM_GPB, 2, 1, 0); gcm_pin(GCM_GPJ0, 6, 1, 0); gcm_pin(GCM_GPJ1, 5, 1, 0);
++    gcm_bits(gcmPower, 0x010, 0, 1U << 5);                                                  /* the camera part of the chip */
++    for (unsigned i = 0; i < 1000 && !(gcm_rd(gcmPower, 0x204) & 1U << 5); ++i) IODelay(1);
++    gcm_bits(gcmClock, 0x460, 0, 1U << 24); gcm_bits(gcmClock, 0x480, 0, 1U << 2);
++    gcm_bits(gcmClock, 0x30C, 0xFU << 12, 3U << 12); gcm_bits(gcmClock, 0x20C, 0xFU << 12, 6U << 12); gcm_bits(gcmClock, 0x284, 0, 1U << 2);     /* 667 / 4 = 167 MHz */
++    gcm_bits(gcmClock, 0x304, 0xFU << 12, 0); gcm_bits(gcmClock, 0x204, 0xFU << 12, 1U << 12); gcm_bits(gcmClock, 0x280, 0, 1U << 3);             /* 24 MHz for the camera */
++    for (unsigned i = 0; i < 8; ++i) gcm_pin(GCM_GPE0, i, 2);
++    for (unsigned i = 0; i < 3; ++i) gcm_pin(GCM_GPE1, i, 2);
++    if (galaxys_camera_power(true)) return false;
++    gcm_pin(GCM_GPB, 7, 1, 1); IODelay(1000);
++    gcm_pin(GCM_GPB, 0, 1, 1); IODelay(1000);
++    gcm_pin(GCM_GPE1, 3, 2); IODelay(1000);
++    gcm_pin(GCM_GPB, 2, 1, 1); IODelay(1000);
++    gcm_pin(GCM_GPB, 0, 1, 0); IODelay(1000);
++    gcm_pin(GCM_GPJ0, 6, 1, 1); IODelay(1000);
++    gcm_pin(GCM_GPJ1, 5, 1, 1); IOSleep(15);
++    gbb_set(&gcmBus, gcmBus.sda, true); gbb_set(&gcmBus, gcmBus.scl, true);
++    gbb_stop(&gcmBus);
++    return true;
++}
++static void gcm_off(void)
++{
++    gcm_pin(GCM_GPB, 0, 1, 0); IODelay(1000);
++    gcm_pin(GCM_GPB, 2, 1, 0); IODelay(1000);
++    gcm_pin(GCM_GPJ1, 5, 1, 0); IODelay(1000);
++    gcm_pin(GCM_GPE1, 3, 0); IODelay(1000);
++    gcm_pin(GCM_GPJ0, 6, 1, 0); IODelay(1000);
++    gcm_pin(GCM_GPB, 7, 1, 0);
++    (void) galaxys_camera_power(false);
++    gcm_bits(gcmClock, 0x280, 1U << 3, 0); gcm_bits(gcmClock, 0x284, 1U << 2, 0);
++}
++
++static int gcm_wait(uint8_t command, uint8_t want, unsigned ms, uint8_t *last)      /* milliseconds, -1 no answer, -2 too long */
++{
++    const UInt64 begin = galaxys_uptime_ns();
++    for (;;) {
++        *last = 0xFF;
++        if (!gcm_ask(&gcmBus, command, 0, 0, last, 1)) return -1;
++        const unsigned passed = (unsigned) ((galaxys_uptime_ns() - begin) / 1000000);
++        if (*last == want) return (int) passed;
++        if (passed > ms) return -2;
++        IOSleep(10);
++    }
++}
++
++static bool gcm_who(void)
++{
++    static const uint8_t zero = 0, what[] = { 0x00, 0x01, 0x03, 0x05, 0xE0 };
++    uint8_t v[5][4];
++    unsigned ok = 0;
++    if (!gcm_send(&gcmBus, GCM_INIT, &zero, 1)) {
++        unsigned there = 0;
++        gcm_log("NO ANSWER at 3c; lines %u%u\n", gbb_get(&gcmBus, gcmBus.sda), gbb_get(&gcmBus, gcmBus.scl));
++        for (unsigned a = 0x08; a < 0x78; ++a) {
++            gbb_start(&gcmBus); const bool here = gbb_write(&gcmBus, (uint8_t) (a << 1)); gbb_stop(&gcmBus);
++            if (here && there++ < 8) gcm_log("something answers at %02x\n", a);
++        }
++        gcm_log("%u addresses answer\n", there);
++        return false;
++    }
++    IOSleep(700);                                               /* it loads its program */
++    bzero(v, sizeof(v));
++    for (unsigned i = 0; i < 5; ++i) if (gcm_ask(&gcmBus, GCM_VERSION, &what[i], 1, v[i], 4)) ok |= 1U << i;
++    gcm_log("answers (%02x): program %02x %02x %02x %02x, date %02x %02x %02x %02x, sensor %02x %02x %02x %02x, lens %02x %02x %02x %02x, maker %02x %02x %02x %02x\n", ok,
++            v[0][0], v[0][1], v[0][2], v[0][3], v[1][0], v[1][1], v[1][2], v[1][3], v[2][0], v[2][1], v[2][2], v[2][3], v[3][0], v[3][1], v[3][2], v[3][3],
++            v[4][0], v[4][1], v[4][2], v[4][3]);
++    return ok != 0;
++}
++
++static bool gcm_preview(bool hd)
++{
++    const uint8_t big = hd, size[2] = { (uint8_t) (hd ? 0x16 : 0x04), (uint8_t) (hd ? 2 : 1) }, banding = 2, fps[2] = { 30, 0 }, zero = 0, one = 1;     /* 50 Hz light */
++    uint8_t last;
++    unsigned ok = 0;
++    if (gcm_send(&gcmBus, GCM_HD, &big, 1)) ok |= 1;
++    IOSleep(5);
++    if (gcm_send(&gcmBus, GCM_SIZE, size, 2)) ok |= 2;
++    if (gcm_send(&gcmBus, GCM_BANDING, &banding, 1)) ok |= 4;
++    if (gcm_send(&gcmBus, GCM_FPS, fps, 2)) ok |= 8;
++    if (gcm_send(&gcmBus, GCM_SETTLE, &zero, 1)) ok |= 16;
++    IOSleep(10);
++    const int settled = gcm_wait(GCM_SETTLED, 0, 2000, &last);
++    if (gcm_send(&gcmBus, GCM_PREVIEW, &one, 1)) ok |= 32;
++    const int runs = gcm_wait(GCM_PREVIEW_STATE, 8, 3000, &last);
++    gcm_log("preview %s: commands %02x of 3f, settled after %d ms, runs after %d ms (state %02x)\n", hd ? "1280 x 720" : "640 x 480", ok, settled, runs, last);
++    return runs >= 0;
++}
++static void gcm_still(void)
++{
++    const uint8_t zero = 0;
++    uint8_t last;
++    const bool ok = gcm_send(&gcmBus, GCM_PREVIEW, &zero, 1);
++    const int stopped = gcm_wait(GCM_PREVIEW_STATE, 0, 3000, &last);
++    if (!ok || stopped < 0) gcm_log("preview does not stop (%d, state %02x)\n", stopped, last);
++}
++
++/* No picture came: do the clock and the two sync wires of the camera move at all? Looked at as plain inputs. */
++static void gcm_wires(void)
++{
++    unsigned change[3] = { 0, 0, 0 }, old = gcm_look(GCM_GPE0 + 4), seen = 0;
++    for (unsigned i = 0; i < 3; ++i) gcm_pin(GCM_GPE0, i, 0);
++    for (unsigned i = 0; i < 200000; ++i) {
++        const unsigned now = gcm_look(GCM_GPE0 + 4);
++        for (unsigned k = 0; k < 3; ++k) change[k] += (now ^ old) >> k & 1;
++        seen |= now; old = now;
++    }
++    for (unsigned i = 0; i < 3; ++i) gcm_pin(GCM_GPE0, i, 2);
++    gcm_log("wires: clock changed %u times, vertical %u, horizontal %u; data seen %02x\n", change[0], change[1], change[2], seen >> 3 & 0x1F);
++}
++
++static void gcm_reset(void)
++{
++    gcm_wr(gcmUnit, GCM_SOURCE, gcm_rd(gcmUnit, GCM_SOURCE) | 1U << 31);
++    gcm_wr(gcmUnit, GCM_CONTROL, gcm_rd(gcmUnit, GCM_CONTROL) | GCM_RESET); IODelay(1000);
++    gcm_wr(gcmUnit, GCM_CONTROL, gcm_rd(gcmUnit, GCM_CONTROL) & ~GCM_RESET);
++}
++
++static void gcm_take(const GcmPicture *p, bool show)
++{
++    static GcmWrite list[GCM_WRITES];
++    uint8_t *memory = (uint8_t *) gcmMemory->getBytesNoCopy();
++    const uint32_t bytes = gcm_bytes(p);
++    uint32_t place[4], ever = 0, status = 0;
++    for (unsigned i = 0; i < 4; ++i) place[i] = gcmPlace + i * GCM_BUFFER;
++    memset(memory, 0xA5, 4 * GCM_BUFFER);
++    flush_dcache((vm_offset_t) memory, 4 * GCM_BUFFER, FALSE);
++    gcm_reset();
++    const uint32_t quiet = gcm_rd(gcmVic, 8);
++    const unsigned n = gcm_setup(list, p, place);
++    for (unsigned i = 0; i < n; ++i) gcm_wr(gcmUnit, list[i].reg, list[i].value);
++
++    unsigned frames = 0, ends = 0, shortest = ~0U, longest = 0, first = 0;
++    uint32_t loud = 0;
++    const UInt64 begin = galaxys_uptime_ns();
++    UInt64 last = 0;
++    unsigned index = gcm_rd(gcmUnit, GCM_STATUS) >> 26 & 3;
++    for (UInt64 now; (now = galaxys_uptime_ns()) - begin < 1500000000ULL; IOSleep(1)) {
++        status = gcm_rd(gcmUnit, GCM_STATUS); ever |= status; loud |= gcm_rd(gcmVic, 8);
++        if (status & 1U << 17) { ++ends; gcm_wr(gcmUnit, GCM_CONTROL, gcm_rd(gcmUnit, GCM_CONTROL) | GCM_IRQ_CLEAR); }
++        if ((status >> 26 & 3) == index) continue;
++        index = status >> 26 & 3;
++        const unsigned ms = (unsigned) ((now - (last ? last : begin)) / 1000000);
++        if (last) { if (ms < shortest) shortest = ms; if (ms > longest) longest = ms; } else first = ms;
++        last = now; ++frames;
++    }
++    gcm_log("%u x %u%s -> %u x %u: %u frames in 1500 ms (first after %u ms, then every %u to %u ms), %u ends; status %08x, ever %08x, interrupts %08x -> %08x\n", p->fromWidth,
++            p->fromHeight, p->pattern ? " bars" : "", p->width, p->height, frames, first, frames > 1 ? shortest : 0, longest, ends, status, ever, quiet, loud);
++    gcm_log("unit: %08x %08x %08x, %08x %08x, %08x %08x %08x %08x, capture %08x\n", gcm_rd(gcmUnit, 0x00), gcm_rd(gcmUnit, 0x04), gcm_rd(gcmUnit, 0x08),
++            gcm_rd(gcmUnit, 0x48), gcm_rd(gcmUnit, 0x4C), gcm_rd(gcmUnit, 0x50), gcm_rd(gcmUnit, 0x54), gcm_rd(gcmUnit, 0x58), gcm_rd(gcmUnit, 0x5C), gcm_rd(gcmUnit, 0xC0));
++    gcm_wr(gcmUnit, GCM_CAPTURE, 0);
++    IOSleep(50);                                                /* the picture under way comes to its end */
++    gcm_reset();
++    flush_dcache((vm_offset_t) memory, 4 * GCM_BUFFER, FALSE);
++
++    const unsigned luma = (unsigned) p->width * p->height;
++    int best = -1;
++    for (unsigned b = 0; b < 4; ++b) {
++        const uint8_t *m = memory + b * GCM_BUFFER;
++        unsigned low = 255, high = 0, untouched = 0, sum = 0, cb = 0, cr = 0;
++        for (unsigned i = 0; i < luma; ++i) { const unsigned v = m[i]; sum += v; if (v < low) low = v; if (v > high) high = v; untouched += v == 0xA5; }
++        for (unsigned i = luma; i < bytes; i += 2) { cb += m[i]; cr += m[i + 1]; }
++        if (untouched < luma / 2) best = (int) b;
++        gcm_log("picture %u: Y %u to %u, average %u; Cb %u Cr %u; %u of %u points untouched\n", b, low, high, sum / luma, cb / (luma / 4), cr / (luma / 4), untouched, luma);
++    }
++    if (!frames && !p->pattern) gcm_wires();
++    if (!show || best < 0) return;
++    static char line[2 * 64 + 1];
++    const unsigned step = 10, rows = p->pattern ? 2 : p->height / step;
++    for (unsigned r = 0; r < rows; ++r) { gcm_row(line, memory + best * GCM_BUFFER, p, step, r, false); IOLog("[galaxys-camera] Y%02u %s\n", r, line); IOSleep(4); }
++    for (unsigned r = 0; r < (rows + 1) / 2; ++r) { gcm_row(line, memory + best * GCM_BUFFER, p, 2 * step, r, true); IOLog("[galaxys-camera] C%02u %s\n", r, line); IOSleep(4); }
++}
++
++static void gcm_test(void *)
++{
++    static const GcmPicture pass[3] = { { 640, 480, 640, 480, false }, { 640, 480, 640, 480, true }, { 1280, 720, 640, 480, false } };
++    for (unsigned round = 1; round <= 2; ++round) {
++        while (galaxys_uptime_ns() < (round == 1 ? 60ULL : 100ULL) * 1000000000ULL) IOSleep(500);
++        const UInt64 begin = galaxys_uptime_ns();
++        gcm_log("round %u\n", round);
++        if (round == 1) gcm_show("before");
++        const bool on = gcm_on();
++        if (round == 1) gcm_show("on");
++        if (on && gcm_who()) {
++            for (unsigned i = 0; i < (round == 1 ? 3U : 1U); ++i) {
++                const bool hd = pass[i].fromHeight == 720;
++                if (i != 1 && !gcm_preview(hd)) { gcm_wires(); break; }
++                if (i != 1) IOSleep(1000);                      /* it finds its brightness */
++                gcm_take(&pass[i], true);
++                if (i != 0 || round == 2) gcm_still();
++            }
++        }
++        gcm_off();
++        if (round == 1) gcm_show("off");
++        gcm_log("round %u took %u ms\n", round, (unsigned) ((galaxys_uptime_ns() - begin) / 1000000));
++    }
++}
++
++static void galaxys_register_camera(void)
++{
++    if (!(galaxys_sensor_argument("galaxys_camera", 0) & 1)) return;
++    gcmBus.gpio = galaxys_sensor_pins(); gcmBus.bank = GCM_GPD1; gcmBus.sda = 0; gcmBus.scl = 1; gcmBus.fast = 0;
++    gcmUnit = (volatile uint8_t *) ml_io_map(0xFB200000U, PAGE_SIZE); gcmClock = (volatile uint8_t *) ml_io_map(0xE0100000U, PAGE_SIZE);
++    gcmPower = (volatile uint8_t *) ml_io_map(0xE010C000U, PAGE_SIZE); gcmVic = (volatile uint8_t *) ml_io_map(0xF2200000U, PAGE_SIZE);
++    gcmMemory = IOBufferMemoryDescriptor::withOptions(kIODirectionInOut | kIOMemoryPhysicallyContiguous, 4 * GCM_BUFFER, PAGE_SIZE);
++    IOByteCount piece = 0;
++    if (gcmMemory) gcmPlace = (uint32_t) gcmMemory->getPhysicalSegment(0, &piece);
++    if (!gcmBus.gpio || !gcmUnit || !gcmClock || !gcmPower || !gcmVic || !gcmPlace || piece < 4 * GCM_BUFFER) { gcm_log("no memory (%u bytes in one piece)\n", (unsigned) piece); return; }
++    gcm_log("test at 60 s and at 100 s, memory at %08x\n", gcmPlace);
++    IOCreateThread(gcm_test, 0);
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+index 15f9ddef66414d9f22280e4b5795ee3720740aa6..b4f0582baf3d6afc130967c423122c219c4082fd 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -717,12 +717,14 @@ IOReturn IOHIDEventService::newUserClient(task_t task, void *security, UInt32 ty
+ 
+ static void galaxys_register_compass(IOService *platform);  /* GalaxySCompass.cpp */
+ static void galaxys_register_light(IOService *platform);    /* GalaxySLight.cpp */
++static void galaxys_register_camera(void);                  /* GalaxySCamera.cpp */
+ static void galaxys_register_motion(IOService *platform);   /* GalaxySMotion.cpp */
+ void galaxys_register_touch(IOService *platform)
+ {
+     galaxys_register_motion(platform);
+     galaxys_register_light(platform);
+     galaxys_register_compass(platform);
++    galaxys_register_camera();
+     int enabled = 1;
+     if (PE_parse_boot_argn("galaxys_touch", &enabled, sizeof(enabled)) && enabled == 0) return;
+     IOHIDEventService *service = new IOHIDEventService;
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+index edc29fa485f596e92f94092da14b577276e7d209..da6973bccaeb2e25a3cabf27c13e5c0d910ce3da 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabHIDTouch.cpp
+@@ -542,4 +542,5 @@ void ios7lab_register_hid_touch(IOService *platform)
+ #include "GalaxySMotion.cpp"    /* D-071: accelerometer */
+ #include "GalaxySLight.cpp"     /* D-080: light and proximity */
+ #include "GalaxySCompass.cpp"   /* D-081: compass */
++#include "GalaxySCamera.cpp"    /* D-093: camera at the back */
+ #endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_camera.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_camera.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..527fefed672d472fda5d4d7029407b18ae333119
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_camera.h
+@@ -0,0 +1,111 @@
++/*
++ * Galaxy S: the cameras (D-093), what needs no hardware to be checked (tools/tests/camera-test.cpp).
++ *
++ * At the back sits a CE147, an image processor of NEC with its own 5 megapixel sensor. It takes commands over two wires (GPD1-0 data, GPD1-1 clock,
++ * address 3C) and sends finished pictures, 8 wires wide, into the capture unit of the S5PV210 (FIMC), which scales them and writes them to memory
++ * without the processor. Facts: ce147.c, the board file and the driver of the FIMC in Samsung's kernel (CyanogenMod android_kernel_samsung_aries).
++ */
++#ifndef GALAXYS_CAMERA_H
++#define GALAXYS_CAMERA_H
++
++#define GCM_ADDRESS     0x3C
++enum {                                      /* commands of the CE147 */
++    GCM_VERSION = 0x00, GCM_SETTLE = 0x01, GCM_SETTLED = 0x02, GCM_HD = 0x03, GCM_BANDING = 0x14, GCM_SIZE = 0x54, GCM_FPS = 0x5A, GCM_PREVIEW = 0x6B,
++    GCM_PREVIEW_STATE = 0x6C, GCM_INIT = 0xF0
++};
++
++/* A command: START, address, command, parameters, STOP. An answer is a transfer of its own. */
++static bool gcm_send(const GalaxySBitBang *b, uint8_t command, const uint8_t *data, unsigned n)
++{
++    gbb_start(b);
++    bool ok = gbb_write(b, GCM_ADDRESS << 1) && gbb_write(b, command);
++    for (unsigned i = 0; ok && i < n; ++i) ok = gbb_write(b, data[i]);
++    gbb_stop(b);
++    return ok;
++}
++static bool gcm_ask(const GalaxySBitBang *b, uint8_t command, const uint8_t *data, unsigned n, uint8_t *answer, unsigned length)
++{
++    if (!gcm_send(b, command, data, n)) return false;
++    gbb_start(b);
++    const bool ok = gbb_write(b, GCM_ADDRESS << 1 | 1);
++    for (unsigned i = 0; ok && i < length; ++i) answer[i] = gbb_read(b, i + 1 < length);
++    gbb_stop(b);
++    return ok;
++}
++
++/* The capture unit */
++enum {
++    GCM_SOURCE = 0x00, GCM_WINDOW = 0x04, GCM_CONTROL = 0x08, GCM_WINDOW2 = 0x14, GCM_Y = 0x18, GCM_CB = 0x28, GCM_CR = 0x38, GCM_TARGET = 0x48,
++    GCM_OUTPUT = 0x4C, GCM_PRESCALE = 0x50, GCM_PRESIZE = 0x54, GCM_SCALE = 0x58, GCM_AREA = 0x5C, GCM_STATUS = 0x64, GCM_CAPTURE = 0xC0, GCM_ORIGINAL = 0x184,
++    GCM_EXTEND = 0x188
++};
++#define GCM_RESET       (1U << 31)          /* GCM_CONTROL */
++#define GCM_IRQ_CLEAR   (1U << 19)
++#define GCM_ON          (3U << 30)          /* GCM_CAPTURE */
++
++struct GcmWrite { uint16_t reg; uint32_t value; };
++struct GcmPicture {
++    uint16_t fromWidth, fromHeight, width, height;
++    bool pattern;                           /* the colour bars of the capture unit in place of the camera */
++};
++#define GCM_WRITES 64
++
++/* first a big step by a power of two, then the fine one in 256ths */
++static bool gcm_scaler(unsigned from, unsigned to, unsigned *ratio, unsigned *shift, unsigned *fine)
++{
++    if (!from || !to || from >= to * 64) return false;
++    for (*shift = 5; *shift && from < to << *shift; ) --*shift;
++    *ratio = 1U << *shift;
++    *fine = (from << 8) / (to << *shift);
++    return from % *ratio == 0 && *fine;
++}
++
++/* Everything the unit has to know for pictures of the format 420v (all Y, then Cb and Cr in turn) into four places in turn; 0: not possible. */
++static unsigned gcm_setup(GcmWrite *w, const GcmPicture *p, const uint32_t place[4])
++{
++    static const uint16_t zero[] = { 0xD4, 0xD8, 0xDC, 0xF8, 0x168, 0x16C, 0x170, 0x174, 0x178, 0x17C, 0x180, 0x18C };
++    unsigned n = 0, rh, sh, fh, rv, sv, fv;
++    if (!gcm_scaler(p->fromWidth, p->width, &rh, &sh, &fh) || !gcm_scaler(p->fromHeight, p->height, &rv, &sv, &fv)) return 0;
++    if (p->width % 16 || p->height % 2 || p->fromWidth % 16) return 0;
++#define GCM_W(r, v) do { w[n].reg = (uint16_t) (r); w[n++].value = (v); } while (0)
++    for (unsigned i = 0; i < sizeof(zero) / sizeof(zero[0]); ++i) GCM_W(zero[i], 0);
++    GCM_W(0xC4, 0xFFFFFFFFU); GCM_W(0xD0, 0x00100080U); GCM_W(0xFC, 0x04000000U); GCM_W(0x194, 0x1E);          /* as Samsung leaves them */
++    GCM_W(GCM_CONTROL, 1U << 29 | 1U << 25 | 1U << 20 | 1U << 16 | (p->pattern ? 1U << 27 : 0));             /* camera port A, vertical sync inverted */
++    GCM_W(GCM_SOURCE, 1U << 31 | 2U << 14 | (uint32_t) p->fromWidth << 16 | p->fromHeight);                   /* 8 wires: Cb Y Cr Y */
++    GCM_W(GCM_WINDOW, 1U << 31); GCM_W(GCM_WINDOW2, 0);
++    for (unsigned i = 0; i < 4; ++i) {
++        GCM_W(GCM_Y + 4 * i, place[i]); GCM_W(GCM_CB + 4 * i, place[i] + (uint32_t) p->width * p->height); GCM_W(GCM_CR + 4 * i, 0);
++    }
++    GCM_W(GCM_PRESCALE, (10 - sh - sv) << 28 | rh << 16 | rv);
++    GCM_W(GCM_PRESIZE, (uint32_t) (p->fromWidth / rh) << 16 | p->fromHeight / rv);
++    GCM_W(GCM_TARGET, (uint32_t) p->width << 16 | p->height);                                                  /* 4:2:0 */
++    GCM_W(GCM_OUTPUT, 1U << 3);                                                                              /* two planes, Cb first */
++    GCM_W(GCM_AREA, (uint32_t) p->width * p->height); GCM_W(GCM_ORIGINAL, (uint32_t) p->height << 16 | p->width);
++    GCM_W(GCM_EXTEND, (fh & 0x3F) << 10 | (fv & 0x3F));
++    GCM_W(GCM_SCALE, (p->width >= p->fromWidth ? 1U << 30 : 0) | (p->height >= p->fromHeight ? 1U << 29 : 0) | fh << 16 | fv);
++    GCM_W(GCM_SCALE, w[n - 1].value | 1U << 15);
++    GCM_W(GCM_CAPTURE, GCM_ON);
++#undef GCM_W
++    return n;
++}
++static inline uint32_t gcm_bytes(const GcmPicture *p) { return (uint32_t) p->width * p->height * 3 / 2; }
++
++/* A small copy of a picture for the log, step x step points into one: rows of hexadecimal numbers, Y or (chroma) Cb and Cr in turn. */
++static unsigned gcm_row(char *out, const uint8_t *picture, const GcmPicture *p, unsigned step, unsigned row, bool chroma)
++{
++    static const char hex[] = "0123456789abcdef";
++    const uint8_t *base = picture + (chroma ? (uint32_t) p->width * p->height : 0);
++    const unsigned pitch = p->width, lines = chroma ? step / 2 : step;
++    unsigned n = 0;
++    for (unsigned x = 0; x + step <= p->width; x += step)
++        for (unsigned part = 0; part < (chroma ? 2U : 1U); ++part) {
++            unsigned sum = 0, count = 0;
++            for (unsigned y = 0; y < lines; ++y)
++                for (unsigned i = part; i < step; i += chroma ? 2 : 1, ++count) sum += base[(row * lines + y) * pitch + x + i];
++            sum = count ? sum / count : 0;
++            out[n++] = hex[sum >> 4]; out[n++] = hex[sum & 15];
++        }
++    out[n] = 0;
++    return n;
++}
++#endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
+index 330b8cf1e9e3bfdae15b001438ea6fadb1a5d3c8..dbc9ec1f66aaae67f80dccc7c3e8fd8086b61a79 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_charge.h
+@@ -29,6 +29,10 @@
+ #define GPM_LDO2_LDO3       0x1D            /* 7:4 LDO2 (the part of the processor that is always on!), 3:0 LDO3; 800 mV + 50 mV * n */
+ #define GPM_LDO8_LDO9       0x22            /* 7:4 LDO8, 3000 mV + 100 mV * n, 3:0 LDO9 */
+ #define GPM_LDO4            0x1E            /* VADC, 1.6 V + 0.1 V * n */
++#define GPM_ONOFF3          0x13            /* 7:4 = LDO14-17; 4 = LDO17, the panel */
++#define GPM_BUCK4           0x1C            /* 800 mV + 100 mV * n */
++#define GPM_LDO10_LDO11     0x23            /* 7:5 LDO10, 4:0 LDO11, 1600 mV + 100 mV * n */
++#define GPM_LDO12           0x24            /* LDO12, 13: 800 mV, LDO14, 15: 1200 mV, LDO16: 1600 mV + 100 mV * n */
+ 
+ #define GCHG_CHGR1_AC       ((2U << 5) | (3U << 3) | 5U)    /* 600 mA */
+ #define GCHG_CHGR1_USB      ((6U << 5) | (3U << 3) | 2U)    /* 475 mA */
+@@ -71,7 +75,8 @@ static bool gbb_read_regs(const GalaxySBitBang *b, uint8_t addr, uint8_t reg, ui
+ /*
+  * The only register write in this driver. The MAX8998 also makes the CPU, core and memory voltages, so just these
+  * registers are allowed, and only this way: in ONOFF1 the bit of LDO4 may go on, and for USB (D-083) the bits of LDO3 and LDO8 may change,
+- * nothing else beside them; the voltage of the processor may go up to 1275 mV (D-091). What the phone needs in any case (BUCK3, LDO2, LDO5, the panel) must read on, or the value is not believed.
++ * nothing else beside them; the voltage of the processor may go up to 1275 mV (D-091); the seven supplies of the cameras get their one voltage
++ * and their own bit (D-093). What the phone needs in any case (BUCK3, LDO2, LDO5, the panel) must read on, or the value is not believed.
+  */
+ static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
+ {
+@@ -80,8 +85,16 @@ static bool gpm_write_allowed(uint8_t reg, uint8_t old, uint8_t val)
+     case GPM_CHGR2:  return (val & 0xC0) == (old & 0xC0) && (val & 0x3E) == 0x20;    /* 4.2 V, 105 C, timer on */
+     case GPM_LDO4:   return val == 0x11;                                             /* 3.3 V */
+     case GPM_ONOFF1: return (val == (old | 0x02) && (old & 0xC0) == 0xC0)            /* BUCK1, BUCK2 must read on */
+-                         || ((val ^ old) == 0x04 && (old & 0x29) == 0x29);
+-    case GPM_ONOFF2: return (val ^ old) == 0x20 && (old & 0x40);
++                         || (((val ^ old) == 0x04 || (val ^ old) == 0x10) && (old & 0x29) == 0x29);
++    case GPM_ONOFF2: return ((val ^ old) == 0x20 || (val ^ old) == 0x04 || (val ^ old) == 0x02 || (val ^ old) == 0x01) && (old & 0x40);
++    case GPM_ONOFF3: return ((val ^ old) == 0x80 || (val ^ old) == 0x40 || (val ^ old) == 0x20) && (old & 0x10);
++    case GPM_BUCK4:  return val == 4 && old < 16;                                    /* 1.2 V */
++    case GPM_LDO10_LDO11: return (val & 0xE0) == (old & 0xE0) && (val & 0x1F) == 14; /* 3.0 V */
++    case GPM_LDO12:  return val == 4 && old < 32;                                    /* 1.2 V */
++    case GPM_LDO12 + 1: return val == 20 && old < 32;                                /* 2.8 V */
++    case GPM_LDO12 + 2: return val == 6 && old < 32;                                 /* 1.8 V */
++    case GPM_LDO12 + 3: return val == 16 && old < 32;                                /* 2.8 V */
++    case GPM_LDO12 + 4: return val == 12 && old < 32;                                /* 2.8 V */
+     case GPM_LDO2_LDO3: return (val & 0xF0) == (old & 0xF0) && (old & 0xF0) && (val & 0x0F) == 6;    /* 1.1 V */
+     case GPM_BUCK1_V1: case GPM_BUCK1_V1 + 1: case GPM_BUCK1_V1 + 2: case GPM_BUCK1_V1 + 3: return val == 21 && old >= 14 && old < 21;
+     case GPM_LDO8_LDO9: return (val & 0x0F) == (old & 0x0F) && (val & 0xF0) == 0x30;                 /* 3.3 V */
+@@ -154,6 +167,47 @@ static unsigned gpm_usb(const GalaxySBitBang *b, bool on)
+     return bad;
+ }
+ 
++/*
++ * The supplies of the two cameras (D-093), as the board file of Samsung's kernel gives them, in the order of switching on; off: the first one last.
++ * First every voltage is made right, while the supply is off; if one cannot be, or is on with another voltage, nothing is switched on.
++ * The bits of what failed, bit 7: switching off again after a failure.
++ */
++struct GpmSupply { uint8_t voltage, keep, value, onoff, bit; };
++static const GpmSupply gpmCamera[7] = {
++    { GPM_BUCK4,       0x00, 4,  GPM_ONOFF1, 0x10 },            /* 1.2 V, the image processor */
++    { GPM_LDO10_LDO11, 0xE0, 14, GPM_ONOFF2, 0x04 },            /* 3.0 V, moves the lens */
++    { GPM_LDO12,       0x00, 4,  GPM_ONOFF2, 0x02 },            /* 1.2 V, the sensor */
++    { GPM_LDO12 + 1,   0x00, 20, GPM_ONOFF2, 0x01 },            /* 2.8 V, front camera, wires */
++    { GPM_LDO12 + 2,   0x00, 6,  GPM_ONOFF3, 0x80 },            /* 1.8 V, front camera */
++    { GPM_LDO12 + 3,   0x00, 16, GPM_ONOFF3, 0x40 },            /* 2.8 V, wires of the image processor */
++    { GPM_LDO12 + 4,   0x00, 12, GPM_ONOFF3, 0x20 },            /* 2.8 V, front camera */
++};
++static unsigned gpm_camera(const GalaxySBitBang *b, bool on, void (*wait)(unsigned us))
++{
++    unsigned bad = 0;
++    if (on) {
++        for (unsigned i = 0; i < 7; ++i) {
++            const GpmSupply &s = gpmCamera[i];
++            uint8_t v = 0, lit = 0;
++            if (!gbb_read_regs(b, GBAT_MAX8998, s.onoff, &lit, 1) || !gbb_read_regs(b, GBAT_MAX8998, s.voltage, &v, 1)) { bad |= 1U << i; continue; }
++            if (lit & s.bit) { if ((v & ~s.keep) != s.value) bad |= 1U << i; }
++            else if (gpm_set(b, s.voltage, s.keep, s.value) < 0) bad |= 1U << i;
++        }
++        if (bad) return bad;
++        for (unsigned i = 0; i < 7 && !bad; ++i) {
++            if (gpm_set(b, gpmCamera[i].onoff, 0xFF, gpmCamera[i].bit) < 0) bad |= 1U << i;
++            wait(i ? 50 : 1000);
++        }
++        if (bad && gpm_camera(b, false, wait)) bad |= 0x80;
++        return bad;
++    }
++    for (unsigned k = 0; k < 7; ++k) {
++        const unsigned i = k < 6 ? k + 1 : 0;
++        if (gpm_set(b, gpmCamera[i].onoff, (uint8_t) ~gpmCamera[i].bit, 0) < 0 && gpm_set(b, gpmCamera[i].onoff, (uint8_t) ~gpmCamera[i].bit, 0) < 0) bad |= 1U << i;
++    }
++    return bad;
++}
++
+ /* Battery thermistor on ADC channel 6: Samsung's temper_table (mach-aries.c), every 5 C, tenths of a degree. */
+ #define GCHG_NO_TEMP (-10000)
+ static int gchg_temp(int adc)

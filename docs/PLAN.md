@@ -406,7 +406,7 @@ Criterion: `docs/gpu-research.md` with facts (addresses, revisions, protocol), a
 4. Power/battery: MAX8998 + MAX17040 → `IOPMPowerSource`. RTC. BMA023 accelerometer →
    an `AppleM68Accelerometer`-like HID. WM8994 audio later.
 5. USB OTG DWC2 → gadget + USBMux (nano experience: `n31_usbmux.c`) for `ssh`/logs over USB.
-6. Modem, cameras: outside the current goals. Wi-Fi: begun, see D-063.
+6. Modem: begun in three steps, see D-088. Cameras: after it. Wi-Fi: begun, see D-063.
 
 Criterion: SpringBoard (or the chosen UI) is shown and reacts to touch.
 

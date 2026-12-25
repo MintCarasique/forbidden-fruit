@@ -3178,3 +3178,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   covers the new arithmetic. Not run on the phone, and the new parts cannot run in QEMU.
 - **Open**: does iOS keep the phone awake while music plays with the screen dark? Not tried yet; if it does not, the sleep has to be refused then.
 - **Next**: phone run 0183, with music in it.
+
+## 2026-12-25 — Modem, step 1: the kernel starts it and asks it what it is (booter 0184, not run on the phone yet)
+- **Taken out of turn** at the owner's wish. Booter 0183 (deep sleep) still waits for its phone run.
+- **Found out** (D-088): how the modem is started and what it says, from open sources; its chip is of the family that the iPhone 4 has, and its
+  program holds nearly all AT commands of `CommCenterClassic`. Missing there: `+XDRV`, `+XSIGSTR`, `+XNONCE`, `+XTRLEV` and some more.
+- **Done** (patch `modem`, only with `galaxys_modem`): the start, the settings out of a copy in memory, an interview with version, SIM card, network
+  and 80 AT commands. The card driver can read a file of the FAT partition that lies in pieces.
+- **Checked on the host**: `modem-test` (new, 23154 checks), `sd-test` with files in pieces; all 18 host tests pass.
+- **Built** for the phone: `9545b502…`, with `galaxys_modem=15 galaxys_sleep=0`. **Not run**: QEMU has no modem, so whether it starts is open.
+- **For the run**: two more files in the root of the card, `galaxys-modem.bin` and `galaxys-nv.bin`; a SIM card for the network part, without a PIN.
+- **What to look at in the log** (`[galaxys-modem]`): the answer of the ROM, `12341234`, `abcdabcd`, "the program runs", its version, "is a terminal".
+- **Next**: phone run 0184.

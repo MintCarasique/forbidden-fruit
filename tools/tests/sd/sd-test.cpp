@@ -157,6 +157,14 @@ static GalaxySSDHCI *begin(const char *name)
     used = 0; wakes = blocks = flushes = armed = 0;
     GalaxySSDHCI *d = new GalaxySSDHCI; d->init(0); check(d->start(0), "start"); return d;
 }
+static struct { uint32_t got, calls; bool good; } pieces;
+static void takePiece(void *with, uint32_t at, const uint8_t *d, uint32_t n)
+{
+    ++pieces.calls; if (with != &pieces || at != pieces.got || !n || n > 256 * 512U) pieces.good = false;
+    for (uint32_t i = 0; i + 4 <= n; i += 4) if (*(const uint32_t *) (d + i) != pattern((at + i) / 512, (at + i) % 512 / 4)) pieces.good = false;
+    pieces.got = at + n;
+}
+static int readPieces(const char *name, uint32_t most) { pieces.got = pieces.calls = 0; pieces.good = true; return galaxys_sd_read_file(name, most, takePiece, &pieces); }
 extern "C" void test(void)
 {
     hsArg = 0; logText(5000); GalaxySSDHCI *d = begin("normal, 24 MHz"); uint32_t seed = 1;
@@ -164,6 +172,11 @@ extern "C" void test(void)
     check(d->logLba == 70000 + 32 + 320 + 1 && logRight(d), "log file found and written");
     { GalaxySSDHCI::RootFile f; check(d->findInRoot("note.txt", &f) && f.first && f.size == 19, "a file with a short name only");
       check(d->findInRoot("note.txt.txt", &f) && !f.first, "a file that is not there"); }
+    check(!readPieces("pieces.bin", 0xFFFFFFFFU) && pieces.good && pieces.got == 700 * 512 - 100 && pieces.calls < 12, "a file in pieces, all of it");
+    for (uint32_t most = 1; most < 700 * 512; most += 12343) check(!readPieces("pieces.bin", most & ~3U) && pieces.good && pieces.got == (most & ~3U), "a file in pieces, its beginning");
+    check(readPieces("pieces.txt", 100) == 1 && !pieces.calls, "no such file");
+    injectError = 1; check(!readPieces("pieces.bin", 400000) && pieces.good && pieces.got == 700 * 512 - 100, "a file with an error on the way");
+    d->dmaErrors = 0;
     check(d->dmaOk && d->irqOk && d->irqCount, "DMA with interrupts is in use");
     check(d->bouncePa == (uint32_t) d->bounce && !(d->bouncePa & 0x1FFFF), "buffer aligned to its size");
     for (int i = 0; i < 300; ++i) {

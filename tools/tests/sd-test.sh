@@ -26,12 +26,17 @@ fat, size, spf = 70000, 40000, 320; mbr[462:478] = struct.pack('<B3sB3sII', 0, b
 boot = bytearray(512); boot[11:17] = struct.pack('<HBHB', 512, 1, 32, 1); boot[36:40] = struct.pack('<I', spf); boot[44:48] = struct.pack('<I', 2)
 boot[82:90] = b'FAT32   '; boot[510:512] = b'\x55\xaa'; f.seek(fat * 512); f.write(boot)
 table = [0x0FFFFFF8, 0x0FFFFFFF, 0x0FFFFFFF] + list(range(4, 3 + 2048)) + [0x0FFFFFFF, 0x0FFFFFFF]
+# pieces.bin, 700 sectors in three pieces, the middle one last on the card
+where = list(range(5000, 5300)) + list(range(9000, 9001)) + list(range(6000, 6399)); table += [0] * (9100 - len(table))
+for a, b in zip(where, where[1:] + [0x0FFFFFFF]): table[a] = b
 f.seek((fat + 32) * 512); f.write(struct.pack('<%dI' % len(table), *table))
+for i, c in enumerate(where): f.seek((fat + 32 + spf + c - 2) * 512); f.write(pattern(i))
 name = 'galaxys-xnulog.bin'.encode('utf-16le') + b'\0\0'; name += b'\xff' * (52 - len(name)); d = b''
 for i in (1, 0): n = name[i * 26:][:26]; d += bytes([i + 1 | (i << 6)]) + n[:10] + b'\x0f\0\0' + n[10:22] + b'\0\0' + n[22:]
 d += b'GALAXY~1BIN' + b'\x20' + bytes(8) + struct.pack('<HHHHI', 0, 0, 0, 3, 1 << 20)
 # note.txt as Windows writes it: a short name only, with a mark for small letters; in the cluster behind the log
 note = b'Some text\r\nand more'; d += b'NOTE    TXT' + b'\x20\x18' + bytes(7) + struct.pack('<HHHHI', 0, 0, 0, 3 + 2048, len(note))
+d += b'PIECES  BIN' + b'\x20\x18' + bytes(7) + struct.pack('<HHHHI', 0, 0, 0, 5000, 700 * 512 - 100)
 f.seek((fat + 32 + spf + 1 + 2048) * 512); f.write(note.ljust(512, b'\xEE'))
 f.seek((fat + 32 + spf) * 512); f.write(d)
 f.seek(2048 * 512); f.write(b''.join(pattern(b) for b in range(2048, 2048 + 60000)))

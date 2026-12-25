@@ -1041,3 +1041,28 @@ the next steps, once it is confirmed that iOS accepts the events.
   - If the GPU, a DMA channel or a card is busy, or the slow clock does not run, the phone sleeps as in D-086 and the log says why.
 - **Tested in QEMU** in a way of its own: the registers of the processor are spoiled on purpose and the way back is taken for real. That
   proves the way back, not the hardware.
+
+## D-088 · 2026-12-25 · The modem: started by the kernel, and iOS is to talk to it in AT commands
+- **Context.** The owner asked for the cellular modem now, before the camera. The phone has an Infineon XMM6180 with 16 MB of memory that both
+  processors share (OneDRAM), the iPhone 4 a chip of the same family on a serial bus. iOS (`CommCenterClassic`) speaks Infineon's AT commands
+  through `/dev/mux.spi-baseband`; Samsung's Android speaks a protocol of its own ("IPC") through the shared memory. The strings in Samsung's
+  program for the modem hold nearly all AT commands that `CommCenterClassic` uses, and a name for a terminal (DUN). Whether and where that
+  terminal answers is not known.
+- **Decision.** Three steps, each to be seen on the phone before the next:
+  1. The kernel starts the modem, answers for its settings and interviews it: version, SIM card, network, and AT commands on the channels that
+     could be the terminal (`galaxys_modem=15`).
+  2. The device files and the service of an iPhone's baseband, so that CommCenter sees SIM card, operator and signal. If the terminal answers, AT
+     goes through and only what Samsung's program lacks is translated; if not, all of it has to be translated into IPC, which is much more work.
+  3. Sound of calls, short messages, data.
+- **How step 1 works.** `galaxys_modem.h` has the protocol without registers or threads (`tools/tests/modem-test.sh`: against a pretend modem, which
+  also notices when we touch the memory while it is not ours), `GalaxySModem.cpp` pins, line and files. Reset, a loader of 20 KB over UART3, the
+  program and the settings through the shared memory, then three pairs of rings. The driver looks for words every 4 to 20 ms; interrupts later.
+- **The settings of the modem (EFS) are never written.** They hold what makes the phone this phone and exist once. The modem gets a copy in memory;
+  what it writes there is gone with the power. Program and settings come from the FAT partition of the card (`galaxys-modem.bin`,
+  `galaxys-nv.bin`, from the phone's own backup) and are not in git.
+- **The log never shows** what belongs to a person: runs of five digits and more, quoted cells and areas, contents of the messages about IMEI,
+  SIM card, short messages, phone book, calls and settings.
+- **Nothing is dialled or sent** by the interview; it switches the radio on, and the phone enters the network of its SIM card.
+- **No sleep of the system** with the modem on for now (`galaxys_sleep=0`): it would find nobody to answer.
+- **Sources**, for facts only (GPL): `mach-aries.c` and `drivers/misc/samsung_modemctl` of CyanogenMod's kernel for this phone, libsamsung-ipc.
+- **Open.** CommCenter of a phone that is not activated keeps the radio off. What that means here is for step 2.

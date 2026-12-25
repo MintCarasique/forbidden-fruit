@@ -1,0 +1,792 @@
+Subject: The modem (only with galaxys_modem=1): the kernel starts it with the files from the card, answers for its settings out of a copy in memory, and asks it what it is and whether it takes AT commands (D-088).
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..cc3e5217c11f5c04d9b3b749f7a9b65ca725c4e6
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
+@@ -0,0 +1,198 @@
++/*
++ * The modem of the Galaxy S (D-088): starts it and asks it what it is. What is said: galaxys_modem.h. Here are the pins, the serial line
++ * (UART3), the memory that both processors share, and the files.
++ *
++ * Its program and its settings are not ours and not in this tree: galaxys-modem.bin and galaxys-nv.bin in the root of the card's FAT
++ * partition, copies of modem.bin and nv_data.bin of the same phone. The settings are used from memory, nothing is ever written back.
++ *
++ * Boot argument galaxys_modem: 0 off (default); 1 start it; 2 the radio on; 4 look for a terminal on the likely channel; 8 on the others too.
++ * There is no way yet to stop it for a sleep of the system, so it wants galaxys_sleep=0.
++ *
++ * Pins, addresses and the order of the start: arch/arm/mach-s5pv210/mach-aries.c and drivers/misc/samsung_modemctl of the CyanogenMod kernel
++ * for this phone, and samsung-ipc/devices/aries of libsamsung-ipc (facts only).
++ */
++#include <IOKit/IOLib.h>
++#include <IOKit/IOMemoryDescriptor.h>
++#include <pexpert/pexpert.h>
++#include "galaxys_service.h"
++
++extern "C" {
++#include <kern/sched_prim.h>
++boolean_t ml_set_interrupts_enabled(boolean_t);
++extern struct vnode *rootvnode;
++}
++#define gmd_log(...) IOLog("[galaxys-modem] " __VA_ARGS__)
++
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++int galaxys_sd_read_file(const char *name, uint32_t most, void (*take)(void *, uint32_t, const uint8_t *, uint32_t), void *with);     /* GalaxySSDHCI.cpp */
++
++static volatile uint8_t *gmdGpio, *gmdUart, *gmdShared;
++static volatile uint8_t *gmd_map(uint32_t at, uint32_t n)
++{
++    IOMemoryDescriptor *m = IOMemoryDescriptor::withPhysicalAddress(at, n, kIODirectionInOut);
++    IOMemoryMap *map = m ? m->map(kIOMapInhibitCache) : 0;       /* kept for good */
++    return map ? (volatile uint8_t *) map->getVirtualAddress() : 0;
++}
++static uint32_t gmd_now(void) { return (uint32_t) (galaxys_uptime_ns() / 1000000); }
++static inline uint32_t gmd_rd(uint32_t at) { OSSynchronizeIO(); return *(volatile uint32_t *) (gmdShared + at); }
++static inline void gmd_wr(uint32_t at, uint32_t v) { *(volatile uint32_t *) (gmdShared + at) = v; OSSynchronizeIO(); }
++
++/* ---- pins: CON, DAT, PUD of a bank ---- */
++enum { GPA1 = 0x020, GPJ1 = 0x260, MP03 = 0x320, GPH1 = 0xC20, GPH3 = 0xC60 };
++static uint32_t gmd_pins(unsigned at) { OSSynchronizeIO(); return *(volatile uint32_t *) (gmdGpio + at); }
++static void gmd_change(unsigned at, uint32_t clear, uint32_t set)       /* other drivers use the same registers */
++{
++    boolean_t on = ml_set_interrupts_enabled(FALSE);
++    volatile uint32_t *r = (volatile uint32_t *) (gmdGpio + at);
++    *r = (*r & ~clear) | set;
++    OSSynchronizeIO();
++    (void) ml_set_interrupts_enabled(on);
++}
++static void gmd_pin(unsigned bank, unsigned n, unsigned kind, unsigned pull) { gmd_change(bank + 8, 3U << (2 * n), pull << (2 * n)); gmd_change(bank, 15U << (4 * n), kind << (4 * n)); }
++static void gmd_level(unsigned bank, unsigned n, unsigned v) { gmd_change(bank + 4, 1U << n, v << n); }
++static bool gmd_active(void) { return gmd_pins(GPH1 + 4) & 0x80; }      /* PHONE_ACTIVE: its program runs */
++static bool gmd_mail(void) { return !(gmd_pins(GPH1 + 4) & 0x08); }     /* low until we read the word */
++static void gmd_pause(void) { IODelay(10); }
++
++/* ---- the serial line, UART3 ---- */
++enum { UART3 = 0xC00, ULCON = 0x00, UCON = 0x04, UFCON = 0x08, UMCON = 0x0C, UERSTAT = 0x14, UFSTAT = 0x18, UTXH = 0x20, URXH = 0x24, UBRDIV = 0x28, UDIVSLOT = 0x2C, UINTP = 0x30, UINTM = 0x38 };
++static uint32_t gmd_urd(unsigned o) { OSSynchronizeIO(); return *(volatile uint32_t *) (gmdUart + UART3 + o); }
++static void gmd_uwr(unsigned o, uint32_t v) { *(volatile uint32_t *) (gmdUart + UART3 + o) = v; OSSynchronizeIO(); }
++static uint32_t gmdLineErrors;
++static void gmd_line_out(const uint8_t *d, uint32_t n)
++{
++    for (uint32_t i = 0; i < n; ++i) {
++        for (unsigned k = 0; (gmd_urd(UFSTAT) & (1U << 24)) && k < 100; ++k) IOSleep(1);         /* room for 16 bytes, 1.4 ms */
++        gmd_uwr(UTXH, d[i]);
++    }
++}
++static int gmd_line_in(uint32_t ms)
++{
++    const uint64_t from = galaxys_uptime_ns();
++    for (;;) {
++        if (gmd_urd(UFSTAT) & 0x1FF) { if (gmd_urd(UERSTAT) & 0xF) ++gmdLineErrors; return (int) (gmd_urd(URXH) & 0xFF); }
++        if (galaxys_uptime_ns() - from >= ms * 1000000ULL) return -1;
++        IOSleep(1);
++    }
++}
++
++#include "galaxys_modem.h"
++
++static int gmdWanted;
++static GMd gmd;                                 /* only the thread touches it */
++static uint8_t gmdLoader[GMD_LOADER];
++struct GmdCopy { uint32_t got, sum; };
++
++static void gmd_take_loader(void *with, uint32_t at, const uint8_t *d, uint32_t n) { if (at < GMD_LOADER) memcpy(gmdLoader + at, d, n < GMD_LOADER - at ? n : GMD_LOADER - at); ((GmdCopy *) with)->got = at + n; }
++static void gmd_take_program(void *with, uint32_t at, const uint8_t *d, uint32_t n)
++{
++    ((GmdCopy *) with)->got = at + n;
++    if (at < GMD_LOADER) { const uint32_t skip = GMD_LOADER - at; if (n <= skip) return; at += skip; d += skip; n -= skip; }
++    gmd_put(at - GMD_LOADER, d, n);
++}
++static void gmd_take_settings(void *with, uint32_t at, const uint8_t *d, uint32_t n) { if (at + n <= GMD_NV) memcpy(gmd.nv + at, d, n); ((GmdCopy *) with)->got = at + n; }
++
++static void gmd_state(const char *when)
++{
++    gmd_log("%s: it %s, a word for us %s, memory %s; words %08x %08x, not read yet by us %x by it %x\n", when, gmd_active() ? "runs" : "is quiet", gmd_mail() ? "waits" : "no",
++            gmd_ours() ? "ours" : "its own", gmd.boot_word, gmd_rd(GMD_TO), gmd_rd(0xFFF8A0), gmd_rd(GMD_TO_WAITS));
++}
++static bool gmd_wait_word(uint32_t v, uint32_t ms)
++{
++    const uint32_t from = gmd_now();
++    uint32_t last = gmd.boot_word;
++    while (gmd.boot_word != v && gmd_now() - from < ms) {
++        while (gmd_mail()) {
++            const uint32_t w = gmd_rd(GMD_FROM);
++            gmd_hear(&gmd, w);
++            if (gmd.boot_word != last) { last = gmd.boot_word; gmd_log("the word %08x after %u ms\n", last, gmd_now() - from); }
++            if (gmd.boot_word == v || gmd_now() - from >= ms) break;
++        }
++        IOSleep(2);
++    }
++    return gmd.boot_word == v;
++}
++static bool gmd_begin(bool patient)
++{
++    gmd.boot_word = 0; gmdLineErrors = 0;
++    gmd_level(MP03, 3, 0); gmd_pin(MP03, 3, 1, 0);              /* we are not ready for it */
++    (void) gmd_rd(GMD_FROM); gmd_wr(GMD_TO, 0);
++    gmd_level(GPH3, 7, 0); gmd_pin(GPH3, 7, 1, 0);              /* reset */
++    IOSleep(200);
++    gmd_uwr(UFCON, 7);                                          /* both queues emptied */
++    gmd_level(GPH3, 7, 1);
++    IOSleep(100);
++    gmd_level(MP03, 3, 1);
++    if (!gmd_loader(gmdLoader, GMD_LOADER, patient)) { gmd_log("loader not taken, errors on the line %u\n", gmdLineErrors); gmd_state("after it"); return false; }
++    if (!gmd_wait_word(GMD_SBL_DONE, 4000)) { gmd_log("the loader does not say that it is ready; going on\n"); IOSleep(1500); }
++    gmd_state("loader runs");
++    GmdCopy c = { 0, 0 };
++    const uint32_t from = gmd_now();
++    if (galaxys_sd_read_file("galaxys-modem.bin", GMD_PROGRAM, gmd_take_program, &c) != 0 || c.got != GMD_PROGRAM) { gmd_log("program: only %u bytes\n", c.got); return false; }
++    gmd_put(GMD_NV_AT, gmd.nv, GMD_NV);
++    uint32_t wrong = 0;                                         /* did the memory take it? */
++    for (uint32_t i = 0; i < GMD_NV; i += 4) { uint32_t w; memcpy(&w, gmd.nv + i, 4); if (gmd_rd(GMD_NV_AT + i) != w) ++wrong; }
++    gmd_log("program and settings in place after %u ms, %u words of the settings read back wrong\n", gmd_now() - from, wrong);
++    gmd_wr(GMD_SEM, 0); (void) gmd_rd(GMD_SEM);
++    gmd_tell(&gmd, GMD_BINARY_LOAD);
++    const bool taken = gmd_wait_word(GMD_BINARY_DONE, 25000);
++    gmd_state(taken ? "program taken" : "program not taken");
++    return taken;
++}
++
++static void gmd_work(void *)
++{
++    while (!rootvnode) IOSleep(500);
++    IOSleep(15000);                                             /* the start of iOS comes first */
++    gmdGpio = gmd_map(0xE0200000U, 4096); gmdUart = gmd_map(0xE2900000U, 4096); gmdShared = gmd_map(0x35000000U, 0x1000000U);
++    volatile uint8_t *clocks = gmd_map(0xE0100000U, 4096);
++    gmd.nv = (uint8_t *) IOMalloc(GMD_NV);
++    if (!gmdGpio || !gmdUart || !gmdShared || !clocks || !gmd.nv) { gmd_log("no memory\n"); return; }
++    gmd.hwrev = 8; gmd.mode = (unsigned) gmdWanted;
++    gmd_log("pins before: GPH1 %08x %02x pull %04x, GPH3 %08x %02x pull %04x, MP03 %08x %02x, GPJ1 %08x %02x, GPA1 %08x\n", gmd_pins(GPH1), gmd_pins(GPH1 + 4), gmd_pins(GPH1 + 8),
++            gmd_pins(GPH3), gmd_pins(GPH3 + 4), gmd_pins(GPH3 + 8), gmd_pins(MP03), gmd_pins(MP03 + 4), gmd_pins(GPJ1), gmd_pins(GPJ1 + 4), gmd_pins(GPA1));
++    gmd_state("before");
++
++    GmdCopy c = { 0, 0 };
++    int r = galaxys_sd_read_file("galaxys-modem.bin", GMD_LOADER, gmd_take_loader, &c);
++    if (r || c.got != GMD_LOADER) { gmd_log("galaxys-modem.bin: %s; the modem stays off\n", r > 0 ? "not on the card" : "cannot be read"); return; }
++    r = galaxys_sd_read_file("galaxys-nv.bin", GMD_NV, gmd_take_settings, &c);
++    if (r || c.got != GMD_NV) { gmd_log("galaxys-nv.bin: %s; the modem stays off\n", r > 0 ? "not on the card" : "cannot be read or too short"); return; }
++
++    boolean_t on = ml_set_interrupts_enabled(FALSE);
++    *(volatile uint32_t *) (clocks + 0x46C) |= 1U << 20;        /* the clock of UART3 */
++    OSSynchronizeIO();
++    (void) ml_set_interrupts_enabled(on);
++    gmd_pin(GPA1, 2, 2, 0); gmd_pin(GPA1, 3, 2, 0);
++    gmd_uwr(UINTM, 0xF); gmd_uwr(ULCON, 3); gmd_uwr(UMCON, 0); gmd_uwr(UCON, 5); gmd_uwr(UBRDIV, 35); gmd_uwr(UDIVSLOT, 0x0808); gmd_uwr(UFCON, 7);      /* 115200 from 66.7 MHz, as the console */
++    gmd_pin(GPH1, 7, 0, 0); gmd_pin(GPH1, 3, 0, 2);
++    gmd_pin(GPJ1, 0, 0, 1);
++
++    bool good = false;
++    for (unsigned i = 0; i < 4 && !good; ++i) { gmd_log("start %u\n", i + 1); good = gmd_begin(i == 1 || i == 3); }
++    if (!good) { gmd_level(MP03, 3, 0); gmd_level(GPH3, 7, 0); gmd_log("it does not start; held in reset\n"); return; }
++
++    bool active = gmd_active();
++    uint32_t moved = gmd_now(), told = moved, stuck = 0;
++    for (;;) {
++        const uint32_t now = gmd_now();
++        if (gmd_step(&gmd, now)) moved = now;
++        gmd_interview(&gmd, now);
++        if (gmd_mail()) { if (++stuck == 2000) gmd_log("the pin stays low although every word is read\n"); } else stuck = 0;
++        if (gmd_active() != active) { active = !active; gmd_log("it %s now\n", active ? "runs" : "is quiet"); }
++        if (!gmd.talking && now - told >= 10000) { told = now; gmd_state("still no word that it runs"); }
++        if (gmd.dead) { gmd_state("after its end"); return; }
++        IOSleep(now - moved < 2000 || gmd.at.waits ? 4 : 20);
++    }
++}
++#endif
++
++void galaxys_register_modem(IOService *platform)
++{
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++    if (!PE_parse_boot_argn("galaxys_modem", &gmdWanted, sizeof(gmdWanted)) || gmdWanted <= 0) return;
++    IOCreateThread(gmd_work, platform);
++#else
++    (void) platform;
++#endif
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
+index 3aeb3a3abfcdcbb8438b042069706cbc527573af..951cd28c04cb9c1bf074e854d942cea61f4e8b3e 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
+@@ -156,6 +156,9 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
+     IOTimerEventSource *logTimer;
+     struct RootFile { uint32_t p1, p1n, fat, data, spc, first, size; };
+     bool findInRoot(const char *want, RootFile *f);
++    int readFile(const char *want, uint32_t most, void (*take)(void *, uint32_t, const uint8_t *, uint32_t), void *with);
++    friend int galaxys_sd_read_file(const char *, uint32_t, void (*)(void *, uint32_t, const uint8_t *, uint32_t), void *);
++    bool again(uint32_t lba, uint32_t n) { return transfer(lba, n, bounce, false) == kIOReturnSuccess || transfer(lba, n, bounce, false) == kIOReturnSuccess; }
+     bool findLogFile(void);
+     void flushLog(void);
+     void flushLogLocked(void);
+@@ -666,6 +669,52 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
+ 
+ /* 0060: the live log driver, for the panic path */
+ static GalaxySSDHCI *gGalaxySLiveSD;
++/* D-088: the first bytes of a file in the root directory of the FAT32 partition, at most that many, in pieces of up to 128 KB; the file may
++ * lie on the card in pieces too. 0: read, 1: there is none, -1: the card cannot be read. take is called with the card held. */
++int galaxys_sd_read_file(const char *name, uint32_t most, void (*take)(void *, uint32_t, const uint8_t *, uint32_t), void *with);
++int galaxys_sd_read_file(const char *name, uint32_t most, void (*take)(void *, uint32_t, const uint8_t *, uint32_t), void *with)
++{
++    return gGalaxySLiveSD ? gGalaxySLiveSD->readFile(name, most, take, with) : -1;
++}
++int GalaxySSDHCI::readFile(const char *want, uint32_t most, void (*take)(void *, uint32_t, const uint8_t *, uint32_t), void *with)
++{
++    RootFile f;
++    IOLockLock(mutex);
++    const bool readable = !faulted && findInRoot(want, &f);
++    IOLockUnlock(mutex);
++    if (!readable) return -1;
++    if (!f.first) return 1;
++    if (f.size < most) most = f.size;
++    uint32_t at = 0, c = f.first;
++    while (at < most) {
++        /* clusters that follow each other, as many as fit into one transfer */
++        uint32_t run = 0, next = c;
++        const uint32_t from = c;
++        IOLockLock(mutex);
++        bool good = !faulted;
++        while (good && (run == 0 || (run + 1) * f.spc <= kDmaBlocks) && next == from + run && at + run * f.spc * 512U < most) {
++            ++run;
++            good = next >= 2 && next < 0x0FFFFFF7U && again(f.fat + next / 128, 1);
++            if (good) next = gsd_le32(bounce + next % 128 * 4) & 0x0FFFFFFFU;
++        }
++        for (uint32_t s = 0; good && s < run * f.spc && at < most; ) {              /* a cluster may be larger than a transfer */
++            uint32_t n = run * f.spc - s, need = (most - at + 511) / 512;
++            if (n > need) n = need;
++            const uint32_t max = dmaOk ? kDmaBlocks : kMaxBlocks;
++            if (n > max) n = max;
++            const uint32_t lba = f.data + (from - 2) * f.spc + s;
++            good = lba >= f.data && lba + n <= f.p1 + f.p1n && again(lba, n);
++            if (!good) break;
++            const uint32_t bytes = n * 512U < most - at ? n * 512U : most - at;
++            take(with, at, bounce, bytes);
++            at += bytes; s += n;
++        }
++        IOLockUnlock(mutex);
++        if (!good) return -1;
++        c = next;
++    }
++    return 0;
++}
+ extern "C" void (*gGalaxySLastLog)(void);     /* 0099: pexpert/arm/pe_s5pv210_galaxys.c */
+ extern "C" void (*galaxys_panic_flush)(void);
+ 
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+index 92554d2e9aab58edf4d3080d85cca71094438c27..a0862ecf1c83b293d7930d6e9907c8b5a02dae28 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+@@ -117,6 +117,7 @@ void galaxys_register_audio(IOService *platform);  /* 0080: GalaxySAudio.cpp */
+ static void galaxys_register_panel(IOService *platform);  /* 0123: GalaxySPanel.cpp */
+ void galaxys_register_usb(IOService *platform);     /* D-083: GalaxySUSB.cpp */
+ void galaxys_register_bluetooth(IOService *platform);     /* D-084: GalaxySBluetooth.cpp */
++void galaxys_register_modem(IOService *platform);     /* D-088: GalaxySModem.cpp */
+ 
+ void galaxys_register_stubs(IOService *platform)
+ {
+@@ -177,4 +178,5 @@ void galaxys_register_stubs(IOService *platform)
+     galaxys_register_panel(platform);
+     galaxys_register_usb(platform);
+     galaxys_register_bluetooth(platform);
++    galaxys_register_modem(platform);
+ }
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a11ee456a2b8af204ac6b651c6d6e48345bb8372
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
+@@ -0,0 +1,483 @@
++/*
++ * What is said to the modem of the Galaxy S (D-088): how it is started, and the traffic through the memory that both processors share.
++ * No registers and no threads here; tools/tests/modem-test.cpp runs this file against a modem made of dice.
++ *
++ * The modem is an Infineon XMM6180, a processor of its own. It has 16 MB in common with ours. Only one of the two may use them at a time:
++ * the word GMD_SEM is 1 while they are ours, and writing 0 there gives them away. Two more words carry messages, one each way.
++ *
++ * The start: after its reset the modem's ROM listens on a serial line, takes a small loader there, and that one says SBL_DONE when the
++ * shared memory is ours. The program of the modem and its settings (nv_data, from the phone's own EFS) are put there, BINARY_LOAD
++ * says that they are in place, BINARY_DONE that they were taken. From then on the same memory holds three pairs of rings:
++ *   FMT  commands and answers of Samsung's protocol: length 16, our number, the one it answers, group, index, kind, data
++ *   RAW  numbered channels: packets of data connections, and what else there is
++ *   RFS  the modem reads and writes its settings. They are kept in memory only: what it writes is gone with the power, the EFS is never touched.
++ *
++ * The one who includes this gives:
++ *   uint32_t gmd_rd(uint32_t at); void gmd_wr(uint32_t at, uint32_t v);    a word of the shared memory
++ *   bool gmd_mail(void);      the modem has written a message that was not read yet
++ *   void gmd_pause(void);     about 10 us
++ *   void gmd_line_out(const uint8_t *, uint32_t); int gmd_line_in(uint32_t ms);     the serial line; the next byte, or -1 after so long
++ *   gmd_log(...)
++ */
++#ifndef GALAXYS_MODEM_H
++#define GALAXYS_MODEM_H
++
++enum { GMD_SEM = 0xFFF800, GMD_FROM = 0xFFF820, GMD_TO = 0xFFF840, GMD_TO_WAITS = 0xFFF8C0 };
++enum { GMD_LOADER = 0x5000, GMD_PROGRAM = 0xA00000, GMD_NV_AT = 0xD80000, GMD_NV = 0x200000 };
++#define GMD_SBL_DONE 0x12341234U
++#define GMD_BINARY_LOAD 0x45674567U
++#define GMD_BINARY_DONE 0xABCDABCDU
++enum { GMD_VALID = 0x80, GMD_COMMAND = 0x40 };
++enum { GMD_FMT, GMD_RAW, GMD_RFS };
++/* where the rings lie (ours to write, ours to read, size of each), and the bits that speak of them: here is something, tell me when you have read it, I have */
++static const struct { uint32_t out, in, size; uint16_t sent, ask, answer; } gmd_ring[3] = {
++    { 0x0FE000, 0x0FF000, 0x1000, 0x002, 0x020, 0x008 }, { 0x100000, 0x200000, 0x100000, 0x001, 0x010, 0x004 }, { 0x300000, 0x400000, 0x100000, 0x100, 0x400, 0x200 },
++};
++static const uint8_t gmd_head[3] = { 4, 7, 7 };         /* 0x7F, length (16 or 32 bits, without this mark and the one at the end), and 1 or 2 bytes more */
++
++enum { GMD_START = 1, GMD_RADIO = 2, GMD_TERMINAL = 4, GMD_SEARCH = 8 };           /* galaxys_modem */
++
++typedef struct {
++    uint32_t boot_word;                 /* the last message before the rings exist */
++    uint32_t mails, odd, slow, purged;
++    bool talking, clear, wanted, dead;  /* the rings are in use; they are to be emptied; the modem asks for the memory; it has given up */
++    uint32_t hwrev, asked_at, answers, acks;
++    uint8_t *nv;
++    uint32_t nv_reads, nv_writes, nv_bytes;
++    struct { bool due, good; uint8_t cmd, id; uint32_t at, n; } rfs;      /* the answer that waits for room */
++    uint8_t in[8192]; uint32_t in_n;    /* a message that comes in pieces */
++    uint8_t out[8192]; uint32_t out_n;  /* what waits to be sent: kind, length 16, the bytes as they go into the ring */
++    uint8_t number;
++    unsigned told;
++    uint32_t raw_in[32]; bool raw_told[32]; uint8_t raw[1600];
++    /* the interview: what is asked of a modem that nobody uses yet */
++    unsigned mode, step; uint32_t up_at, next_at;
++    uint8_t power, sim, sim_lock; bool sms_ready;
++    struct { int channel; unsigned at, tried; bool waits, any; uint32_t since; char text[4096]; uint32_t n; int found; } at;
++} GMd;
++
++/* ---- the shared memory ---- */
++static bool gmd_ours(void) { return gmd_rd(GMD_SEM) & 1; }
++static void gmd_tell(GMd *g, uint32_t v)
++{
++    unsigned i = 0;
++    while (i < 300 && gmd_rd(GMD_TO_WAITS)) { gmd_pause(); ++i; }       /* the last one is not read yet; one word, so it would be lost */
++    if (i == 300) ++g->slow;
++    gmd_wr(GMD_TO, v);
++}
++static void gmd_get(uint32_t at, uint8_t *d, uint32_t n)
++{
++    while (n) {
++        const uint32_t w = gmd_rd(at & ~3U);
++        unsigned b = at & 3;
++        if (!b && n >= 4) { memcpy(d, &w, 4); d += 4; at += 4; n -= 4; continue; }
++        for (; b < 4 && n; ++b, ++at, --n) *d++ = (uint8_t) (w >> 8 * b);
++    }
++}
++static void gmd_put(uint32_t at, const uint8_t *d, uint32_t n)
++{
++    while (n) {
++        unsigned b = at & 3;
++        uint32_t w;
++        if (!b && n >= 4) { memcpy(&w, d, 4); gmd_wr(at, w); d += 4; at += 4; n -= 4; continue; }
++        const uint32_t word = at & ~3U;
++        w = gmd_rd(word);
++        for (; b < 4 && n; ++b, ++at, --n) w = (w & ~(255U << 8 * b)) | (uint32_t) *d++ << 8 * b;
++        gmd_wr(word, w);
++    }
++}
++/* the four words of a ring: ours to write (head, tail), ours to read (head, tail) */
++static uint32_t gmd_place(unsigned r, unsigned which) { return gmd_rd(0x10 + 0x10 * r + 4 * which) & (gmd_ring[r].size - 1); }
++static uint32_t gmd_waiting(unsigned r) { return (gmd_place(r, 2) - gmd_place(r, 3)) & (gmd_ring[r].size - 1); }
++static uint32_t gmd_room(unsigned r) { return (gmd_place(r, 1) - gmd_place(r, 0) - 1) & (gmd_ring[r].size - 1); }
++static void gmd_look(unsigned r, uint32_t skip, uint8_t *d, uint32_t n)
++{
++    const uint32_t size = gmd_ring[r].size, at = (gmd_place(r, 3) + skip) & (size - 1), first = n < size - at ? n : size - at;
++    gmd_get(gmd_ring[r].in + at, d, first); gmd_get(gmd_ring[r].in, d + first, n - first);
++}
++static void gmd_eat(unsigned r, uint32_t n) { gmd_wr(0x1C + 0x10 * r, (gmd_place(r, 3) + n) & (gmd_ring[r].size - 1)); }
++static void gmd_write(unsigned r, const uint8_t *d, uint32_t n)
++{
++    const uint32_t size = gmd_ring[r].size, at = gmd_place(r, 0), first = n < size - at ? n : size - at;
++    gmd_put(gmd_ring[r].out + at, d, first); gmd_put(gmd_ring[r].out, d + first, n - first);
++    gmd_wr(0x10 + 0x10 * r, (at + n) & (size - 1));
++}
++static void gmd_empty_rings(GMd *g)
++{
++    gmd_wr(0, 0); gmd_wr(4, 0); gmd_wr(8, g->hwrev); gmd_wr(12, 0);
++    for (unsigned i = 0; i < 12; ++i) gmd_wr(0x10 + 4 * i, 0);
++    g->clear = false;
++}
++
++/* ---- the log: no numbers of people, cards, phones and places ---- */
++static uint32_t gmd_hide(char *to, uint32_t room, const char *from, uint32_t n)
++{
++    uint32_t o = 0;
++    for (uint32_t i = 0; i < n && o + 12 < room; ) {
++        const char c = from[i];
++        uint32_t k = i, q = i + 1;
++        while (k < n && from[k] >= '0' && from[k] <= '9') ++k;
++        if (k - i >= 5) { to[o++] = '#'; i = k; continue; }              /* IMEI, IMSI, card, telephone */
++        if (k > i) { while (i < k) to[o++] = from[i++]; continue; }
++        if (c == '"') {                                                 /* "1A2B": a cell or an area */
++            while (q < n && ((from[q] >= '0' && from[q] <= '9') || (from[q] >= 'A' && from[q] <= 'F') || (from[q] >= 'a' && from[q] <= 'f'))) ++q;
++            if (q < n && from[q] == '"' && q - i > 3) { to[o++] = '"'; to[o++] = '#'; to[o++] = '"'; i = q + 1; continue; }
++        }
++        to[o++] = c == '\r' || c == '\n' ? '|' : c >= ' ' && c < 127 ? c : '.';
++        ++i;
++    }
++    to[o] = 0;
++    return o;
++}
++static void gmd_hex(char *to, const uint8_t *d, uint32_t n)
++{
++    static const char digit[] = "0123456789abcdef";
++    for (uint32_t i = 0; i < n; ++i) { *to++ = digit[d[i] >> 4]; *to++ = digit[d[i] & 15]; }
++    *to = 0;
++}
++/* how much of the data of a message may be shown */
++static uint32_t gmd_may_show(uint8_t group, uint8_t index)
++{
++    switch (group) {
++    case 0x01: case 0x07: case 0x09: case 0x80: return 48;             /* power, display, sound, results */
++    case 0x05: return index == 5 || index == 6 || index == 9 ? 0 : 8;   /* the card: not its files */
++    case 0x08: return index == 5 ? 4 : index == 0x0A || index == 0x02 || index == 0x07 || index == 0x08 ? 8 : 0;      /* network: registered or not; no cell, no operator */
++    case 0x0D: return index == 3 || index == 0x0C || index == 0x0E || index == 0x10 ? 8 : 0;                  /* data connections: no names, no addresses */
++    case 0x02: return index == 5 ? 8 : 0;                               /* calls: how one stands, not with whom */
++    case 0x04: return index == 7 ? 4 : 0;                               /* short messages: only "ready" */
++    default: return 0;
++    }
++}
++
++/* ---- out ---- */
++static bool gmd_queue(GMd *g, unsigned kind, const uint8_t *head, uint32_t head_n, const uint8_t *d, uint32_t n)
++{
++    const uint32_t all = head_n + n + 1;
++    if (g->out_n + 3 + all > sizeof(g->out)) { ++g->odd; return false; }
++    uint8_t *p = g->out + g->out_n;
++    p[0] = (uint8_t) kind; p[1] = (uint8_t) all; p[2] = (uint8_t) (all >> 8);
++    memcpy(p + 3, head, head_n);
++    if (n) memcpy(p + 3 + head_n, d, n);
++    p[3 + head_n + n] = 0x7E;
++    g->out_n += 3 + all;
++    return true;
++}
++enum { GMD_EXEC = 1, GMD_ASK, GMD_SET };
++static bool gmd_send(GMd *g, unsigned what, unsigned kind, const void *d, uint32_t n)
++{
++    if (++g->number == 0xFF || !g->number) g->number = 1;
++    const uint32_t whole = 7 + n;
++    const uint8_t h[11] = { 0x7F, (uint8_t) (whole + 3), (uint8_t) ((whole + 3) >> 8), 0, (uint8_t) whole, (uint8_t) (whole >> 8), g->number, 0, (uint8_t) (what >> 8), (uint8_t) what, (uint8_t) kind };
++    if (n > 1024) return false;
++    char hex[97];
++    const uint32_t show = gmd_may_show(h[8], h[9]);
++    gmd_hex(hex, (const uint8_t *) d, n < show ? n : show);
++    gmd_log("to it   %04x kind %u, %u bytes %s\n", what, kind, n, hex);
++    return gmd_queue(g, GMD_FMT, h, sizeof(h), (const uint8_t *) d, n);
++}
++static bool gmd_send_raw(GMd *g, unsigned channel, const void *d, uint32_t n)
++{
++    const uint8_t h[7] = { 0x7F, (uint8_t) (n + 6), (uint8_t) ((n + 6) >> 8), 0, 0, (uint8_t) channel, 0 };
++    return n <= 1600 && gmd_queue(g, GMD_RAW, h, sizeof(h), (const uint8_t *) d, n);
++}
++static uint32_t gmd_write_all(GMd *g)
++{
++    uint32_t bits = 0, at = 0;
++    if (g->rfs.due) {
++        const uint32_t n = g->rfs.good && g->rfs.cmd == 1 ? g->rfs.n : 0, whole = 6 + 9 + n;
++        if (gmd_room(GMD_RFS) >= whole + 2) {
++            uint8_t h[16] = { 0x7F, (uint8_t) whole, (uint8_t) (whole >> 8), (uint8_t) (whole >> 16), 0, g->rfs.cmd, g->rfs.id };
++            const uint8_t end = 0x7E;
++            uint32_t k = 9;
++            if (g->rfs.cmd <= 2) { h[7] = g->rfs.good; if (g->rfs.good) { memcpy(h + 8, &g->rfs.at, 4); memcpy(h + 12, &g->rfs.n, 4); } }
++            else { const int32_t no[2] = { -1, 2 }; memcpy(h + 7, no, 8); k = 8; h[1] = 14; h[2] = h[3] = 0; }      /* files: there are none */
++            gmd_write(GMD_RFS, h, 7 + k);
++            if (n) gmd_write(GMD_RFS, g->nv + g->rfs.at, n);
++            gmd_write(GMD_RFS, &end, 1);
++            g->rfs.due = false;
++            bits |= gmd_ring[GMD_RFS].sent;
++        }
++    }
++    while (at < g->out_n) {
++        const uint8_t *p = g->out + at;
++        const uint32_t n = p[1] | p[2] << 8;
++        if (gmd_room(p[0]) < n) break;
++        gmd_write(p[0], p + 3, n);
++        bits |= gmd_ring[p[0]].sent;
++        at += 3 + n;
++    }
++    if (at) { memmove(g->out, g->out + at, g->out_n - at); g->out_n -= at; }
++    return bits;
++}
++
++/* ---- in ---- */
++static void gmd_message(GMd *g, const uint8_t *m, uint32_t n, uint32_t now)
++{
++    if (n < 7 || (uint32_t) (m[0] | m[1] << 8) != n) { ++g->odd; return; }
++    const uint8_t group = m[4], index = m[5], kind = m[6], *d = m + 7;
++    const uint32_t k = n - 7, show = gmd_may_show(group, index), what = (uint32_t) group << 8 | index;
++    ++g->answers;
++    if (g->told < 400) {
++        ++g->told;
++        if (what == 0x0A01 && k >= 65) {                                /* its version */
++            char a[40], b[40];
++            uint32_t na = 0, nb = 0;
++            while (na < 32 && d[1 + na]) ++na;
++            while (nb < 32 && d[33 + nb]) ++nb;
++            gmd_hide(a, sizeof(a), (const char *) d + 1, na); gmd_hide(b, sizeof(b), (const char *) d + 33, nb);
++            gmd_log("from it version \"%s\", board \"%s\"\n", a, b);
++        } else {
++            char hex[97];
++            gmd_hex(hex, d, k < show ? k : show);
++            gmd_log("from it %04x kind %u, answers %u, %u bytes %s\n", what, kind, m[3], k, hex);
++        }
++    }
++    if (what == 0x0101) { g->up_at = now ? now : 1; }
++    if (what == 0x0107 && k) g->power = d[0];
++    if (what == 0x0501 && k >= 2) { g->sim = d[0]; g->sim_lock = d[1]; }
++    if (what == 0x0407) g->sms_ready = true;
++}
++static void gmd_terminal_in(GMd *g, const uint8_t *d, uint32_t n);
++static void gmd_channel(GMd *g, unsigned channel, uint32_t n, uint32_t now)
++{
++    uint8_t *const d = g->raw;
++    (void) now;
++    if (channel > 31) { ++g->odd; return; }
++    ++g->raw_in[channel];
++    if (n > sizeof(g->raw)) n = sizeof(g->raw);
++    gmd_look(GMD_RAW, 7, d, n);
++    if ((int) channel == g->at.channel) { gmd_terminal_in(g, d, n); return; }
++    if (g->raw_told[channel]) return;
++    g->raw_told[channel] = true;
++    char t[100];
++    gmd_hide(t, sizeof(t), (const char *) d, n < 80 ? n : 80);
++    gmd_log("from it on channel %u, the first %u bytes: %s\n", channel, n, t);
++}
++static void gmd_settings(GMd *g, uint8_t cmd, uint8_t id, uint32_t n)
++{
++    uint32_t w[2] = { 0, 0 };
++    if (n >= 8) gmd_look(GMD_RFS, 7, (uint8_t *) w, 8);
++    g->rfs.due = true; g->rfs.cmd = cmd; g->rfs.id = id; g->rfs.at = w[0]; g->rfs.n = w[1];
++    g->rfs.good = n >= 8 && w[1] && w[0] < GMD_NV && w[1] <= GMD_NV - w[0] && w[1] <= 0xF0000U && (cmd == 1 || (cmd == 2 && n >= 8 + w[1]));
++    if (cmd == 1 && g->rfs.good) { ++g->nv_reads; g->nv_bytes += w[1]; }
++    if (cmd == 2 && g->rfs.good) { ++g->nv_writes; gmd_look(GMD_RFS, 15, g->nv + w[0], w[1]); }
++    if (cmd > 2 || !g->rfs.good || g->nv_reads + g->nv_writes <= 12)
++        gmd_log("settings: %s, %u bytes at %x%s\n", cmd == 1 ? "read" : cmd == 2 ? "write" : "a file", w[1], w[0], g->rfs.good ? "" : ": refused");
++    if (cmd > 2) gmd_log("settings: command %u is new to us\n", cmd);
++}
++static void gmd_read_all(GMd *g, uint32_t now)
++{
++    for (unsigned r = 0; r < 3; ++r)
++        for (;;) {
++            if (r == GMD_RFS && g->rfs.due) break;                      /* one answer at a time */
++            const uint32_t have = gmd_waiting(r), head = gmd_head[r];
++            if (!have) break;
++            uint8_t h[7] = { 0 };
++            uint32_t n = 0;
++            if (have > head) { gmd_look(r, 0, h, head); n = r == GMD_FMT ? h[1] | h[2] << 8 : h[1] | h[2] << 8 | h[3] << 16 | (uint32_t) h[4] << 24; }
++            if (h[0] != 0x7F || n < head - 1 || n > gmd_ring[r].size || n + 2 > have) {
++                gmd_log("ring %u: no message begins here (%u bytes, %02x, length %u), all thrown away\n", r, have, h[0], n);
++                gmd_eat(r, have); ++g->purged;
++                if (r == GMD_FMT) g->in_n = 0;
++                break;
++            }
++            const uint32_t data = n - (head - 1);
++            if (r == GMD_FMT) {
++                if (g->in_n + data > sizeof(g->in)) { g->in_n = 0; ++g->odd; }
++                else { gmd_look(r, head, g->in + g->in_n, data); g->in_n += data; if (!(h[3] & 0x80)) { gmd_message(g, g->in, g->in_n, now); g->in_n = 0; } }
++            } else if (r == GMD_RAW) gmd_channel(g, h[5], data, now);
++            else gmd_settings(g, h[5], h[6], data);
++            gmd_eat(r, n + 2);
++        }
++}
++
++/* ---- the messages in one word ---- */
++static void gmd_hear(GMd *g, uint32_t v)
++{
++    ++g->mails;
++    if (!g->talking && (v == GMD_SBL_DONE || v == GMD_BINARY_DONE)) { g->boot_word = v; if (v == GMD_BINARY_DONE) g->clear = true; return; }
++    if (!(v & GMD_VALID)) { if (g->odd++ < 20) gmd_log("a word that is new to us: %08x\n", v); return; }
++    if (!(v & GMD_COMMAND)) { for (unsigned r = 0; r < 3; ++r) if (v & gmd_ring[r].ask) g->acks |= gmd_ring[r].answer; return; }
++    switch (v & 15) {
++    case 8:                                                             /* it runs */
++        gmd_log("the program runs (%08x), the memory is %s\n", v, gmd_ours() ? "ours" : "its own");
++        if (g->clear && gmd_ours()) gmd_empty_rings(g);
++        g->clear = false; g->talking = true; g->boot_word = v;
++        gmd_tell(g, GMD_VALID | GMD_COMMAND | 2 | 0x1100);              /* go on; radio off, as Android says it */
++        return;
++    case 13: if (gmd_ours() && g->talking) g->wanted = true; else gmd_tell(g, GMD_VALID | GMD_COMMAND | 14); return;
++    case 14: return;
++    case 3: gmd_tell(g, GMD_VALID | GMD_COMMAND | 4); return;
++    case 7: case 9: {
++        uint8_t why[160]; char t[180];
++        gmd_get(0x1000, why, sizeof(why));
++        uint32_t n = 0;
++        while (n < sizeof(why) && why[n]) ++n;
++        gmd_hide(t, sizeof(t), (const char *) why, n);
++        gmd_log("it has given up (%08x): %s\n", v, t);
++        g->dead = true;
++        return; }
++    }
++    if (g->odd++ < 20) gmd_log("a command that is new to us: %08x\n", v);
++}
++/* everything that is to be done now; true: come back soon */
++static bool gmd_step(GMd *g, uint32_t now)
++{
++    uint32_t heard = 0;
++    while (heard < 16 && gmd_mail()) {
++        ++heard;
++        gmd_hear(g, gmd_rd(GMD_FROM));
++    }
++    if (g->clear && !g->talking && gmd_ours()) gmd_empty_rings(g);
++    if (!g->talking || g->dead) return heard != 0;
++    if (gmd_ours()) {
++        uint32_t bits = g->acks;
++        g->acks = 0;
++        for (unsigned i = 0; i < 8; ++i) {
++            gmd_read_all(g, now);
++            bits |= gmd_write_all(g);
++            if (g->rfs.due || !gmd_waiting(GMD_RFS)) break;
++        }
++        if (bits || g->wanted) {
++            const bool wanted = g->wanted;
++            g->wanted = false;
++            gmd_wr(GMD_SEM, 0); (void) gmd_rd(GMD_SEM);
++            if (wanted) gmd_tell(g, GMD_VALID | GMD_COMMAND | 14);
++            if (bits) gmd_tell(g, GMD_VALID | bits);
++        }
++        g->asked_at = 0;
++    } else if ((g->out_n || g->rfs.due || g->acks) && (!g->asked_at || now - g->asked_at >= 20)) {
++        gmd_tell(g, GMD_VALID | GMD_COMMAND | 13);
++        g->asked_at = now ? now : 1;
++    }
++    return heard || g->out_n || g->rfs.due;
++}
++
++/* ---- the loader through the serial line ---- */
++static bool gmd_loader(const uint8_t *d, uint32_t n, bool patient)        /* patient: call 20 times whatever comes, as the open driver does */
++{
++    uint8_t said[8];
++    char hex[17];
++    unsigned k = 0, tries = 0;
++    bool there = false;
++    int c;
++    for (; tries < 20 && (patient || !there); ++tries) {
++        gmd_line_out((const uint8_t *) "AT", 2);
++        for (c = gmd_line_in(50); c >= 0; c = gmd_line_in(20)) { if (k < 8) said[k++] = (uint8_t) c; if (c == 0xF0) there = true; }
++    }
++    gmd_hex(hex, said, k);
++    gmd_log("the ROM answers %s after %u calls\n", k ? hex : "nothing", tries);
++    if (!there) return false;
++    while (gmd_line_in(20) >= 0) { }
++    const uint8_t head[3] = { 0x30, (uint8_t) n, (uint8_t) (n >> 8) };
++    gmd_line_out(head, 3);
++    uint8_t sum = 0;
++    for (uint32_t i = 0; i < n; ++i) sum ^= d[i];
++    gmd_line_out(d, n); gmd_line_out(&sum, 1);
++    k = 0; c = -1;
++    while (k < 50 && c != 1 && (c = gmd_line_in(k ? 500 : 6000)) >= 0) { if (k < 8) said[k] = (uint8_t) c; ++k; }
++    gmd_hex(hex, said, k < 8 ? k : 8);
++    gmd_log("loader sent, sum %02x; the ROM says %s\n", sum, k ? hex : "nothing");
++    return c == 1;
++}
++
++/* ---- the interview ---- */
++/* Infineon's own commands, which CommCenterClassic of iOS uses. Is there a place where this modem still takes them, and which does it know? */
++static const char *const gmd_commands[] = {
++    "ATE0V1", "AT+CMEE=1", "ATI", "AT+CGMI", "AT+CGMM", "AT+CGMR", "AT+CLAC", "AT+CFUN?", "AT+CFUN=?", "AT+CPIN?", "AT+XSIMSTATE=1", "AT+XSIMSTATE?", "AT+CREG=2", "AT+CREG?",
++    "AT+CGREG=2", "AT+CGREG?", "AT+XREG=1", "AT+XREG?", "AT+CSQ", "AT+XCOPS=?", "AT+XCOPS=10", "AT+XCOPS=7", "AT+COPS?", "AT+XMER=1", "AT+XSYSERR=1", "AT+CTZR=1", "AT+CTZU=1", "AT+XLGCPL=1", "AT+XDRV=?", "AT+XDRV=14,4,1",
++    "AT+XCIPH=2", "AT+XSIGSTR=1", "AT+XCIEV=?", "AT+CIND=?", "AT+CMER=?", "AT+XCALLSTAT=1", "AT+XEMC=1", "AT+CLIP=1", "AT+CCWA=1", "AT+CNAP=1", "AT+CUSD=1", "AT+CSSN=1,1", "AT+CSVM?", "AT+CLCC", "AT+CSCS=\"HEX\"",
++    "AT+XTRLEV=1", "AT+XLOG=0", "AT+XPOW=0", "AT+XPOW=?", "AT+XDTMF=1", "AT+XSMS=1", "AT+CSMS=1", "AT+CNMI=?", "AT+CMGF=?", "AT+CSCA?", "AT+CPBS?", "AT+CGATT?", "AT+CGDCONT?", "AT+CGDATA=?", "AT+XDNS?", "AT+XGAUTH=?",
++    "AT+CGACT=?", "AT+XPINCNT", "AT+XLOCK=?", "AT+CLCK=\"SC\",2", "AT+XRAT=?", "AT+XRAT?", "AT+XBANDSEL?", "AT+XGENDATA", "AT+XCELLINFO=?", "AT+STKPROF=?", "AT+STKPRO=?", "AT+XDATACHANNEL=?", "AT+XDATACHANNEL?", "AT+XDEV=?",
++    "AT+XMUX=?", "AT+XMUX?", "AT+CMUX=?", "AT+XTDEV=?", "AT+XHSDUPA=?", "AT+XPROGRESS=?", "AT+XCSPAGING=?",
++};
++enum { GMD_COMMANDS = sizeof(gmd_commands) / sizeof(gmd_commands[0]) };
++static bool gmd_ended(const char *t, uint32_t n)         /* the answer is complete: OK or ERROR or +CME ERROR on the last line */
++{
++    if (n < 4 || (t[n - 1] != '\n' && t[n - 1] != '\r')) return false;
++    while (n && (t[n - 1] == '\n' || t[n - 1] == '\r')) --n;
++    uint32_t a = n;
++    while (a && t[a - 1] != '\n' && t[a - 1] != '\r') --a;
++    const uint32_t k = n - a;
++    if (k == 2 && !memcmp(t + a, "OK", 2)) return true;
++    for (uint32_t i = a; i + 5 <= n; ++i) if (!memcmp(t + i, "ERROR", 5)) return true;
++    return false;
++}
++static void gmd_terminal_in(GMd *g, const uint8_t *d, uint32_t n)
++{
++    g->at.any = true;
++    for (uint32_t i = 0; i < n; ++i) if (g->at.n < sizeof(g->at.text)) g->at.text[g->at.n++] = (char) d[i];
++}
++static void gmd_ask_terminal(GMd *g, unsigned channel, const char *what, uint32_t now)
++{
++    char t[64];
++    uint32_t n = 0;
++    while (what[n] && n < sizeof(t) - 1) { t[n] = what[n]; ++n; }
++    t[n++] = '\r';
++    g->at.channel = (int) channel; g->at.n = 0; g->at.any = false; g->at.waits = true; g->at.since = now;
++    (void) gmd_send_raw(g, channel, t, n);
++}
++static void gmd_terminal_told(GMd *g, const char *asked)
++{
++    static char t[4200];
++    gmd_hide(t, sizeof(t), g->at.text, g->at.n);
++    uint32_t n = 0;
++    while (t[n]) ++n;
++    for (uint32_t i = 0; i == 0 || i < n; i += 180) {                 /* a line of the log has its limits */
++        char part[181];
++        uint32_t k = n - i < 180 ? n - i : 180;
++        memcpy(part, t + i, k); part[k] = 0;
++        gmd_log("terminal %d: %s -> %s\n", g->at.channel, i ? "..." : asked, part);
++    }
++}
++static const uint8_t gmd_channels[] = { 25, 1, 26, 27, 2, 5, 6, 7, 8, 9, 0, 3, 4, 30, 31 };      /* 10 to 24 carry packets, 28 and 29 the modem's log */
++static void gmd_terminal(GMd *g, uint32_t now)
++{
++    if (g->at.waits) {
++        const bool known = g->at.found > 0;
++        if (!gmd_ended(g->at.text, g->at.n) && now - g->at.since < (known ? 3000U : 1500U)) return;
++        g->at.waits = false;
++        const char *asked = known ? gmd_commands[g->at.at] : "AT";
++        if (known || g->at.any) gmd_terminal_told(g, asked);
++        else gmd_log("terminal: nothing on channel %d\n", g->at.channel);
++        if (known) { ++g->at.at; if (!g->at.any && ++g->at.tried > 5) g->at.at = GMD_COMMANDS; }
++        else if (gmd_ended(g->at.text, g->at.n)) { g->at.found = g->at.channel + 1; g->at.tried = 0; gmd_log("channel %d is a terminal\n", g->at.channel); }
++        else ++g->at.tried;
++        return;
++    }
++    if (g->at.found > 0) {
++        if (g->at.at < GMD_COMMANDS) gmd_ask_terminal(g, (unsigned) g->at.found - 1, gmd_commands[g->at.at], now);
++        return;
++    }
++    const unsigned most = g->mode & GMD_SEARCH ? sizeof(gmd_channels) : g->mode & GMD_TERMINAL ? 1 : 0;
++    if (g->at.tried < most) gmd_ask_terminal(g, gmd_channels[g->at.tried], "AT", now);
++}
++/* called again and again; now in ms */
++static void gmd_interview(GMd *g, uint32_t now)
++{
++    static const uint8_t all[1] = { 0xFF }, normal[2] = { 0x02, 0x02 }, voice[2] = { 0xFF, 2 }, data[2] = { 0xFF, 3 };
++    if (!g->talking || g->dead || g->out_n || (int32_t) (now - g->next_at) < 0) return;
++    switch (g->step) {
++    case 0: g->next_at = now + 8000; ++g->step; return;                                         /* it says 0101 when it is up */
++    case 1:
++        if (!g->up_at) gmd_log("it does not say that it is up; asked all the same\n");
++        gmd_send(g, 0x0A01, GMD_ASK, all, 1); gmd_send(g, 0x0107, GMD_ASK, 0, 0); gmd_send(g, 0x0501, GMD_ASK, 0, 0); gmd_send(g, 0x0507, GMD_ASK, 0, 0);
++        g->next_at = now + 3000; ++g->step; return;
++    case 2:
++        if (g->mode & GMD_RADIO) gmd_send(g, 0x0107, GMD_EXEC, normal, 2);                      /* the radio on */
++        g->next_at = now + 5000; ++g->step; return;
++    case 3:                                                                                     /* and the terminal */
++        gmd_terminal(g, now);
++        if (g->at.waits || (g->at.found > 0 ? g->at.at < GMD_COMMANDS : g->at.tried < (unsigned) (g->mode & GMD_SEARCH ? sizeof(gmd_channels) : g->mode & GMD_TERMINAL ? 1 : 0))) return;
++        g->next_at = now + 1000; ++g->step; return;
++    default:
++        if (g->step < 10) {
++            gmd_send(g, 0x0501, GMD_ASK, 0, 0); gmd_send(g, 0x0805, GMD_ASK, voice, 2); gmd_send(g, 0x0805, GMD_ASK, data, 2); gmd_send(g, 0x0803, GMD_ASK, 0, 0);
++            gmd_send(g, 0x080A, GMD_ASK, 0, 0); gmd_send(g, 0x0701, GMD_ASK, all, 1);
++        }
++        gmd_log("so far %u words, %u messages, settings read %u times (%u bytes), written %u times; power %u, card %02x %02x; slow %u, thrown away %u, odd %u\n",
++                g->mails, g->answers, g->nv_reads, g->nv_bytes, g->nv_writes, g->power, g->sim, g->sim_lock, g->slow, g->purged, g->odd);
++        g->next_at = now + (g->step < 10 ? 20000 : 300000); ++g->step; return;
++    }
++}
++#endif
+diff --git a/iokit/conf/files.arm b/iokit/conf/files.arm
+index cccdd2bb2a0e6ee2e2a92ac26805eda524f2ac9d..820de6653b1c797fa9b53a0655146423b05b297c 100644
+--- a/iokit/conf/files.arm
++++ b/iokit/conf/files.arm
+@@ -57,6 +57,7 @@ iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/IOPacketQueue.cpp optional ioki
+ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySNet.cpp optional iokitcpp
+ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp optional iokitcpp
+ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBluetooth.cpp optional iokitcpp
++iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp optional iokitcpp
+ 
+ # Retained actual018 read-only Leo SD/HFS source objects
+ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LeoSDCC2.cpp optional iokitcpp

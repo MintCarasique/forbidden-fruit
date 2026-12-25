@@ -3382,3 +3382,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **No call** in the log, neither in nor out.
 - **Booter 0194**: built, `local/booters/booter-0194-457314a7.bin`, SHA-256 `457314a7b12963b4c14f8dd8eb0ce7b31de7a045458497c345e2181fc3c091a2`; arguments as in 0193. **Not run on the phone yet.**
 - **Next step**: phone run: the name in the status bar, `*100#` without the extra letter, a call in each direction.
+
+## 2026-12-25 — Phone run 0194: the name of the network and *100# work
+- **Booter**: 0194 (`457314a7…`), log over the cable, 117 s, not published.
+- **Proven on the phone** (seen by the owner, and in the log): the name of the network stands in the status bar; iOS gets it 4.7 s after it asks for the first time, and goes through all six
+  questions; `*100#` is answered after 3.6 s, the text has its 24 bytes and nothing behind it.
+- No panic, no reset of the modem, no command without an answer. 999 MHz, the battery at 38.6 C at most.
+- **Calls, messages and data will not be tried on the phone for now**: the SIM card is in roaming, where each of them can cost money. What is written for them can only be checked against the pretend
+  modem and must be called unproven.
+- **Next step**: the owner decides. Open without the SIM card: the first run of deep sleep (booter 0183), half an hour at 1 GHz, the camera.

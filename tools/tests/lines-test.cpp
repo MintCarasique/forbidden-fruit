@@ -21,7 +21,7 @@ static GLn g; static uint32_t now;
 static S hide(const S &s) { char t[300]; galaxys_hide(t, sizeof t, s.data(), s.size()); return t; }
 
 /* ---- the modem ---- */
-enum Kind { REAL, REFUSES, SILENT, FEW, NONE };
+enum Kind { REAL, REFUSES, SILENT, FEW, NONE, DUMB };         /* DUMB: as the phone, run 0186: never ask it for the multiplexer */
 struct Modem {
     Kind kind; bool open = false, mux = false, noise = false;
     S to_us;                                    // on its way
@@ -43,7 +43,7 @@ struct Modem {
         if (c == "ATE0") { quiet[line] = true; say(line, "\r\nOK\r\n"); return; }
         CHECK(quiet[line]);
         if (c.compare(0, 8, "AT+CMUX=") == 0) {
-            CHECK(!mux && c == "AT+CMUX=0,0,,1500");
+            CHECK(!mux && c == "AT+CMUX=0,0,,1500" && kind != DUMB);
             if (kind == NONE) { say(line, "\r\nERROR\r\n"); return; }
             say(line, "\r\nOK\r\n"); mux = true; return;
         }
@@ -115,13 +115,13 @@ int main()
     CHECK(gln_check((const uint8_t *) "\x03\x3F\x01", 3) == 0x1C);              /* the example everybody has: F9 03 3F 01 1C F9 */
     CHECK(hide("at+cpin=\"1234\"") == "at+cpin=#" && hide("AT+CPIN=\"1234\",\"5678\"\rAT") == "AT+CPIN=#|AT" && hide("+CPIN: SIM PIN") == "+CPIN: SIM PIN" && hide("at+clck=\"SC\",0,\"1234\"") == "at+clck=#");
     CHECK(hide("0791947106004034040C9194") == "#" && hide("+xdrv=10,6 25327") == "+xdrv=10,6 #" && hide("deadbeef cafe") == "deadbeef cafe" && hide("00a40004027FFF00") == "#");
-    for (Kind kind : { REAL, REFUSES, SILENT, FEW, NONE }) for (int again = 0; again < 6; ++again) {
+    for (Kind kind : { REAL, REFUSES, SILENT, FEW, NONE, DUMB }) for (int again = 0; again < 6; ++again) {
         g = GLn(); logged.clear(); now = rand() % 2 ? 0xFFFFF000u : 100; now = 100; radio = -1; opened = 0; Modem modem{}; modem.kind = kind; m = &modem;
-        gln_begin(&g); strcpy(g.line[1].name, "call"); strcpy(g.line[2].name, "reg"); strcpy(g.line[3].name, "sms");
+        gln_begin(&g); g.no_mux = kind == DUMB; strcpy(g.line[1].name, "call"); strcpy(g.line[2].name, "reg"); strcpy(g.line[3].name, "sms");
         gln_line_used(&g, 0, true); write(0, "at\r"); run(500); CHECK(!g.alive && read(0).empty() && modem.asked.empty());
         open_at = now + 1; while (!g.alive && now < 100000) run(1);
         const size_t early = modem.asked.size(); run(400); CHECK(early == 0 && modem.asked.empty()); run(60000);       /* not before iOS knows */
-        CHECK(g.alive && g.state == (kind == REAL ? GLN_MUX : GLN_QUEUE)); CHECK(opened == (kind == REAL || kind == NONE ? 1u : 2u));
+        CHECK(g.alive && g.state == (kind == REAL ? GLN_MUX : GLN_QUEUE)); CHECK(opened == (kind == REAL || kind == NONE || kind == DUMB ? 1u : 2u));
         if (kind == REAL) CHECK(modem.ready_lines == GLN_REAL && g.granted == GLN_REAL);
         CHECK(read(0) == "\r\nOK\r\n" && modem.asked.size() == 1);              /* what was asked before is not lost */
         CHECK(talk(0, "at+cmux=0,0,0,1500") == "\r\nOK\r\n" && modem.asked.size() == 1); gln_line_used(&g, 0, false);
@@ -155,15 +155,19 @@ int main()
         /* silence ends after a while; rubbish between frames does no harm */
         if (kind == REAL) modem.to_us += S("garbage\xF9\x05\xEF\xFF\xFF\xF9\xF9", 14);
         CHECK(talk(2, "at+never", 31000) == "\r\nERROR\r\n"); CHECK(talk(2, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); CHECK(talk(1, "at+creg?") == "\r\n+CREG: 2,1,\"00A5\",\"01A2B3C4\"\r\n\r\nOK\r\n");
+        CHECK(talk(2, "at+never", 5000) == ""); run(2000); CHECK(read(2) == "\r\nERROR\r\n" && talk(1, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n" && g.alive);
+        gln_line_used(&g, 7, true); { const size_t n = modem.asked.size(); CHECK(talk(7, "at+xlgexti=1") == "\r\nOK\r\n" && modem.asked.size() == n); } gln_line_used(&g, 7, false);
         CHECK(logged.find("01A2B3C4") == S::npos && logged.find("15550") == S::npos);
         /* how strong the signal is */
         CHECK(talk(2, "at+xsigstr=1") == "\r\nOK\r\n"); gln_signal(&g, 2, -80); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 2,36,33\r\n"); gln_signal(&g, 2, -80); run(50); CHECK(read(2) == ""); gln_signal(&g, 0, -113); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 0,0\r\n");
         CHECK(talk(2, "at+xsigstr=1") == "\r\nOK\r\n\r\n+XSIGSTR: 0,0\r\n"); gln_signal(&g, 0, -40); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 0,63\r\n"); CHECK(talk(2, "at+xsigstr=0") == "\r\nOK\r\n"); gln_signal(&g, 0, -60); run(50); CHECK(read(2) == "");
         /* iOS resets the modem: everything from the beginning, and it works as before */
         { const unsigned o = opened, e = modem.ended; write(3, "at+never\r"); run(50); gln_again(&g, now); CHECK(!g.alive); run(30000); CHECK(g.alive && opened == o + 1 && modem.ended == e + (kind == REAL)); (void) read(3); CHECK(talk(1, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); CHECK(talk(3, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); }
+        /* three times nothing: from the beginning */
+        { const unsigned o = opened; write(2, "at+never\rat+never\rat+never\r"); run(17000); CHECK(g.alive && opened == o); run(3000); CHECK(!g.alive || opened == o + 1); run(20000); CHECK(g.alive && opened == o + 1); (void) read(2); CHECK(talk(2, "at+cpin?") == "\r\n+CPIN: SIM PIN\r\n\r\nOK\r\n"); }
         write(1, S(2000, 'x') + "\r"); run(900); CHECK(g.line[1].lost > 0); (void) read(1); gln_line_used(&g, 1, false); gln_line_used(&g, 1, true); CHECK(g.line[1].name == S("call"));
     }
-    /* nobody there: called for ever, but not without pauses */
-    { g = GLn(); now = 100; Modem modem{}; modem.kind = NONE; m = &modem; gln_begin(&g); gln_opened(&g, now); modem.open = false; for (int i = 0; i < 40000; ++i) { gln_step(&g, now); now += 5; g.out.out = g.out.in; } CHECK(g.reopen && !g.alive); }
+    /* nobody there: called for ever, but not without pauses, and the modem is to be started anew */
+    { unsigned again = 0, anew = 0; g = GLn(); now = 100; Modem modem{}; modem.kind = NONE; m = &modem; gln_begin(&g); gln_opened(&g, now); modem.open = false; for (int i = 0; i < 40000; ++i) { gln_step(&g, now); now += 5; g.out.out = g.out.in; if (g.reopen) { g.reopen = false; ++again; gln_opened(&g, now); } if (g.restart) { g.restart = false; ++anew; } } CHECK(!g.alive && again > 12 && anew == again / 2); }
     printf("%u checks, %u failed\n", checks, failed); return failed != 0;
 }

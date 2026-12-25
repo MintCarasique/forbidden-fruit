@@ -3229,3 +3229,18 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   from the same card and a modem that comes late work too.
 - **Not shown yet**: anything of this on the phone.
 - **Next**: booter 0186 on the phone with the SIM card: does iOS ask for the PIN, and does the operator appear?
+
+## 2026-12-25 — Phone run 0186: the modem's own multiplexer makes its terminal dumb (booter 0187: one command at a time)
+- **Booter**: 0186 (`b802a93c…`), log over the cable, [excerpt](hw/logs/phone-ios6-0186-modem.log).
+- **Works on the phone**: the modem runs 20 s after the start of the kernel, it sees the SIM card and hears cells (from -112 up to -91 dBm). CommCenter loads, finds our device files and services, opens the first line and pings.
+- **Does not work**: the ping gets no answer, so CommCenter never came to the SIM card; no request for the PIN, no operator.
+- **Why**: `ATE0` was answered in 10 ms, the next command, `AT+CMUX=0,0,,1500`, not at all. Nothing written after it was answered either. Shut and opened again
+  the terminal said `OK` once and fell silent for good. Without that command 82 others were answered in run 0185. That it waits in frames of its own kind is a guess.
+- **Changed (0187)**:
+  - The multiplexer is not asked for any more (`galaxys_modem`, bit 32, brings it back). One command at a time from the start.
+  - An answer is awaited for 6 s instead of 30 s where neither the card nor the network has to be asked: some commands get none.
+  - The line `cl1` of locationd (cells for finding the place) is answered by the kernel and no longer stands in the way.
+  - Three commands without an answer: the terminal is opened anew. Dumb after that too, or the modem has given up: the modem is started anew, three times at most.
+  - The log shows what the terminal says when nobody expects it.
+- **Checked**: 19 host tests pass (`lines-test` knows a terminal like this one now); in QEMU with the pretend modem CommCenter asks for the PIN with a locked card, and without a PIN it registers and draws 5 bars, all over one line. The new start of the modem is only built, the lab has no modem to reset.
+- **Built**: booter 0187 (`ec9c7369…`). **Next**: the same run as before with it.

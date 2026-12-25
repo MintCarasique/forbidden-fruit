@@ -1102,3 +1102,5 @@ the next steps, once it is confirmed that iOS accepts the events.
   operator and tells the system to draw 5 bars. The missing activation does not stop it, which was an open question of D-088.
 - **Not known before the phone**: whether the real multiplexer works on this channel, whether the real network lets us in, what the real modem
   answers to commands that were not asked in run 0185.
+- **Addition, 2026-12-25, after run 0186.** On the phone the terminal gave no answer to `AT+CMUX` and none to anything after it. Point 1 is therefore off (bit 32 of `galaxys_modem`
+  switches it on for tests), point 2 is the way it works from the start. The cost: a slow command of one line, such as a search for networks, holds up the others.

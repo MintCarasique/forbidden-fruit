@@ -16,7 +16,7 @@ while True:
         time.sleep(0.5)
 port.settimeout(0.2); port.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); say('modem connected')
 
-UNKNOWN = '+xdrv +xciph +xsigstr +xpow +xsms +xdns +xgauth +xlock +xcellinfo +xdatachannel? +xdev +xmux +xtdev'.split()
+UNKNOWN = '+xdrv +xciph +xsigstr +xpow +xsms +xdns +xgauth +xlock +xcellinfo +xdatachannel? +xdev +xmux +xtdev +xlgexti +xencr'.split()
 SILENT = '+xemc=1 +xtrlev=1'.split()
 WANT_PIN = '+csq +xcops +cops? +clip +ccwa +cnap +cusd +csvm +cpbs +cgatt +cgdcont +cgdata +cgact +xpincnt +xcspaging +cnum +cimi'.split()
 CONST = {

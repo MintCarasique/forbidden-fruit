@@ -1,10 +1,10 @@
 Subject: Bluetooth: the kernel between iOS and the BCM4329 at UART0. It gives the chip the firmware of the Galaxy S, answers the commands meant for the iPhone's board, and changes one byte each of BTServer and BlueTool in memory (D-084).
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index c8d05ce298a9145f2b8c8ab99001de539e046c5e..20c2a6e4e40ca2b86943cd0f136d9f22346eecf2 100644
+index 3ff75453db2551700e78d469b48bbe39955a39f0..be27e8bc88ac0554c51569aa11ebfe5479327687 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -706,7 +706,7 @@ bad:
+@@ -708,7 +708,7 @@ extern uint32_t galaxys_cache_slide(void);	/* vm_shared_region.c */
  static const struct galaxys_tall_change {
  	const char *name;
  	uint32_t at, crc;		/* from the header on; of the <len> bytes there */
@@ -13,7 +13,7 @@ index c8d05ce298a9145f2b8c8ab99001de539e046c5e..20c2a6e4e40ca2b86943cd0f136d9f22
  } galaxys_tall_changes[] = {
  	/* applications without a start picture for this height: on the whole screen all the same (cmp r2, #255: the flag is 0 or 1) */
  	{ "SpringBoard", 0x3213c, 0xb1120c26, 24, 16, 1, { 0xff } },
-@@ -728,6 +728,12 @@ static const struct galaxys_tall_change {
+@@ -733,6 +733,12 @@ static const struct galaxys_tall_change {
  	{ "Compass", 0x2f18, 0x255cbd8f, 8, 0, 8, { 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00, 0x9e, 0xc2 } },
  	/* an iPhone 4 always has a gyroscope, says a table there, and the compass would wait for its values for ever (D-081) */
  	{ "locationd", 0x12a456, 0x66099898, 10, 6, 1, { 0x00 }, 1 },
@@ -26,7 +26,7 @@ index c8d05ce298a9145f2b8c8ab99001de539e046c5e..20c2a6e4e40ca2b86943cd0f136d9f22
  };
  
  static void
-@@ -735,13 +741,15 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+@@ -740,13 +746,15 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
  {
  	const char *name = imgp->ip_vp->v_name, *s;
  	const struct galaxys_tall_change *c;
@@ -43,7 +43,7 @@ index c8d05ce298a9145f2b8c8ab99001de539e046c5e..20c2a6e4e40ca2b86943cd0f136d9f22
  	if (tall && !strncmp(imgp->ip_strings, "/Applications/", 14)) {		/* SpringBoard says it to the application in its environment */
  		for (s = imgp->ip_endargv; s < imgp->ip_endenvv && strncmp(s, "CLASSIC", 7); s += strlen(s) + 1)
  			;
-@@ -752,7 +760,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+@@ -757,7 +765,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
  		vm_offset_t at, page, end;
  
  		c = &galaxys_tall_changes[i];
@@ -51,8 +51,8 @@ index c8d05ce298a9145f2b8c8ab99001de539e046c5e..20c2a6e4e40ca2b86943cd0f136d9f22
 +		if ((tall != 1 && !c->always) || (c->always == 2 && !(bt & 8)) || strcmp(name, c->name))
  			continue;
  		all++;
- 		at = header + c->at;
-@@ -1888,6 +1896,13 @@ galaxys_preferences(const char *path)
+ 		if (c->at >= GALAXYS_CACHE) {		/* data, which every program may write to and then has a page of its own */
+@@ -1909,6 +1917,13 @@ galaxys_preferences(const char *path)
  		    "\t<key>com.apple.softwareupdateservicesd</key>\n\t<dict>\n\t\t<key>Disabled</key>\n\t\t<true/>\n\t</dict>\n"
  		    "\t<key>com.apple.mobile.softwareupdated</key>\n\t<dict>\n\t\t<key>Disabled</key>\n\t\t<true/>\n\t</dict>\n", 2);
  		printf("galaxys: updates of iOS: %s (%d)\n", err == EEXIST ? "off" : err ? "NOT switched off" : "off from the next start on", err);

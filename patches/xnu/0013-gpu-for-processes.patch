@@ -336,10 +336,10 @@ index 0000000000000000000000000000000000000000..9907d62dc61c631f9e1fb2539be68893
 +#endif
 +#endif	/* BOARD_CONFIG_ARMPBA8 */
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index 2c8bebbdafdcae3a68f15c0258fd45f3a890e996..cc5e7f880f22ec0f5356cd35a9d0191564825a9e 100644
+index be37febe4cdbcd7a28d2bcbe8ad52ad806cabc7f..fb2f59924ec27d63ee809d51143c1285c5d199ad 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -2208,6 +2208,7 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+@@ -2229,6 +2229,7 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  	}
  	if (error == 0 && ios7lab_spawn_path)
  		galaxys_preferences(ios7lab_spawn_path);
@@ -1544,7 +1544,7 @@ index 9544c49441296086d1ae362a527a3b8c609c05ae..40fcc64570d2919ab320fb8cac577e35
  #define L1SHIFT       20
  
 diff --git a/osfmk/vm/vm_shared_region.c b/osfmk/vm/vm_shared_region.c
-index fe7cbf837c8036a46dca9ca1eb0b67aef18e834f..6ed45e08cc49bc463f6e850ad30c62f9f7ac0618 100644
+index d98f33c7d431c19dc188882f9cdc57b4a32b84b9..f9ddb42d3f5015a903daa7d5b3cbac43b4cc3423 100644
 --- a/osfmk/vm/vm_shared_region.c
 +++ b/osfmk/vm/vm_shared_region.c
 @@ -110,6 +110,9 @@
@@ -1557,7 +1557,7 @@ index fe7cbf837c8036a46dca9ca1eb0b67aef18e834f..6ed45e08cc49bc463f6e850ad30c62f9
  
  #include <machine/commpage.h>
  #include <machine/cpu_capabilities.h>
-@@ -1949,3 +1952,33 @@ post_sys_powersource_internal(int i, int internal)
+@@ -1953,3 +1956,33 @@ post_sys_powersource_internal(int i, int internal)
  	}
  }
  #endif /* __i386__ || __x86_64__ */

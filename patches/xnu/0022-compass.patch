@@ -1,10 +1,10 @@
 Subject: The magnetic sensor YAS529 as a HID service for CoreMotion and locationd; iOS calibrates it by itself (D-081). The accelerometer runs along with it, for finding out how the chip sits on the board.
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index 8b944e236a6f2d171fcc81ff478c4520382d8a71..c8d05ce298a9145f2b8c8ab99001de539e046c5e 100644
+index 7b989b896af49909afb7e21fa228fda35fe7837f..3ff75453db2551700e78d469b48bbe39955a39f0 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -706,7 +706,7 @@ bad:
+@@ -708,7 +708,7 @@ extern uint32_t galaxys_cache_slide(void);	/* vm_shared_region.c */
  static const struct galaxys_tall_change {
  	const char *name;
  	uint32_t at, crc;		/* from the header on; of the <len> bytes there */
@@ -13,7 +13,7 @@ index 8b944e236a6f2d171fcc81ff478c4520382d8a71..c8d05ce298a9145f2b8c8ab99001de53
  } galaxys_tall_changes[] = {
  	/* applications without a start picture for this height: on the whole screen all the same (cmp r2, #255: the flag is 0 or 1) */
  	{ "SpringBoard", 0x3213c, 0xb1120c26, 24, 16, 1, { 0xff } },
-@@ -726,6 +726,8 @@ static const struct galaxys_tall_change {
+@@ -731,6 +731,8 @@ static const struct galaxys_tall_change {
  	    0xbf } },
  	/* arrow and compass 16 points down, as the background */
  	{ "Compass", 0x2f18, 0x255cbd8f, 8, 0, 8, { 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00, 0x9e, 0xc2 } },
@@ -22,7 +22,7 @@ index 8b944e236a6f2d171fcc81ff478c4520382d8a71..c8d05ce298a9145f2b8c8ab99001de53
  };
  
  static void
-@@ -736,21 +738,21 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+@@ -741,21 +743,21 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
  	int tall = 0, done = 0, all = 0;
  	unsigned i;
  
@@ -48,8 +48,8 @@ index 8b944e236a6f2d171fcc81ff478c4520382d8a71..c8d05ce298a9145f2b8c8ab99001de53
 +		if ((tall != 1 && !c->always) || strcmp(name, c->name))
  			continue;
  		all++;
- 		at = header + c->at;
-@@ -769,7 +771,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+ 		if (c->at >= GALAXYS_CACHE) {		/* data, which every program may write to and then has a page of its own */
+@@ -790,7 +792,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
  		(void) vm_map_protect(map, trunc_page(at), end, VM_PROT_READ | VM_PROT_EXECUTE, FALSE);
  	}
  	if (all)

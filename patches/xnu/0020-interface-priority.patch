@@ -3,10 +3,10 @@ services of iOS have the same base priority (31) and got in between the frames. 
 galaxys_uipri=N sets another limit, 0 switches it off.
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index cc5e7f880f22ec0f5356cd35a9d0191564825a9e..8b944e236a6f2d171fcc81ff478c4520382d8a71 100644
+index fb2f59924ec27d63ee809d51143c1285c5d199ad..7b989b896af49909afb7e21fa228fda35fe7837f 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -1028,6 +1028,10 @@ grade:
+@@ -1049,6 +1049,10 @@ grade:
  
  #if BOARD_CONFIG_ARMPBA8
  	galaxys_tall_applications(get_task_map(task), (vm_offset_t)load_result.mach_header, imgp);

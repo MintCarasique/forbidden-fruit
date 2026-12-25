@@ -4,10 +4,10 @@ Entitlement lookup of AppleMobileFileIntegrity, Sandbox calls without Sandbox.ke
 syscfg and SDIO services; no system sleep, because this port cannot wake up.
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index bc78a09ce5deb60226ad60ea7856cd7511d65362..2c8bebbdafdcae3a68f15c0258fd45f3a890e996 100644
+index bc78a09ce5deb60226ad60ea7856cd7511d65362..be37febe4cdbcd7a28d2bcbe8ad52ad806cabc7f 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -695,6 +695,84 @@ bad:
+@@ -695,6 +695,105 @@ bad:
  	return (error);
  }
  
@@ -19,6 +19,8 @@ index bc78a09ce5deb60226ad60ea7856cd7511d65362..2c8bebbdafdcae3a68f15c0258fd45f3
 + * are changed in the memory of the new program, each only if the code there is the one of 10B329. The card is not touched. The
 + * map of the new program is the current one.
 + */
++#define GALAXYS_CACHE 0x30000000U		/* <at> from here on: a constant string in the shared cache, {class, flags, text, length}, without the slide of the cache */
++extern uint32_t galaxys_cache_slide(void);	/* vm_shared_region.c */
 +static const struct galaxys_tall_change {
 +	const char *name;
 +	uint32_t at, crc;		/* from the header on; of the <len> bytes there */
@@ -34,6 +36,9 @@ index bc78a09ce5deb60226ad60ea7856cd7511d65362..2c8bebbdafdcae3a68f15c0258fd45f3
 +	{ "Reminders", 0x14f88, 0xd353701f, 14, 13, 1, { 0xe7 } },
 +	/* the first size: that of the screen, not of the picture */
 +	{ "Reminders", 0x150d6, 0xaa62c60d, 4, 0, 4, { 0x0a, 0x9e, 0x0b, 0x9d } },
++	/* the microphone: the constant string "mic-568h.png" of its framework becomes "mic.png", which exists; and it lies 24 points lower, on the controls */
++	{ "VoiceMemos", 0x3aa7a454, 0xedc804e6, 16, 8, 8, { 0x20, 0x5a, 0x01, 0x37, 0x07, 0x00, 0x00, 0x00 } },
++	{ "VoiceMemos", 0x347e, 0x5eb1c7c4, 12, 0, 12, { 0x00, 0x23, 0xc4, 0xf2, 0xc0, 0x13, 0x0c, 0x93, 0x00, 0xbf, 0x00, 0xbf } },
 +	/* the background 10 points up, so that the bars cover its ends; nothing white behind it */
 +	{ "Compass", 0x2da6, 0x2efe0ce3, 90, 0, 90, { 0x00, 0x20, 0xc4, 0xf2, 0xa0, 0x30, 0x00, 0x21, 0xc4, 0xf2, 0x05, 0x41, 0xcd, 0xe9, 0x00, 0x01, 0x00,
 +	    0x23, 0xcc, 0xf2, 0x20, 0x13, 0x47, 0xf6, 0x24, 0x26, 0xc0, 0xf2, 0x00, 0x06, 0x7e, 0x44, 0x31, 0x68, 0x28, 0x46, 0x00, 0x22, 0x06, 0xf0, 0x10,
@@ -69,6 +74,22 @@ index bc78a09ce5deb60226ad60ea7856cd7511d65362..2c8bebbdafdcae3a68f15c0258fd45f3
 +		if (strcmp(name, c->name))
 +			continue;
 +		all++;
++		if (c->at >= GALAXYS_CACHE) {		/* data, which every program may write to and then has a page of its own */
++			const uint32_t slide = galaxys_cache_slide();
++			uint32_t w[4], to[2];
++
++			if (copyin(c->at + slide, w, sizeof(w)))
++				continue;
++			w[0] -= slide;
++			w[2] -= slide;
++			if (crc32(0, w, sizeof(w)) != c->crc)
++				continue;
++			memcpy(to, c->code, sizeof(to));
++			to[0] += slide;
++			if (copyout(to, c->at + slide + 8, sizeof(to)) == 0)
++				done++;
++			continue;
++		}
 +		at = header + c->at;
 +		if (copyin(at, there, c->len) || crc32(0, there, c->len) != c->crc)
 +			continue;
@@ -92,7 +113,7 @@ index bc78a09ce5deb60226ad60ea7856cd7511d65362..2c8bebbdafdcae3a68f15c0258fd45f3
  /*
   * exec_mach_imgact
   *
-@@ -948,6 +1026,10 @@ grade:
+@@ -948,6 +1047,10 @@ grade:
  		old_map = vm_map_switch(get_task_map(task));
  	}
  
@@ -103,7 +124,7 @@ index bc78a09ce5deb60226ad60ea7856cd7511d65362..2c8bebbdafdcae3a68f15c0258fd45f3
  	if (load_result.unixproc) {
  		user_addr_t	ap;
  
-@@ -1737,6 +1819,76 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
+@@ -1737,6 +1840,76 @@ exec_handle_file_actions(struct image_params *imgp, short psa_flags)
   *		Handle posix_spawnattr_t
   *		Handle posix_spawn_file_actions_t
   */
@@ -180,7 +201,7 @@ index bc78a09ce5deb60226ad60ea7856cd7511d65362..2c8bebbdafdcae3a68f15c0258fd45f3
  int
  posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  {
-@@ -2054,6 +2206,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+@@ -2054,6 +2227,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  		       (unsigned)imgp->ip_flags, ios7lab_spawn_path);
  		ios7lab_spawn_reported = TRUE;
  	}
@@ -564,6 +585,21 @@ index b2c7cf1343e3568a3c0b5b42e0f8e88637e357e1..db8d3bc93d7a781b72bd0a0df94af5a2
          if (systemBooting || systemShutdown)
          {
              err = 2;        // 2. restart or shutdown in progress
+diff --git a/osfmk/vm/vm_shared_region.c b/osfmk/vm/vm_shared_region.c
+index fe7cbf837c8036a46dca9ca1eb0b67aef18e834f..d98f33c7d431c19dc188882f9cdc57b4a32b84b9 100644
+--- a/osfmk/vm/vm_shared_region.c
++++ b/osfmk/vm/vm_shared_region.c
+@@ -1391,6 +1391,10 @@ done:
+ 
+ #define SANE_SLIDE_INFO_SIZE		(1024*1024) /*Can be changed if needed*/
+ struct vm_shared_region_slide_info	slide_info;
++#if BOARD_CONFIG_ARMPBA8
++uint32_t galaxys_cache_slide(void);
++uint32_t galaxys_cache_slide(void) { return slide_info.slide; }	/* for kern_exec.c: 0, or by how much the shared cache was moved at this start */
++#endif
+ 
+ kern_return_t
+ vm_shared_region_sliding_valid(uint32_t slide) {
 diff --git a/security/mac_base.c b/security/mac_base.c
 index 31f625a697d74fa85edb2102cbb5d796ff261634..e58e24590745bf70292eac78fd50f9fffdb2aeaf 100644
 --- a/security/mac_base.c

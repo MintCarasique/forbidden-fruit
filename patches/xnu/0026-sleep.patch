@@ -1,7 +1,7 @@
 Subject: The sleep of the whole phone (only with galaxys_sleep=1): iOS goes to sleep, the uptime stands still, and the processor waits for Home, Power, the power chip or the USB switch (D-086). With galaxys_sleep=3 the processor has no power meanwhile and looks at the buttons once a second (D-087).
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp
-index 1e3d035540ca72052fa9a1f389b058f8a42a317c..7bd17386903ec61ab4c4985582ac88a48572e399 100644
+index 1e3d035540ca72052fa9a1f389b058f8a42a317c..d6d498e80b5118406374d6036a2cb2e5144e1975 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/AppleARMCPU.cpp
 @@ -107,10 +107,61 @@ kern_return_t AppleARMCPU::startCPU(vm_offset_t start_paddr, vm_offset_t parg_ad
@@ -53,7 +53,7 @@ index 1e3d035540ca72052fa9a1f389b058f8a42a317c..7bd17386903ec61ab4c4985582ac88a4
 +    galaxys_sleeps++;
 +    clock_galaxys_slept(ns);            /* IOPMrootDomain has the calendar set next */
 +    IOLog("galaxys-sleep: awake after %u.%03u s by %08x (%s), pins that moved %08x\n", (uint32_t) (ns / 1000000000ULL),
-+          (uint32_t) (ns / 1000000ULL % 1000), why, gGalaxySWokeKey & 1 ? "Home" : gGalaxySWokeKey & 2 ? "Power" : why == 1 ? "time limit" :
++          (uint32_t) (ns / 1000000ULL % 1000), why, gGalaxySWokeKey & 1 ? "Home" : gGalaxySWokeKey & 2 ? "Power" : why == 1 ? "time limit" : why == 2 ? "the modem" :
 +          "power chip or USB switch", gGalaxySSleepMoved);
 +    GalaxyS_sleep_tell();
 +}
@@ -720,10 +720,10 @@ index 802d3e8559fde84a48c59015ac862543e22dd4a5..5c3c29f8e8a06297a8f2fe973e51edf7
  {
 diff --git a/pexpert/arm/galaxys_sleep.c b/pexpert/arm/galaxys_sleep.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..1d68cd32e424819bff360e85e2571f4af21152fa
+index 0000000000000000000000000000000000000000..3d1fb680cd48fc365c233d9b37de2f40e0864b63
 --- /dev/null
 +++ b/pexpert/arm/galaxys_sleep.c
-@@ -0,0 +1,381 @@
+@@ -0,0 +1,396 @@
 +/*
 + * The sleep of the whole phone. iOS has gone to sleep and the processor waits for a button with everything else masked (D-086); with bit 1 of
 + * galaxys_sleep it has no power meanwhile (D-087). The rest of the chip keeps its power and its registers, so no driver has anything to restore.
@@ -769,6 +769,8 @@ index 0000000000000000000000000000000000000000..1d68cd32e424819bff360e85e2571f4a
 +
 +uint32_t gGalaxySWokeKey;                       /* for the driver of the buttons: 1 Home, 2 Power */
 +uint32_t gGalaxySSleepMoved;                    /* pins of GPH0..3 that changed during the last sleep */
++int (*gGalaxySNightModem)(void);                /* GalaxySModem.cpp: what the modem says during the sleep; not 0: iOS has to know */
++int (*gGalaxySNightClock)(int mhz);             /* GalaxySBattery.cpp: the processor to 800 MHz before the first nap, to 1000 after the last */
 +
 +static uint32_t rd(vm_offset_t b, uint32_t o) { return *(volatile uint32_t *) (b + o); }
 +static void wr(vm_offset_t b, uint32_t o, uint32_t v) { *(volatile uint32_t *) (b + o) = v; }
@@ -814,11 +816,12 @@ index 0000000000000000000000000000000000000000..1d68cd32e424819bff360e85e2571f4a
 +#define P_IDLE      0x020
 +#define P_BLOCKS    0x204
 +#define UNUSED      0x32U                       /* power of video decoder, TV and camera: nobody uses them yet */
-+#define PINS_WAKE   GSL_WAKE
++#define PINS_WAKE   (GSL_WAKE | (gGalaxySNightModem ? GSL_MODEM_MAIL : 0))
 +
 +static vm_offset_t pmu, others, inform, rtc, card[4], dmac[2], i2s;
 +static struct {
 +    uint32_t why_not, naps, stayed, woke_by, clock, clock_from, pwm, pwm_gone, blocks, failed, longest, sound, sound_at, busy[4];
++    int slower, faster;
 +} deep;
 +static uint32_t kept_rtc, kept_normal, kept_mask[4], kept_kind[4], kept_con[4], kept_card, kept_sound;
 +static int counts_up;
@@ -1050,6 +1053,8 @@ index 0000000000000000000000000000000000000000..1d68cd32e424819bff360e85e2571f4a
 +    else
 +        printf("galaxys-sleep: the processor was off %u times, stayed on %u times; woke by %08x, longest %u/32768 s\n", deep.naps, deep.stayed,
 +               deep.woke_by, deep.longest);
++    if (gGalaxySNightClock)
++        printf("galaxys-sleep: the processor to 800 MHz for the sleep: %d, back to 1000: %d (1 done, 2 was so, 0 not, -1 not tried)\n", deep.slower, deep.faster);
 +    printf("galaxys-sleep: slow clock %u from %u%s (655), a nap of %u ms was %u ms for the timer; sound channels %x, state %08x; cards %08x %08x %08x %08x; blocks %08x (%u)\n",
 +           deep.clock, deep.clock_from, counts_up ? " up" : "", deep.pwm_gone, deep.pwm, deep.sound, deep.sound_at, deep.busy[0], deep.busy[1],
 +           deep.busy[2], deep.busy[3], deep.blocks, deep.failed);
@@ -1069,14 +1074,19 @@ index 0000000000000000000000000000000000000000..1d68cd32e424819bff360e85e2571f4a
 +        wr(gGalaxySVicBase[i], VICINTENCLEAR, 0xFFFFFFFFU);
 +    }
 +    memset(&deep, 0, sizeof(deep));
++    deep.slower = deep.faster = -1;
 +    if (v & 2)
 +        deep.why_not = deep_begin();
 +    off = (v & 2) && !deep.why_not;
 +
++    if (off && gGalaxySNightClock)
++        deep.slower = gGalaxySNightClock(800);
 +    galaxys_sleep_begin(&w, wake_pins());
-+    do {
++    if (gGalaxySNightModem && gGalaxySNightModem())                                 /* said while iOS was going to sleep */
++        woke = GSL_MODEM;
++    while (!woke) {
 +        if (off && !look) {
-+            went = deep_nap();
++            went = deep_nap() & GSL_WAKE;
 +            woke = went & w.armed & (GSL_HOME_KEY | GSL_POWER_KEY);                 /* a button that is up again counts, too */
 +            if (went || (w.armed & ~wake_pins() & GSL_WAKE))
 +                look = 2 * GSL_STEPS;
@@ -1090,12 +1100,17 @@ index 0000000000000000000000000000000000000000..1d68cd32e424819bff360e85e2571f4a
 +            if (look && look != ~0U)
 +                look--;
 +        }
++        if (gGalaxySNightModem && gGalaxySNightModem())
++            woke |= GSL_MODEM;
 +        if (!woke && until && pe_arm_get_timebase(NULL) >= until)
 +            woke = GSL_LIMIT;
-+    } while (!woke);
++    }
 +
-+    if (off)
++    if (off) {
++        if (gGalaxySNightClock && deep.slower == 1)
++            deep.faster = gGalaxySNightClock(1000);
 +        deep_end();
++    }
 +    gGalaxySSleepMoved = w.moved;
 +    gGalaxySWokeKey = (woke & GSL_HOME_KEY ? 1 : 0) | (woke & GSL_POWER_KEY ? 2 : 0);
 +    for (i = 0; i < S5PV210_VIC_COUNT; i++)
@@ -1107,10 +1122,10 @@ index 0000000000000000000000000000000000000000..1d68cd32e424819bff360e85e2571f4a
 +#endif
 diff --git a/pexpert/arm/galaxys_sleep.h b/pexpert/arm/galaxys_sleep.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..88af1f2e313e3c568257797f538a1cab01c71a51
+index 0000000000000000000000000000000000000000..cf7b67da59417b7491e245955867a72e661e0b78
 --- /dev/null
 +++ b/pexpert/arm/galaxys_sleep.h
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,71 @@
 +/*
 + * What ends the sleep (D-086). Called once per tick with the levels of the 32 pins of GPH0..3 (one byte each, GPH0 lowest), the part of the
 + * chip that stays awake. No other header needed: tools/tests/sleep-test.sh builds it on the host.
@@ -1125,6 +1140,8 @@ index 0000000000000000000000000000000000000000..88af1f2e313e3c568257797f538a1cab
 +#define GSL_HOME_KEY        GSL_PIN(3, 5)
 +#define GSL_WAKE            (GSL_POWER_CHIP | GSL_POWER_KEY | GSL_USB_SWITCH | GSL_HOME_KEY)    /* all low when they want something */
 +#define GSL_LIMIT           1U                  /* pin 0 wakes nobody: the time limit of the boot argument is over */
++#define GSL_MODEM           2U                  /* nor does pin 1: the modem has something for iOS */
++#define GSL_MODEM_MAIL      GSL_PIN(1, 3)       /* low: a word of the modem waits. Ends a nap, not the sleep */
 +#define GSL_STEPS           3                   /* so many ticks in a row, against bouncing */
 +
 +struct galaxys_sleep_watch {

@@ -212,6 +212,49 @@ int main()
             size_t n = 0; for (char c : asked) n += c == ';'; CHECK(n == GMD_COMMANDS + 1); }
         else CHECK(calls_ == 6 && logged.find("no terminal") != std::string::npos);
     }
+    /* the phone sleeps: the modem is heard out, iOS is woken only for what a person waits for, and gets the rest in the morning, in order */
+    static Bytes heard; static int codes;
+    for (int round = 0; round < 60; ++round) {
+        begin(); run(200); g.mode = 0; g.at.n = 0; heard.clear(); codes = 0;
+        g.lines = [](const uint8_t *d, uint32_t n) { heard.insert(heard.end(), d, d + n); };
+        g.code = [](uint32_t, const uint8_t *, uint32_t) { CHECK(heard.empty()); ++codes; };
+        auto modem_turn = [&]() { if (ours && alive && to_us.empty() && !(send_[0].empty() && send_[1].empty() && send_[2].empty())) to_us.push_back(0xCD); ::modem_turn(); };      /* asks for the memory */
+        auto night = [&]() {        /* one call of the sleep: up to 60 ms, 100 us each */
+            bool more = true, wake = false;
+            for (int i = 0; i < 600 && more; ++i) { wake = gmd_night(&g, now, &more); if (rand() % 3 == 0) modem_turn(); modem_words(); if (i % 10 == 9) ++now; }
+            return wake;
+        };
+        for (int i = 0; i < 2000 && !gmd_quiet(&g); ++i) run(1);
+        CHECK(gmd_quiet(&g)); logged.clear();
+        const uint32_t answers = g.answers, evening = now; std::string kept;
+        gmd_evening(&g);
+        for (int i = 0; i < 40; ++i) {              /* its small talk, and settings that it writes */
+            now += 1000; ipc(0x0706, 3, { (uint8_t) (70 + i) }); if (i % 5 == 0) ipc(0x0701, 3, Bytes(9));
+            if (i % 9 == 0) { raw(25, text("\r\n+CREG: 1\r\n")); kept += "\r\n+CREG: 1\r\n"; }
+            if (i % 7 == 0) rfs(2, i, le(100 * i, 4) + le(3, 4) + Bytes{ 1, 2, 3 });
+            if (rand() % 4 == 0) for (int k = 0; k < 12; ++k) ipc(0x0900 + k, 3, Bytes(400));       /* more than fits at once */
+            CHECK(!night()); if (rand() % 2) wants = true;
+            modem_turn(); CHECK(!night());
+        }
+        for (int i = 0; i < 300 && !(gmd_quiet(&g) && send_[0].empty() && send_[1].empty() && send_[2].empty()); ++i) { modem_turn(); CHECK(!night()); }
+        CHECK(g.dbm == -(70 + 39) && !memcmp(nv + 3500, "\1\2\3", 3) && g.answers - answers == g.night.messages && g.night.messages >= 48 && heard.empty() && logged.find("from it") == std::string::npos && !foreign && !g.odd && !g.purged);
+        uint32_t sum = 0; for (auto &k : g.night.kind) { if (k.what == 0x0706) CHECK(k.times == 40); sum += k.times; } CHECK(sum == g.night.messages);
+        std::string loud = round % 6 == 0 ? "" : round % 6 == 1 ? "\r\nRING\r\n" : round % 6 == 2 ? "\r\n+CMTI: \"SM\",3\r\n" : "";
+        bool wake = false;
+        if (loud.size()) { const size_t cut = rand() % 2 ? 4 : loud.size(); raw(25, text(loud.substr(0, cut))); if (cut < loud.size()) raw(25, text(loud.substr(cut))); }
+        else if (round % 6 == 3) ipc(0x0202, 3, { 1, 2, 3 });
+        else if (round % 6 == 4) ipc(0x0C0A, 3, { 3, 11, 'o', 'k', 0 });
+        else if (round % 6 == 5) { for (int k = 0; k < 9; ++k) { raw(25, Bytes(400, '.')); if (kept.size() < 3000) kept += std::string(400, '.'); } kept.resize(3000); }
+        for (int i = 0; i < 400 && !wake && (round % 6 || i < 50); ++i) { modem_turn(); wake = night(); }
+        CHECK(wake == (round % 6 != 0)); if (wake) { bool more; CHECK(gmd_night(&g, now, &more)); }
+        now = evening + rand() % 20;                /* the time of iOS has stood still */
+        gmd_morning(&g); CHECK(!g.night.on && codes == (round % 6 == 4) && std::string(heard.begin(), heard.end()) == kept + loud);
+        const uint32_t before = g.answers; ipc(0x0706, 3, { 88 }); raw(25, text("x")); run(300); CHECK(g.answers == before + 1 && g.dbm == -88 && heard.back() == 'x' && !foreign);
+        gmd_send_raw(&g, 25, "AT\r", 3); got[1].clear(); Bytes f; for (int i = 0; i < 3000 && (f = take(1)).empty(); ++i) run(1); CHECK(f.size() == 11);
+    }
+    /* it dies in the night */
+    { gmd_evening(&g); while (!ours) { wants = true; modem_turn(); bool more; gmd_night(&g, now, &more); } alive = false; to_us.push_back(0xC9); bool more; CHECK(gmd_night(&g, now, &more) && g.dead); gmd_morning(&g); }
+    begin();
     /* it dies */
     { while (!ours) { wants = true; modem_turn(); gmd_step(&g, now); now += 5; } const char *why = "Fatal Error 123456789 in task"; for (unsigned i = 0; i < 160; ++i) put(0x1000 + i, i < strlen(why) ? why[i] : 0); alive = false; to_us.push_back(0xC9); gmd_step(&g, now); CHECK(g.dead && logged.find("it has given up (000000c9): Fatal Error # in task") != std::string::npos); }
     printf("%u checks, %u failed\n", checks, failed); return failed != 0;

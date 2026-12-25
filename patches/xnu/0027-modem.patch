@@ -1,10 +1,10 @@
-Subject: The modem (only with galaxys_modem=1): the kernel starts it with the files from the card, answers for its settings out of a copy in memory, asks it what it is and whether it takes AT commands (D-088), and gives its terminal to iOS as the lines and services of an iPhone 4 (D-089).
+Subject: The modem (only with galaxys_modem=1): the kernel starts it with the files from the card, answers for its settings out of a copy in memory, asks it what it is and whether it takes AT commands (D-088), gives its terminal to iOS as the lines and services of an iPhone 4 (D-089), and hears it out while the phone sleeps (D-092).
 ---
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index 20c2a6e4e40ca2b86943cd0f136d9f22346eecf2..3642cc2be10f30d25cea5ae053049eb2adababac 100644
+index be27e8bc88ac0554c51569aa11ebfe5479327687..1c97d075f2c820f06b99beeb7d3193d6c339ebf8 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -706,7 +706,7 @@ bad:
+@@ -708,7 +708,7 @@ extern uint32_t galaxys_cache_slide(void);	/* vm_shared_region.c */
  static const struct galaxys_tall_change {
  	const char *name;
  	uint32_t at, crc;		/* from the header on; of the <len> bytes there */
@@ -13,7 +13,7 @@ index 20c2a6e4e40ca2b86943cd0f136d9f22346eecf2..3642cc2be10f30d25cea5ae053049eb2
  } galaxys_tall_changes[] = {
  	/* applications without a start picture for this height: on the whole screen all the same (cmp r2, #255: the flag is 0 or 1) */
  	{ "SpringBoard", 0x3213c, 0xb1120c26, 24, 16, 1, { 0xff } },
-@@ -734,6 +734,8 @@ static const struct galaxys_tall_change {
+@@ -739,6 +739,8 @@ static const struct galaxys_tall_change {
  	{ "BTServer", 0xcc2ac, 0x4b5a1beb, 32, 12, 1, { 0x06 }, 2 },
  	/* it gives itself 10 s for the chip; while everything starts at once that is not enough, and it began anew twice */
  	{ "BlueTool", 0xc9a4, 0x86f0dca9, 36, 32, 1, { 0x40 }, 1 },
@@ -22,7 +22,7 @@ index 20c2a6e4e40ca2b86943cd0f136d9f22346eecf2..3642cc2be10f30d25cea5ae053049eb2
  };
  
  static void
-@@ -741,7 +743,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+@@ -746,7 +748,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
  {
  	const char *name = imgp->ip_vp->v_name, *s;
  	const struct galaxys_tall_change *c;
@@ -31,7 +31,7 @@ index 20c2a6e4e40ca2b86943cd0f136d9f22346eecf2..3642cc2be10f30d25cea5ae053049eb2
  	unsigned i;
  
  	if (!name)
-@@ -750,6 +752,8 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+@@ -755,6 +757,8 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
  		tall = 0;
  	if (!PE_parse_boot_argn("galaxys_bt", &bt, sizeof(bt)))
  		bt = 0;
@@ -40,7 +40,7 @@ index 20c2a6e4e40ca2b86943cd0f136d9f22346eecf2..3642cc2be10f30d25cea5ae053049eb2
  	if (tall && !strncmp(imgp->ip_strings, "/Applications/", 14)) {		/* SpringBoard says it to the application in its environment */
  		for (s = imgp->ip_endargv; s < imgp->ip_endenvv && strncmp(s, "CLASSIC", 7); s += strlen(s) + 1)
  			;
-@@ -760,7 +764,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+@@ -765,7 +769,7 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
  		vm_offset_t at, page, end;
  
  		c = &galaxys_tall_changes[i];
@@ -48,7 +48,7 @@ index 20c2a6e4e40ca2b86943cd0f136d9f22346eecf2..3642cc2be10f30d25cea5ae053049eb2
 +		if ((tall != 1 && !c->always) || (c->always == 2 && !(bt & 8)) || (c->always == 3 && !(modem & 16)) || strcmp(name, c->name))
  			continue;
  		all++;
- 		at = header + c->at;
+ 		if (c->at >= GALAXYS_CACHE) {		/* data, which every program may write to and then has a page of its own */
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBaseband.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBaseband.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..b1176cbe47011f8991c85aba198828bcc0baac22
@@ -379,10 +379,10 @@ index 0000000000000000000000000000000000000000..b1176cbe47011f8991c85aba198828bc
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..55deba15a190e7a8712b5a3e3cbdfb1d809ea94c
+index 0000000000000000000000000000000000000000..2730bb25657e8de4c8a0f09770e9eddbd3b7f7b9
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,315 @@
 +/*
 + * The modem of the Galaxy S (D-088): starts it and asks it what it is. What is said: galaxys_modem.h. Here are the pins, the serial line
 + * (UART3), the memory that both processors share, and the files.
@@ -393,13 +393,14 @@ index 0000000000000000000000000000000000000000..55deba15a190e7a8712b5a3e3cbdfb1d
 + * Boot argument galaxys_modem: 0 off (default); 1 start it; 2 the radio on; 4 open its terminal for AT commands and try those of iOS;
 + * 8 the radio on and the terminal for iOS (GalaxySBaseband.cpp), then 2 and 4 do nothing; 16 CommCenter's own log in ours (kern_exec.c);
 + * 32 with 8: try the modem's own multiplexer (galaxys_lines.h; it made the terminal dumb).
-+ * There is no way yet to stop it for a sleep of the system, so it wants galaxys_sleep=0.
++ * While the phone sleeps (galaxys_sleep) the modem stays in its network; see "the night" below (D-092).
 + *
 + * Pins, addresses and the order of the start: arch/arm/mach-s5pv210/mach-aries.c and drivers/misc/samsung_modemctl of the CyanogenMod kernel
 + * for this phone, and samsung-ipc/devices/aries of libsamsung-ipc (facts only).
 + */
 +#include <IOKit/IOLib.h>
 +#include <IOKit/IOMemoryDescriptor.h>
++#include <IOKit/pwr_mgt/RootDomain.h>
 +#include <pexpert/pexpert.h>
 +#include "galaxys_service.h"
 +#include "galaxys_baseband.h"
@@ -410,9 +411,10 @@ index 0000000000000000000000000000000000000000..55deba15a190e7a8712b5a3e3cbdfb1d
 +boolean_t ml_set_interrupts_enabled(boolean_t);
 +extern struct vnode *rootvnode;
 +}
-+#define gmd_log(...) IOLog("[galaxys-modem] " __VA_ARGS__)
 +
 +#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++static volatile bool gmdDark;                   /* interrupts are off, the phone sleeps: no log now */
++#define gmd_log(...) do { if (!gmdDark) IOLog("[galaxys-modem] " __VA_ARGS__); } while (0)
 +int galaxys_sd_read_file(const char *name, uint32_t most, void (*take)(void *, uint32_t, const uint8_t *, uint32_t), void *with);     /* GalaxySSDHCI.cpp */
 +
 +static volatile uint8_t *gmdGpio, *gmdUart, *gmdShared;
@@ -529,6 +531,85 @@ index 0000000000000000000000000000000000000000..55deba15a190e7a8712b5a3e3cbdfb1d
 +    return taken;
 +}
 +
++/*
++ * ---- the night (D-092). The modem goes on while the phone sleeps, and tells about its signal every few seconds. That ends a nap of the
++ * processor, not the sleep of iOS: the sleep (galaxys_sleep.c) calls gmd_sleeping, which hears the modem out within milliseconds. Only what
++ * a person waits for wakes the phone. PDA_ACTIVE tells the modem that nobody listens at once, as Samsung's kernel does.
++ */
++extern "C" int (*gGalaxySNightModem)(void);     /* galaxys_sleep.c */
++extern "C" int galaxys_sleeps;                  /* rtclock.c: how many times the phone has woken */
++static volatile bool gmdEvening, gmdResting;    /* resting: the thread has left everything to gmd_sleeping */
++static volatile bool gmdServing;
++static void *volatile gmdEveningWord;           /* IOKit waits for this answer, 5 s at most */
++static struct { uint32_t turns, longest; uint64_t gone; } gmdNight;
++
++static int gmd_sleeping(void)
++{
++    if (!gmdResting) return 0;
++    const uint64_t from = galaxys_uptime_ns();
++    if (gmd_active()) gmdNight.gone = 0;
++    else if (!gmdNight.gone) gmdNight.gone = from;
++    else if (from - gmdNight.gone > 3000000000ULL) return 1;    /* its program has ended: the thread sees to it */
++    if (gmd_quiet(&gmd)) return gmd.night.wake;
++    uint32_t took = 0;
++    bool more = true, wake = false;
++    gmdDark = true;
++    gmd_level(MP03, 3, 1);
++    while (took < 60) {
++        wake = gmd_night(&gmd, gmd_now(), &more);
++        if (!more) break;
++        IODelay(100);
++        took = (uint32_t) ((galaxys_uptime_ns() - from) / 1000000);
++    }
++    gmd_level(MP03, 3, 0);
++    gmdDark = false;
++    ++gmdNight.turns;
++    if (took > gmdNight.longest) gmdNight.longest = took;
++    return wake;
++}
++static IOReturn gmd_sleep_wake(void *, void *, UInt32 message, IOService *, void *argument, vm_size_t)
++{
++    if (message == kIOMessageSystemWillSleep) {
++        if (!gmdServing) return kIOReturnSuccess;
++        IOPowerStateChangeNotification *n = (IOPowerStateChangeNotification *) argument;
++        gmdEveningWord = n->powerRef;
++        n->returnValue = 5000000;
++        gmdEvening = true;
++    } else if (message == kIOMessageSystemWillNotSleep || message == kIOMessageSystemWillPowerOn || message == kIOMessageSystemHasPoweredOn) gmdEvening = false;
++    else return kIOReturnUnsupported;
++    return kIOReturnSuccess;
++}
++static void gmd_not_serving(void)               /* the sleep does not wait for us */
++{
++    gmdServing = false;
++    void *const word = gmdEveningWord;
++    gmdEveningWord = 0;
++    if (word) acknowledgeSleepWakeNotification(word);
++}
++static void gmd_sleep_through(void)
++{
++    const int before = galaxys_sleeps;
++    void *const word = gmdEveningWord;
++    const bool quiet = gmd_quiet(&gmd);
++    gmdEveningWord = 0;
++    gmd_evening(&gmd); memset(&gmdNight, 0, sizeof(gmdNight));
++    gmd_level(MP03, 3, 0);
++    OSSynchronizeIO(); gmdResting = true;
++    gGalaxySNightModem = gmd_sleeping;
++    if (word) acknowledgeSleepWakeNotification(word);
++    for (unsigned i = 0; gmdEvening && galaxys_sleeps == before && i < 1500; ++i) IOSleep(20);  /* 30 s awake: it does not sleep after all */
++    gmdResting = false; OSSynchronizeIO();
++    gGalaxySNightModem = 0; gmdEvening = false;
++    gmd_level(MP03, 3, 1);
++    char t[200];
++    int k = 0;
++    t[0] = 0;
++    for (unsigned i = 0; i < 10 && gmd.night.kind[i].times && k < 180; ++i) k += snprintf(t + k, sizeof(t) - (size_t) k, " %04x x%u", gmd.night.kind[i].what, gmd.night.kind[i].times);
++    gmd_log("%s%s: %u messages in %u turns, the longest %u ms;%s; %u bytes of the terminal kept, %u lost%s\n", galaxys_sleeps != before ? "slept through" : "no sleep after all",
++            quiet ? "" : " (something was under way)", gmd.night.messages, gmdNight.turns, gmdNight.longest, t, gmd.night.n, gmd.night.lost, gmd.night.wake ? "; it woke the phone" : "");
++    gmd_morning(&gmd);
++}
++
 +static void gmd_work(void *)
 +{
 +    while (!rootvnode) IOSleep(500);
@@ -563,7 +644,9 @@ index 0000000000000000000000000000000000000000..55deba15a190e7a8712b5a3e3cbdfb1d
 +
 +    bool active = gmd_active(), shut = true, restart = false;
 +    uint32_t open_at = 0, lives = 1;
-+    uint32_t moved = gmd_now(), told = moved, stuck = 0;
++    uint32_t moved = gmd_now(), told = moved, stuck = 0, evening = 0;
++    if (!registerPrioritySleepWakeInterest(gmd_sleep_wake, 0, 0)) gmd_log("will not hear when the phone goes to sleep\n");
++    gmdServing = true;
 +    for (;;) {
 +        const uint32_t now = gmd_now();
 +        if (gmd_step(&gmd, now)) moved = now;
@@ -589,15 +672,18 @@ index 0000000000000000000000000000000000000000..55deba15a190e7a8712b5a3e3cbdfb1d
 +        if (gmd.dead || restart) {
 +            gmd_state(gmd.dead ? "after its end" : "dumb");
 +            if (gmd.lines) galaxys_lines_gone();
-+            if (!(gmdWanted & GMD_IOS) || lives == 4) return;
++            if (!(gmdWanted & GMD_IOS) || lives == 4) { gmd_not_serving(); return; }
 +            uint8_t *const nv = gmd.nv;                         /* the settings as the modem has left them */
 +            memset(&gmd, 0, sizeof(gmd));
 +            gmd.nv = nv; gmd.hwrev = 8; gmd.mode = (unsigned) gmdWanted;
 +            gmd_log("started anew, time %u\n", ++lives);
-+            if (!gmd_begin(false) && !gmd_begin(true)) { gmd_level(MP03, 3, 0); gmd_level(GPH3, 7, 0); gmd_log("it does not start; held in reset\n"); return; }
++            if (!gmd_begin(false) && !gmd_begin(true)) { gmd_level(MP03, 3, 0); gmd_level(GPH3, 7, 0); gmd_log("it does not start; held in reset\n"); gmd_not_serving(); return; }
 +            restart = false; shut = true; open_at = 0; stuck = 0; active = gmd_active(); moved = told = gmd_now();
 +            continue;
 +        }
++        if (!gmdEvening) evening = 0;
++        else if (!evening) evening = now ? now : 1;
++        else if ((now - moved >= 200 && gmd_quiet(&gmd)) || now - evening >= 1500) { evening = 0; gmd_sleep_through(); }
 +        IOSleep(now - moved < 2000 || gmd.at.waits ? 4 : 20);
 +    }
 +}
@@ -1525,10 +1611,10 @@ index 0000000000000000000000000000000000000000..a763f9d522bf49f2c27d01d4d2f431b6
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..eec5417ceb435a26ccb1085a6a82573a3a23a72e
+index 0000000000000000000000000000000000000000..439d9a811cb323bdb8fc9a4f0be71b21f12cc0c2
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
-@@ -0,0 +1,478 @@
+@@ -0,0 +1,532 @@
 +/*
 + * What is said to the modem of the Galaxy S (D-088): how it is started, and the traffic through the memory that both processors share.
 + * No registers and no threads here; tools/tests/modem-test.cpp runs this file against a modem made of dice.
@@ -1588,6 +1674,13 @@ index 0000000000000000000000000000000000000000..eec5417ceb435a26ccb1085a6a82573a
 +    struct { unsigned at, tried, silent; bool waits, found, gone; uint32_t since; char text[4096]; uint32_t n; } at;
 +    void (*lines)(const uint8_t *, uint32_t);                           /* GMD_IOS: who gets what the terminal says */
 +    void (*code)(uint32_t kind, const uint8_t *d, uint32_t n);
++    /* the phone sleeps (D-092): nothing of iOS runs, so what is meant for it is kept until the morning */
++    struct {
++        bool on, wake;                  /* wake: iOS has to know now */
++        uint32_t messages, lost, n, code_kind, code_n;
++        struct { uint16_t what, times; } kind[10];
++        uint8_t text[3000], code[300];
++    } night;
 +} GMd;
 +
 +/* ---- the shared memory ---- */
@@ -1727,13 +1820,35 @@ index 0000000000000000000000000000000000000000..eec5417ceb435a26ccb1085a6a82573a
 +}
 +
 +/* ---- in ---- */
++static void gmd_night_note(GMd *g, uint32_t what)
++{
++    unsigned i = 0;
++    ++g->night.messages;
++    while (i < 9 && g->night.kind[i].times && g->night.kind[i].what != what) ++i;      /* the last place is for all others */
++    g->night.kind[i].what = (uint16_t) (i < 9 ? what : 0xFFFF); ++g->night.kind[i].times;
++    if (what == 0x0202 || what == 0x0402 || what == 0x0C08 || what == 0x0C0A) g->night.wake = true;       /* somebody calls, a short message, an answer to *100# */
++}
++/* What the terminal says. Only news that a person waits for end the sleep; "registered again" and the like can wait. */
++static void gmd_night_text(GMd *g, const uint8_t *d, uint32_t n)
++{
++    static const char *const loud[] = { "RING", "+CLIP", "+CCWA", "+XCALLSTAT", "+CMT", "+CDS", "+CUSD", "NO CARRIER" };
++    const uint32_t from = g->night.n > 12 ? g->night.n - 12 : 0;        /* a word may come in two pieces */
++    if (n > sizeof(g->night.text) - g->night.n) { g->night.lost += n - (sizeof(g->night.text) - g->night.n); n = sizeof(g->night.text) - g->night.n; g->night.wake = true; }
++    memcpy(g->night.text + g->night.n, d, n); g->night.n += n;
++    for (uint32_t i = from; i < g->night.n; ++i)
++        for (unsigned k = 0; k < sizeof(loud) / sizeof(loud[0]); ++k) {
++            const uint32_t l = (uint32_t) strlen(loud[k]);
++            if (i + l <= g->night.n && !memcmp(g->night.text + i, loud[k], l)) g->night.wake = true;
++        }
++}
 +static void gmd_message(GMd *g, const uint8_t *m, uint32_t n, uint32_t now)
 +{
 +    if (n < 7 || (uint32_t) (m[0] | m[1] << 8) != n) { ++g->odd; return; }
 +    const uint8_t group = m[4], index = m[5], kind = m[6], *d = m + 7;
 +    const uint32_t k = n - 7, show = gmd_may_show(group, index), what = (uint32_t) group << 8 | index;
 +    ++g->answers;
-+    if (g->told < 400) {
++    if (g->night.on) gmd_night_note(g, what);
++    else if (g->told < 400) {
 +        ++g->told;
 +        if (what == 0x0A01 && k >= 65) {                                /* its version */
 +            char a[40], b[40];
@@ -1754,7 +1869,10 @@ index 0000000000000000000000000000000000000000..eec5417ceb435a26ccb1085a6a82573a
 +    if (what == 0x0805 && k >= 3 && d[1] == 2) g->act = d[0];           /* the network for calls: 4 is UMTS */
 +    if (what == 0x0706 && k) { g->dbm = -(int) d[0]; g->dbm_new = true; }
 +    if (what == 0x0407) g->sms_ready = true;
-+    if ((what == 0x0C08 || what == 0x0C0A) && g->code) g->code(what, d, k);   /* what the network says to *100# */
++    if ((what == 0x0C08 || what == 0x0C0A) && g->night.on) {
++        g->night.code_kind = what; g->night.code_n = k < sizeof(g->night.code) ? k : sizeof(g->night.code);
++        memcpy(g->night.code, d, g->night.code_n);
++    } else if ((what == 0x0C08 || what == 0x0C0A) && g->code) g->code(what, d, k);   /* what the network says to *100# */
 +}
 +static void gmd_terminal_in(GMd *g, const uint8_t *d, uint32_t n);
 +static void gmd_channel(GMd *g, unsigned channel, uint32_t n, uint32_t now)
@@ -1872,6 +1990,27 @@ index 0000000000000000000000000000000000000000..eec5417ceb435a26ccb1085a6a82573a
 +    return heard || g->out_n || g->rfs.due;
 +}
 +
++/* ---- the sleep of the phone ---- */
++static bool gmd_quiet(const GMd *g) { return !g->out_n && !g->rfs.due && !g->acks && !g->wanted && !g->in_n && !gmd_mail(); }      /* nothing is under way */
++static void gmd_evening(GMd *g) { memset(&g->night, 0, sizeof(g->night)); g->night.on = true; }
++/* Again and again while the phone sleeps, with nothing else running; how long is for the caller to decide. True: iOS has to know. */
++static bool gmd_night(GMd *g, uint32_t now, bool *more)
++{
++    *more = false;
++    if (g->dead) return true;
++    if (gmd_quiet(g)) return g->night.wake;
++    *more = gmd_step(g, now) || gmd_mail();
++    return g->night.wake || g->dead;
++}
++/* The clock of the caller may have been ahead during the night. What was kept goes where it belongs, in the order in which it is needed. */
++static void gmd_morning(GMd *g)
++{
++    if (!g->night.on) return;
++    g->night.on = false; g->asked_at = 0;
++    if (g->night.code_n && g->code) g->code(g->night.code_kind, g->night.code, g->night.code_n);
++    for (uint32_t at = 0; at < g->night.n; at += 500) gmd_terminal_in(g, g->night.text + at, g->night.n - at < 500 ? g->night.n - at : 500);
++}
++
 +/* ---- the loader through the serial line ---- */
 +static bool gmd_loader(const uint8_t *d, uint32_t n, bool patient)        /* patient: call 20 times whatever comes, as the open driver does */
 +{
@@ -1925,6 +2064,7 @@ index 0000000000000000000000000000000000000000..eec5417ceb435a26ccb1085a6a82573a
 +}
 +static void gmd_terminal_in(GMd *g, const uint8_t *d, uint32_t n)
 +{
++    if (g->night.on) { gmd_night_text(g, d, n); return; }
 +    if (g->lines) { g->lines(d, n); return; }
 +    for (uint32_t i = 0; i < n; ++i) if (g->at.n < sizeof(g->at.text)) g->at.text[g->at.n++] = (char) d[i];
 +    if (!g->at.waits) g->at.since = 0;

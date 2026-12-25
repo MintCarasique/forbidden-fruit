@@ -1,16 +1,16 @@
 Subject: The processor at 1 GHz, its rated clock, instead of the 800 MHz of Samsung's loader (only with galaxys_cpu=1000, D-091): the battery driver raises its voltage to 1275 mV, then the PLL is changed while the processor runs from the other one. Anything unexpected leaves it at 800 MHz.
 ---
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-index b92e495ee7c11391e26886819a126af9479dfaaf..cd6872ae713ed6b94e77d9b5006d0c9ea8794feb 100644
+index b92e495ee7c11391e26886819a126af9479dfaaf..6463a67e8d740f9e464600bfaf7a0e8319793c26 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBattery.cpp
-@@ -64,6 +64,79 @@ static void gbb_read_vddint(const GalaxySBitBang *b)
+@@ -64,6 +64,84 @@ static void gbb_read_vddint(const GalaxySBitBang *b)
      IOLog("[galaxys-battery] VDD_INT %u mV (BUCK2 %02x %02x, SET3 %u, pin mode %u)\n", galaxys_vddint_mv, v[0], v[1], set3, con);
  }
  
 +/*
 + * D-091: galaxys_cpu=1000 brings the processor from 800 MHz to 1 GHz, its rated clock: first the voltage, then the clock, before the GPU starts.
-+ * Whatever is not as expected leaves it at 800 MHz. Not together with the deep sleep (galaxys_sleep, bit 1), which nobody has tried at 1 GHz.
++ * Whatever is not as expected leaves it at 800 MHz. For a sleep without power (galaxys_sleep, bit 1) it goes back to 800 MHz (D-092).
 + */
 +#if !GBAT_SIM
 +extern "C" vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
@@ -43,13 +43,18 @@ index b92e495ee7c11391e26886819a126af9479dfaaf..cd6872ae713ed6b94e77d9b5006d0c9e
 +    GBB_IRQ_ON();
 +    return ns ? (unsigned) ((uint64_t) (to - from) * 1000 / ns) : 0;
 +}
++extern "C" int (*gGalaxySNightClock)(int mhz);  /* galaxys_sleep.c */
++static int gcpu_night(int mhz)                  /* interrupts are off, the GPU has no power */
++{
++    const int result = gcpu_change(mhz == 1000);
++    return result == GCPU_DONE ? 1 : result == GCPU_ALREADY ? 2 : 0;
++}
 +#endif
 +static void gcpu_start(const GalaxySBitBang *b)
 +{
-+    int want = 0, sleep = 0;
++    int want = 0;
 +    uint8_t v[4] = { 0, 0, 0, 0 };
 +    (void) PE_parse_boot_argn("galaxys_cpu", &want, sizeof(want));
-+    (void) PE_parse_boot_argn("galaxys_sleep", &sleep, sizeof(sleep));
 +    const bool read = gbb_read_regs(b, GBAT_MAX8998, GPM_BUCK1_V1, v, 4);
 +    IOLog("[galaxys-cpu] voltage of the processor: BUCK1 %02x %02x %02x %02x%s, pins %u, mode %02x; galaxys_cpu=%d\n", v[0], v[1], v[2], v[3], read ? "" : " (not read)",
 +          (unsigned) (b->gpio[0xC04 / 4] >> 3 & 3), (unsigned) (b->gpio[0xC00 / 4] >> 12 & 0xFF), want);
@@ -60,9 +65,8 @@ index b92e495ee7c11391e26886819a126af9479dfaaf..cd6872ae713ed6b94e77d9b5006d0c9e
 +          gcpu_rd(GCPU_MPLL_CON), gcpu_rd(GCPU_SRC0), gcpu_rd(GCPU_SRC2), gcpu_rd(GCPU_SRC6), gcpu_rd(GCPU_DIV0), gcpu_rd(GCPU_DIV2), gcpu_rd(GCPU_MCS), gcpu_rd(GCPU_REFRESH));
 +#endif
 +    if (want != 1000) return;
-+    if (sleep & 2) { IOLog("[galaxys-cpu] stays as it is: not with galaxys_sleep=%d\n", sleep); return; }
 +#if !GBAT_SIM
-+    const unsigned unknown = gcpu_unknown();
++    const unsigned unknown = gcpu_unknown(false);
 +    if (unknown) { IOLog("[galaxys-cpu] stays as it is: clocks not as expected (%u)\n", unknown); return; }
 +#endif
 +    unsigned mv = 0;
@@ -73,9 +77,10 @@ index b92e495ee7c11391e26886819a126af9479dfaaf..cd6872ae713ed6b94e77d9b5006d0c9e
 +#else
 +    static const char *const how[] = { "refused", "done", "was so already", "FAILED, back to 800 MHz", "FAILED, runs from the other PLL" };
 +    GBB_IRQ_OFF();
-+    const int result = gcpu_to_1000();
++    const int result = gcpu_change(true);
 +    GBB_IRQ_ON();
 +    const unsigned after = gcpu_measure();
++    if (result == GCPU_DONE || result == GCPU_ALREADY) gGalaxySNightClock = gcpu_night;
 +    IOLog("[galaxys-cpu] to 1000 MHz with %u mV: %s; measured %u MHz; APLL %08x SRC0 %08x SRC2 %08x DIV0 %08x DIV2 %08x MCS %08x refresh %08x\n", mv, how[result], after,
 +          gcpu_rd(GCPU_APLL_CON), gcpu_rd(GCPU_SRC0), gcpu_rd(GCPU_SRC2), gcpu_rd(GCPU_DIV0), gcpu_rd(GCPU_DIV2), gcpu_rd(GCPU_MCS), gcpu_rd(GCPU_REFRESH));
 +#endif
@@ -84,7 +89,15 @@ index b92e495ee7c11391e26886819a126af9479dfaaf..cd6872ae713ed6b94e77d9b5006d0c9e
  /*
   * D-029 hid the cable from iOS: SpringBoard then prepared the charging chime, waited for mediaserverd, which hung
   * without an audio device, and killed itself. The audio driver (0080) ended that, so it is shown again (0090).
-@@ -151,6 +224,7 @@ bool GalaxySBattery::start(IOService *provider)
+@@ -72,6 +150,7 @@ static int gbb_report_ac = 1;
+ static int gbb_charge = 1;                                      /* 0 = never write to the PMIC */
+ void galaxys_usb_cable(bool there);                             /* GalaxySUSB.cpp */
+ extern "C" int galaxys_cable;                                   /* rtclock.c: no sleep with a cable (D-086) */
++extern "C" int galaxys_sleeps;
+ bool galaxys_usb_wanted(void);
+ 
+ 
+@@ -151,6 +230,7 @@ bool GalaxySBattery::start(IOService *provider)
      IOLog("[galaxys-battery] MAX17040 %s, version %02x%02x\n", fg ? "found" : "NOT FOUND", ver[0], ver[1]);
      gbb_log_rtc(&pmic, "start");
      gbb_read_vddint(&pmic);
@@ -92,7 +105,18 @@ index b92e495ee7c11391e26886819a126af9479dfaaf..cd6872ae713ed6b94e77d9b5006d0c9e
  
      setBatteryInstalled(true); setMaxCapacity(100); setCurrentCapacity(50);
      setExternalConnected(false); setExternalChargeCapable(false); setIsCharging(false);
-@@ -460,6 +534,7 @@ void galaxys_register_battery(IOService *platform)
+@@ -223,6 +303,10 @@ void GalaxySBattery::look(void)
+     if (ok && (status & (1U << 5)) && gbb_read_regs(&pmic, GBAT_MAX8998, GPM_IRQ3, &irq, 1) && (irq & 4)) topoff = true;
+     bool changed = ok && ((status ^ cableStatus) & 0x20);
+     if (ok) galaxys_cable = (status & 0x20) != 0;
++#if !GBAT_SIM
++    static int slept;
++    if (galaxys_sleeps != slept && gcpuPage[3]) { slept = galaxys_sleeps; IOLog("[galaxys-cpu] after sleep %d: measured %u MHz\n", slept, gcpu_measure()); }
++#endif
+     if (changed) sincePlug = writeFailures = 0;
+     /* the FSA9480 needs up to a second to tell the charger type: ask again shortly after plug-in */
+     if (changed || topoff || ++sincePlug == 2 || ticks % 10 == 0) poll();
+@@ -460,6 +544,7 @@ void galaxys_register_battery(IOService *platform)
  #if GBAT_SIM
      if (!PE_parse_boot_argn("galaxys_battery_sim", &gsim_mode, sizeof(gsim_mode)) || !gsim_mode) return;
      gsim_gpio[GBAT_GPJ4 / 4] = 0x00001000; gsim_gpio[(GBAT_GPJ4 + 4) / 4] = 0x09;
@@ -178,12 +202,12 @@ index c68689ff4f799a7cacccd70eb837f7fa931d7078..8509c62178f7972512971cc38ba49429
          } else if (s->bit >= 9) {
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_cpu_clock.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_cpu_clock.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..6ce8b24ab74d84104828633142e9f7b780680a6e
+index 0000000000000000000000000000000000000000..11ffa8fd4137212fa20baa99c7d91df0011ed16f
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_cpu_clock.h
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,102 @@
 +/*
-+ * The processor of the Galaxy S from 800 MHz, as Samsung's loader leaves it, to 1 GHz, its rated clock (D-091).
++ * The processor of the Galaxy S from 800 MHz, as Samsung's loader leaves it, to 1 GHz, its rated clock (D-091), and back for a sleep (D-092).
 + *
 + * Kept apart from GalaxySBattery.cpp so that the host test (tools/tests/cpu-clock-test.cpp) runs the same code against a model of the clocks.
 + * The includer defines gcpu_rd(address) and gcpu_wr(address, value); nothing else may run between the first and the last access.
@@ -216,29 +240,32 @@ index 0000000000000000000000000000000000000000..6ce8b24ab74d84104828633142e9f7b7
 +#define GCPU_PLL_MPLL   0x829B0C01U
 +#define GCPU_LOCKED     0x20000000U
 +
-+enum { GCPU_REFUSED, GCPU_DONE, GCPU_ALREADY, GCPU_BACK, GCPU_ON_MPLL };       /* BACK: failed, 800 MHz as before; ON_MPLL: 667 MHz */
++enum { GCPU_REFUSED, GCPU_DONE, GCPU_ALREADY, GCPU_BACK, GCPU_ON_MPLL };       /* BACK: failed, as before; ON_MPLL: 667 MHz */
 +
 +static bool gcpu_wait(uint32_t reg, uint32_t mask, uint32_t want)
 +{
 +    for (unsigned i = 0; i < 100000; ++i) if ((gcpu_rd(reg) & mask) == want) return true;
 +    return false;
 +}
-+/* Is everything as this code knows it? 0 yes, or the number of the first thing that is not. */
-+static unsigned gcpu_unknown(void)
++/* The two clocks: the PLL, and the divider that gives the memory bus and A2M 200 MHz. */
++static uint32_t gcpu_pll(bool fast) { return fast ? GCPU_PLL_1000 : GCPU_PLL_800; }
++static uint32_t gcpu_div(bool fast) { return fast ? 0x440U : 0x330U; }
++/* Is everything as this code knows it, at the one clock or the other? 0 yes, or the number of the first thing that is not. */
++static unsigned gcpu_unknown(bool fast)
 +{
 +    const uint32_t src0 = gcpu_rd(GCPU_SRC0), refresh = gcpu_rd(GCPU_REFRESH) & 0xFFFF;
-+    if ((gcpu_rd(GCPU_APLL_CON) & (GCPU_PLL_BITS | GCPU_LOCKED)) != (GCPU_PLL_800 | GCPU_LOCKED)) return 1;
++    if ((gcpu_rd(GCPU_APLL_CON) & (GCPU_PLL_BITS | GCPU_LOCKED)) != (gcpu_pll(fast) | GCPU_LOCKED)) return 1;
 +    if ((gcpu_rd(GCPU_MPLL_CON) & (GCPU_PLL_BITS | GCPU_LOCKED)) != (GCPU_PLL_MPLL | GCPU_LOCKED)) return 2;
 +    if ((src0 & 0x01110011U) != 0x11U) return 3;
-+    if ((gcpu_rd(GCPU_DIV0) & 0x777U) != 0x330U) return 4;
++    if ((gcpu_rd(GCPU_DIV0) & 0x777U) != gcpu_div(fast)) return 4;
 +    if ((gcpu_rd(GCPU_SRC6) >> 24 & 3) != 1) return 5;
 +    if (refresh < 0x200 || refresh > 0x618) return 6;                           /* 7.8 us at 200 MHz is 618 */
 +    return 0;
 +}
-+static int gcpu_to_1000(void)
++static int gcpu_change(bool fast)                /* to 1 GHz, or to 800 MHz */
 +{
-+    if ((gcpu_rd(GCPU_APLL_CON) & GCPU_PLL_BITS) == GCPU_PLL_1000) return GCPU_ALREADY;
-+    if (gcpu_unknown()) return GCPU_REFUSED;
++    if ((gcpu_rd(GCPU_APLL_CON) & GCPU_PLL_BITS) == gcpu_pll(fast)) return GCPU_ALREADY;
++    if (gcpu_unknown(!fast)) return GCPU_REFUSED;
 +    const uint32_t src0 = gcpu_rd(GCPU_SRC0), src2 = gcpu_rd(GCPU_SRC2), div0 = gcpu_rd(GCPU_DIV0), div2 = gcpu_rd(GCPU_DIV2),
 +                   refresh = gcpu_rd(GCPU_REFRESH);
 +    uint32_t s2 = src2, d2 = div2;
@@ -254,15 +281,15 @@ index 0000000000000000000000000000000000000000..6ce8b24ab74d84104828633142e9f7b7
 +            gcpu_wr(GCPU_REFRESH, (refresh & ~0xFFFFU) | (refresh & 0xFFFF) * 133 / 200);
 +            gcpu_wr(GCPU_SRC0, src0 | 1U << 16);
 +            if (gcpu_wait(GCPU_MUX_STAT0, 1U << 18, 0)) {
-+                /* 4. a fifth of 1000 MHz is 200 MHz again; 5. the APLL */
-+                gcpu_wr(GCPU_DIV0, (div0 & ~0x770U) | 0x440U);
++                /* 4. a fifth of 1000 MHz, or a quarter of 800, is 200 MHz again; 5. the APLL */
++                gcpu_wr(GCPU_DIV0, (div0 & ~0x770U) | gcpu_div(fast));
 +                if (gcpu_wait(GCPU_DIV_STAT0, 0xFF, 0)) {
 +                    gcpu_wr(GCPU_MCS, (gcpu_rd(GCPU_MCS) & ~3U) | 1U);
 +                    gcpu_wr(GCPU_APLL_LOCK, 0x2CF);                             /* 30 us */
-+                    gcpu_wr(GCPU_APLL_CON, GCPU_PLL_1000);
++                    gcpu_wr(GCPU_APLL_CON, gcpu_pll(fast));
 +                    if (gcpu_wait(GCPU_APLL_CON, GCPU_LOCKED, GCPU_LOCKED)) result = GCPU_DONE;
 +                    else {
-+                        gcpu_wr(GCPU_APLL_CON, GCPU_PLL_800);
++                        gcpu_wr(GCPU_APLL_CON, gcpu_pll(!fast));
 +                        if (!gcpu_wait(GCPU_APLL_CON, GCPU_LOCKED, GCPU_LOCKED)) return GCPU_ON_MPLL;       /* it runs, but slower, and so it stays */
 +                    }
 +                }

@@ -15,6 +15,7 @@ int main()
     galaxys_sleep_watch w;
     CHECK(GSL_POWER_CHIP == 1U << 7 && GSL_POWER_KEY == 1U << 22 && GSL_USB_SWITCH == 1U << 23 && GSL_HOME_KEY == 1U << 29);
     CHECK(!(GSL_WAKE & GSL_LIMIT));
+    CHECK(GSL_MODEM_MAIL == 1U << 11 && !(GSL_WAKE & (GSL_MODEM | GSL_MODEM_MAIL)) && GSL_MODEM != GSL_LIMIT);     // a word of the modem alone never ends the sleep
 
     for (unsigned pin : wakers) {
         galaxys_sleep_begin(&w, idle);                          // a press

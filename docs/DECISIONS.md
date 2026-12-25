@@ -907,7 +907,10 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Before**: some programs of iOS 6.1.3 take every screen above 480 points for the one of an iPhone 5, or know exactly 568. The pictures they then ask for are not in the system of an iPhone 4.
 - **Decision**: the way of D-075, as a table in the kernel: program, place, checksum of the code there, new bytes. A place is changed only if the checksum is right. No Apple code is in the table.
 - **Entries**: SpringBoard (applications without bars; the pictures of folders and of the notification list that exist), Reminders (the background that exists, first size from the screen), Compass (background and compass moved together, nothing white behind them).
-- **Not covered**: the camera screens and the Voice Memos microphone also have pictures only for 568 points in their libraries. Those libraries are shared by all programs, so this way does not reach them. The camera does not work yet anyway.
+- **Not covered**: the camera screens also have pictures only for 568 points in their library. The camera does not work yet anyway.
+- **Addition (2026-12-25), Voice Memos**: the name of its microphone picture is in a library that all programs share, but in the part with data, which every program may write to and then has a page of its own.
+  So `mic-568h.png` becomes `mic.png`, which exists, for this program only. The shared cache lies elsewhere after every start of the phone; the kernel knows by how much and takes it into account. The library puts the picture where it belongs on 568 points; the program itself moves the whole view 24 points down, so that the
+  microphone stands on the controls as on an iPhone 4.
 - **Way back**: `galaxys_tall=2` makes none of the changes.
 
 ## D-077 · 2026-12-24 · The touch panel is a multiple point digitizer (usage 13/12)
@@ -1179,3 +1182,17 @@ the next steps, once it is confirmed that iOS accepts the events.
   back out of it has not been tried at 1 GHz, so the clock then stays at 800 MHz.
 - **Sources**, for facts only (GPL): `arch/arm/mach-s5pv210/cpufreq.c` and `mach-aries.c` of CyanogenMod's kernel for this phone, the same two of Samsung's 2.6.35, `drivers/regulator/max8998.c`.
 - **Ran on the phone** (0191): 799 MHz before, 1000 MHz after; the loader leaves 1200 mV.
+
+## D-092 · 2026-12-25 · The modem and 1 GHz during the deep sleep
+- **Context.** Deep sleep works (D-087, phone run 0183), but only without the modem and at 800 MHz. The modem tells about its signal every few seconds. Samsung's kernel lets every word of the modem wake the
+  whole phone; for iOS that would mean no sleep worth the name.
+- **Decision.**
+  - **The modem ends a nap, not the sleep.** Its line for "a word waits" (GPH1-3) wakes the processor. With interrupts off and nothing else running, `gmd_sleeping` hears the modem out, answers for its settings,
+    and the processor goes off again. That takes milliseconds, 60 at most; what is left waits for the next nap to end.
+  - **iOS is woken only for what a person waits for**: a call, a short message, an answer of the network to a code, or if the modem's program ends. Anything else that the terminal says is kept (3000 bytes)
+    and handed over after the wake-up.
+  - **Going to sleep**: the modem thread is asked last, finishes what is under way (1.5 s at most) and lets go. PDA_ACTIVE is low meanwhile, as with Samsung.
+  - **The clock**: 800 MHz for the time of the sleep, because the way back from the power-off is proven there, and 1 GHz again after the last nap. The voltage stays. If a change does not succeed, the processor
+    stays where it is and the log says so.
+- **Not possible to test here**: that a call wakes the phone. The SIM card is in roaming, so nobody calls it; this is only tested against the pretend modem.
+- **Sources**, for facts only (GPL): `modem_ctl.c` of CyanogenMod's kernel for this phone; `misc.c` of libsamsung-ril (nothing is told to the modem when the screen goes dark).

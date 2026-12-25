@@ -3400,3 +3400,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Sound with a dark screen**: iOS keeps the phone awake. 136 s were played in one piece, two minutes of them in the dark; nothing had to be changed for it.
 - **Not tried**: a second deep sleep in the same run, waking with Home, a sleep of hours. **Not known**: how much the battery gains; 89 % before and after says nothing after 75 s.
 - **Next step**: deep sleep together with 1 GHz (back to 800 MHz before it) and with the modem, which has to wake the phone.
+
+## 2026-12-25 — Deep sleep together with the modem and 1 GHz, and the microphone of Voice Memos (booter 0195, not run on the phone yet)
+- **Sleep and modem** (D-092): the modem stays in its network. Its words end a nap of the processor, not the sleep: the kernel hears it out with interrupts off and goes on sleeping. A call, a short message or
+  an answer of the network wakes iOS; everything else waits for the morning.
+- **Sleep and 1 GHz**: 800 MHz for the time of the sleep, 1 GHz after it, measured again after every wake-up.
+- **Voice Memos**: the picture of the microphone was missing because its library asks for `mic-568h.png` on every screen that is not 480 points high. Now it gets `mic.png`, and the view lies 24 points lower.
+- **Checked on the host**: `modem-test` (new: 60 nights against the pretend modem, with small talk, settings that it writes, RING in two pieces, too much text, its end in the night), `cpu-clock-test` (down and up
+  20 times, and the ways down that fail), `sleep-test`; all 20 programs pass.
+- **Ran in QEMU**: only the change of a constant string in the shared cache, tried on SpringBoard for the test. It has the new string, all programs started after it the old one, at two different places of the
+  cache. A first version did not know that the cache is moved at every start and would have changed nothing.
+- **Not run anywhere**: the sleep with modem and 1 GHz (QEMU has neither), and the picture of the microphone itself.
+- **Built** for the phone: `cbcd6dc5…`, with `galaxys_sleep=3 galaxys_modem=25 galaxys_cpu=1000`.
+- **What to look at in the log**: "slept through" with the messages by kind, "the processor to 800 MHz for the sleep", "after sleep 1: measured", "the processor was off", "VoiceMemos: 2 of 2 changes".
+- **Next**: phone run 0195 without a cable: two sleeps of some minutes, then name and strength of the network, `*100#`, Voice Memos.

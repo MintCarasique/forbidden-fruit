@@ -1232,3 +1232,7 @@ the next steps, once it is confirmed that iOS accepts the events.
   - A surface has a number of users in its control page, because CoreVideo asks for it before it takes a buffer again.
   - iOS hands a surface to the GPU once and expects the texture to be that memory. A copy is wrong for everything that changes later. So the GL driver now takes the two parts of a camera picture in place.
   - The quarter turn will go to the GPU, through the transfer queue of the kernel. **Not chosen**: the FIMC, which needs contiguous memory for each surface; a pass of our own in the GL plug-in, which would have to keep the state of CoreAnimation intact.
+- **Addition, 2026-12-25 (what the phone runs 0202 and 0203 showed).**
+  - The GPU turns the pictures of the preview. It has to pass a test against the processor at the first picture of every start; otherwise the processor does it.
+  - A photograph needs `AppleJPEGDriver` too. We answer as that and make the file on the processor. **Not chosen**: a service that exists and refuses (Celestial would then let ImageIO make the file, but a part of a picture
+    is not possible that way); the JPEG unit of the S5PV210, not needed for 640x480.

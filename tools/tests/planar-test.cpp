@@ -131,6 +131,41 @@ static void quarter()
     }
 }
 
+// what the GPU may do, and the picture it is tried with: every wrong turn of it must be seen, the filter between the points must pass
+static void gpu()
+{
+    static uint16_t table[2 * GPL_MAX_SIDE];
+    GplLayout f = wanted(GPL_420F, 640, 480), t = wanted(GPL_420F, 640, 852);
+    CHECK(gpl_layout(&f));
+    t.planes = 2; t.plane[0] = { 640, 852, 64, 640, 0 }; t.plane[1] = { 320, 426, 64 + 640 * 856, 640, 0 }; t.bytes = 824800; CHECK(gpl_layout(&t));
+    const GplRect a = { 0, 0, 640, 480 }, b = { 0, 0, 640, 852 }, odd = { 1, 0, 638, 480 }, out = { 2, 0, 640, 480 };
+    CHECK(gpl_quarter_fits(&f, &a, &t, &b, GPL_TURN_90) && gpl_quarter_fits(&f, &a, &t, &b, GPL_TURN_270));
+    for (unsigned turn : { 0U, 1U, 2U, 16U, 9U, 34U }) CHECK(!gpl_quarter_fits(&f, &a, &t, &b, turn));
+    CHECK(!gpl_quarter_fits(&f, &odd, &t, &b, GPL_TURN_90) && !gpl_quarter_fits(&f, &out, &t, &b, GPL_TURN_90));
+    GplLayout other = f; other.plane[1].row = 648; CHECK(!gpl_quarter_fits(&other, &a, &t, &b, GPL_TURN_90));
+    other = f; other.plane[0].offset = 2; CHECK(!gpl_quarter_fits(&other, &a, &t, &b, GPL_TURN_90));
+    other = f; other.format = GPL_420V; CHECK(!gpl_quarter_fits(&other, &a, &t, &b, GPL_TURN_90));
+    other = f; other.format = GPL_YUVS; CHECK(!gpl_quarter_fits(&other, &a, &t, &b, GPL_TURN_90));
+    std::vector<uint8_t> from(f.bytes), want(t.bytes, 0x55), to(t.bytes, 0x55); uint32_t first = 0;
+    gpl_slopes(from.data(), &f); CHECK(gpl_blit(from.data(), &f, &a, want.data(), &t, &b, GPL_TURN_90, table));
+    for (unsigned turn : { 32U, 9U, 10U, 33U, 34U }) { CHECK(gpl_blit(from.data(), &f, &a, to.data(), &t, &b, turn, table)); CHECK(gpl_differ(to.data(), want.data(), t.bytes, &first) > t.bytes / 2 || turn == 33 || turn == 34 || !printf("  turn %u passes\n", turn)); }
+    for (int off : { 0, 4, -4 }) {                                          // a filter between the points; the same, four points away, must not pass
+        std::fill(to.begin(), to.end(), 0x55);
+        for (unsigned i = 0; i < 2; ++i) for (uint32_t y = 0; y < t.plane[i].height; ++y) for (uint32_t x = 0; x < 640 >> i; ++x) for (unsigned c = 0; c <= i; ++c) {
+            const GplPlane &p = f.plane[i];
+            double sx = (y + 0.5) * p.width / t.plane[i].height - 0.5 + off, sy = p.height - (x + 0.5) * p.height / t.plane[i].width - 0.5;
+            sx = sx < 0 ? 0 : sx > p.width - 1 ? p.width - 1 : sx; sy = sy < 0 ? 0 : sy > p.height - 1 ? p.height - 1 : sy;
+            const uint32_t x0 = (uint32_t) sx, y0 = (uint32_t) sy, x1 = x0 + 1 < p.width ? x0 + 1 : x0, y1 = y0 + 1 < p.height ? y0 + 1 : y0;
+            auto v = [&](uint32_t px, uint32_t py) { return (double) from[p.offset + py * p.row + (px << i) + c]; };
+            const double fx = sx - x0, fy = sy - y0;
+            to[t.plane[i].offset + y * 640 + (x << i) + c] = (uint8_t) ((v(x0, y0) * (1 - fx) + v(x1, y0) * fx) * (1 - fy) + (v(x0, y1) * (1 - fx) + v(x1, y1) * fx) * fy + 0.5);
+        }
+        const uint32_t wrong = gpl_differ(to.data(), want.data(), t.bytes, &first);
+        if (off ? !wrong : wrong) printf("  %d points away: %u bytes differ, the first at %u: %u, %u\n", off, wrong, first, to[first], want[first]);
+        CHECK(off ? wrong > 1000 : !wrong);
+    }
+}
+
 // a picture that moves as a whole: the shift comes out, noise and light do not count
 static void shifts()
 {
@@ -147,10 +182,24 @@ static void shifts()
     GplLayout other = wanted(GPL_420F, 852, 640); gpl_layout(&other); CHECK(!gpl_profile(scene.data(), &other, &a));
 }
 
+// only memory: a number of bytes and nothing else, as for the file of a photograph
+static void memoryOnly()
+{
+    GplLayout l = wanted(GPL_JPEG, 0, 0, 0, 204800); CHECK(gpl_memory(&l) && l.format == GPL_JPEG && l.bytes == 204800 && !l.width && !l.planes);
+    const Library a = ask(l); CHECK(!a.planes() && !a.width(0) && !a.height(0) && !a.base(0) && a.bytes(0) == 1);
+    CHECK(!gpl_picture(l.format) && !gpl_layout(&l));                                               // the scaler and the maker of files refuse it as a picture
+    l = wanted(0, 0, 0, 0, 5000); CHECK(gpl_memory(&l) && l.format && l.bytes == 8192);
+    l = wanted(GPL_JPEG, 0, 0); CHECK(!gpl_memory(&l)); l = wanted(GPL_JPEG, 0, 0, 0, GPL_MAX_BYTES + 1U); CHECK(!gpl_memory(&l));
+    l = wanted(GPL_JPEG, 0, 0, 0, ~0U); CHECK(!gpl_memory(&l)); l = wanted(GPL_420F, 640, 480, 0, 1000000); CHECK(!gpl_memory(&l) && gpl_layout(&l));
+    l = wanted(GPL_420F, 640, 0, 0, 1000000); CHECK(!gpl_memory(&l) && !gpl_layout(&l));
+}
+
 int main()
 {
     scaler();
+    memoryOnly();
     quarter();
+    gpu();
     shifts();
     GplLayout l = wanted(GPL_420V, 640, 480);
     CHECK(gpl_layout(&l) && l.planes == 2 && l.bytes == 462848 && l.row == 640);

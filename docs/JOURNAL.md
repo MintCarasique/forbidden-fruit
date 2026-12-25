@@ -3526,3 +3526,32 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - Masks of 8 bits and rows of odd length are copied as before.
 - **Checked on the host**: all 22 programs pass, none of them reaches the GPU. **Built** for the phone: `e77ed84b…`, arguments as before.
 - **Next**: the quarter turn (8 ms of the processor for each picture) goes to the GPU as well. The transfer queue with which the kernel scales the frames for the panel can turn a picture by itself.
+
+## 2026-12-25 — Phone run 0202: the preview is right; taking a photograph stops the camera
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0202-camera.log`), booter `e77ed84b…`. **Seen by the owner**: the preview seems to work. No panic.
+- **The fix of 0202 holds**: the GPU reads the surfaces where they are (`format 0x1909` and `0x190a`), no more copies into textures. In the second session 653 copies of 8.0 ms each, ready 15 ms after the picture, none out
+  of order, none left out.
+- **New fault**: with a photograph at 66 s the preview stopped, and opening the Camera again did not help. At 97 s the media server killed itself, a new one started, and the camera worked again.
+- **The cause**, from the back trace of the media server and the code of Celestial: a photograph asks whether the JPEG encoder takes 420 pictures. Without the service `AppleJPEGDriver`, `__initalizeService()` calls
+  `pthread_once()` for itself out of itself and waits for ever. With the service there it does not.
+- The look back at the photograph (420 to BGRA, 512x384) took 845 ms in the scaler.
+
+## 2026-12-25 — Camera: the GPU turns the preview, and our own maker of JPEG files (booter 0203)
+- **The quarter turn on the GPU** (`GalaxySSGXTQ.c`, `GalaxySScaler.cpp`): two transfers per picture, with a transfer context of its own. At the first picture both turns are tried with a picture of slopes and compared with what
+  the processor makes of it; only if they agree does the GPU do the work. If it fails later, the processor goes on. `galaxys_camera` bit 4 (value 16): always the processor.
+- **`AppleJPEGDriver`** (`GalaxySJpeg.cpp`, `galaxys_jpeg.h`): baseline JPEG, 4:2:0, on the processor, from all the picture formats of the camera and from a part of a picture. Reading files is refused; ImageIO then does it by itself.
+- **The look back** has a quick way (420f to BGRA).
+- **Checked on the host**: new `jpeg-test` (301 checks: every file is read again by a reader written after the standard; 61 files were read by libjpeg too), `planar-test` 4590 checks. All 23 programs pass.
+- **Built** for the phone: `518398fb…`.
+
+## 2026-12-25 — Phone run 0203: the GPU turns the pictures; a photograph gets one step further
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0203-camera.log`), booter `518398fb…`. No panic.
+- **The GPU passed the test at the first try**: 0 of 823296 bytes wrong for both turns, with the filter between the points. It turned all 710 pictures; the processor needs 0.37 ms for each instead of 8 (7.1 ms from asking to the
+  finished picture, most of it waiting without work).
+- **Seen by the owner**: the camera hangs when a photograph is taken. This time the media server did not stop: pictures kept coming, and leaving the application worked. Celestial asked for a surface with nothing but a number of
+  bytes (204800, format `JPEG`) for the file, and we refused it because it had no width and height.
+
+## 2026-12-25 — Camera: surfaces that are only memory (booter 0204, not run on the phone yet)
+- A surface with a number of bytes and no size is given now (`gpl_memory()`); the scaler and the maker of files refuse it as a picture.
+- **Checked on the host**: `planar-test` 4599 checks, all 23 programs pass. **Built** for the phone: `b3fad326…`, arguments as before.
+- **Not known**: whether the photograph is made and saved; focus; photographs in full size; the front camera.

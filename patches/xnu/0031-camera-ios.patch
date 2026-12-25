@@ -206,10 +206,10 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..79b56796f788f22b66fcda09a14335a679c7bfa7
+index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f91da14de8
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
-@@ -0,0 +1,388 @@
+@@ -0,0 +1,389 @@
 +/*
 + * galaxys (D-093): the service AppleH3CamIn, the driver below the camera plug-in of iOS (H3ISP.mediacapture, in the media server).
 + *
@@ -597,9 +597,132 @@ index 0000000000000000000000000000000000000000..79b56796f788f22b66fcda09a14335a6
 +    if (camera && !camera->init()) { camera->release(); camera = 0; }
 +    galaxys_publish_stub(platform, camera, "AppleH3CamIn");
 +    galaxys_register_scaler(platform);
++    galaxys_register_jpeg(platform);
++}
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySJpeg.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySJpeg.cpp
+new file mode 100755
+index 0000000000000000000000000000000000000000..68d25470e8a817806f2b77aec2fbab955964471a
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySJpeg.cpp
+@@ -0,0 +1,116 @@
++/*
++ * galaxys (D-093): the service AppleJPEGDriver, which makes JPEG files on an iPhone. iOS has to find it: a photograph asks Celestial whether the
++ * encoder takes 420 pictures, and without the service __initalizeService() calls pthread_once() for itself out of itself and never comes back; the
++ * camera stood still until the media server was killed (phone run 0202).
++ *
++ * Here the processor does it (galaxys_jpeg.h). Reading JPEG files is refused; ImageIO then does it by itself, as it does without the service.
++ * The structure was read out of Celestial of iOS 6.1.3. Included at the end of IOS7LabDisplay.cpp, before GalaxySH3Camera.cpp, which registers it.
++ */
++#include "galaxys_jpeg.h"
++#define gjp_log(...)    IOLog("[galaxys-jpeg] " __VA_ARGS__)
++
++struct GjpRequest {                     /* 88 bytes, in and out */
++    uint32_t from, fromBytes, to, toBytes;      /* IOSurfaces */
++    uint32_t bytes;                     /* the answer: length of the file */
++    uint32_t width, height, grade, one, x, y;
++    uint32_t more[11];
++};
++typedef char GjpRequestMustBe88[sizeof(GjpRequest) == 88 ? 1 : -1];
++static IOLock *gjpLock;
++static GjpWork *gjpWork;
++
++class AppleJPEGDriverUserClient : public IOUserClient {
++    OSDeclareDefaultStructors(AppleJPEGDriverUserClient);
++    IOReturn encode(const GjpRequest *r, GjpRequest *answer);
++public:
++    virtual IOReturn clientClose(void) { if (!isInactive()) terminate(); return kIOReturnSuccess; }
++    virtual IOReturn clientDied(void) { return clientClose(); }
++    virtual IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
++        IOExternalMethodDispatch *dispatch = 0, OSObject *target = 0, void *reference = 0);
++};
++OSDefineMetaClassAndStructors(AppleJPEGDriverUserClient, IOUserClient);
++
++class AppleJPEGDriver : public IOService {
++    OSDeclareDefaultStructors(AppleJPEGDriver);
++public:
++    virtual IOReturn newUserClient(task_t task, void *security, UInt32 type, OSDictionary *properties, IOUserClient **handler);
++};
++OSDefineMetaClassAndStructors(AppleJPEGDriver, IOService);
++
++IOReturn AppleJPEGDriverUserClient::encode(const GjpRequest *r, GjpRequest *answer)
++{
++    static unsigned done, refused;
++    GplLayout f, t;
++    bzero(&f, sizeof(f)); bzero(&t, sizeof(t));
++    uint8_t *from = galaxys_surface_hold(r->from, &f), *to = galaxys_surface_hold(r->to, &t);
++    IOReturn result = kIOReturnNotFound;
++    uint32_t bytes = 0;
++    unsigned us = 0;
++    if (from && to && r->from != r->to) {
++        const uint32_t room = r->toBytes < t.bytes ? r->toBytes : t.bytes;
++        const GplRect part = { r->x, r->y, r->width, r->height };
++        if (!gpl_picture(f.format) || !gpl_inside(&part, &f)) result = kIOReturnUnsupported;
++        else {
++            IOLockLock(gjpLock);
++            const uint64_t begin = mach_absolute_time();        /* nanoseconds here */
++            bytes = gjp_encode(from, &f, &part, r->grade, to, room, gjpWork);
++            us = (unsigned) ((mach_absolute_time() - begin) / 1000);
++            IOLockUnlock(gjpLock);
++            result = bytes ? kIOReturnSuccess : kIOReturnOverrun;       /* Celestial tries again, one grade worse */
++        }
++    }
++    if (from) galaxys_surface_drop(r->from);
++    if (to) galaxys_surface_drop(r->to);
++    if (result == kIOReturnSuccess ? done++ < 20 : refused++ < 20)
++        gjp_log("surface %u, %08x %ux%u (%u %u %u %u), grade %u, to %u with %u bytes: %x, %u bytes, %u us\n", r->from, f.format, f.width, f.height, r->x, r->y, r->width, r->height,
++                r->grade, r->to, t.bytes, result, bytes, us);
++    *answer = *r;
++    answer->bytes = bytes;
++    return result;
++}
++
++IOReturn AppleJPEGDriverUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args, IOExternalMethodDispatch *, OSObject *, void *)
++{
++    static unsigned logs, read;
++    if (!args || args->structureInputDescriptor || args->structureOutputDescriptor) return kIOReturnUnsupported;
++    switch (selector) {
++    case 2: return kIOReturnSuccess;                            /* prepare for writing */
++    case 3: {
++        if (args->structureInputSize != sizeof(GjpRequest) || !args->structureInput || args->structureOutputSize != sizeof(GjpRequest) || !args->structureOutput) return kIOReturnBadArgument;
++        GjpRequest r;
++        memcpy(&r, args->structureInput, sizeof(r));
++        return encode(&r, (GjpRequest *) args->structureOutput);
++    }
++    case 0:                                                     /* prepare for reading: no */
++        if (read++ < 4) { char who[20]; proc_selfname(who, sizeof(who)); gjp_log("%s reads a file without us\n", who); }
++        return kIOReturnUnsupported;
++    }
++    if (logs++ < 8) gjp_log("method %u is not there\n", selector);
++    return kIOReturnUnsupported;
++}
++
++IOReturn AppleJPEGDriver::newUserClient(task_t task, void *security, UInt32 type, OSDictionary *properties, IOUserClient **handler)
++{
++    if (!handler) return kIOReturnBadArgument;
++    *handler = 0;
++    AppleJPEGDriverUserClient *client = new AppleJPEGDriverUserClient;
++    if (!client) return kIOReturnNoMemory;
++    if (!client->initWithTask(task, security, type, properties)) { client->release(); return kIOReturnNoMemory; }
++    if (!client->attach(this)) { client->release(); return kIOReturnError; }
++    if (!client->start(this)) { client->detach(this); client->release(); return kIOReturnError; }
++    *handler = client;
++    return kIOReturnSuccess;
++}
++
++static void galaxys_register_jpeg(IOService *platform)
++{
++    gjpLock = IOLockAlloc();
++    gjpWork = (GjpWork *) IOMalloc(sizeof(GjpWork));
++    AppleJPEGDriver *jpeg = gjpLock && gjpWork ? new AppleJPEGDriver : 0;
++    if (jpeg && !jpeg->init()) { jpeg->release(); jpeg = 0; }
++    if (jpeg) {
++        jpeg->setProperty("AppleJPEGRequiresMCUAlignment", 0ULL, 32);       /* takes 420 as it is, and a part of a picture */
++        jpeg->setProperty("AppleJPEGSupportsDCTScaling", 0ULL, 32);
++    }
++    galaxys_publish_stub(platform, jpeg, "AppleJPEGDriver");
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
-index 4f5bca71723af7988403b7e3778693eec55ec1ba..5e01b18bcb53f68b09e76ea9ea218bbbe8def1f5 100644
+index 4f5bca71723af7988403b7e3778693eec55ec1ba..06ae8fdf987127f15760a010c988d16f35c27dd5 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySLabDisplay.h
 @@ -70,7 +70,7 @@ static uint32_t galaxys_dict_u32(OSDictionary *d, const char *key)
@@ -611,10 +734,12 @@ index 4f5bca71723af7988403b7e3778693eec55ec1ba..5e01b18bcb53f68b09e76ea9ea218bbb
  {
      static unsigned logs;
      if (!xml || !size || size > 16384) return false;
-@@ -102,6 +102,20 @@ static bool galaxys_surface_request_geometry(const void *xml, uint32_t size, IOS
+@@ -101,7 +101,21 @@ static bool galaxys_surface_request_geometry(const void *xml, uint32_t size, IOS
+         out->allocationSize = galaxys_dict_u32(d, "IOSurfaceAllocSize");
          if (!out->bytesPerElement && (out->pixelFormat == 0x42475241U || out->pixelFormat == 0x52474241U))
              out->bytesPerElement = 4;
-         ok = out->width && out->height;
+-        ok = out->width && out->height;
++        ok = (out->width && out->height) || (!out->width && !out->height && out->allocationSize);     /* D-093: only memory */
 +        bzero(layout, sizeof(*layout));             /* D-093: the formats of cameras */
 +        layout->width = out->width; layout->height = out->height; layout->format = out->pixelFormat;
 +        layout->row = out->bytesPerRow; layout->bytes = out->allocationSize;
@@ -634,15 +759,16 @@ index 4f5bca71723af7988403b7e3778693eec55ec1ba..5e01b18bcb53f68b09e76ea9ea218bbb
                out->width, out->height, out->pixelFormat, out->bytesPerElement, out->bytesPerRow,
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySScaler.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySScaler.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..00852f37fad77f5b0a0f02693353a7d9546068f1
+index 0000000000000000000000000000000000000000..ce5279d69445e42392de2288c52f3b61dff7cb14
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySScaler.cpp
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,328 @@
 +/*
 + * galaxys (D-093): the service AppleM2ScalerCSCDriver, the picture scaler of an iPhone, which copies between two IOSurfaces: another size,
 + * another format, turned. Without it Celestial cannot set up the preview of the camera and closes the camera again (phone run 0198).
 + *
-+ * Here the processor does the work, before the method returns; then the callback is answered, if there is one. The two structures were read out of
++ * The work is done before the method returns; then the callback is answered, if there is one. The quarter turn of the preview is done by the GPU,
++ * if it passes a test at the first picture (galaxys_camera bit 4: never), everything else by the processor. The two structures were read out of
 + * IOSurface.framework of iOS 6.1.3. Only the media server gets a connection: everybody else (CoreAnimation asks too) goes on without a scaler,
 + * as before. Included at the end of IOS7LabDisplay.cpp, before GalaxySH3Camera.cpp, which registers it (galaxys_camera bit 1).
 + */
@@ -659,6 +785,143 @@ index 0000000000000000000000000000000000000000..00852f37fad77f5b0a0f02693353a7d9
 +};
 +typedef char GscRequestMustBe104[sizeof(GscRequest) == 104 ? 1 : -1];
 +
++#if defined(GALAXYS_SGX_DDK)
++#include "sgx/galaxys_sgx_kern.h"
++extern "C" {
++#include <kern/thread_call.h>
++}
++/*
++ * The GPU reaches a surface after its pages have been entered into the GPU's page table. That is kept from picture to picture, with a reference to
++ * the surface, until the scaler has had nothing to do for 3 s or the client goes.
++ */
++enum { GSC_KEPT = 16 };
++static IOLock *gscLock;
++static thread_call_t gscRest;
++static struct { uint32_t id; void *memory; unsigned turn; } gscKept[GSC_KEPT];
++static unsigned gscTurns;
++static int gscWay;                      /* 0: not tried yet, 1: filter between the points, 2: nearest point, -1: the processor, -2: the GPU has hung */
++
++static void gsc_forget(unsigned i)
++{
++    if (!gscKept[i].id) return;
++    galaxys_sgx_turn_unwrap(gscKept[i].memory);
++    galaxys_surface_drop(gscKept[i].id);
++    bzero(&gscKept[i], sizeof(gscKept[i]));
++}
++static void gsc_rest(thread_call_param_t, thread_call_param_t)
++{
++    if (!gscLock) return;
++    IOLockLock(gscLock);
++    if (gscWay != -2) for (unsigned i = 0; i < GSC_KEPT; ++i) gsc_forget(i);        /* after a hang the GPU may still write */
++    IOLockUnlock(gscLock);
++}
++static void *gsc_keep(uint32_t id, uint8_t *memory, uint32_t bytes)
++{
++    unsigned at = 0;
++    for (unsigned i = 0; i < GSC_KEPT; ++i) {
++        if (gscKept[i].id == id) { gscKept[i].turn = gscTurns; return gscKept[i].memory; }
++        if (gscKept[at].id && (!gscKept[i].id || gscKept[i].turn < gscKept[at].turn)) at = i;
++    }
++    gsc_forget(at);
++    GplLayout layout;
++    if (!galaxys_surface_hold(id, &layout)) return 0;
++    void *wrapped = galaxys_sgx_turn_wrap(memory, bytes);
++    if (!wrapped) { galaxys_surface_drop(id); return 0; }
++    gscKept[at].id = id; gscKept[at].memory = wrapped; gscKept[at].turn = gscTurns;
++    return wrapped;
++}
++static int gsc_turn(void *from, const GplLayout *f, const GplRect *a, void *to, const GplLayout *t, const GplRect *b, unsigned turn, int way, struct galaxys_sgx_turn *job)
++{
++    bzero(job, sizeof(*job));
++    job->from = from; job->to = to; job->back = turn == GPL_TURN_270; job->nearest = way == 2;
++    for (unsigned i = 0; i < 2; ++i) {
++        const GplPlane *p = &f->plane[i], *q = &t->plane[i];
++        struct galaxys_sgx_turn_part *o = &job->part[i];
++        o->from_offset = p->offset; o->from_width = p->width; o->from_height = p->height; o->from_row = p->row;
++        o->to_offset = q->offset; o->to_width = q->width; o->to_height = q->height; o->to_row = q->row;
++        o->from_x = a->x >> i; o->from_y = a->y >> i; o->from_w = a->width >> i; o->from_h = a->height >> i;
++        o->to_x = b->x >> i; o->to_y = b->y >> i; o->to_w = b->width >> i; o->to_h = b->height >> i;
++    }
++    return galaxys_sgx_turn(job);
++}
++/* Both turns of a test picture, at the sizes of the preview, against what the processor makes of it. */
++static int gsc_try(uint16_t *table)
++{
++    int argument = 0, way = -1;
++    (void) PE_parse_boot_argn("galaxys_camera", &argument, sizeof(argument));
++    if (argument & 16) { gsc_log("the processor turns the pictures, as asked for\n"); return -1; }
++    if (!galaxys_sgx_turn_ready()) { gsc_log("no GPU, the processor turns the pictures\n"); return -1; }
++    GplLayout f, t;
++    bzero(&f, sizeof(f)); f.format = GPL_420F; f.width = 640; f.height = 480; f.planes = 2; t = f; t.height = 852;
++    f.plane[0].width = 640; f.plane[0].height = 480; f.plane[0].row = 640;
++    f.plane[1].width = 320; f.plane[1].height = 240; f.plane[1].row = 640; f.plane[1].offset = 640 * 480;
++    t.plane[0].width = 640; t.plane[0].height = 852; t.plane[0].row = 640; t.plane[0].offset = 64;
++    t.plane[1].width = 320; t.plane[1].height = 426; t.plane[1].row = 640; t.plane[1].offset = 64 + 640 * 856;
++    f.bytes = round_page(640 * 720); t.bytes = round_page(64 + 640 * (856 + 426));
++    const GplRect a = { 0, 0, 640, 480 }, b = { 0, 0, 640, 852 };
++    uint8_t *from = (uint8_t *) IOMallocAligned(f.bytes, PAGE_SIZE), *to = (uint8_t *) IOMallocAligned(t.bytes, PAGE_SIZE), *want = (uint8_t *) IOMallocAligned(t.bytes, PAGE_SIZE);
++    void *source = 0, *target = 0;
++    if (from && to && want) { source = galaxys_sgx_turn_wrap(from, f.bytes); target = galaxys_sgx_turn_wrap(to, t.bytes); }
++    if (source && target) {
++        memset(from, 0, f.bytes); gpl_slopes(from, &f); gsgx_k_flush(from, f.bytes);
++        for (int i = 1; i <= 2 && way == -1; ++i) {
++            uint32_t wrong = 0;
++            int result = 0;
++            for (unsigned turn = GPL_TURN_90; turn <= GPL_TURN_270 && !result && !wrong; turn *= 4) {
++                memset(to, 0x55, t.bytes); memset(want, 0x55, t.bytes); gsgx_k_flush(to, t.bytes);
++                uint32_t first = 0;
++                struct galaxys_sgx_turn job;
++                if (!gpl_blit(from, &f, &a, want, &t, &b, turn, table)) result = -9;
++                else result = gsc_turn(source, &f, &a, target, &t, &b, turn, i, &job);
++                if (result) break;
++                gsgx_k_flush(to, t.bytes);
++                wrong = gpl_differ(to, want, t.bytes, &first);
++                gsc_log("test of the GPU, %s, %u degrees: %u of %u bytes wrong, %u us to ask, %u us to wait\n", i == 1 ? "between the points" : "nearest point",
++                        turn == GPL_TURN_90 ? 90 : 270, wrong, t.bytes, job.asked_us, job.waited_us);
++                if (wrong) {
++                    static const uint32_t look[] = { 64, 64 + 639, 64 + 640 * 425 + 320, 64 + 640 * 851, 64 + 640 * 851 + 639, 64 + 640 * 856, 64 + 640 * (856 + 213) + 320, 64 + 640 * (856 + 425) + 638 };
++                    gsc_log("the first one at %x, is %02x, should be %02x\n", first, to[first], want[first]);
++                    for (unsigned k = 0; k < 8; ++k) gsc_log("at %x: %02x %02x %02x %02x, should be %02x %02x %02x %02x\n", look[k], to[look[k]], to[look[k] + 1], to[look[k] ^ 2], to[look[k] ^ 3],
++                                                           want[look[k]], want[look[k] + 1], want[look[k] ^ 2], want[look[k] ^ 3]);
++                }
++            }
++            if (result) gsc_log("test of the GPU, way %d: error %d\n", i, result);
++            if (result == GALAXYS_SGX_TURN_HUNG) way = -2; else if (!result && !wrong) way = i;
++        }
++    } else gsc_log("the GPU does not get the memory for a test\n");
++    if (way != -2) {
++        if (source) galaxys_sgx_turn_unwrap(source);
++        if (target) galaxys_sgx_turn_unwrap(target);
++        if (from) IOFreeAligned(from, f.bytes);
++        if (to) IOFreeAligned(to, t.bytes);
++    }
++    if (want) IOFreeAligned(want, t.bytes);
++    gsc_log("%s turns the pictures\n", way > 0 ? "the GPU" : "the processor");
++    return way;
++}
++/* true: done. The target is out of the cache afterwards, because the GPU has written behind the back of the processor. */
++static bool gsc_by_gpu(uint32_t fromID, uint8_t *from, const GplLayout *f, const GplRect *a, uint32_t toID, uint8_t *to, const GplLayout *t, const GplRect *b, unsigned turn,
++                       uint16_t *table, struct galaxys_sgx_turn *job)
++{
++    if (!gscLock || !gpl_quarter_fits(f, a, t, b, turn)) return false;
++    bool done = false;
++    IOLockLock(gscLock);
++    if (!gscWay) gscWay = gsc_try(table);
++    if (gscWay > 0) {
++        ++gscTurns;
++        void *source = gsc_keep(fromID, from, f->bytes), *target = source ? gsc_keep(toID, to, t->bytes) : 0;
++        const int result = target ? gsc_turn(source, f, a, target, t, b, turn, gscWay, job) : -1;
++        if (!result) { gsgx_k_flush(to, t->bytes); done = true; }
++        else { gsc_log("the GPU does not turn any more (%d), the processor goes on\n", result); gscWay = result == GALAXYS_SGX_TURN_HUNG ? -2 : -1; }
++        AbsoluteTime when;
++        clock_interval_to_deadline(3, kSecondScale, &when);
++        if (gscRest) thread_call_enter_delayed(gscRest, when);
++    }
++    IOLockUnlock(gscLock);
++    return done;
++}
++#endif
++
 +class AppleM2ScalerCSCUserClient : public IOUserClient {
 +    OSDeclareDefaultStructors(AppleM2ScalerCSCUserClient);
 +    IOLock *lock;
@@ -666,14 +929,15 @@ index 0000000000000000000000000000000000000000..00852f37fad77f5b0a0f02693353a7d9
 +    uint16_t *table;
 +    unsigned done, failed;
 +    uint64_t spent, longest, age, oldest;                       /* ns; age: from the picture in the surface to the end of the copy */
++    unsigned turned; uint64_t asked;                            /* by the GPU; ns of the processor for it */
 +    unsigned last, backwards, twice, left, overwritten, used;   /* order of the pictures, see gh3_number() */
 +    IOReturn blit(const void *what, uint32_t size);
 +    void report(void)
 +    {
 +        const unsigned n = done ? done : 1;
 +        gsc_log("%u copies, %u us each, %u at most; ready %u ms after the picture, %u at most; older than the one before %u, the same %u, left out %u; "
-+                "source written meanwhile %u, target in use %u\n", done, (unsigned) (spent / n / 1000), (unsigned) (longest / 1000), (unsigned) (age / n / 1000000),
-+                (unsigned) (oldest / 1000000), backwards, twice, left, overwritten, used);
++                "source written meanwhile %u, target in use %u; by the GPU %u, %u us to ask it\n", done, (unsigned) (spent / n / 1000), (unsigned) (longest / 1000), (unsigned) (age / n / 1000000),
++                (unsigned) (oldest / 1000000), backwards, twice, left, overwritten, used, turned, (unsigned) (asked / (turned ? turned : 1) / 1000));
 +    }
 +public:
 +    virtual bool initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties);
@@ -695,7 +959,7 @@ index 0000000000000000000000000000000000000000..00852f37fad77f5b0a0f02693353a7d9
 +
 +bool AppleM2ScalerCSCUserClient::initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties)
 +{
-+    lock = 0; port = MACH_PORT_NULL; table = 0; done = failed = 0; spent = longest = age = oldest = 0; last = backwards = twice = left = overwritten = used = 0;
++    lock = 0; port = MACH_PORT_NULL; table = 0; turned = 0; asked = 0; done = failed = 0; spent = longest = age = oldest = 0; last = backwards = twice = left = overwritten = used = 0;
 +    if (!IOUserClient::initWithTask(task, security, type, properties)) return false;
 +    lock = IOLockAlloc();
 +    table = (uint16_t *) IOMalloc(2 * GPL_MAX_SIDE * sizeof(uint16_t));
@@ -705,6 +969,9 @@ index 0000000000000000000000000000000000000000..00852f37fad77f5b0a0f02693353a7d9
 +void AppleM2ScalerCSCUserClient::free(void)
 +{
 +    if (done || failed) { gsc_log("closed, %u refused\n", failed); report(); }
++#if defined(GALAXYS_SGX_DDK)
++    if (done) gsc_rest(0, 0);
++#endif
 +    if (port) { releaseNotificationPort(port); port = MACH_PORT_NULL; }
 +    if (table) { IOFree(table, 2 * GPL_MAX_SIDE * sizeof(uint16_t)); table = 0; }
 +    if (lock) { IOLockFree(lock); lock = 0; }
@@ -739,7 +1006,13 @@ index 0000000000000000000000000000000000000000..00852f37fad77f5b0a0f02693353a7d9
 +        const unsigned picture = gh3_number(r.from, &when);
 +        const bool shown = galaxys_surface_used(r.to);
 +        IOLockLock(lock);
-+        if (!gpl_blit(from, &f, &r.source, to, &t, &r.target, r.flags >> 1 & 63, table)) result = kIOReturnUnsupported;
++        bool gpu = false;
++#if defined(GALAXYS_SGX_DDK)
++        struct galaxys_sgx_turn job;
++        gpu = gsc_by_gpu(r.from, from, &f, &r.source, r.to, to, &t, &r.target, r.flags >> 1 & 63, table, &job);
++        if (gpu) { ++turned; asked += 1000ULL * job.asked_us; }
++#endif
++        if (!gpu && !gpl_blit(from, &f, &r.source, to, &t, &r.target, r.flags >> 1 & 63, table)) result = kIOReturnUnsupported;
 +        const uint64_t now = mach_absolute_time(), took = now - begin;
 +        spent += took;
 +        if (took > longest) longest = took;
@@ -810,6 +1083,10 @@ index 0000000000000000000000000000000000000000..00852f37fad77f5b0a0f02693353a7d9
 +
 +static void galaxys_register_scaler(IOService *platform)
 +{
++#if defined(GALAXYS_SGX_DDK)
++    gscLock = IOLockAlloc();
++    gscRest = thread_call_allocate(gsc_rest, 0);
++#endif
 +    AppleM2ScalerCSCDriver *scaler = new AppleM2ScalerCSCDriver;
 +    if (scaler && !scaler->init()) { scaler->release(); scaler = 0; }
 +    galaxys_publish_stub(platform, scaler, "AppleM2ScalerCSCDriver");
@@ -835,7 +1112,7 @@ index 5d06e83afdacbe0254f127375c0b6a812c87a2c8..541e1a2835a1833c04043c32bcf85a06
      galaxys_register_usb(platform);
      galaxys_register_bluetooth(platform);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2fd84f61eba8392a7bead02636ddfba76dc61ad5 100644
+index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f32603132b431 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 @@ -24,6 +24,7 @@ extern void galaxys_watch_step(void);
@@ -1023,7 +1300,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2fd84f61eba8392a7bead02636ddfba7
      memcpy(args->structureOutput, info, sizeof(info));
      args->structureOutputSize = sizeof(info);
      static unsigned int mapLogs;
-@@ -726,8 +828,16 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
+@@ -726,8 +828,17 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
           memcmp(args->structureInput, ios7lab_fullscreen_surface_request, sizeof(ios7lab_fullscreen_surface_request)))) {
          IOS7LabSimpleSurfaceRequest request, geometry;
          bool tiled = false;
@@ -1032,8 +1309,9 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2fd84f61eba8392a7bead02636ddfba7
 +        GplLayout layout;
 +        if (!galaxys_surface_request_geometry(args->structureInput, args->structureInputSize, &request, &tiled, &layout))
 +            return kIOReturnUnsupported;
-+        if (gpl_ours(request.pixelFormat)) {            /* D-093 */
-+            if (!gpl_layout(&layout)) return kIOReturnUnsupported;
++        const bool memory = gpl_memory(&layout);
++        if (memory || gpl_ours(request.pixelFormat)) {  /* D-093 */
++            if (!memory && !gpl_layout(&layout)) return kIOReturnUnsupported;
 +            geometry = request;
 +            geometry.bytesPerRow = layout.row; geometry.allocationSize = layout.bytes;
 +            return createSurface(&geometry, args, false, &layout);
@@ -1042,7 +1320,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2fd84f61eba8392a7bead02636ddfba7
          return createSurface(&geometry, args, tiled);
      }
  #endif
-@@ -787,7 +897,7 @@ static IOMemoryDescriptor *galaxys_wrap_client(const IOS7LabSimpleSurfaceRequest
+@@ -787,7 +898,7 @@ static IOMemoryDescriptor *galaxys_wrap_client(const IOS7LabSimpleSurfaceRequest
  }
  
  IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *geometry,
@@ -1051,7 +1329,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2fd84f61eba8392a7bead02636ddfba7
  {
      uint32_t id = 0;
      bool userBuffer = geometry->memoryAddressLow != 0;
-@@ -848,6 +958,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+@@ -848,6 +959,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
          offscreenSurfaces[i].userPrepared = userPrepared;
          offscreenSurfaces[i].userFile = userFile;
          offscreenSurfaces[i].tiled = tiled;
@@ -1059,7 +1337,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2fd84f61eba8392a7bead02636ddfba7
          offscreenSurfaces[i].pixels = pixels;
          offscreenSurfaces[i].control = control;
          offscreenSurfaces[i].kernelPixels = kernelPixels;
-@@ -950,7 +1061,51 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
+@@ -950,7 +1062,51 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
      if (logs++ < 96)
          IOLog("IOS7LAB surface method=%u scalar-in=%u struct-in=%u scalar-out=%u struct-out=%u\n",
                selector, args->scalarInputCount, args->structureInputSize, args->scalarOutputCount, args->structureOutputSize);
@@ -1112,21 +1390,217 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2fd84f61eba8392a7bead02636ddfba7
      IOReturn result = kIOReturnUnsupported;
      IOLockLock(mappingLock);
      if (selector == 0) {
-@@ -1789,6 +1944,8 @@ void ios7lab_register_display(IOService *platform)
+@@ -1789,6 +1945,9 @@ void ios7lab_register_display(IOService *platform)
  #include "GalaxySStubs.cpp"  /* 0062: empty services iOS 6 daemons wait for */
  #include "GalaxySPanel.cpp"  /* 0123: brightness and vibration */
  #include "GalaxySAudio.cpp"  /* 0080: silent IOAudio2Device codec (D-035) */
 +#include "GalaxySScaler.cpp"  /* D-093: copies between IOSurfaces, for the camera */
++#include "GalaxySJpeg.cpp"    /* D-093: makes JPEG files, for photographs */
 +#include "GalaxySH3Camera.cpp" /* D-093: the driver that the camera plug-in of iOS wants */
  #endif
  
  #endif /* RealView transport is not active in Leo entry-only image. */
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_jpeg.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_jpeg.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..0ce1ee0bf795d510537f1a5e9935c94c6c791cb1
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_jpeg.h
+@@ -0,0 +1,189 @@
++/*
++ * galaxys (D-093): makes a JPEG file out of a picture of the camera. Baseline, colours at half the size both ways (4:2:0), the standard Huffman
++ * tables. Nothing of the kernel in here: tools/tests/jpeg-test.cpp runs the same code on a PC. After ITU-T T.81; the cosine transform is the
++ * one of Loeffler, Ligtenberg and Moschytz, 13 bits behind the point.
++ */
++#ifndef GALAXYS_JPEG_H
++#define GALAXYS_JPEG_H
++#include "galaxys_planar.h"
++
++static const uint8_t gjp_zigzag[64] = {
++    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
++    35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63 };
++static const uint8_t gjp_steps[2][64] = {       /* K.1 and K.2, line by line */
++    { 16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
++      18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99 },
++    { 17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99,
++      99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99 } };
++static const uint8_t gjp_dc[2][16 + 12] = {     /* K.3 and K.4: how many codes of each length, then what they mean */
++    { 0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
++    { 0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } };
++static const uint8_t gjp_ac[2][16 + 162] = {    /* K.5 and K.6 */
++    { 0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d,
++      0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08,
++      0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28,
++      0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59,
++      0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
++      0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6,
++      0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2,
++      0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa },
++    { 0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77,
++      0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91,
++      0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0, 0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26,
++      0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58,
++      0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
++      0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4,
++      0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda,
++      0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa } };
++
++struct GjpCode { uint16_t code; uint8_t length; };
++struct GjpWork {                                /* too large for the stack of the kernel */
++    GjpCode dc[2][12], ac[2][256];
++    uint8_t step[2][64];                        /* line by line */
++    uint32_t part[2][64];                       /* 65536 / (8 * step) */
++    uint8_t bright[256], colour[256];           /* to the full range */
++    uint8_t y[16 * 16], cb[64], cr[64];
++    int32_t block[64];
++    uint8_t *at, *end;
++    uint32_t bits, held;                        /* bits waiting, how many of them */
++    bool full;
++};
++
++static void gjp_codes(const uint8_t *table, GjpCode *codes)
++{
++    const uint8_t *what = table + 16;
++    uint32_t code = 0;
++    for (unsigned length = 1; length <= 16; ++length, code <<= 1)
++        for (unsigned i = 0; i < table[length - 1]; ++i, ++what) { codes[*what].code = (uint16_t) code++; codes[*what].length = (uint8_t) length; }
++}
++static inline void gjp_byte(GjpWork *w, uint32_t v) { if (w->at < w->end) *w->at++ = (uint8_t) v; else w->full = true; }
++static void gjp_word(GjpWork *w, uint32_t v) { gjp_byte(w, v >> 8); gjp_byte(w, v); }
++static inline void gjp_put(GjpWork *w, uint32_t bits, uint32_t length)      /* at most 16 */
++{
++    w->bits = w->bits << length | bits;
++    w->held += length;
++    while (w->held >= 8) {
++        const uint32_t v = w->bits >> (w->held - 8) & 255;
++        gjp_byte(w, v);
++        if (v == 255) gjp_byte(w, 0);
++        w->held -= 8;
++    }
++}
++
++/* The cosine transform of 8 numbers, eight times as large in the end (as with libjpeg's "islow"); first the lines, then the columns. */
++static void gjp_cosine(int32_t *d, unsigned step, bool second)
++{
++    const int32_t a0 = d[0] + d[7 * step], a7 = d[0] - d[7 * step], a1 = d[step] + d[6 * step], a6 = d[step] - d[6 * step];
++    const int32_t a2 = d[2 * step] + d[5 * step], a5 = d[2 * step] - d[5 * step], a3 = d[3 * step] + d[4 * step], a4 = d[3 * step] - d[4 * step];
++    const int32_t b0 = a0 + a3, b3 = a0 - a3, b1 = a1 + a2, b2 = a1 - a2;
++    const int shift = second ? 13 + 2 : 13 - 2, round = 1 << (shift - 1);
++    if (second) { d[0] = (b0 + b1 + 2) >> 2; d[4 * step] = (b0 - b1 + 2) >> 2; } else { d[0] = (b0 + b1) * 4; d[4 * step] = (b0 - b1) * 4; }
++    const int32_t c = (b2 + b3) * 4433;
++    d[2 * step] = (c + b3 * 6270 + round) >> shift; d[6 * step] = (c - b2 * 15137 + round) >> shift;
++    const int32_t z5 = (a4 + a6 + a5 + a7) * 9633, z1 = (a4 + a7) * -7373, z2 = (a5 + a6) * -20995, z3 = (a4 + a6) * -16069 + z5, z4 = (a5 + a7) * -3196 + z5;
++    d[7 * step] = (a4 * 2446 + z1 + z3 + round) >> shift; d[5 * step] = (a5 * 16819 + z2 + z4 + round) >> shift;
++    d[3 * step] = (a6 * 25172 + z2 + z3 + round) >> shift; d[step] = (a7 * 12299 + z1 + z4 + round) >> shift;
++}
++
++static void gjp_value(GjpWork *w, const GjpCode *codes, unsigned run, int32_t v)
++{
++    const uint32_t size = v < 0 ? (uint32_t) -v : (uint32_t) v;
++    unsigned n = size ? 32 - (unsigned) __builtin_clz(size) : 0;
++    const GjpCode *c = &codes[run << 4 | n];
++    gjp_put(w, c->code, c->length);
++    if (n) gjp_put(w, (uint32_t) (v < 0 ? v - 1 : v) & ((1U << n) - 1), n);
++}
++static void gjp_block(GjpWork *w, const uint8_t *from, unsigned row, unsigned kind, int32_t *last)
++{
++    int32_t *b = w->block;
++    for (unsigned y = 0; y < 8; ++y) for (unsigned x = 0; x < 8; ++x) b[8 * y + x] = from[y * row + x] - 128;
++    for (unsigned i = 0; i < 8; ++i) gjp_cosine(b + 8 * i, 1, false);
++    for (unsigned i = 0; i < 8; ++i) gjp_cosine(b + i, 8, true);
++    unsigned run = 0;
++    for (unsigned i = 0; i < 64; ++i) {
++        const unsigned k = gjp_zigzag[i];
++        const uint32_t size = (((uint32_t) (b[k] < 0 ? -b[k] : b[k]) + 4U * w->step[kind][k]) * w->part[kind][k]) >> 16;
++        const int32_t v = b[k] < 0 ? -(int32_t) size : (int32_t) size;
++        if (!i) { gjp_value(w, w->dc[kind], 0, v - *last); *last = v; continue; }
++        if (!v) { ++run; continue; }
++        for (; run > 15; run -= 16) gjp_put(w, w->ac[kind][0xF0].code, w->ac[kind][0xF0].length);
++        gjp_value(w, w->ac[kind], run, v > 1023 ? 1023 : v < -1023 ? -1023 : v);
++        run = 0;
++    }
++    if (run) gjp_put(w, w->ac[kind][0].code, w->ac[kind][0].length);
++}
++
++/* 16 by 16 points; behind the edge of the picture the last point again */
++static void gjp_fetch(GjpWork *w, const uint8_t *m, const GplLayout *l, const GplRect *r, uint32_t left, uint32_t top)
++{
++    uint32_t at[16];
++    const bool two = gpl_two(l->format);
++    const unsigned first = l->format == GPL_2VUY;
++    for (unsigned x = 0; x < 16; ++x) at[x] = r->x + (left + x < r->width ? left + x : r->width - 1);
++    for (unsigned y = 0; y < 16; ++y) {
++        const uint32_t line = r->y + (top + y < r->height ? top + y : r->height - 1);
++        const uint8_t *f = two ? m + l->plane[0].offset + line * l->plane[0].row : m + line * l->row + first;
++        uint8_t *t = w->y + 16 * y;
++        if (two) for (unsigned x = 0; x < 16; ++x) t[x] = w->bright[f[at[x]]];
++        else for (unsigned x = 0; x < 16; ++x) t[x] = w->bright[f[2 * at[x]]];
++        if (y & 1) continue;
++        const uint8_t *c = two ? m + l->plane[1].offset + line / 2 * l->plane[1].row : m + line * l->row + 1 - first;
++        for (unsigned x = 0; x < 8; ++x) {
++            const uint32_t pair = at[2 * x] & ~1U;
++            w->cb[4 * y + x] = w->colour[c[two ? pair : 2 * pair]];
++            w->cr[4 * y + x] = w->colour[c[two ? pair + 1 : 2 * pair + 2]];
++        }
++    }
++}
++
++/*
++ * How many bytes the file has; 0: no such picture, or there is no room for it. grade: what Celestial makes out of the quality that was asked for,
++ * 0 (worst) to 6 (best). The hundredths of the tables K.1 and K.2 are in the middle of the ranges it uses.
++ */
++static uint32_t gjp_encode(const uint8_t *from, const GplLayout *l, const GplRect *r, unsigned grade, uint8_t *to, uint32_t room, GjpWork *w)
++{
++    static const uint8_t scale[7] = { 200, 150, 110, 50, 18, 8, 5 };
++    if (!gpl_picture(l->format) || !gpl_inside(r, l)) return 0;
++    bzero(w, sizeof(*w));
++    w->at = to; w->end = to + room;
++    for (unsigned k = 0; k < 2; ++k) {
++        gjp_codes(gjp_dc[k], w->dc[k]); gjp_codes(gjp_ac[k], w->ac[k]);
++        for (unsigned i = 0; i < 64; ++i) {
++            const uint32_t v = (gjp_steps[k][i] * scale[grade > 6 ? 6 : grade] + 50U) / 100;
++            w->step[k][i] = (uint8_t) (v < 1 ? 1 : v > 255 ? 255 : v);
++            w->part[k][i] = (65536U + 4U * w->step[k][i]) / (8U * w->step[k][i]);
++        }
++    }
++    const bool video = gpl_kind(l->format) == GPL_KIND_VIDEO;
++    for (int i = 0; i < 256; ++i) {
++        w->bright[i] = (uint8_t) (video ? gpl_byte((76309 * (i - 16) + 32768) >> 16) : (uint32_t) i);
++        w->colour[i] = (uint8_t) (video ? gpl_byte(128 + ((74606 * (i - 128) + 32768) >> 16)) : (uint32_t) i);
++    }
++    gjp_word(w, 0xFFD8);
++    gjp_word(w, 0xFFE0); gjp_word(w, 16);
++    static const uint8_t jfif[14] = { 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 };
++    for (unsigned i = 0; i < 14; ++i) gjp_byte(w, jfif[i]);
++    gjp_word(w, 0xFFDB); gjp_word(w, 2 + 2 * 65);
++    for (unsigned k = 0; k < 2; ++k) { gjp_byte(w, k); for (unsigned i = 0; i < 64; ++i) gjp_byte(w, w->step[k][gjp_zigzag[i]]); }
++    gjp_word(w, 0xFFC0); gjp_word(w, 17); gjp_byte(w, 8); gjp_word(w, r->height); gjp_word(w, r->width);
++    static const uint8_t parts[10] = { 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1 };
++    for (unsigned i = 0; i < 10; ++i) gjp_byte(w, parts[i]);
++    gjp_word(w, 0xFFC4); gjp_word(w, 2 + 2 * (1 + 28) + 2 * (1 + 178));
++    for (unsigned k = 0; k < 2; ++k) {
++        gjp_byte(w, k); for (unsigned i = 0; i < 28; ++i) gjp_byte(w, gjp_dc[k][i]);
++        gjp_byte(w, 16 + k); for (unsigned i = 0; i < 178; ++i) gjp_byte(w, gjp_ac[k][i]);
++    }
++    static const uint8_t scan[12] = { 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0 };
++    gjp_word(w, 0xFFDA); for (unsigned i = 0; i < 12; ++i) gjp_byte(w, scan[i]);
++    int32_t last[3] = { 0, 0, 0 };
++    for (uint32_t y = 0; y < r->height && !w->full; y += 16) for (uint32_t x = 0; x < r->width; x += 16) {
++        gjp_fetch(w, from, l, r, x, y);
++        for (unsigned i = 0; i < 4; ++i) gjp_block(w, w->y + (i >> 1) * 128 + (i & 1) * 8, 16, 0, &last[0]);
++        gjp_block(w, w->cb, 8, 1, &last[1]);
++        gjp_block(w, w->cr, 8, 1, &last[2]);
++    }
++    if (w->held) gjp_put(w, (1U << (8 - w->held)) - 1, 8 - w->held);
++    gjp_word(w, 0xFFD9);
++    return w->full ? 0 : (uint32_t) (w->at - to);
++}
++#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..357cca27228e209e4b5d7fdacc1c20f63021de92
+index 0000000000000000000000000000000000000000..7b1ed3f0635edcb361e846d8927c6132f0732336
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,341 @@
 +/*
 + * Galaxy S: pictures in the formats of cameras (D-093). Where the parts of such an IOSurface lie, what the IOSurface library of iOS 6.1.3
 + * reads about them, and copies between them. No hardware here: tools/tests/planar-test.cpp runs this file on a PC.
@@ -1182,12 +1656,23 @@ index 0000000000000000000000000000000000000000..357cca27228e209e4b5d7fdacc1c20f6
 +    return l->bytes >= end && l->bytes <= GPL_MAX_BYTES;
 +}
 +
++/* A surface that is only memory, no picture: Celestial asks for one with nothing but a number of bytes and the format 'JPEG', for the file. */
++enum { GPL_JPEG = 0x4A504547 };
++static bool gpl_memory(GplLayout *l)
++{
++    if (l->width || l->height || !l->bytes || l->bytes > GPL_MAX_BYTES) return false;
++    const uint32_t format = l->format ? l->format : GPL_JPEG, bytes = (l->bytes + 4095) & ~4095U;
++    bzero(l, sizeof(*l));
++    l->format = format; l->bytes = bytes;
++    return true;
++}
++
 +/* The words of the answer to "create" and "look up" (0x548 bytes): the library reads them at 8 + 4 * index of its own object. */
 +static void gpl_describe(const GplLayout *l, uint32_t *info)
 +{
 +    info[6] = l->width; info[7] = l->height; info[8] = l->row; info[9] = 0; info[10] = l->format;
 +    info[12] = l->planes;
-+    info[14] = l->planes ? 0x01010001U : 0x01010002U;
++    info[14] = l->planes || !l->width ? 0x01010001U : 0x01010002U;
 +    info[15] = 1;
 +    for (unsigned i = 0; i < l->planes; ++i) {
 +        uint32_t *w = info + 20 + 10 * i;
@@ -1376,6 +1861,27 @@ index 0000000000000000000000000000000000000000..357cca27228e209e4b5d7fdacc1c20f6
 +        gpl_quarter(from + f->plane[1].offset, f->plane[1].row, to + t->plane[1].offset + b->y / 2 * t->plane[1].row + b->x, t->plane[1].row, b->width / 2, b->height / 2, table, columns, 2, 2);
 +        return true;
 +    }
++    if (gpl_two(f->format) && kindFrom == GPL_KIND_FULL && t->format == GPL_BGRA) {                 /* the look back at a photograph */
++        for (uint32_t y = 0; y < b->height; ++y) {
++            const uint32_t line = (side ? a->x : a->y) + GPL_FROM(y, down, b->height, backDown);
++            const uint8_t *l = from + f->plane[0].offset + (side ? line : line * f->plane[0].row), *c = from + f->plane[1].offset + (side ? line & ~1U : line / 2 * f->plane[1].row);
++            uint8_t *q = to + (b->y + y) * t->row + 4 * b->x;
++            uint32_t pair = ~0U;
++            int red = 0, green = 0, blue = 0;
++            for (uint32_t x = 0; x < b->width; ++x) {
++                const uint32_t at = table[x], now = side ? at / 2 * f->plane[1].row : at & ~1U;
++                if (now != pair) {
++                    pair = now;
++                    const int cb = c[now] - 128, cr = c[now + 1] - 128;
++                    red = (91881 * cr + 32768) >> 16; green = (22554 * cb + 46802 * cr + 32768) >> 16; blue = (116130 * cb + 32768) >> 16;
++                }
++                const int v = l[side ? at * f->plane[0].row : at];
++                const uint32_t point = 0xFF000000U | gpl_byte(v + red) << 16 | gpl_byte(v - green) << 8 | gpl_byte(v + blue);
++                memcpy(q + 4 * x, &point, 4);
++            }
++        }
++        return true;
++    }
 +    const bool quick = !side && gpl_two(f->format) && gpl_two(t->format) && kindFrom == kindTo, plain = quick && !backX && a->width == b->width;
 +    for (uint32_t y = 0; y < b->height; ++y) {
 +        const uint32_t dy = b->y + y, line = (side ? a->x : a->y) + GPL_FROM(y, down, b->height, backDown);
@@ -1409,4 +1915,248 @@ index 0000000000000000000000000000000000000000..357cca27228e209e4b5d7fdacc1c20f6
 +    #undef GPL_FROM
 +    return true;
 +}
++
++/* Can the GPU do it? A quarter turn between two pictures in two parts; the GPU wants rows of 16 bytes and parts that start at whole words. */
++static bool gpl_quarter_fits(const GplLayout *f, const GplRect *a, const GplLayout *t, const GplRect *b, unsigned turn)
++{
++    if ((turn != GPL_TURN_90 && turn != GPL_TURN_270) || !gpl_two(f->format) || !gpl_two(t->format) || gpl_kind(f->format) != gpl_kind(t->format)) return false;
++    if (!gpl_inside(a, f) || !gpl_inside(b, t) || ((a->x | a->y | a->width | a->height | b->x | b->y | b->width | b->height) & 1)) return false;
++    for (unsigned i = 0; i < 2; ++i) if (((f->plane[i].row | t->plane[i].row) & 15) || ((f->plane[i].offset | t->plane[i].offset) & 3)) return false;
++    return f->width <= 2048 && f->height <= 2048 && t->width <= 2048 && t->height <= 2048;
++}
++/* A picture to try that with: slopes in a different direction in each part, so that a wrong turn, a flip or a shift gives other numbers. */
++static uint8_t gpl_slope(uint32_t v) { v &= 511; return (uint8_t) (v < 256 ? v : 511 - v); }
++static void gpl_slopes(uint8_t *m, const GplLayout *l)
++{
++    for (uint32_t y = 0; y < l->plane[0].height; ++y) for (uint32_t x = 0; x < l->plane[0].width; ++x) m[l->plane[0].offset + y * l->plane[0].row + x] = gpl_slope(3 * x + 5 * y);
++    for (uint32_t y = 0; y < l->plane[1].height; ++y) for (uint32_t x = 0; x < l->plane[1].width; ++x) {
++        uint8_t *c = m + l->plane[1].offset + y * l->plane[1].row + 2 * x;
++        c[0] = gpl_slope(4 * x + 1024 - 2 * y); c[1] = gpl_slope(2 * x + 6 * y);
++    }
++}
++enum { GPL_NEAR = 8 };      /* a filter between the points may differ by this much from the nearest point */
++static uint32_t gpl_differ(const uint8_t *a, const uint8_t *b, uint32_t bytes, uint32_t *first)
++{
++    uint32_t n = 0;
++    for (uint32_t i = 0; i < bytes; ++i) { const int d = a[i] - b[i]; if ((d < 0 ? -d : d) > GPL_NEAR && !n++) *first = i; }
++    return n;
++}
 +#endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
+index dfdbe29edecadcd80c169af03b9a6b8a253f2235..5ae9ea61c27f9f5ddae5005e42745f1bb93f451e 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXTQ.c
+@@ -164,10 +164,11 @@ typedef struct {
+ static GSGX_PICTURE gsgx_pool, gsgx_panels[GSGX_PANELS];
+ static unsigned int gsgx_target;
+ static IMG_UINT32 gsgx_pool_phys, gsgx_pool_size, gsgx_panel_top, gsgx_blits;
+-static IMG_BOOL gsgx_flush_needed;
++static IMG_BOOL gsgx_flush_needed, gsgx_ready;
+ 
+ #if defined(GALAXYS_SGX_STUB)
+ static struct { GSGX_PICTURE sSrc, sDst; IMG_RECT sRect; IMG_BOOL bValid; } gsgx_stub_job;
++static struct { struct galaxys_sgx_turn sJob; IMG_BOOL bValid; } gsgx_stub_turns[2]; /* D-093 */
+ static IMG_UINT32 gsgx_stub_blits;
+ static int gsgx_stub_fault; /* galaxys_gpu_fault: 1 = wrong pixels, 2 = never completes, from the 4th frame on, N >= 10 = from frame N on */
+ #endif
+@@ -404,9 +405,117 @@ int galaxys_sgx_present_start(void)
+ #endif
+ 	galaxys_present_set_gpu(gsgx_present_queue, gsgx_present_done, gsgx_present_failed,
+ 	                        pvPanel, uiPanel, i, t[3]);
++	gsgx_ready = IMG_TRUE;
+ 	return 0;
+ }
+ 
++/* ---------------------------------------------------------------- pictures of the camera, turned by 90 degrees (D-093) */
++/* A transfer context of its own, so that this does not wait for the display's lock; the caller has one lock for all of this. */
++static IMG_HANDLE gsgx_turn_tq;
++
++int galaxys_sgx_turn_ready(void)
++{
++	SGX_TRANSFERCONTEXTCREATE sCreate;
++	PVRSRV_ERROR e;
++	if (!gsgx_ready) return 0;
++	if (gsgx_turn_tq) return 1;
++	PVRSRVMemSet(&sCreate, 0, sizeof(sCreate));
++	sCreate.hDevMemContext = gsgx_memctx;
++	e = SGXCreateTransferContext(&gsgx_dev, 0, &sCreate, &gsgx_turn_tq);
++	if (e == PVRSRV_OK) return 1;
++	PVR_DPF((PVR_DBG_ERROR, "tq: transfer context for the camera: error %d", e));
++	gsgx_turn_tq = IMG_NULL;
++	return 0;
++}
++
++void *galaxys_sgx_turn_wrap(void *va, unsigned int size)
++{
++	static IMG_SYS_PHYADDR asPage[512];
++	PVRSRV_CLIENT_MEM_INFO *psMem = IMG_NULL;
++	IMG_UINT32 i, n = (size + 4095) / 4096;
++	PVRSRV_ERROR e;
++
++	if (((IMG_UINTPTR_T) va & 4095) || !n || n > 512) return IMG_NULL;
++	for (i = 0; i < n; i++)
++		if (!(asPage[i].uiAddr = gsgx_k_vtophys((IMG_UINT8 *) va + i * 4096) & ~4095u)) return IMG_NULL;
++	e = PVRSRVWrapExtMemory(&gsgx_dev, gsgx_memctx, n * 4096, 0, IMG_FALSE, asPage, IMG_NULL, 0, &psMem);
++	if (e != PVRSRV_OK) { PVR_DPF((PVR_DBG_ERROR, "tq: wrapping %u pages for the camera: error %d", n, e)); return IMG_NULL; }
++#if defined(GALAXYS_SGX_STUB)
++	psMem->pvLinAddr = va;
++#endif
++	return psMem;
++}
++
++void galaxys_sgx_turn_unwrap(void *wrapped)
++{
++	PVRSRV_ERROR e = PVRSRVUnwrapExtMemory(&gsgx_dev, wrapped);
++	if (e != PVRSRV_OK) PVR_DPF((PVR_DBG_ERROR, "tq: unwrapping memory of the camera: error %d", e));
++}
++
++/* The turn is in the coordinates of the source, corner by corner; the target is drawn as always. */
++int galaxys_sgx_turn(struct galaxys_sgx_turn *t)
++{
++	static SGX_QUEUETRANSFER sQ;
++	PVRSRV_CLIENT_MEM_INFO *psFrom = t->from, *psTo = t->to;
++	volatile PVRSRV_SYNC_DATA *psSync = psTo->psClientSyncInfo->psSyncData;
++	unsigned long long t0 = gsgx_k_uptime_us(), t1;
++	PVRSRV_ERROR e = PVRSRV_OK;
++	int i;
++
++	gsgx_k_dsb();
++	for (i = 0; i < 2 && e == PVRSRV_OK; i++) {
++		const struct galaxys_sgx_turn_part *p = &t->part[i];
++		PVRSRVMemSet(&sQ, 0, sizeof(sQ));
++		sQ.eType = SGXTQ_BLIT;
++		sQ.ui32Flags = SGX_TRANSFER_DISPATCH_DISABLE_SW | (t->back ? SGX_TRANSFER_LAYER_0_ROT_270 : SGX_TRANSFER_LAYER_0_ROT_90);
++		sQ.Details.sBlit.eFilter = t->nearest ? SGXTQ_FILTERTYPE_POINT : SGXTQ_FILTERTYPE_LINEAR;
++		sQ.ui32NumSources = 1;
++		SGX_TQSURFACE_SET_ADDR(sQ.asSources[0], psFrom, p->from_offset);
++		sQ.asSources[0].ui32Width = p->from_width;
++		sQ.asSources[0].ui32Height = p->from_height;
++		sQ.asSources[0].i32StrideInBytes = (IMG_INT32) p->from_row;
++		sQ.asSources[0].eFormat = i ? PVRSRV_PIXEL_FORMAT_A8L8 : PVRSRV_PIXEL_FORMAT_L8;
++		sQ.asSources[0].eMemLayout = SGXTQ_MEMLAYOUT_STRIDE;
++		sQ.asSources[0].psSyncInfo = psFrom->psClientSyncInfo;
++		sQ.ui32NumDest = 1;
++		SGX_TQSURFACE_SET_ADDR(sQ.asDests[0], psTo, p->to_offset);
++		sQ.asDests[0].ui32Width = p->to_width;
++		sQ.asDests[0].ui32Height = p->to_height;
++		sQ.asDests[0].i32StrideInBytes = (IMG_INT32) p->to_row;
++		sQ.asDests[0].eFormat = sQ.asSources[0].eFormat;
++		sQ.asDests[0].eMemLayout = SGXTQ_MEMLAYOUT_OUT_LINEAR;
++		sQ.asDests[0].psSyncInfo = psTo->psClientSyncInfo;
++		SGX_QUEUETRANSFER_NUM_SRC_RECTS(sQ) = 1;
++		SGX_QUEUETRANSFER_SRC_RECT(sQ, 0).x0 = (IMG_INT32) p->from_x;
++		SGX_QUEUETRANSFER_SRC_RECT(sQ, 0).y0 = (IMG_INT32) p->from_y;
++		SGX_QUEUETRANSFER_SRC_RECT(sQ, 0).x1 = (IMG_INT32) (p->from_x + p->from_w);
++		SGX_QUEUETRANSFER_SRC_RECT(sQ, 0).y1 = (IMG_INT32) (p->from_y + p->from_h);
++		SGX_QUEUETRANSFER_NUM_DST_RECTS(sQ) = 1;
++		SGX_QUEUETRANSFER_DST_RECT(sQ, 0).x0 = (IMG_INT32) p->to_x;
++		SGX_QUEUETRANSFER_DST_RECT(sQ, 0).y0 = (IMG_INT32) p->to_y;
++		SGX_QUEUETRANSFER_DST_RECT(sQ, 0).x1 = (IMG_INT32) (p->to_x + p->to_w);
++		SGX_QUEUETRANSFER_DST_RECT(sQ, 0).y1 = (IMG_INT32) (p->to_y + p->to_h);
++#if defined(GALAXYS_SGX_STUB)
++		gsgx_stub_turns[i].sJob = *t;
++		gsgx_stub_turns[i].bValid = IMG_TRUE;
++#endif
++		e = SGXQueueTransfer(gsgx_turn_tq, &sQ);
++	}
++	t1 = gsgx_k_uptime_us();
++	t->asked_us = (unsigned int) (t1 - t0);
++	if (e != PVRSRV_OK) PVR_DPF((PVR_DBG_ERROR, "tq: picture of the camera, part %d: error %d", i - 1, e));
++	while (psSync->ui32WriteOpsComplete != psSync->ui32WriteOpsPending) {
++		if (gsgx_k_uptime_us() - t1 > 1000000) {
++			PVR_DPF((PVR_DBG_ERROR, "tq: picture of the camera not finished after 1 s, write ops %u of %u", psSync->ui32WriteOpsComplete, psSync->ui32WriteOpsPending));
++			gsgx_tq_regs("after a picture of the camera");
++			return GALAXYS_SGX_TURN_HUNG;
++		}
++		gsgx_k_sleep_ms(1);
++	}
++	t->waited_us = (unsigned int) (gsgx_k_uptime_us() - t1);
++	return e == PVRSRV_OK ? 0 : -1;
++}
++
+ #if defined(GALAXYS_SGX_STUB)
+ /*
+  * The stand-in's side of SGXMKIF_CMD_TRANSFER, as the microkernel does the bookkeeping: take the commands out of the
+@@ -446,6 +555,26 @@ static IMG_VOID gsgx_stub_draw(IMG_VOID)
+ 	}
+ }
+ 
++static IMG_VOID gsgx_stub_turn(const struct galaxys_sgx_turn *t, int part)
++{
++	const struct galaxys_sgx_turn_part *p = &t->part[part];
++	const IMG_UINT8 *from = (const IMG_UINT8 *) ((PVRSRV_CLIENT_MEM_INFO *) t->from)->pvLinAddr + p->from_offset;
++	IMG_UINT8 *to = (IMG_UINT8 *) ((PVRSRV_CLIENT_MEM_INFO *) t->to)->pvLinAddr + p->to_offset;
++	IMG_UINT32 x, y;
++
++	for (y = 0; y < p->to_h; y++) {
++		IMG_UINT32 sx = (2 * y + 1) * p->from_w / (2 * p->to_h);
++		sx = p->from_x + (t->back ? p->from_w - 1 - sx : sx);
++		for (x = 0; x < p->to_w; x++) {
++			IMG_UINT32 sy = (2 * x + 1) * p->from_h / (2 * p->to_w);
++			const IMG_UINT8 *f = from + (p->from_y + (t->back ? sy : p->from_h - 1 - sy)) * p->from_row;
++			IMG_UINT8 *o = to + (p->to_y + y) * p->to_row;
++			if (part) ((IMG_UINT16 *) o)[p->to_x + x] = ((const IMG_UINT16 *) f)[sx];
++			else o[p->to_x + x] = f[sx];
++		}
++	}
++}
++
+ static IMG_VOID gsgx_stub_done(IMG_DEV_VIRTADDR sAddr, IMG_UINT32 ui32Value)
+ {
+ 	if (sAddr.uiAddr) galaxys_sgx_stub_mem_write(sAddr.uiAddr, ui32Value);
+@@ -475,7 +604,15 @@ void galaxys_sgx_stub_transfer(unsigned int ctx)
+ 		         sCmd.ui32Size, sCmd.ui32Flags, sCmd.sHWRegs.ui32ISPBgObjTag, sCmd.sHWRegs.ui32ISPRender,
+ 		         sCmd.sHWRegs.ui32ISPRgnBase, sCmd.sHWRegs.ui32ISPRenderBox1, sCmd.sHWRegs.ui32ISPRenderBox2,
+ 		         sCmd.sHWRegs.ui32EDMPixelPDSExec, sCmd.sHWRegs.ui32EDMPixelPDSData, sCmd.sHWRegs.ui32EDMPixelPDSInfo));
+-		if (gsgx_stub_job.bValid) {
++		for (i = 0; i < 2; i++) { /* whose is it? the sync object of the target says so */
++			PVRSRV_CLIENT_MEM_INFO *psTo = gsgx_stub_turns[i].sJob.to;
++			if (gsgx_stub_turns[i].bValid && psS->ui32NumDstSyncs &&
++			    psS->asDstSyncs[0].sWriteOpsCompleteDevVAddr.uiAddr == psTo->psClientSyncInfo->sWriteOpsCompleteDevVAddr.uiAddr) break;
++		}
++		if (i < 2) {
++			gsgx_stub_turn(&gsgx_stub_turns[i].sJob, (int) i);
++			gsgx_stub_turns[i].bValid = IMG_FALSE;
++		} else if (gsgx_stub_job.bValid) {
+ 			if ((gsgx_stub_fault == 2 && gsgx_stub_blits >= 3) || (gsgx_stub_fault >= 10 && gsgx_stub_blits >= (IMG_UINT32) gsgx_stub_fault)) break;
+ 			gsgx_stub_draw();
+ 			gsgx_stub_job.bValid = IMG_FALSE;
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
+index 20a9c6bfd60ab7d6ffc22fa0ea452e81d936f53c..284daac679e24b5b1cca8f01e02437975fa50e4b 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/galaxys_sgx_kern.h
+@@ -83,6 +83,22 @@ unsigned int galaxys_sgx_walk(unsigned int pdPhys, unsigned int devVAddr, unsign
+ unsigned int galaxys_sgx_reg(unsigned int off); /* 0xDEAD0003 while the clocks are off */
+ /* the first GPU job: two fills through the transfer queue, checked by the CPU (GalaxySSGXTQ.c) */
+ int galaxys_sgx_fill_test(void);
++/* D-093: a quarter turn of a picture of the camera in two parts, 8 bits a point and two times 8 bits a point (GalaxySSGXTQ.c). One caller at a time. */
++struct galaxys_sgx_turn_part {
++	unsigned int from_offset, from_width, from_height, from_row, from_x, from_y, from_w, from_h;
++	unsigned int to_offset, to_width, to_height, to_row, to_x, to_y, to_w, to_h;
++};
++struct galaxys_sgx_turn {
++	void *from, *to;		/* from galaxys_sgx_turn_wrap() */
++	int back, nearest;		/* back: against the clock */
++	struct galaxys_sgx_turn_part part[2];
++	unsigned int asked_us, waited_us;	/* answers */
++};
++#define GALAXYS_SGX_TURN_HUNG (-2)
++int galaxys_sgx_turn_ready(void);
++void *galaxys_sgx_turn_wrap(void *va, unsigned int size); /* whole pages of the kernel, wired, not in one piece; 0 = no */
++void galaxys_sgx_turn_unwrap(void *wrapped);
++int galaxys_sgx_turn(struct galaxys_sgx_turn *t); /* sleeps until it is done; 0 = done */
+ /* after it: test the scaling blit, then take over the iOS frames; 0 = done, else the CPU keeps copying (0088) */
+ int galaxys_sgx_present_start(void);
+ #if defined(GALAXYS_SGX_STUB)
+diff --git a/iokit/conf/Makefile.arm b/iokit/conf/Makefile.arm
+index f9d8fddd9f801b6955f582e4f60eef3a24f9010f..aef7963e559cceb2f5b56efcbc5f458bd284bd69 100644
+--- a/iokit/conf/Makefile.arm
++++ b/iokit/conf/Makefile.arm
+@@ -24,6 +24,7 @@ GSGX_UM_OBJS = sgxum_bridged_pvr_bc_glue.o sgxum_bridged_pvr_dc_glue.o sgxum_bri
+ $(foreach o,$(GSGX_KM_OBJS),$(eval $(o)_CFLAGS_ADD += $(GSGX_KM)))
+ $(foreach o,$(GSGX_UM_OBJS),$(eval $(o)_CFLAGS_ADD += $(GSGX_UM)))
+ IOS7LabHIDTouch.cpo_CFLAGS_ADD += $(GSGX_DDK)
++IOS7LabDisplay.cpo_CFLAGS_ADD += $(GSGX_DDK)
+ # D-066: the network family and whoever uses it
+ GNET = -D__PRIVATE_SPI__ -DTARGET_OS_EMBEDDED=1 -I$(SRCROOT)/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85/include -I$(SRCROOT)/iokit/Drivers/KernelBuiltIn/IONetworkingFamily85 -I$(SRCROOT)/bsd
+ IOEthernetController.cpo_CFLAGS_ADD += $(GNET)

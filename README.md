@@ -38,7 +38,7 @@ a SIM card it enters the mobile network, but there are no calls yet. It is an ex
 | Compass (YAS529) | works after calibration; sometimes the arrow stops or iOS reports interference until it is calibrated again |
 | Proximity sensor (GP2AP002) | iOS switches it on and gets near and far; its real use comes with phone calls |
 | USB (usbmux) | Windows takes the phone for an iPhone and the kernel's log can be read over the cable; iTunes shows the phone and its summary, synchronising and backups are not tried; no pictures (PTP) |
-| Sleep | iOS sleeps and wakes up with Home, Power or the cable; the processor keeps its power for now, so the battery gains little; not together with the modem yet |
+| Sleep | the processor goes without power and iOS wakes up with Home, Power or the cable (`galaxys_sleep=3`); not together with the modem or 1 GHz yet, how long the battery lasts is not measured |
 | Bluetooth (the other half of the BCM4329) | headphones pair, connect by themselves and play music, their volume buttons work, pause from them does not hold; calls and Voice Memos have no sound there |
 | Cellular modem (XMM6180) | iOS takes the PIN of the SIM card, stays in the network, shows its name and strength; codes such as `*100#` work; calls, messages and data are not there yet |
 | Activation | works |

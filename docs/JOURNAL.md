@@ -3391,3 +3391,12 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Calls, messages and data will not be tried on the phone for now**: the SIM card is in roaming, where each of them can cost money. What is written for them can only be checked against the pretend
   modem and must be called unproven.
 - **Next step**: the owner decides. Open without the SIM card: the first run of deep sleep (booter 0183), half an hour at 1 GHz, the camera.
+
+## 2026-12-25 — Phone run 0183: deep sleep works
+- **Booter**: 0183 (`b28d178d…`, `galaxys_sleep=3`, from before the modem), log over the cable, 376 s, [excerpt](hw/logs/phone-ios6-0183-deep-sleep.log).
+- **Proven on the phone**: one sleep of 74.9 s, ended by Power. The processor was without power 75 times and came back 75 times; it never stayed on. The naps last a second by design (D-087):
+  then the kernel looks at the buttons. The clocks agree: a nap of 999 ms by the slow clock was 999 ms for the timer.
+- **After it**: the panel is lit at once, Wi-Fi is back in the network after 0.6 s, touch, light sensor, GPU and sound work. No panic.
+- **Sound with a dark screen**: iOS keeps the phone awake. 136 s were played in one piece, two minutes of them in the dark; nothing had to be changed for it.
+- **Not tried**: a second deep sleep in the same run, waking with Home, a sleep of hours. **Not known**: how much the battery gains; 89 % before and after says nothing after 75 s.
+- **Next step**: deep sleep together with 1 GHz (back to 800 MHz before it) and with the modem, which has to wake the phone.

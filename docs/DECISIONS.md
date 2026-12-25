@@ -1142,3 +1142,19 @@ the next steps, once it is confirmed that iOS accepts the events.
   plus `galaxys_activate=1`. A first build that day (booter 0188) forced the MobileGestalt answer `ShouldHactivate` with one
   two-byte change; it worked in the lab too, but was dropped when the owner proposed Legacy-iOS-Kit's path.
 - **Supersedes** the part of D-036 that left activation untouched. Setup Assistant stays skipped.
+
+## D-091 · 2026-12-25 · The processor at 1 GHz
+
+- **Context.** Samsung's loader leaves the processor of the phone at 800 MHz. 1 GHz is the rated clock of the S5PV210, and Samsung's own kernel uses it, so this is not overclocking.
+  The owner asked for it.
+- **Decision.** `galaxys_cpu=1000`; without the argument the clock stays as it is, only the voltage and the clocks are written into the log. The battery driver does it, once, one second after the
+  start: it already talks to the power chip, and the GPU does not run yet.
+  1. The voltage of the processor (BUCK1 of the MAX8998) goes to 1275 mV, Samsung's value for 1 GHz on this phone. Only the one of four registers that the pins SET1 and SET2 select, only
+     upwards, only from 1100 mV on, and read back. The filter for writes to the power chip lets nothing else through.
+  2. The PLL is changed in the order of Samsung's kernel: processor and memory bus run from the other PLL (667 MHz) for those 30 microseconds, with the memory refreshed after fewer clocks.
+  3. The memory bus stays at 200 MHz and the GPU at 200 MHz, as before; everything else hangs on the other PLL. So does the timer, which means that no time in the kernel changes.
+- **If something is not as expected** (another PLL setting, another source, an odd voltage), nothing is written and it stays at 800 MHz. If the PLL does not lock, it goes back.
+- **The proof** is a measurement: the cycle counter of the processor against the timer, before and after, in the log (`[galaxys-cpu]`).
+- **Left out.** No change of the clock with the load, so the processor uses more power all the time; it still stops when idle. Not together with the deep sleep (`galaxys_sleep`, bit 1): the way
+  back out of it has not been tried at 1 GHz, so the clock then stays at 800 MHz.
+- **Sources**, for facts only (GPL): `arch/arm/mach-s5pv210/cpufreq.c` and `mach-aries.c` of CyanogenMod's kernel for this phone, the same two of Samsung's 2.6.35, `drivers/regulator/max8998.c`.

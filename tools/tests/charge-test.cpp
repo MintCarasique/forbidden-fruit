@@ -47,7 +47,9 @@ int main()
                     (r == 0x1E && v == 0x11) || (r == 0x11 && v == (o | 2) && (o & 0xC0) == 0xC0) ||
                     /* USB: only its own bit, only its own half of a voltage register, only 1.1 V and 3.3 V */
                     (r == 0x11 && (v ^ o) == 4 && (o & 0x29) == 0x29) || (r == 0x12 && (v ^ o) == 0x20 && (o & 0x40)) ||
-                    (r == 0x1D && (v >> 4) == (o >> 4) && (o >> 4) && (v & 15) == 6) || (r == 0x22 && (v & 15) == (o & 15) && (v >> 4) == 3);
+                    (r == 0x1D && (v >> 4) == (o >> 4) && (o >> 4) && (v & 15) == 6) || (r == 0x22 && (v & 15) == (o & 15) && (v >> 4) == 3) ||
+                    /* the processor (D-091): from 1100 mV and more up to 1275 mV, never down and never higher */
+                    (r >= 0x15 && r <= 0x18 && v == 0x15 && o >= 0x0E && o < v);
         if (!sane) { ++bad; printf("FAILED filter %02x %02x -> %02x\n", r, o, v); }
     }
     ++checks;

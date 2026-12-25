@@ -3318,3 +3318,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Does not work**: no name of the operator. The modem answers `+XCOPS=7` with an empty name and `+XCOPS=9` with an error; its name has to come from somewhere else (`+COPS=3,0` perhaps).
   Data is still refused by the network (`+CGREG: 3`).
 - **Not seen**: there is no incoming call in the log; whether somebody called is not known.
+
+## 2026-12-25 — The processor at 1 GHz instead of 800 MHz (D-091, booter 0191)
+- **Done**: `galaxys_cpu=1000`, patch 0029. The battery driver raises the voltage of the processor to 1275 mV, then the PLL goes from 800 to 1000 MHz while the processor runs from the other one.
+- **Checked, host**: the new test `cpu-clock` runs the kernel's code against a model of the clocks: after every single write the processor, the memory bus and the GPU are within their limits, the
+  memory is refreshed often enough and nobody hangs on a PLL that is not locked; a PLL that does not lock, a status that never ends, 13 unknown states of the clocks; the voltage for all pins and
+  values. 6898 checks. The test of the charger knows the new allowed write, and only that one. 20 test programs, 0 failed.
+- **Checked, QEMU**: only the step with the voltage, against the model of the power chip (1200 to 1275 mV); there are no such clocks. **Not proven anywhere yet: the change of the PLL itself.**
+- **Not known**: which voltage the loader leaves. The log will say it, also the measured clock before and after (`[galaxys-cpu]`).
+- **Booter 0191**: built, `local/booters/booter-0191-a2263076.bin`, SHA-256 `a2263076d377d61c1f68986252662994b776f951de6b243c2fe1bcffe89cd004`; arguments as in 0190, with `galaxys_cpu=1000` and
+  without `galaxys_activate=1`, which is the default. **Not run on the phone yet.** The way back is booter 0190 on the card.
+- **Next step**: phone run: does it start, the two measured clocks, temperature of the battery, half an hour of use; then the name of the operator.

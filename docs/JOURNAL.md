@@ -3422,7 +3422,7 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Modem**: in the first sleep it said nothing. In the second it had 18 messages in 55 turns, none of which woke iOS; 448 bytes of its terminal were kept and handed over, none lost. After both sleeps
   CommCenter found it registered within a second, and `*100#` got its answer after the second one.
 - **Wi-Fi** was back 0.6 s after both.
-- **Voice Memos**: "2 of 2 changes made in its memory". The log cannot show whether the picture is right; the owner has not said yet.
+- **Voice Memos**: "2 of 2 changes made in its memory". The owner saw the microphone in its place.
 - **Not covered**: a wake-up by a call or a message (the SIM card is in roaming), sleeps of hours, what the battery gains.
 - **Fault found, older than this booter: the charger's settings are sometimes not taken.** After the cable went in, `WRITE FAILED` four times, CHGR stayed at its defaults `0a 80`. In all logs kept, the first try failed
   at 8 of 38 plug-ins, the earliest in run 0162, so neither the sleep nor 1 GHz is the cause; it was in the logs of 0184 to 0192 and had not been noticed. Mostly a later try worked, but after five the driver

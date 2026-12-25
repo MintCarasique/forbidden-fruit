@@ -3352,3 +3352,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Temperature** at 1 GHz in the same log: at most 39.8 C, 37.4 C after four minutes, no panic.
 - **Booter 0192**: built, `local/booters/booter-0192-d9cfefd4.bin`, SHA-256 `d9cfefd4ee1b3df9994cc9a7a48e9900107a908461655cdf0090b8d14403a4da`; arguments as in 0191. **Not run on the phone yet.**
 - **Next step**: phone run: PIN, wait for the network, look for its name in the status bar, dial `*100#`; also one call to the phone and one from it.
+
+## 2026-12-25 — Phone run 0192: the network answers *100#, iOS shows an empty window; the answer read from the IPC message (booter 0193)
+- **Booter**: 0192 (`d9cfefd4…`), log over the cable, 138 s. Not published, it holds the network of the SIM card; what matters is here.
+- **Proven on the phone**: `+CUSD` with hexadecimal digits is refused after 2.3 s (`+CME ERROR: 100`), with plain letters it is taken, and the network answers 6 s later. iOS ends the request with
+  `kUssdNotification` and `kUssdComplete`, no error any more. The modem gives a name for `+COPS=3,0`, and iOS gets it; whether it is a name or a number the masked log does not tell.
+- **Does not work**: the window with the answer is empty. The modem says `+CUSD: 0,"…",72` with ten characters: the bytes of a text with two bytes for each letter, most likely cut at the first zero.
+  iOS expects hexadecimal digits. The IPC message `0C0A`, 261 bytes, comes 5 ms earlier.
+- **Done**: the text is taken from that message and given to iOS in the form it reads (found in its library: digits, then the alphabet by the number after the text); codes go over in plain letters at
+  once; answers to menus too; the name in digits.
+- **Checked, host**: both widths of the length, rubbish after the text, no length at all, a text that differs, seven-bit letters, 300 random messages. About 73500 checks, 0 failed; 20 test
+  programs, 0 failed.
+- **Checked, QEMU**, pretend modem: the name goes to iOS in digits; no panic. Codes were not dialled there, and there is no IPC.
+- **Not proven**: that `0C0A` holds the whole text. The log of the next run says in which way it was found (`the network has answered`).
+- **No call** in the log, neither in nor out.
+- **Booter 0193**: built, `local/booters/booter-0193-10bec4da.bin`, SHA-256 `10bec4da7ef01d72e5c2402abc825fc6023d550b9403f18685401b34b3c28778`; arguments as in 0192. **Not run on the phone yet.**
+- **Next step**: phone run: `*100#`, the name of the network, a call in each direction.

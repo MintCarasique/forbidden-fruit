@@ -80,7 +80,7 @@ def one(line, c):
         if m[1] == '+xmer' and not locked: later.append((time.time() + 0.5, lambda: news('+xmer', '+XCIEV: 5,')))
     if m and c.startswith('+cops=3,'): oper['format'] = c[8:]
     if c == '+cops?' and oper.get('format') != '0': return '+COPS: 0,2,"00101",2', 'OK'
-    if c.startswith('+cusd=1,'): later.append((time.time() + 2, lambda: news('+cusd', '+CUSD: 0,"4C6162",15')))
+    if c.startswith('+cusd=1,'): later.append((time.time() + 2, lambda: news('+cusd', '+CUSD: 0,"Lab",15')))
     for name, a in CONST.items():
         if c == name: return a % values(), 'OK'
     if c.startswith('+crsm') or c.startswith('+csim'): return '+CRSM: 106,130', 'OK'

@@ -1118,6 +1118,15 @@ the next steps, once it is confirmed that iOS accepts the events.
     card and must not go out to the network. They are masked in the log.
   - The name of the network: the kernel asks for it (`+COPS=3,0;+COPS?;+COPS=3,2`) five seconds after the registration, three times at most, puts it in place of the empty name in the modem's
     `+XCOPS: 7`, and says the last `+CREG` again so that iOS asks. Whether CommCenter takes a name in this form is not known; the log shows it.
+- **Addition, 2026-12-25, after run 0192**:
+  - The modem refuses `+CUSD` with hexadecimal digits (`+CME ERROR: 100`) and takes plain letters, although the alphabet is set to "HEX". So codes go over in plain letters at once, and what iOS
+    writes as an answer to a menu (`+CUSD=1,"3123", 15`) is turned back into letters.
+  - In its `+CUSD:` the modem writes the bytes of the text as they are, up to the first zero. In the alphabet with two bytes for each letter (72) next to nothing is left, and iOS, which reads
+    hexadecimal digits, shows an empty window. The same answer comes in the IPC message `0C0A` (`SS_RELEASE_COMPLETE`; `0C08` is `SS_USSD`, names from the headers of libsamsung-ipc),
+    261 bytes, 5 ms earlier. The kernel takes the text from there and writes it as iOS wants it: hexadecimal digits of the bytes that came over the air, seven-bit letters packed.
+  - The layout of `0C0A` is not documented anywhere we know. The text is therefore looked for: the alphabet, a length and a text that begins as the one in the terminal; if that fails, by its
+    beginning alone, and at last the text of the terminal is taken. The log tells which way it was, and the bytes before the text, never the text.
+  - The name of the network goes to iOS in hexadecimal digits too; a bare number of the network is not taken for a name.
 
 ## D-090 · 2026-12-25 · Activation: Legacy-iOS-Kit's lockdownd hacktivation patch, applied in memory
 - **Context.** The device has been Unactivated: Setup is skipped (D-036), but lockdownd still answers Unactivated and SpringBoard says so.

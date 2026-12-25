@@ -28,7 +28,7 @@ struct Modem {
     S typed[70], text[70]; bool there[70] = {}, message[70] = {}, quiet[70] = {};
     std::vector<std::pair<unsigned, S>> asked;  // every command and its line
     std::vector<std::pair<uint32_t, std::pair<unsigned, S>>> later;
-    unsigned csq = 99, csqs = 0, names = 0; S name; int codes = 0;     /* codes: 0 refuses the first way, 1 takes it, 2 refuses both */
+    unsigned csq = 99, csqs = 0, names = 0; S name; bool codes = true;     /* takes codes: in plain letters only */
      unsigned at_once = 0, most_at_once = 0, ready_lines = 0, ended = 0;
     S f; bool in = false;
     void frame(unsigned line, uint8_t kind, const S &d, bool command = false)
@@ -61,7 +61,7 @@ struct Modem {
         if (c == "at+never") { --at_once; return; }
         if (c == "at+csq") { a = "\r\n+CSQ: " + std::to_string(csq) + ",99\r\n\r\nOK\r\n"; asked.pop_back(); ++csqs; }
         if (c.compare(0, 3, "atd") == 0 && c.back() == '#') a = "\r\nERROR\r\n";
-        if (c.compare(0, 10, "at+cusd=1,") == 0 && (codes == 2 || (codes == 0 && c.find('#') == S::npos))) a = "\r\n+CME ERROR: 100\r\n";
+        if (c.compare(0, 10, "at+cusd=1,") == 0 && (!codes || c.find('#') == S::npos)) a = "\r\n+CME ERROR: 100\r\n";
         if (c == "at+cops=3,0;+cops?;+cops=3,2") { a = "\r\n+COPS: 0,0,\"" + name + "\",2\r\n\r\nOK\r\n"; asked.pop_back(); ++names; }
         if (c == "at+xcops=7") a = "\r\n+XCOPS: 7,\"\",3\r\n\r\nOK\r\n";
         if (c == "at+ccid") a = "\r\nOK\r\n";
@@ -117,6 +117,12 @@ static void write(unsigned i, const S &t) { CHECK(gln_room(&g.line[i].from_ios) 
 static S read(unsigned i) { S s; uint8_t c; while (gln_take(&g.line[i].to_ios, &c, 1)) s += (char) c; return s; }
 static S talk(unsigned i, const S &t, uint32_t ms = 900) { write(i, t + "\r"); run(ms); return read(i); }
 
+static S code(const S &t, int alphabet, const S &whole = "")
+{
+    (void) read(1); if (!whole.empty()) gln_code(&g, (const uint8_t *) whole.data(), whole.size());
+    m->to_us += "\r\n+CUSD: 0,\"" + t + "\"," + std::to_string(alphabet) + "\r\n"; run(700); S r = read(1);
+    return t.empty() ? "" : r.size() > 4 ? r.substr(2, r.size() - 4) : r;
+}
 int main()
 {
     srand(5);
@@ -184,20 +190,40 @@ int main()
             run(6000); CHECK(modem.csqs == q + 1 && read(2) == ""); modem.csq = 21; run(12000); CHECK(read(2) == "\r\n+XSIGSTR: 2,45,33\r\n"); gln_signal(&g, 0, 0); run(50); CHECK(read(2) == "\r\n+XSIGSTR: 0,39\r\n"); run(30000); CHECK(read(2) == "");
             CHECK(talk(2, "at+xsigstr=0") == "\r\nOK\r\n"); const unsigned r = modem.csqs; run(30000); CHECK(modem.csqs == r); modem.asked.clear();
             /* codes: iOS dials them, the modem gets +CUSD; the PIN never leaves as one */
-            modem.codes = 1; CHECK(talk(1, "atd*100#") == "\r\nOK\r\n" && modem.asked.size() == 1 && modem.asked[0].second == "at+cusd=1,\"2A31303023\",15"); modem.asked.clear();
-            modem.codes = 0; CHECK(talk(1, "ATD*#21#", 700) == "\r\nOK\r\n" && modem.asked.size() == 2 && modem.asked[0].second == "at+cusd=1,\"2A23323123\",15" && modem.asked[1].second == "at+cusd=1,\"*#21#\",15"); modem.asked.clear();
-            modem.codes = 2; CHECK(talk(1, "atd#1#", 700) == "\r\n+CME ERROR: 100\r\n" && modem.asked.size() == 2); modem.asked.clear();
+            CHECK(talk(1, "atd*100#") == "\r\nOK\r\n" && modem.asked.size() == 1 && modem.asked[0].second == "at+cusd=1,\"*100#\",15"); modem.asked.clear();
+            CHECK(talk(1, "ATD*#21#") == "\r\nOK\r\n" && modem.asked[0].second == "at+cusd=1,\"*#21#\",15"); modem.asked.clear();
+            modem.codes = false; CHECK(talk(1, "atd#1#") == "\r\n+CME ERROR: 100\r\n" && modem.asked.size() == 1); modem.asked.clear(); modem.codes = true;
+            CHECK(talk(1, "at+cusd=1,\"3123\", 15") == "\r\nOK\r\n" && modem.asked[0].second == "at+cusd=1,\"1#\",15"); modem.asked.clear();       /* an answer to a menu */
+            for (const char *odd : { "at+cusd=1,\"312\", 15", "at+cusd=1,\"0423\", 15", "at+cusd=1,\"x\"", "at+cusd=1,\"22\", 15" }) { (void) talk(1, odd); CHECK(modem.asked[0].second == odd); modem.asked.clear(); }
             CHECK(talk(1, "atd**04*1234*5678*5678#") == "\r\nERROR\r\n" && modem.asked.size() == 1 && modem.asked[0].second == "atd**04*1234*5678*5678#"); modem.asked.clear();
             CHECK(hide("+CUSD: 0,\"4C6162004C61\",15") == "+CUSD: 0,\"h12\",15" && hide("+cusd: 1,\"You have 12.30, call 555\",15") == "+cusd: 1,\"t24\",15" && hide("+CUSD: 2") == "+CUSD: 2" && hide("+CUSD: 0,\"Money 12") == "+CUSD: 0,\"t8\"" && hide("+CUSD: 0,\"" + S(150, 'z')) == "+CUSD: 0,\"t150\"");
             CHECK(hide("atd**04*1234*5678*5678#") == "atd**0#" && hide("dial \"**05*1#\" ()") == "dial \"**0#");
-            CHECK(talk(1, "atd*31#15550123456;") == "\r\nOK\r\n" && modem.asked[0].second == "atd*31#15550123456;"); CHECK(!g.ussd[0]); modem.asked.clear();
-            CHECK(talk(1, "atd*" + S(70, '1') + "#", 1500) == "\r\nERROR\r\n" && modem.asked[0].second[2] == 'd'); modem.asked.clear();
-            modem.to_us += "\r\n+CUSD: 0,\"41\",15\r\n"; run(200); (void) talk(1, "at+cusd=1"); (void) read(1); modem.to_us += "\r\n+CUSD: 0,\"41\",15\r\n"; run(200); CHECK(read(1) == "\r\n+CUSD: 0,\"41\",15\r\n"); modem.asked.clear();
+            CHECK(talk(1, "atd*31#15550123456;") == "\r\nOK\r\n" && modem.asked[0].second == "atd*31#15550123456;"); modem.asked.clear();
+            CHECK(talk(1, "atd*" + S(190, '1') + "#", 1500) == "\r\nERROR\r\n" && modem.asked[0].second[2] == 'd'); modem.asked.clear();
+            modem.to_us += "\r\n+CUSD: 0,\"41\",15\r\n"; run(200); (void) talk(1, "at+cusd=1"); (void) read(1); modem.asked.clear();
+            CHECK(code("hello", 15) == "+CUSD: 0,\"E8329BFD06\",15" && code("Lab", 72) == "+CUSD: 0,\"004C00610062\",72" && code("Lab", 0xF4) == "+CUSD: 0,\"4C6162\",244" && code("@$_", 15) == "+CUSD: 0,\"004104\",15");
+            {
+                const S cyr("\x04\x11\x04\x22\x04\x3B\x00\x20\x00\x35", 10), before = "\x04\x11\x04\x22\x04\x3B", want = "+CUSD: 0,\"041104220" "43B00200035\",72";
+                const auto message = [](const S &head, const S &t, size_t n, char fill = 0) { S w = head + t; w.resize(n, fill); return w; };
+                CHECK(code(before, 72, message("\x01\x48\x0A", cyr, 261)) == want);
+                CHECK(code(before, 72, message(S("\x01\x48\x0A\x00", 4), cyr, 261)) == want);              /* a length of two bytes */
+                CHECK(code(before, 72, message(S("\x48\x01\x00\x01\x48\x0A", 6), cyr, 261)) == want);
+                CHECK(code(before, 72, message("\x01\x48\x0A", cyr, 261, 7)) == want);                      /* rubbish after it */
+                CHECK(code(before, 72, message("\x01\x02\x03", cyr, 261)) == want);                        /* no length anywhere */
+                CHECK(code("??", 72, message("\x01\x48\x0A", cyr, 261)) == want && code("", 72, message("\x01\x48\x0A", cyr, 261)) == "");
+                CHECK(code(before, 72, S("\x01", 1)) == "+CUSD: 0,\"04110422043B\",72" && code(before, 72) == "+CUSD: 0,\"04110422043B\",72");
+                CHECK(code("hello", 15, message("\x01\x0F\x05", "\xE8\x32\x9B\xFD\x06", 261)) == "+CUSD: 0,\"E8329BFD06\",15");
+                CHECK(code(S(1, 4) + "x", 72, message("\x01\x48\xB6", S(182, 4), 261)).size() == 9 + 1 + 364 + 4);
+                gln_code(&g, (const uint8_t *) "\1\2\3", 3); modem.to_us += "\r\n+CUSD: 2\r\n"; run(200); CHECK(read(1) == "\r\n+CUSD: 2\r\n" && !g.whole_n);
+                for (unsigned k = 0; k < 300; ++k) { S w, a; for (unsigned i = rand() % 330; i--; ) w += (char) (rand() % 6 ? rand() : 0x48); for (unsigned i = rand() % 200; i--; ) { const char c = (char) (1 + rand() % 255); a += c == '\r' || c == '\n' ? 'x' : c; } const S r = code(a, 72, w); CHECK(a.empty() || (r.size() > 14 && r.size() < 700)); }
+            }
             /* the name of the network: asked by the kernel, three times at most, and given to iOS where the modem has an empty one */
             (void) read(2); CHECK(talk(2, "at+xcops=7") == "\r\n+XCOPS: 7,\"\",3\r\n\r\nOK\r\n"); run(90000); CHECK(modem.names == 3 && !g.name[0]);
             modem.to_us += "\r\n+CREG: 2\r\n"; run(100); CHECK(read(2) == "\r\n+CREG: 2\r\n"); modem.name = "Lab net"; run(30000); CHECK(modem.names == 3);
             modem.to_us += "\r\n+CREG: 5,\"00A5\",\"01A2\"\r\n"; run(3000); CHECK(modem.names == 3); (void) read(2); run(9000); CHECK(modem.names == 4 && read(2) == "\r\n+CREG: 5,\"00A5\",\"01A2\"\r\n");
-            CHECK(talk(2, "at+xcops=7") == "\r\n+XCOPS: 7,\"Lab net\"\r\n\r\nOK\r\n"); run(60000); CHECK(modem.names == 4 && read(2) == ""); modem.asked.clear();
+            CHECK(talk(2, "at+xcops=7") == "\r\n+XCOPS: 7,\"4C6162206E6574\"\r\n\r\nOK\r\n"); run(60000); CHECK(modem.names == 4 && read(2) == "");
+            for (int k = 0; k < 2; ++k) { modem.to_us += "\r\n+CREG: 2\r\n"; run(100); modem.name = k ? "00101" : "4C6162"; modem.to_us += "\r\n+CREG: 1\r\n"; run(12000); CHECK(S(g.name) == (k ? "" : "4C6162")); }
+            modem.to_us += "\r\n+CREG: 2\r\n"; run(100); (void) read(2); modem.asked.clear();
             /* a reset while the terminal is well: it stays open, and the late answer of before goes to nobody */
             const unsigned o = opened; write(3, "at+cmgl\r"); while (modem.asked.empty()) run(1);
             for (auto &x : modem.later) x.first = now + 3000;

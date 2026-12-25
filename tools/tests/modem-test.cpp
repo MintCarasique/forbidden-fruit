@@ -185,6 +185,7 @@ int main()
     /* the interview, with a terminal that opens when we say that we are ready: by a SET, by an EXEC, never */
     for (int opens : { 3, 1, -1 }) {
         begin(); g.mode = 7; std::string asked; bool radio = false, open = false; unsigned calls_ = 0; Bytes f;
+        { static Bytes heard; g.code = [](const uint8_t *d, uint32_t n) { heard.assign(d, d + n); }; Bytes d(261); d[1] = 72; d[2] = 2; d[4] = 0x35; ipc(0x0C0A, 3, d, 255); ipc(0x0C06, 3, { 9 }); run(100); CHECK(heard == d); ipc(0x0C08, 3, { 1, 2 }); run(100); CHECK(heard == Bytes({ 1, 2 })); g.code = 0; }
         ipc(0x0101, 3, {}); ipc(0x1001, 2, text("356938035643809")); ipc(0x0805, 3, { 1, 2, 2, 0, 0x34, 0x12, 0x78, 0x56, 0, 0, 0 });
         for (int i = 0; i < 90000; ++i) {
             run(1);

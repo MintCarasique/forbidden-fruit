@@ -51,10 +51,10 @@ index 20c2a6e4e40ca2b86943cd0f136d9f22346eecf2..3642cc2be10f30d25cea5ae053049eb2
  		at = header + c->at;
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBaseband.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBaseband.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..a93b16119325f6907a97e2fec5e80cfbe364a30d
+index 0000000000000000000000000000000000000000..15ce77dc3d3ee4f06cf490b2cf55f4593a5e0608
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySBaseband.cpp
-@@ -0,0 +1,321 @@
+@@ -0,0 +1,322 @@
 +/*
 + * The modem of the Galaxy S the way CommCenter of an iPhone 4 looks for one (D-089), only with galaxys_modem, bit 8:
 + *   /dev/mux.spi-baseband and /dev/dlci.spi-baseband.<name>   the lines of Apple's AppleSerialMultiplexer, which CommCenter makes with ioctls
@@ -290,6 +290,7 @@ index 0000000000000000000000000000000000000000..a93b16119325f6907a97e2fec5e80cfb
 +/* ---- for the one who has the terminal ---- */
 +void galaxys_lines_opened(uint32_t now) { IOLockLock(glnLock); gln_opened(&gln, now); IOLockUnlock(glnLock); }
 +void galaxys_lines_heard(const uint8_t *d, uint32_t n) { IOLockLock(glnLock); gln_heard(&gln, d, n); IOLockUnlock(glnLock); }
++void galaxys_lines_code(const uint8_t *d, uint32_t n) { IOLockLock(glnLock); gln_code(&gln, d, n); IOLockUnlock(glnLock); }
 +void galaxys_lines_signal(int rat, int dbm) { IOLockLock(glnLock); gln_signal(&gln, rat, dbm); IOLockUnlock(glnLock); }
 +static void gln_tell_ios(void)
 +{
@@ -378,7 +379,7 @@ index 0000000000000000000000000000000000000000..a93b16119325f6907a97e2fec5e80cfb
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..d4f482bb888c582ee7265de35d0ab38a971ac4ba
+index 0000000000000000000000000000000000000000..55deba15a190e7a8712b5a3e3cbdfb1d809ea94c
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
 @@ -0,0 +1,229 @@
@@ -573,7 +574,7 @@ index 0000000000000000000000000000000000000000..d4f482bb888c582ee7265de35d0ab38a
 +                open_at = 0;
 +                if (shut) { shut = false; gmd_carrier(&gmd, true); open_at = now + 1000; }
 +                else galaxys_lines_opened(now);
-+            } else if (!open_at && !gmd.lines) { gmd.lines = galaxys_lines_heard; open_at = now; }
++            } else if (!open_at && !gmd.lines) { gmd.lines = galaxys_lines_heard; gmd.code = galaxys_lines_code; open_at = now; }
 +            galaxys_lines_signal(gmd.act == 4 ? 2 : 0, gmd.dbm_new ? gmd.dbm : 0); gmd.dbm_new = false;
 +            GalaxysLinesWant want;
 +            const uint32_t n = galaxys_lines_turn(now, d, sizeof(d), &want);
@@ -700,10 +701,10 @@ index 92554d2e9aab58edf4d3080d85cca71094438c27..5d06e83afdacbe0254f127375c0b6a81
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_baseband.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_baseband.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c9c5e6e143095c5f1be63b245167ac2fdd1e5e83
+index 0000000000000000000000000000000000000000..b0ee1a35f463fd281a48147366d6a66efe85a31f
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_baseband.h
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,15 @@
 +/*
 + * Between the one who has the terminal of the modem (GalaxySModem.cpp, or a serial line in the QEMU lab) and the lines of iOS
 + * (GalaxySBaseband.cpp, D-089). All of it is called by one thread, now in ms.
@@ -715,15 +716,16 @@ index 0000000000000000000000000000000000000000..c9c5e6e143095c5f1be63b245167ac2f
 +void galaxys_lines_opened(uint32_t now);                        /* the terminal is open */
 +void galaxys_lines_heard(const uint8_t *d, uint32_t n);         /* what it says */
 +uint32_t galaxys_lines_turn(uint32_t now, uint8_t *to, uint32_t most, GalaxysLinesWant *want);          /* what it is to be told */
++void galaxys_lines_code(const uint8_t *d, uint32_t n);          /* the answer of the network to a code, with what stands before it */
 +void galaxys_lines_signal(int rat, int dbm);                    /* 0 GSM, 2 UMTS; -51 is strong, -110 nothing, 0 no news about it */
 +void galaxys_lines_gone(void);                                  /* the modem runs no more */
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..3b200844134217549385310cf079d3f6906de689
+index 0000000000000000000000000000000000000000..267dbf39eafb0f9cf22148201c4b6f0d3551302d
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,64 @@
 +/*
 + * What may stand in the log of what a modem says (D-088): no numbers of people, cards, phones and places, no PIN. Also for C.
 + */
@@ -750,7 +752,9 @@ index 0000000000000000000000000000000000000000..3b200844134217549385310cf079d3f6
 +            int hex = 1;
 +            while (i < n && from[i] != '"' && from[i] != '\r' && from[i] != '\n' && o + 24 < room) to[o++] = from[i++];
 +            if (i == n || from[i] != '"') continue;
-+            for (end = ++i; end < n && from[end] != '"'; ++end) hex &= galaxys_hex_digit(from[end]);
++            for (end = n; end > i + 1 && from[end - 1] != '"'; --end) { }              /* the last one: the text may have some of its own */
++            end = end > i + 1 ? end - 1 : n;
++            for (v = ++i; v < end; ++v) hex &= galaxys_hex_digit(from[v]);
 +            to[o++] = '"'; to[o++] = hex ? 'h' : 't';
 +            for (v = end - i; v / ten >= 10; ten *= 10) { }
 +            for (; ten; ten /= 10) to[o++] = (char) ('0' + v / ten % 10);
@@ -788,10 +792,10 @@ index 0000000000000000000000000000000000000000..3b200844134217549385310cf079d3f6
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_lines.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_lines.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752843462e2
+index 0000000000000000000000000000000000000000..98f531ec74614b9b6932ca73c5baf6d143068cc9
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_lines.h
-@@ -0,0 +1,599 @@
+@@ -0,0 +1,694 @@
 +/*
 + * The lines between iOS and the terminal of the modem (D-089). CommCenter of an iPhone 4 has a line of its own for each subject ("call",
 + * "reg", "sms", ...), each with commands, answers and news. The modem of the Galaxy S has one terminal. Here one is made of the other:
@@ -839,8 +843,8 @@ index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752
 +    bool info, stray;                   /* the owner has got more than OK; an OK that was not for it was thrown away */
 +    char creg[64]; bool creg_due; unsigned creg_line; uint32_t creg_at;         /* the last news about the network, to be said again */
 +    bool manual;                        /* iOS has chosen a network by hand */
-+    char ussd[64];                      /* the code that is being asked in the first of two ways of writing it */
-+    char name[48]; unsigned name_tries; uint32_t name_at;                       /* of the network, asked by ourselves */
++    uint8_t whole[320]; uint32_t whole_n;               /* what the network has answered to a code, as the modem tells it outside of the terminal */
++    char name[96]; unsigned name_tries; uint32_t name_at;                       /* of the network, asked by ourselves */
 +    struct { char what[16]; unsigned line; } wants[24]; unsigned wants_n;
 +    unsigned told, bad_frames, odd_told;
 +    unsigned mute, unheard;             /* commands without an answer, one after the other; openings of the terminal without a word */
@@ -966,23 +970,118 @@ index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752
 +static void gln_state(GLn *g, unsigned state, uint32_t now) { g->state = state; g->since = now; g->tries = 0; }
 +
 +/* ---- codes such as *100# ---- */
-+/* iOS dials them: its modem knows from the ATD what they are. This one says ERROR at once (run 0191); it wants +CUSD. iOS has set the
-+ * alphabet "HEX", so the code goes over as its own +CUSD does, two hexadecimal digits for each character; if that is refused, as it is.
-+ * Not the codes that change a PIN (**04, **05): those are for the card, and must not go out to the network. */
++/* iOS dials them: its modem knows from the ATD what they are. This one says ERROR at once (run 0191); it wants +CUSD, and the text in plain
++ * letters although the alphabet is set to "HEX" (run 0192: hexadecimal digits are refused). iOS writes what it answers to a menu in such
++ * digits: that is turned back as well. Not the codes that change a PIN (**04, **05): those are for the card, and must not go to the network. */
++static int gln_nibble(char c) { c = gln_low(c); return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
++static uint32_t gln_to_hex(char *to, const uint8_t *d, uint32_t n)
++{
++    static const char hex[] = "0123456789ABCDEF";
++    for (uint32_t k = 0; k < n; ++k) { to[2 * k] = hex[d[k] >> 4]; to[2 * k + 1] = hex[d[k] & 15]; }
++    to[2 * n] = 0;
++    return 2 * n;
++}
 +static bool gln_ussd(GLn *g, GLnText *t)
 +{
-+    static const char hex[] = "0123456789ABCDEF", head[] = "at+cusd=1,\"", tail[] = "\",15";
-+    uint32_t n = 0, o = sizeof(head) - 1;
-+    if (!gln_begins(t->t, "atd") || (t->t[3] != '*' && t->t[3] != '#') || gln_begins(t->t + 3, "**0")) return false;
-+    for (const char *c = t->t + 3; *c; ++c) {
-+        if ((*c != '*' && *c != '#' && (*c < '0' || *c > '9')) || n == sizeof(g->ussd) - 1) { g->ussd[0] = 0; return false; }
-+        g->ussd[n++] = *c;
++    static const char head[] = "at+cusd=1,\"", tail[] = "\",15";
++    const uint32_t at = sizeof(head) - 1;
++    char text[184];
++    uint32_t n = 0;
++    const char *c = t->t;
++    if (gln_begins(c, "atd") && (c[3] == '*' || c[3] == '#') && !gln_begins(c + 3, "**0")) {
++        for (c += 3; *c; ++c) {
++            if ((*c != '*' && *c != '#' && (*c < '0' || *c > '9')) || n == sizeof(text)) return false;
++            text[n++] = *c;
++        }
++        if (text[n - 1] != '#') return false;                           /* a call with a prefix */
++    } else if (gln_begins(c, head)) {
++        for (c += at; *c != '"'; c += 2) {
++            const int hi = gln_nibble(c[0]), lo = hi < 0 ? -1 : gln_nibble(c[1]);
++            if (lo < 0 || n == sizeof(text)) return false;
++            text[n++] = (char) (hi << 4 | lo);
++            if (text[n - 1] < ' ' || text[n - 1] > '~' || text[n - 1] == '"') return false;
++        }
++        if (!n) return false;
++    } else return false;
++    g->whole_n = 0;
++    memcpy(t->t, head, at); memcpy(t->t + at, text, n); memcpy(t->t + at + n, tail, sizeof(tail));
++    t->n = at + n + sizeof(tail) - 1;
++    return true;
++}
++/* IPC 0C08 and 0C0A: 261 bytes (run 0192) */
++static void gln_code(GLn *g, const uint8_t *d, uint32_t n) { g->whole_n = n < sizeof(g->whole) ? n : (uint32_t) sizeof(g->whole); memcpy(g->whole, d, g->whole_n); }
++/*
++ * The text of the network's answer. In +CUSD: 0,"...",72 this modem writes the bytes of the text as they are, up to the first zero: of two
++ * bytes for each letter very little is left. The message outside of the terminal has all of it: somewhere at its beginning the alphabet, the
++ * length and the text. Which bytes these are is not known for certain, so they are looked for: the text begins as the one in the terminal does.
++ */
++static const uint8_t *gln_code_text(const GLn *g, const uint8_t *said, uint32_t said_n, unsigned alphabet, bool two, uint32_t *n, unsigned *way)
++{
++    const uint8_t *d = g->whole;
++    const uint32_t have = g->whole_n;
++    for (*way = 1; *way <= 3; ++*way)                                   /* 1: everything fits; 2: something else follows the text; 3: it begins in another way */
++        for (uint32_t s = 2; s < 16 && s < have; ++s)
++            for (unsigned wide = 0; wide < 2; ++wide) {
++                if (s < 2 + wide || d[s - 2 - wide] != alphabet) continue;
++                uint32_t len = wide ? (uint32_t) d[s - 2] | (uint32_t) d[s - 1] << 8 : d[s - 1], end = s + len;
++                if (!len || len > have - s || (two && (len & 1))) continue;
++                if (*way < 3 && (len < said_n || memcmp(d + s, said, said_n))) continue;
++                while (*way != 2 && end < have && !d[end]) ++end;
++                if (*way != 2 && end < have) continue;
++                *n = len; return d + s;
++            }
++    if (said_n >= 3) for (uint32_t s = 0; s + said_n <= have; ++s) {
++        if (memcmp(d + s, said, said_n)) continue;
++        uint32_t end = have;
++        while (end > s + said_n && !d[end - 1]) --end;
++        *n = end - s;
++        if (two && (*n & 1) && s + *n < have) ++*n;
++        *way = 4; return d + s;
 +    }
-+    g->ussd[n] = 0;
-+    if (g->ussd[n - 1] != '#') { g->ussd[0] = 0; return false; }        /* a call with a prefix */
-+    memcpy(t->t, head, o);
-+    for (uint32_t k = 0; k < n; ++k) { t->t[o++] = hex[g->ussd[k] >> 4 & 15]; t->t[o++] = hex[g->ussd[k] & 15]; }
-+    memcpy(t->t + o, tail, sizeof(tail)); t->n = o + sizeof(tail) - 1;
++    *way = 0; *n = said_n; return said;
++}
++/* As iOS wants it: hexadecimal digits of the bytes that came over the air; the letters of the usual alphabet have seven bits, packed. */
++static bool gln_code_answer(GLn *g, const char *t, char *to, uint32_t room)
++{
++    const char *a = t, *z;
++    unsigned alphabet = 0, way = 0;
++    uint32_t n = 0, o;
++    uint8_t made[400];
++    while (*a && *a != '"') ++a;
++    if (!*a) { g->whole_n = 0; return false; }
++    for (z = a + strlen(a); *z != '"'; --z) { }
++    if (z == a) { g->whole_n = 0; return false; }
++    ++a;
++    for (const char *c = z + 1; *c; ++c) if (*c >= '0' && *c <= '9' && alphabet < 100) alphabet = alphabet * 10 + (unsigned) (*c - '0');
++    if (!z[1]) alphabet = 15;
++    const uint32_t said_n = (uint32_t) (z - a);
++    const unsigned general = (alphabet & 0xC0) == 0x40 || (alphabet & 0xF0) == 0x90, bits = alphabet >> 2 & 3;
++    const bool two = alphabet == 17 || (general && bits == 2), eight = (general && bits == 1) || ((alphabet & 0xF0) == 0xF0 && (alphabet & 4));
++    const uint8_t *text = gln_code_text(g, (const uint8_t *) a, said_n, alphabet, two, &n, &way);
++    gln_log("lines: the network has answered: %u bytes in the terminal, %u in all, alphabet %u, found in way %u at %u, message %u bytes: %02x %02x %02x %02x\n", said_n, n, alphabet, way,
++        way ? (unsigned) (text - g->whole) : 0, g->whole_n, g->whole_n > 0 ? g->whole[0] : 0, g->whole_n > 1 ? g->whole[1] : 0, g->whole_n > 2 && way && text > g->whole + 2 ? g->whole[2] : 0, g->whole_n > 3 && way && text > g->whole + 3 ? g->whole[3] : 0);
++    if (!way) {                                                         /* only what the terminal says: letters are written in the alphabet that is named */
++        bool plain = true;
++        for (uint32_t k = 0; k < n; ++k) plain &= text[k] >= ' ' && text[k] <= '~';
++        if (plain && !eight && n <= 182) {
++            uint32_t m = 0, held = 0, many = 0;
++            for (uint32_t k = 0; k < n; ++k) {
++                if (two) { made[m++] = 0; made[m++] = text[k]; continue; }
++                held |= (uint32_t) (text[k] == '@' ? 0 : text[k] == '$' ? 2 : text[k] == '_' ? 17 : text[k]) << many; many += 7;
++                if (many >= 8) { made[m++] = (uint8_t) held; held >>= 8; many -= 8; }
++            }
++            if (many) made[m++] = (uint8_t) held;
++            text = made; n = m;
++        }
++    }
++    g->whole_n = 0;
++    const uint32_t before = (uint32_t) (a - t);
++    if (before + 2 * n + 8 > room) n = (room - before - 8) / 2 & ~1U;
++    memcpy(to, t, before); o = before + gln_to_hex(to + before, text, n);
++    to[o++] = '"'; to[o++] = ',';
++    if (alphabet > 99) to[o++] = (char) ('0' + alphabet / 100 % 10);
++    if (alphabet > 9) to[o++] = (char) ('0' + alphabet / 10 % 10);
++    to[o++] = (char) ('0' + alphabet % 10); to[o] = 0;
 +    return true;
 +}
 +
@@ -1056,7 +1155,6 @@ index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752
 +        gln_tell(g, l->name, "->", t->t, t->n);
 +        if (i >= GLN_REAL - 1) { ++l->ours; gln_say(g, l, gln_has(t->t, "+cgdata") || gln_begins(t->t, "atd") ? "ERROR" : "OK"); t->n = 0; continue; }
 +        if (!gln_sort(g, i, t, &answer)) { ++l->ours; gln_say(g, l, answer); t->n = 0; continue; }
-+        g->ussd[0] = 0;
 +        if (g->state == GLN_QUEUE) (void) gln_ussd(g, t);
 +        l->sent = *t;
 +        if (g->state == GLN_QUEUE) { gln_remember(g, i, t->t); g->owner = (int) i; g->info = g->stray = false; }
@@ -1118,12 +1216,20 @@ index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752
 +/* +COPS: 0,0,"Name",2. iOS asks for it with +XCOPS=7, to which this modem answers with an empty name (run 0190). */
 +static void gln_learn_name(GLn *g, const char *t)
 +{
++    char name[(sizeof(g->name) - 1) / 2];
 +    uint32_t n = 0;
++    bool hex = true, digits = true;
 +    while (*t && *t != '"') ++t;
 +    if (!*t) return;
-+    for (++t; t[n] && t[n] != '"' && n < sizeof(g->name) - 1; ++n) g->name[n] = t[n];
++    for (++t; t[n] && t[n] != '"' && n < sizeof(g->name) - 1; ++n) { g->name[n] = t[n]; hex &= gln_nibble(t[n]) >= 0; digits &= t[n] >= '0' && t[n] <= '9'; }
 +    g->name[n] = 0;
-+    if (!n) return;
++    gln_log("lines: the name of the network has %u characters, %s\n", n, digits && n < 7 ? "the number of the network, not a name" : hex && !(n & 1) ? "hexadecimal digits" : "plain");
++    if (digits && n < 7) { g->name[0] = 0; return; }
++    if (!hex || (n & 1)) {                                              /* iOS wants the digits, as the alphabet it has set says */
++        if (n > sizeof(name)) n = sizeof(name);
++        memcpy(name, g->name, n);
++        (void) gln_to_hex(g->name, (const uint8_t *) name, n);
++    }
 +    g->creg_line = gln_news_for(g, "+creg:"); g->creg_at = 0; g->creg_due = true;               /* and iOS asks again */
 +}
 +static void gln_csq(GLn *g, const char *t)                       /* +CSQ: 0 to 31 is -113 to -51 dBm, 99 unknown */
@@ -1137,19 +1243,12 @@ index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752
 +/* GLN_QUEUE: a line of the one terminal; whose is it? */
 +static void gln_route(GLn *g, const char *t)
 +{
++    char whole[760];
++    if (gln_begins(t, "+cusd:") && gln_code_answer(g, t, whole, sizeof(whole))) t = whole;
 +    GLnLine *o = g->owner >= 0 ? &g->line[g->owner] : 0;
 +    const bool dialing = o && (gln_begins(o->sent.t, "atd") || gln_begins(o->sent.t, "ata"));
 +    if (g->news_follow) { g->news_follow = false; gln_say(g, &g->line[g->news_to], t); return; }
 +    if (o == &g->line[GLN_KERNEL] && gln_begins(t, "+cops:")) { g->info = true; gln_tell(g, o->name, "<-", t, (uint32_t) strlen(t)); gln_learn_name(g, t); return; }
-+    if (o && g->ussd[0] && gln_final(t) && t[0] != 'O') {                /* the second way */
-+        GLnText *s = &o->sent;
-+        uint32_t n = 11, k = 0;
-+        gln_tell(g, "nobody", "<-", t, (uint32_t) strlen(t)); gln_log("lines: the code once more, in plain letters\n");
-+        while (g->ussd[k]) s->t[n++] = g->ussd[k++];                    /* after at+cusd=1," */
-+        memcpy(s->t + n, "\",15", 5); s->n = n + 4; g->ussd[0] = 0;
-+        gln_put(&g->out, s->t, s->n); gln_put(&g->out, "\r", 1);
-+        return;
-+    }
 +    if (o == &g->line[GLN_KERNEL] && gln_begins(t, "+csq:")) { g->info = true; gln_csq(g, t); return; }
 +    /* the news that follow the PIN (+XLOCK, +XSIM) end with an OK of their own; taken for the answer it shifts all answers by one (run 0187) */
 +    if (o && t[0] == 'O' && gln_final(t) && !g->info && !g->stray && gln_tells(o->sent.t)) { g->stray = true; gln_tell(g, "nobody", "<-", t, 2); return; }
@@ -1163,7 +1262,7 @@ index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752
 +        mine = gln_has(o->sent.t, name) || (gln_has(o->sent.t, "+cpin?") && gln_begins(t, "+cpin"));
 +    } else if (o) mine = !gln_begins(t, "ring") && !gln_final(t);
 +    if (mine && g->name[0] && gln_begins(o->sent.t, "at+xcops=7") && gln_begins(t, "+xcops: 7,\"\"")) {
-+        char s[80] = "+XCOPS: 7,\"";
++        char s[128] = "+XCOPS: 7,\"";
 +        uint32_t n = 11, k = 0;
 +        while (g->name[k]) s[n++] = g->name[k++];
 +        s[n++] = '"'; s[n] = 0;
@@ -1300,7 +1399,7 @@ index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752
 +    GLnLine *l = &g->line[GLN_KERNEL];
 +    const uint32_t n = (uint32_t) strlen(t);
 +    memcpy(l->name, "kernel", 7); memcpy(l->sent.t, t, n + 1);
-+    g->owner = GLN_KERNEL; g->info = g->stray = false; g->ussd[0] = 0; l->busy = true; l->asked_at = now;
++    g->owner = GLN_KERNEL; g->info = g->stray = false; l->busy = true; l->asked_at = now;
 +    gln_put(&g->out, t, n); gln_put(&g->out, "\r", 1);
 +}
 +/* called often; now in ms */
@@ -1393,10 +1492,10 @@ index 0000000000000000000000000000000000000000..48faa7ea0ad5e2a091f52ccd2cdd9752
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..86612d6f6f0aa9940cf9c97aa4cb839246b22dc7
+index 0000000000000000000000000000000000000000..9eae1bc546c8dd37ddc2a150e24c884a8601ed7d
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_modem.h
-@@ -0,0 +1,476 @@
+@@ -0,0 +1,478 @@
 +/*
 + * What is said to the modem of the Galaxy S (D-088): how it is started, and the traffic through the memory that both processors share.
 + * No registers and no threads here; tools/tests/modem-test.cpp runs this file against a modem made of dice.
@@ -1455,6 +1554,7 @@ index 0000000000000000000000000000000000000000..86612d6f6f0aa9940cf9c97aa4cb8392
 +    uint8_t power, sim, sim_lock; bool sms_ready;
 +    struct { unsigned at, tried, silent; bool waits, found, gone; uint32_t since; char text[4096]; uint32_t n; } at;
 +    void (*lines)(const uint8_t *, uint32_t);                           /* GMD_IOS: who gets what the terminal says */
++    void (*code)(const uint8_t *d, uint32_t n);
 +} GMd;
 +
 +/* ---- the shared memory ---- */
@@ -1621,6 +1721,7 @@ index 0000000000000000000000000000000000000000..86612d6f6f0aa9940cf9c97aa4cb8392
 +    if (what == 0x0805 && k >= 3 && d[1] == 2) g->act = d[0];           /* the network for calls: 4 is UMTS */
 +    if (what == 0x0706 && k) { g->dbm = -(int) d[0]; g->dbm_new = true; }
 +    if (what == 0x0407) g->sms_ready = true;
++    if ((what == 0x0C08 || what == 0x0C0A) && g->code) g->code(d, k);   /* what the network says to *100# */
 +}
 +static void gmd_terminal_in(GMd *g, const uint8_t *d, uint32_t n);
 +static void gmd_channel(GMd *g, unsigned channel, uint32_t n, uint32_t now)

@@ -3203,3 +3203,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Changed for 0185**: the driver opens the terminal, asks the 80 commands there, and logs what the terminal says by itself. The search on the
   other channels is gone. `modem-test` has the terminal that opens. All 18 host tests pass. **Built**, `ee4d2480…`, not run yet.
 - **Next**: phone run 0185 with a SIM card.
+
+## 2026-12-25 — Phone run 0185: the modem takes AT commands and sees the SIM card
+- **Ran on the phone** (`ee4d2480…`). The modem started at the first attempt again. Log: `docs/hw/logs/phone-ios6-0185-modem.log`.
+- **SIM card**: seen, kind 2, waiting for its PIN (`0501: 03 01`, `+CPIN: SIM PIN`). So in run 0184 there was none in contact. No PIN was tried.
+- **The terminal opened** with `0d0f 04 01` as EXEC; as SET it is refused (`8001: 0d0f 03 0180`). 1 s later: `AT`, `OK`.
+- **82 commands asked**: 46 of them were taken, 16 want the PIN first (`+CME ERROR: 11`), `+CSCA?` fails without it too, 17 are unknown, 2 got no answer. The list of its commands
+  (`+CLAC`) has about 230. It also speaks by itself: `+CREG`, `+CGREG`, `+XCIEV`.
+- **Meaning**: iOS can talk to this modem nearly as to its own. What is missing is in D-088.
+- **Not shown yet**: the network with the PIN given, calls, messages, data; CommCenter has not talked to the modem.
+- **Next**: step 2, the device files and the service that CommCenter looks for.

@@ -1071,3 +1071,8 @@ the next steps, once it is confirmed that iOS accepts the events.
   the strings in it): channel 25 goes to `CsiTerminalSend`, 1 to data calls, 10 to 24 to packets, 28 and 29 to its log, every other channel to
   nobody. Message `0d0f` (GPRS, pin control) with signal 4 (DTR) and state 1 opens the terminal, as on a serial port. There is one such terminal,
   `CommCenterClassic` wants a dozen; so the kernel will have to put the commands in line, or the modem's own `+CMUX` works on it. To be seen.
+
+- **Addition, after phone run 0185.** The terminal opens and speaks Infineon's AT commands, so step 2 passes AT through and does not translate
+  everything into IPC. Unknown to it, of what `CommCenterClassic` sends: `+XDRV` (sound, sensors), `+XSIGSTR` (signal), `+XCIPH`, `+XEMC`, `+XTRLEV`,
+  `+XPOW`, `+XSMS`, `+XDNS`, `+XGAUTH`, `+XLOCK`, `+XCELLINFO`; the kernel has to answer these itself, sound and signal with the help of IPC. Two of
+  them (`+XEMC`, `+XTRLEV`) got no answer at all within 5 s. `+CMUX` exists; whether it gives several terminals on this channel is to be tried.

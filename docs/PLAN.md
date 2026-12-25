@@ -448,5 +448,5 @@ At 2026-12-25: **activation** (D-090) works on the phone (0190), and the modem k
    4. interrupts instead of polling (D-068; done: phone run 0147), then the sleep of the radio (D-073; works: phone run 0155; what it saves is not measured) and perhaps DMA;
    5. what `wifid` and Settings ask for (Apple80211), so that networks are chosen in Settings (D-069; phone run 0149: Settings list the networks; joining failed for want of a keychain, since 0150 there is one (D-070). Phone run 0151: the chip joins, iOS did not know in which network it is; booter 0152 tells it, and in phone run 0152 iOS joined by itself after a restart; 0153 reports a wrong password as such, not yet run).
    Then BMA023 accelerometer (D-071; done: phone run 0154); USB gadget.
-   Then the sleep of the whole phone (D-086), in steps: iOS alone (works: phone run 0180), the processor without power while the chip keeps its registers (D-087, works: phone run 0183), the deepest mode only if that is not enough.
+   Then the sleep of the whole phone (D-086), in steps: iOS alone (works: phone run 0180), the processor without power while the chip keeps its registers (D-087, works: phone run 0183; together with the modem and 1 GHz: D-092, run 0195), the deepest mode only if that is not enough.
 6. Known faults: one mediaserverd ends itself early in every boot.

@@ -3414,3 +3414,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built** for the phone: `cbcd6dc5…`, with `galaxys_sleep=3 galaxys_modem=25 galaxys_cpu=1000`.
 - **What to look at in the log**: "slept through" with the messages by kind, "the processor to 800 MHz for the sleep", "after sleep 1: measured", "the processor was off", "VoiceMemos: 2 of 2 changes".
 - **Next**: phone run 0195 without a cable: two sleeps of some minutes, then name and strength of the network, `*100#`, Voice Memos.
+
+## 2026-12-25 — Phone run 0195: deep sleep with the modem and 1 GHz works
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0195-sleep-modem.log`, log over the cable), booter `cbcd6dc5…`. No panic, no restart of SpringBoard.
+- **Two deep sleeps**: 230.1 s, ended by Power, and 191.2 s, ended by Home. The processor was off 230 and 247 times and never stayed on by mistake.
+- **Clock**: 800 MHz for both sleeps, 1000 MHz measured after both.
+- **Modem**: in the first sleep it said nothing. In the second it had 18 messages in 55 turns, none of which woke iOS; 448 bytes of its terminal were kept and handed over, none lost. After both sleeps
+  CommCenter found it registered within a second, and `*100#` got its answer after the second one.
+- **Wi-Fi** was back 0.6 s after both.
+- **Voice Memos**: "2 of 2 changes made in its memory". The log cannot show whether the picture is right; the owner has not said yet.
+- **Not covered**: a wake-up by a call or a message (the SIM card is in roaming), sleeps of hours, what the battery gains.
+- **Fault found, older than this booter: the charger's settings are sometimes not taken.** After the cable went in, `WRITE FAILED` four times, CHGR stayed at its defaults `0a 80`. In all logs kept, the first try failed
+  at 8 of 38 plug-ins, the earliest in run 0162, so neither the sleep nor 1 GHz is the cause; it was in the logs of 0184 to 0192 and had not been noticed. Mostly a later try worked, but after five the driver
+  leaves the charger alone until the cable goes out.
+  - The bus is fine: 14 ms after such a failure the same chip took the switches of the USB power. Why it refuses these two registers is not known; the log does not say which step failed.
+  - What it means: the phone still charges, with the 475 mA of the chip. But our stop when the battery is too hot, too cold or full does not work then.
+- **Next**: say in the log what the chip answered, and go on trying instead of giving up.

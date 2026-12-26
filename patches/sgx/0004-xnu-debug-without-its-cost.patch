@@ -1,0 +1,43 @@
+DEBUG stays defined, because the microkernel was built with it and shares structures with us (0101). What it costs goes: no asserts, no
+messages that are formatted and thrown away (D-097). The list of all
+resources is no longer walked through at every change, nor all handles at every release.
+--- a/include4/pvr_debug.h
++++ b/include4/pvr_debug.h
+@@ -49,3 +49,3 @@
+ 
+-#if !defined(PVRSRV_NEED_PVR_ASSERT) && defined(DEBUG)
++#if !defined(PVRSRV_NEED_PVR_ASSERT) && defined(DEBUG) && !defined(GALAXYS_XNU)
+ #define PVRSRV_NEED_PVR_ASSERT
+@@ -53,3 +53,3 @@
+ 
+-#if defined(PVRSRV_NEED_PVR_ASSERT) && !defined(PVRSRV_NEED_PVR_DPF)
++#if (defined(PVRSRV_NEED_PVR_ASSERT) || defined(GALAXYS_XNU)) && !defined(PVRSRV_NEED_PVR_DPF)
+ #define PVRSRV_NEED_PVR_DPF
+@@ -57,3 +57,3 @@
+ 
+-#if !defined(PVRSRV_NEED_PVR_TRACE) && (defined(DEBUG) || defined(TIMING))
++#if !defined(PVRSRV_NEED_PVR_TRACE) && (defined(DEBUG) || defined(TIMING)) && !defined(GALAXYS_XNU)
+ #define PVRSRV_NEED_PVR_TRACE
+@@ -103,2 +103,6 @@
+ 	#define __PVR_DPF_0x04UL(x...) PVRSRVDebugPrintf(DBGPRIV_WARNING, x)
++#else
++	#define __PVR_DPF_0x04UL(x...)
++#endif
++#if defined(DEBUG) && !defined(GALAXYS_XNU)
+ 	#define __PVR_DPF_0x08UL(x...) PVRSRVDebugPrintf(DBGPRIV_MESSAGE, x)
+@@ -109,3 +113,2 @@
+ #else
+-	#define __PVR_DPF_0x04UL(x...)
+ 	#define __PVR_DPF_0x08UL(x...)
+--- a/services4/srvkm/common/resman.c
++++ b/services4/srvkm/common/resman.c
+@@ -28,2 +28,3 @@
+ #include "resman.h"
++#undef DEBUG	/* galaxys, D-097: only checks in this file, no structure that others see */
+ 
+--- a/services4/srvkm/common/handle.c
++++ b/services4/srvkm/common/handle.c
+@@ -31,2 +31,3 @@
+ #include "handle.h"
++#undef DEBUG	/* galaxys, D-097: only checks in this file, no structure that others see; blocks of 256 handles instead of 4 */
+ 

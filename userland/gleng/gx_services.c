@@ -11,6 +11,7 @@
 #include "pvrmmap.h"
 #include "osfunc_client.h"
 #include "graphics_buffer_interface_base.h"
+#include "sgxapi.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -409,24 +410,131 @@ IMG_EXPORT IMG_UINT32 PVRSRVGetCurrentProcessID(IMG_VOID) { return (IMG_UINT32) 
 IMG_INTERNAL IMG_BOOL IMG_CALLCONV OSIsProcessPrivileged(IMG_VOID) { return IMG_FALSE; }
 
 /* ---------------------------------------------------------------- mutexes */
+/*
+ * The driver takes one whenever something is bound, looked up by name or drawn, and it is nearly always free. pthread_mutex_lock and
+ * _unlock are among the first in the profile of backboardd (phone run 0207). Here a free one costs an addition; whoever finds it taken
+ * waits for a semaphore. One processor: no barriers, which would first wait for all the vertices in the write buffer.
+ */
+typedef struct { int holders; unsigned wake; } GX_LOCK;
+extern unsigned task_self_trap(void);
+extern int semaphore_create(unsigned task, unsigned *semaphore, int policy, int value), semaphore_destroy(unsigned task, unsigned semaphore);
+extern int semaphore_wait(unsigned semaphore), semaphore_signal(unsigned semaphore);
+
+static inline int lock_add(int *at, int n)	/* the new value */
+{
+	int v, failed;
+	__asm__ volatile("1: ldrex %0, [%3]\n adds %0, %0, %4\n strex %1, %0, [%3]\n cmp %1, #0\n bne 1b"
+					 : "=&r" (v), "=&r" (failed), "+m" (*at) : "r" (at), "r" (n) : "cc", "memory");
+	return v;
+}
+
+static unsigned lock_task(void)
+{
+	static unsigned task;
+	if (!task) task = task_self_trap();
+	return task;
+}
+
 PVRSRV_ERROR IMG_CALLCONV PVRSRVCreateMutex(PVRSRV_MUTEX_HANDLE *phMutex)
 {
-	pthread_mutex_t *m = malloc(sizeof(*m));
+	GX_LOCK *m = malloc(sizeof(*m));
 	if (!m) return PVRSRV_ERROR_OUT_OF_MEMORY;
-	pthread_mutex_init(m, NULL);
+	m->holders = 0;
+	if (semaphore_create(lock_task(), &m->wake, 0, 0)) {
+		free(m);
+		return PVRSRV_ERROR_OUT_OF_MEMORY;
+	}
 	*phMutex = (PVRSRV_MUTEX_HANDLE) m;
 	return PVRSRV_OK;
 }
 
 PVRSRV_ERROR IMG_CALLCONV PVRSRVDestroyMutex(PVRSRV_MUTEX_HANDLE hMutex)
 {
-	pthread_mutex_destroy((pthread_mutex_t *) hMutex);
+	semaphore_destroy(lock_task(), ((GX_LOCK *) hMutex)->wake);
 	free((void *) hMutex);
 	return PVRSRV_OK;
 }
 
-IMG_VOID IMG_CALLCONV PVRSRVLockMutex(PVRSRV_MUTEX_HANDLE hMutex) { pthread_mutex_lock((pthread_mutex_t *) hMutex); }
-IMG_VOID IMG_CALLCONV PVRSRVUnlockMutex(PVRSRV_MUTEX_HANDLE hMutex) { pthread_mutex_unlock((pthread_mutex_t *) hMutex); }
+IMG_VOID IMG_CALLCONV PVRSRVLockMutex(PVRSRV_MUTEX_HANDLE hMutex)
+{
+	GX_LOCK *m = (GX_LOCK *) hMutex;
+	if (lock_add(&m->holders, 1) == 1) return;
+	while (semaphore_wait(m->wake) == 14 /* KERN_ABORTED: a signal */) { }
+}
+
+IMG_VOID IMG_CALLCONV PVRSRVUnlockMutex(PVRSRV_MUTEX_HANDLE hMutex)
+{
+	GX_LOCK *m = (GX_LOCK *) hMutex;
+	if (lock_add(&m->holders, -1) > 0) semaphore_signal(m->wake);
+}
+
+/* ---------------------------------------------------------------- what the GPU was told to draw into */
+/*
+ * The GL driver's renders and transfers come through here (build-gleng.sh). A flush has to know which surfaces of iOS were drawn to; it
+ * used to ask the uncached record of each one that the process knows, and that was the first in the profile. Whoever has dealt with a target
+ * takes it off the list; gx_eagl.c.
+ */
+static pthread_mutex_t drawn_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct { const PVRSRV_CLIENT_SYNC_INFO *to[GX_DRAWN]; unsigned stamp[GX_DRAWN], stamps; int n, lost; } drawn[2];
+
+static void drawn_add(int which, const PVRSRV_CLIENT_SYNC_INFO *s)
+{
+	int i;
+	if (!s) return;
+	pthread_mutex_lock(&drawn_lock);
+	for (i = 0; i < drawn[which].n && drawn[which].to[i] != s; i++) ;
+	if (i == GX_DRAWN) drawn[which].lost = 1;
+	else {
+		drawn[which].to[i] = s;
+		drawn[which].stamp[i] = ++drawn[which].stamps;
+		if (i == drawn[which].n) drawn[which].n++;
+	}
+	pthread_mutex_unlock(&drawn_lock);
+}
+
+int gx_drawn(int which, const void **to, unsigned *stamp, int *all)	/* *all: there were too many, look at every surface */
+{
+	int n;
+	pthread_mutex_lock(&drawn_lock);
+	n = drawn[which].n;
+	memcpy(to, drawn[which].to, n * sizeof(*to));
+	memcpy(stamp, drawn[which].stamp, n * sizeof(*stamp));
+	*all = drawn[which].lost;
+	drawn[which].lost = 0;
+	pthread_mutex_unlock(&drawn_lock);
+	return n;
+}
+
+void gx_drawn_done(int which, const void *s, unsigned stamp)
+{
+	int i;
+	pthread_mutex_lock(&drawn_lock);
+	for (i = 0; i < drawn[which].n && drawn[which].to[i] != s; i++) ;
+	if (i < drawn[which].n && drawn[which].stamp[i] == stamp) {
+		int last = --drawn[which].n;
+		drawn[which].to[i] = drawn[which].to[last];
+		drawn[which].stamp[i] = drawn[which].stamp[last];
+	}
+	pthread_mutex_unlock(&drawn_lock);
+}
+
+#define KICKS(which, kick_ta, queue_transfer) \
+PVRSRV_ERROR IMG_CALLCONV kick_ta(PVRSRV_DEV_DATA *dev, SGX_KICKTA *kick, SGX_KICKTA_OUTPUT *out, IMG_PVOID pdump, IMG_PVOID output) \
+{ \
+	PVRSRV_ERROR e = SGXKickTA(dev, kick, out, pdump, output); \
+	if (kick->ppsRenderSurfSyncInfo) drawn_add(which, kick->ppsRenderSurfSyncInfo[0]); \
+	gx_stats.kicks++; \
+	return e; \
+} \
+PVRSRV_ERROR IMG_CALLCONV queue_transfer(IMG_HANDLE context, SGX_QUEUETRANSFER *q) \
+{ \
+	PVRSRV_ERROR e = SGXQueueTransfer(context, q); \
+	unsigned i; \
+	for (i = 0; i < q->ui32NumDest; i++) drawn_add(which, q->asDests[i].psSyncInfo); \
+	return e; \
+}
+KICKS(0, gx_kick_ta, gx_queue_transfer)
+KICKS(1, gx_kick_ta1, gx_queue_transfer1)
 
 /* ---------------------------------------------------------------- application hints: the driver's defaults but for two */
 int gx_cpu_upload = 1;

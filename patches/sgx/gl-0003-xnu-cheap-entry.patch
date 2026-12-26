@@ -1,0 +1,65 @@
+The way into every GL function: the current context without a call into libSystem. Vertices of two and four words go to the ring in
+blocks (D-097).
+--- a/common/tls/linux_tls.c
++++ b/common/tls/linux_tls.c
+@@ -60,3 +60,8 @@
+ static pthread_once_t OnceControl = PTHREAD_ONCE_INIT;
++#if defined(GALAXYS_GLENG)
++#define TLSKey TLS_PREFIX(_TLSKey)
++pthread_key_t TLSKey;	/* see context.h */
++#else
+ static pthread_key_t TLSKey;
++#endif
+ 
+--- a/eurasiacon/opengles2/context.h
++++ b/eurasiacon/opengles2/context.h
+@@ -287,2 +287,13 @@
+ ******************************************************************************/
++#if defined(GALAXYS_GLENG)
++/* every GL function begins with this: iOS keeps the values of a thread in an array of words behind TPIDRURO */
++extern unsigned long OGLES2_TLSKey;
++static inline IMG_VOID *GalaxysTLS(IMG_VOID)
++{
++	IMG_UINT32 t;
++	__asm__("mrc p15, 0, %0, c13, c0, 3" : "=r" (t));
++	return ((IMG_VOID **)(t & ~3u))[OGLES2_TLSKey];
++}
++#define OGLES2_GetTLSValue GalaxysTLS
++#endif
+ #define __GLES2_SET_CONTEXT(gc) \
+--- a/eurasiacon/opengles2/vertex.c
++++ b/eurasiacon/opengles2/vertex.c
+@@ -112,2 +112,28 @@
+ 
++#if defined(GALAXYS_GLENG)
++/* The target is an uncached ring: whole vertices at a time, and four of them when there are four (a rectangle). NEON may be unaligned here. */
++static inline void Copy2Longs(const IMG_UINT8 *pui8Src, IMG_UINT8 * IMG_RESTRICT pui8Dst, IMG_UINT32 ui32SrcStride, IMG_UINT32 ui32Count)
++{
++	IMG_UINT32 s = ui32SrcStride * 4;
++	for (; ui32Count >= 4; ui32Count -= 4)
++		__asm__ volatile("vld1.32 {d0}, [%0], %2\n vld1.32 {d1}, [%0], %2\n vld1.32 {d2}, [%0], %2\n vld1.32 {d3}, [%0], %2\n"
++						 "pld [%0]\n vst1.32 {d0-d3}, [%1]!" : "+r" (pui8Src), "+r" (pui8Dst) : "r" (s) : "q0", "q1", "memory");
++	for (; ui32Count; ui32Count--)
++		__asm__ volatile("vld1.32 {d0}, [%0], %2\n vst1.32 {d0}, [%1]!" : "+r" (pui8Src), "+r" (pui8Dst) : "r" (s) : "d0", "memory");
++}
++
++static inline void Copy4Longs(const IMG_UINT8 *pui8Src, IMG_UINT8 * IMG_RESTRICT pui8Dst, IMG_UINT32 ui32SrcStride, IMG_UINT32 ui32Count)
++{
++	IMG_UINT32 s = ui32SrcStride * 4;
++	for (; ui32Count >= 4; ui32Count -= 4)
++		__asm__ volatile("vld1.32 {q0}, [%0], %2\n vld1.32 {q1}, [%0], %2\n vld1.32 {q2}, [%0], %2\n vld1.32 {q3}, [%0], %2\n"
++						 "pld [%0]\n vst1.32 {d0-d3}, [%1]!\n vst1.32 {d4-d7}, [%1]!"
++						 : "+r" (pui8Src), "+r" (pui8Dst) : "r" (s) : "q0", "q1", "q2", "q3", "memory");
++	for (; ui32Count; ui32Count--)
++		__asm__ volatile("vld1.32 {q0}, [%0], %2\n vst1.32 {q0}, [%1]!" : "+r" (pui8Src), "+r" (pui8Dst) : "r" (s) : "q0", "memory");
++}
++#define Copy2Longs Copy2LongsByWord
++#define Copy4Longs Copy4LongsByWord
++#endif
++
+ static IMG_VOID Copy2Longs(const IMG_UINT8 *pui8Src, IMG_UINT8 * IMG_RESTRICT pui8Dst, IMG_UINT32 ui32SrcStride, IMG_UINT32 ui32Count)
+@@ -232,2 +258,4 @@
+ 
++#undef Copy2Longs
++#undef Copy4Longs
+ IMG_INTERNAL IMG_VOID (* const CopyData[4][GLES2_STREAMTYPE_MAX])(const IMG_UINT8 *pui8Src, IMG_UINT8 * IMG_RESTRICT pui8Dst, IMG_UINT32 ui32SrcStride, IMG_UINT32 ui32Count) = 

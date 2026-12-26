@@ -92,15 +92,20 @@ EXPORT void gliInitializeLibrary(void *services, void *flags, int n, void *unuse
     gx_cpu_upload = !(level & 64);
     gx_pool = !(level & 256);
     gx_direct = !(level & 512);
+    gx_careful = !!(level & 16384);
     gx_small = gl_role() == 1 && (level & 4096);
     if (level & 8192) gx_large_h = 1064;                /* set by the kernel for galaxys_tall=1, D-074 */
     gx_windows = gl_role() == 2;
     if (gl_role() != 1) gx_pool_bytes = 4u << 20;
     gx_lag = level & 1024 || gl_role() != 1 ? 1 : 2;    /* only the display knows of renders that are not finished */
-    if (info.test) {
+    if (info.test && (level & 1)) {
         int bad = gx_self_test(info.level);
         gx_log("self-test %s", bad ? "FAILED" : "passed");
         if (!bad || (info.level & 4)) bad = gx_gl_test(info.level & 8);
+        if (!bad || (info.level & 4)) {
+            gx_es2_test();
+            gx_es1_test();
+        }
         if ((info.level & 32) && (!bad || (info.level & 4))) gx_upload_test(); /* 15 s on the phone */
     }
 #endif
@@ -122,7 +127,7 @@ EXPORT int gliChoosePixelFormat(void **pf, const int *attribs)
 #if defined(GX_DDK)
     int role = gl_role();
     if (((role == 1 && (level & 16)) || (role == 2 && (level & 2048))) && gx_eagl_pixel_format(pf)) {
-        gx_log("OpenGL ES 2.0 offered to %s", role == 1 ? "iOS" : "the application");
+        gx_log("OpenGL ES 2.0 and 1.1 offered to %s", role == 1 ? "iOS" : "the application");
         return 0;
     }
 #endif

@@ -1,0 +1,34 @@
+The OpenGL ES 1.1 driver beside the one for 2.0 (D-097): without texture streams, whose header is not there, and with what gl-0001 and
+gl-0003 do for 2.0: windows are drawn with the first row at the top, the current context comes without a call into libSystem.
+--- a/eurasiacon/include/imgextensions.h
++++ b/eurasiacon/include/imgextensions.h
+@@ -49,3 +49,3 @@
+ #define GLES1_EXTENSION_TEXTURE_FORMAT_BGRA8888
+-#if !defined(GLES1_EXTENSION_EGL_IMAGE_EXTERNAL)
++#if !defined(GLES1_EXTENSION_EGL_IMAGE_EXTERNAL) && !defined(GALAXYS_GLENG)
+ #define GLES1_EXTENSION_TEXTURE_STREAM
+--- a/eurasiacon/opengles1/context.h
++++ b/eurasiacon/opengles1/context.h
+@@ -520,2 +520,13 @@
+ 
++#if defined(GALAXYS_GLENG)
++/* as in ../opengles2/context.h (gl-0003) */
++extern unsigned long OGL_TLSKey;
++static inline IMG_VOID *GalaxysTLS(IMG_VOID)
++{
++	IMG_UINT32 t;
++	__asm__("mrc p15, 0, %0, c13, c0, 3" : "=r" (t));
++	return ((IMG_VOID **)(t & ~3u))[OGL_TLSKey];
++}
++#define OGL_GetTLSValue GalaxysTLS
++#endif
+ #define __GLES1_SET_CONTEXT(gc) \
+--- a/eurasiacon/opengles1/fbo.c
++++ b/eurasiacon/opengles1/fbo.c
+@@ -1610,2 +1610,6 @@
+ 			psFrameBuffer->sDrawParams.ui32Stride = psEGLImageTarget->ui32Stride;
++			{
++				extern int gx_image_upright(const EGLImage *psImage);
++				if(gx_image_upright(psEGLImageTarget)) psFrameBuffer->sDrawParams.eRotationAngle = PVRSRV_ROTATE_0;
++			}
+ 		}

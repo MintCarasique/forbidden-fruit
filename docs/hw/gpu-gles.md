@@ -37,7 +37,7 @@ kernel can point it at our file while it maps the cache: no change to the card's
 Sources: the DDK 1.8@869593 user side in `local/sgx` (never in git). It has the whole driver: OpenGL ES 1.1 and 2.0, the GLSL ES compiler,
 usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 rev 120, our core.
 - clang 18, `armv7-apple-ios6.0`, small hand-written libc headers: **158 of 163 C files build**, without changes to the sources
-  (ES 2.0 driver, compilers, services client; ES 1.1 not tried).
+  (ES 2.0 driver, compilers, services client; ES 1.1 since 0214, see below).
 - The other five: one syntax error in `shader.c` (a module name macro is missing from our configuration) and four files of the
   Linux OS layer (`osfunc_mutex.c`, `osfunc_um.c`, `pvr_apphint.c`, `pvr_mmap.c`), which we replace anyway.
 - Unresolved symbols, apart from what those five files define: libc / libm / pthread, compiler helpers (`__divsi3` ...), and the EGL
@@ -62,8 +62,8 @@ usc2, usp, the USSE assembler, srvclient; its prebuilt reference is for SGX540 r
 4. **EAGL.** (0096, ran in QEMU, pictures not checked there) Dispatch table, contexts and share groups, IOSurface textures and render targets.
 5. **The UI on the GPU.** backboardd gets a context; compare frame time and CPU share with log 0089. Then the G3D clock,
    200 MHz since 0100, as in the vendor kernel.
-6. **Apps**: GL in other processes (bit 2048 of `galaxys_gl`, D-058). OpenGL ES 1.1 is left out: of the libraries in the shared cache only FaceCoreLight
-   (faces in photos) imports its functions, GLKit, VectorKit, WebCore and the video ones use ES 2.0.
+6. **Apps**: GL in other processes (bit 2048 of `galaxys_gl`, D-058). OpenGL ES 1.1 came with 0214 (D-097): of the libraries in the shared cache only FaceCoreLight
+   (faces in photos) imports its functions, GLKit, VectorKit, WebCore and the video ones use ES 2.0, so it is for programs from outside.
 
 ## Interfaces for step 4 (static analysis)
 **Dispatch table.** 914 slots; slot = (offset - 20) / 4 in the private struct of EAGLContext. All 213 ES 2.0 slots agree between GLEngine's
@@ -112,7 +112,7 @@ ABGR8888, XRGB8888, XBGR8888; the 8-bit ones (alpha, luminance, video planes) ar
 
 ### What QuartzCore needs
 - About 55 GL functions. IMG's driver has all but `glFinishObjectAPPLE` (slot 470) and `glFramebufferParameteriAPPLE` (902); the second is only used if
-  an extension that we do not report is there. 64 of the 213 slots are missing in the driver (fences, queries, pipelines, sync, texture storage).
+  an extension that we do not report is there. 64 of the 213 slots are missing in the driver (fences, queries, pipelines, sync, texture storage); most of them are ours since 0214, see below.
 - It draws into a texture made from the display's IOSurface, attached to a framebuffer object.
 - Shaders are GLSL ES with precision qualifiers. The fixed ones (blur, resampling, threshold) say `sampler2DRect` / `texture2DRect`, which ES does not know;
   their coordinates are already multiplied by the texture matrix, so our `glShaderSource` only changes the names.
@@ -120,6 +120,21 @@ ABGR8888, XRGB8888, XBGR8888; the 8-bit ones (alpha, luminance, video planes) ar
   is shown directly, without any GL work: more swaps than flushes in the log is normal.
 - `gl_LastFragData` is written only if framebuffer fetch is reported, which IMG's compiler
   does not know; the blend modes that need it then have to go another way.
+
+### OpenGL ES 1.1, and functions that the driver does not have (0214, D-097)
+- IMG's driver for 1.1 is a second one with the same names inside. `build-gleng.sh` links it on its own first (`ld -r`), with a second copy of `gx_eagl.c` (`GX_ES1`), and
+  only `_gx1_*` stay visible. iOS calls the first copy, which hands a context for 1.1 on. The services, the memory and the shader compiler exist once.
+- `gx_dispatch1.h`: 182 of the 202 slots that Apple's plugin fills for 1.1 come from the driver, most of the rest from `gx_more.h`.
+- `gx_more.h`: fences and sync objects (all wait for the GPU: right, but not fast), occlusion queries (always "visible"), texture storage, buffer ranges, labels (ignored),
+  and `APPLE_framebuffer_multisample`: a renderbuffer with samples is a texture attached with `IMG_multisampled_render_to_texture`, resolving draws it into the other framebuffer.
+- Still missing: program pipelines (only the uniform calls are there), `glCopyTextureLevelsAPPLE`.
+- `glGetString` does not name these extensions yet. Safari and Maps would take ways that nobody has seen working on the phone.
+
+### What a frame costs the processor (0214, D-097)
+- The first places in the profile of backboardd (phone run 0207) were our own: looking through all surfaces for those that were drawn to, clearing 4 KB of parameters for each
+  bridge call, checking the kernel stack at each call, asking for errors, mutexes of the C library, copying vertices word by word.
+- Now: the driver's kicks write down where they draw to; the kernel clears what the last call left; a mutex is one `ldrex`/`strex` as long as nobody waits; the GL context of
+  a thread is read from its register; vertices are copied with NEON. The kernel logs "N calls in M ms took K ms".
 
 ## Risks
 - Steps 3-6 can only be tested on the phone, one log per try.

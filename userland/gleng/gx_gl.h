@@ -18,5 +18,6 @@ typedef struct GX_IMAGE {           /* memory of others that becomes a texture o
 SrvSysContext *gx_gl_sys(void);     /* connect once; IMG_NULL: no GPU */
 GX_DRAWABLE *gx_drawable_create(SrvSysContext *sys, unsigned w, unsigned h);
 void gx_drawable_destroy(SrvSysContext *sys, GX_DRAWABLE *d);
-EGLContextHandle gx_context_create(SrvSysContext *sys, EGLContextHandle share);
+typedef IMG_BOOL GX_CREATE(SrvSysContext *, EGLContextHandle *, EGLcontextMode *, EGLContextHandle);
+EGLContextHandle gx_context_create(GX_CREATE *create, SrvSysContext *sys, EGLContextHandle share);	/* create: of the driver */
 #endif

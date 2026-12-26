@@ -116,6 +116,10 @@ IMG_EXPORT IMG_VOID IMG_CALLCONV KEGLUnbindImage(IMG_VOID *hImage)
 
 int gx_image_upright(const EGLImage *image) { return ((const GX_IMAGE *) image)->upright; }	/* called by the driver, patches/sgx/gl-0001 */
 
+/* pbuffers as textures, an EGL extension: nobody has pbuffers here */
+IMG_EXPORT IMG_VOID IMG_CALLCONV KEGLSurfaceBind(IMG_HANDLE hSurface) { PVR_UNREFERENCED_PARAMETER(hSurface); }
+IMG_EXPORT IMG_VOID IMG_CALLCONV KEGLSurfaceUnbind(SrvSysContext *sys, IMG_HANDLE hSurface) { PVR_UNREFERENCED_PARAMETER(sys); PVR_UNREFERENCED_PARAMETER(hSurface); }
+
 /* ---------------------------------------------------------------- "libraries": the shader compiler */
 static const struct { const char *name; void *f; } compiler[] = {
 	{ "GLSLInitCompiler", GLSLInitCompiler },
@@ -152,7 +156,7 @@ IMG_EXPORT PVRSRV_ERROR PVRSRVGetLibFuncAddr(IMG_HANDLE hExtDrv, const IMG_CHAR 
 }
 
 /* ---------------------------------------------------------------- contexts */
-EGLContextHandle gx_context_create(SrvSysContext *sys, EGLContextHandle share)
+EGLContextHandle gx_context_create(GX_CREATE *create, SrvSysContext *sys, EGLContextHandle share)
 {
 	EGLcontextMode mode;
 	EGLContextHandle gc = IMG_NULL;
@@ -165,7 +169,7 @@ EGLContextHandle gx_context_create(SrvSysContext *sys, EGLContextHandle share)
 #if defined(SUPPORT_SGX_LOW_LATENCY_SCHEDULING)
 	mode.eContextPriority = SGX_CONTEXT_PRIORITY_MEDIUM;
 #endif
-	return sGLES2FunctionTable.pfnGLESCreateGC(sys, &gc, &mode, share) ? gc : IMG_NULL;
+	return create(sys, &gc, &mode, share) ? gc : IMG_NULL;
 }
 
 /* ---------------------------------------------------------------- self-test: a frame drawn by the 3D core, looked at by the CPU */
@@ -324,7 +328,7 @@ int gx_gl_test(int clean_up_always)
 	GLuint p, tex, fbo;
 	if (!sys) return 1;
 	d = gx_drawable_create(sys, W, H);
-	if (d) gc = gx_context_create(sys, IMG_NULL);
+	if (d) gc = gx_context_create(sGLES2FunctionTable.pfnGLESCreateGC, sys, IMG_NULL);
 	gx_log("gl test: surface %s, context %s", d ? "ok" : "FAILED", gc ? "ok" : "FAILED");
 	if (!gc) { bad = 1; goto out; }
 	for (i = 0; i < (int) (d->params.ui32Stride / 4 * H); i++) ((volatile IMG_UINT32 *) d->mem->pvLinAddr)[i] = 0xDEADBEEF;
@@ -450,7 +454,7 @@ static int upload_rounds(SrvSysContext *sys, int cpu, int rounds, IMG_UINT32 *pi
 	GLuint p, tex;
 	gx_cpu_upload = cpu;
 	d = gx_drawable_create(sys, UW, UH);
-	if (d) gc = gx_context_create(sys, IMG_NULL);
+	if (d) gc = gx_context_create(sGLES2FunctionTable.pfnGLESCreateGC, sys, IMG_NULL);
 	if (!gc) goto out;
 	sGLES2FunctionTable.pfnGLESMakeCurrentGC(&d->surface, &d->surface, gc);
 	p = test_program(vs, fs);

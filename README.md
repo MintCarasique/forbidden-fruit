@@ -32,7 +32,7 @@ a SIM card it enters the mobile network, but there are no calls yet. It is an ex
 | Sound (WM8994 codec, I2S, DMA) | works |
 | Accelerometer (BMA023), so that the picture turns with the phone | works |
 | Microphone | the main one works; the one of a headset is not used |
-| OpenGL ES in applications | OpenGL ES 2.0 works in Apple's Maps, other applications are not tried; no OpenGL ES 1.1 |
+| OpenGL ES in applications | OpenGL ES 2.0 works in Apple's Maps, other applications are not tried; OpenGL ES 1.1 is built in but has not run on the phone yet |
 | Wi-Fi (BCM4329, our own driver) | works |
 | Light sensor (GP2AP002) | works |
 | Compass (YAS529) | works after calibration; sometimes the arrow stops or iOS reports interference until it is calibrated again |

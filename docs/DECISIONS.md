@@ -1278,3 +1278,14 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Not chosen**: entries of the TLB with the number of their process (nG): with 32 entries almost nothing survives a change of the process, and every place that relies on global entries would have to be found.
 - **Still open**: memory as write-back instead of write-through, probably the largest gain that is left, but the GPU, the card and the page tables read memory behind the back of the cache; DMA of the card straight to where the data is wanted;
   the tests of the sound, touch panel and card at the start; delays that keep the processor busy.
+
+## D-097 · 2026-12-26 · The GPU driver: less work for each frame, and OpenGL ES 1.1
+- **Problem.** The GPU needs about 7 ms for a frame of the interface, the processor about as long to ask for it. The owner wants the driver faster, and as complete as possible.
+- **Decision, speed** (patch `0033-gpu-speed`, `patches/sgx/0004`, `um-0002`, `gl-0003`, `userland/gleng`). What was only there to find faults is gone from the normal way or has an argument (`galaxys_watch=1`, bit 16384
+  of `galaxys_gl`): checks of the kernel stack, asserts and traces of the driver, an error question after each call. A list of what the GPU was told to draw into replaces the search through all surfaces; an entry has a stamp, so that whoever
+  waited for an older picture cannot strike out a newer one. Parameter buffers are kept and only cleared where the last call wrote. Mutexes, thread values and copies of vertices without calls.
+- **Decision, OpenGL ES 1.1** (this ends that part of D-058): IMG's second driver, linked separately so that both can use the same names, with a second copy of our glue. **Not chosen**: 1.1 on top of 2.0 with shaders of our own; the driver
+  exists and knows the chip.
+- **Decision, missing functions**: `gx_more.h` gives them a simple and right answer, not a fast one. The strings of the driver do not name them until the tests have passed on the phone, because programs of iOS choose their way by those strings.
+- **DEBUG stays defined** for the parts that share structures with the microkernel; without it the sizes differ.
+- **Way back.** `galaxys_gl=0` as before; 1.1 is used by nobody who does not ask for it.

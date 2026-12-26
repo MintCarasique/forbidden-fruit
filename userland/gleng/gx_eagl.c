@@ -5,6 +5,9 @@
  *   gliChoosePixelFormat          one renderer; its driver and its device are registered in libGFXShared
  *   gliCreateContextWithShared    a context of the driver, and the table of GL functions that EAGLContext calls through
  *   gliSetInteger 910             an IOSurface as a texture or a render buffer, in place (an "EGL image" for the driver)
+ *
+ * This file is compiled twice: with GX_ES1 for the driver of OpenGL ES 1.1 (gx_es1.h, D-097). A context and its share group belong to one of
+ * the two drivers, so each copy has its own lists; the other one gets the calls of iOS first and hands them on.
  */
 #include <pthread.h>
 #include <string.h>
@@ -15,8 +18,12 @@
 #include "egl_internal.h"
 #include "srv.h"
 #define GL_GLEXT_PROTOTYPES
+#if defined(GX_ES1)
+#include "gx_es1.h"
+#else
 #include "drvgl2.h"
 #include "drvgl2ext.h"
+#endif
 #include "gx_gl.h"
 #include "gx.h"
 
@@ -26,11 +33,22 @@
 #define GLI_BAD_VALUE 10008
 #define GX_RENDERER 0x00020700u		/* driver id = id & 0xffff00, device id = id & ~0xff */
 
+#if defined(GX_ES1)
+extern const IMG_OGLES1EGL_Interface sGLES1FunctionTable;
+#define driver sGLES1FunctionTable
+#define ES1 1
+#define ES_NAME "1.1"
+#else
 extern const IMG_OGLES2EGL_Interface sGLES2FunctionTable;
+#define driver sGLES2FunctionTable
+#define ES1 0
+#define ES_NAME "2.0"
+#endif
 
 typedef struct GX_SHARE { struct GX_CONTEXT *first; } GX_SHARE;		/* contexts that share their objects */
 #define FBOS 24
 typedef struct GX_CONTEXT {		/* the "GLI context". Never freed: another thread may still have it as its last one */
+	int es1;			/* whose it is */
 	EGLContextHandle gc;
 	GX_DRAWABLE *d;
 	GX_SHARE *share;
@@ -45,6 +63,9 @@ typedef struct GX_CONTEXT {		/* the "GLI context". Never freed: another thread m
 	int want;			/* the bound one is a window that may need its next buffer */
 	int small;			/* the bound one has a small picture */
 	int view[4], cut[4], view_set, cut_set;	/* viewport and scissor as iOS asked for them */
+	GLuint read;			/* framebuffer object for reading, gx_more.h; and what resolving needs */
+	struct { GLuint fbo, name; } multi[16];	/* those with a renderbuffer (name) that has samples */
+	GLuint copy, vao, corners;
 } GX_CONTEXT;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -57,31 +78,41 @@ static void make_current(GX_CONTEXT *c)
 {
 	GX_CONTEXT *old = pthread_getspecific(key);
 	if (old && old->gc && old->owner == pthread_self()) {
-		sGLES2FunctionTable.pfnGLESFlushBuffersGC(old->gc, IMG_NULL, IMG_TRUE, IMG_FALSE, IMG_TRUE);
-		sGLES2FunctionTable.pfnGLESMakeUnCurrentGC();
+		driver.pfnGLESFlushBuffersGC(old->gc, IMG_NULL, IMG_TRUE, IMG_FALSE, IMG_TRUE);
+		driver.pfnGLESMakeUnCurrentGC();
 		old->owner = 0;
 	}
 	if (c && c->gc) {
-		sGLES2FunctionTable.pfnGLESMakeCurrentGC(&c->d->surface, &c->d->surface, c->gc);
+		driver.pfnGLESMakeCurrentGC(&c->d->surface, &c->d->surface, c->gc);
 		c->owner = pthread_self();
 	}
 	pthread_setspecific(key, c);
 }
 
-/* The driver's errors belong in the log: iOS hardly ever asks for them. They are kept for a caller that does. */
+/*
+ * The driver's errors belong in the log: iOS hardly ever asks for them. They are kept for a caller that does. The driver keeps its first
+ * error until somebody asks, so once a frame is enough; galaxys_gl bit 16384 asks after every call and names it.
+ */
+#if !defined(GX_ES1)
+int gx_careful;
+#endif
 static void watch(GX_CONTEXT *c, const char *name)
 {
 	static int logs;
 	GLenum e = glGetError();
 	if (e == GL_NO_ERROR) return;
 	if (c->error == GL_NO_ERROR) c->error = e;
-	if (logs++ < 60) gx_log("gl: %s: error %#x (context %d)", name, (unsigned) e, c->number);
+	if (logs++ < 60) gx_log("gl: %s: error %#x (context %d, ES " ES_NAME ")", name, (unsigned) e, c->number);
 }
 
-#define GX_IN(ctx) do { if (pthread_getspecific(key) != (ctx)) make_current(ctx); } while (0)
-#define GX_OUT(name) watch(ctx, name)
+#define GX_IN(ctx) do { if (gx_mine(key) != (ctx)) make_current(ctx); } while (0)
+#define GX_OUT(name) do { if (gx_careful) watch(ctx, name); } while (0)
 #include "gx_small.h"
+#if defined(GX_ES1)
+#include "gx_dispatch1.h"
+#else
 #include "gx_dispatch.h"
+#endif
 
 /* ---------------------------------------------------------------- entries that need more than the driver's function */
 static GLenum x_glGetError(void *ctx)
@@ -114,6 +145,11 @@ static void x_glGetIntegerv(void *ctx, GLenum name, GLint *v)
 		return;
 	}
 	watch(c, "before glGetIntegerv");
+	if (name == 0x8CAA && v) {			/* READ_FRAMEBUFFER_BINDING_APPLE */
+		*v = c->read;
+		return;
+	}
+	if (name == 0x8D57 && !ES1) name = 0x9135;	/* MAX_SAMPLES_APPLE, _IMG */
 	glGetIntegerv(name, v);
 	if ((e = glGetError()) == GL_NO_ERROR) return;
 	if (v) *v = 0;
@@ -499,6 +535,7 @@ static void x_glTexSubImage2D(void *ctx, GLenum target, GLint level, GLint x, GL
 	loaded_more(t0, w, h, format, type, data);
 }
 
+#if !defined(GX_ES1)
 /*
  * QuartzCore's fixed shaders (blur, resampling, threshold) are written for rectangle textures, which ES does not have; their
  * coordinates are already scaled, so sampler2DRect -> sampler2D is all it takes. One declares a plain "uniform float" in a
@@ -616,6 +653,7 @@ static void x_glLinkProgram(void *ctx, GLuint program)
 	log_text("program does not link", text, 4);
 	(void) glGetError();
 }
+#endif
 
 /*
  * After glFlush iOS hands the surface over to the display or to another process, and on its hardware the kernel orders the
@@ -630,6 +668,8 @@ static void frame_done(void *ctx)
 	static unsigned frames, sum, longest, late, ahead;
 	IMG_UINT32 t0 = PVRSRVClockus(), us;
 	unsigned n;
+	GX_IN(ctx);
+	watch(ctx, "a frame");
 	if (gx_lag > 1) {
 		ahead_wait(1);			/* one frame ahead, not more */
 		surfaces_note(frames + 1, "before");
@@ -657,7 +697,9 @@ static void frame_done(void *ctx)
  * D-061: the panel shows 480x720 of iOS's 640x960. Its frame buffers hold the small picture (surface_small), and while one of
  * them is drawn to, viewport and scissor are converted here. iOS knows nothing of it. Everything else keeps its size.
  */
+#if !defined(GX_ES1)
 int gx_small, gx_windows, gx_large_h = 960;
+#endif
 static void x_glViewport(void *ctx, GLint x, GLint y, GLsizei w, GLsizei h)
 {
 	static int logs;
@@ -733,7 +775,9 @@ static void fbo_used(GX_CONTEXT *c)
 static void x_glBindFramebuffer(void *ctx, GLenum target, GLuint fbo)
 {
 	GX_CONTEXT *c = ctx;
-	d_glBindFramebuffer(ctx, target, fbo);
+	if (target != 0x8CA9 /* DRAW_FRAMEBUFFER_APPLE */) c->read = fbo;
+	if (target == 0x8CA8 /* READ_FRAMEBUFFER_APPLE */) return;	/* only for x_glResolveMultisample */
+	d_glBindFramebuffer(ctx, GL_FRAMEBUFFER, fbo);
 	c->fbo = fbo;
 	fbo_used(c);
 }
@@ -743,10 +787,13 @@ static void x_glDeleteFramebuffers(void *ctx, GLsizei n, const GLuint *list)
 	GX_CONTEXT *c = ctx;
 	struct GX_FBO *f;
 	GLsizei i;
+	int k;
 	for (i = 0; i < n; i++) {
 		if (!list[i]) continue;
 		if ((f = fbo_find(c, list[i]))) f->fbo = 0;
 		if (c->fbo == list[i]) c->fbo = 0;
+		if (c->read == list[i]) c->read = 0;
+		for (k = 0; k < 16; k++) if (c->multi[k].fbo == list[i]) c->multi[k].fbo = 0;
 	}
 	d_glDeleteFramebuffers(ctx, n, list);
 	fbo_used(c);
@@ -758,7 +805,7 @@ static void x_glFramebufferTexture2D(void *ctx, GLenum target, GLenum at, GLenum
 	static int logs;
 	GX_CONTEXT *c = ctx;
 	struct GX_FBO *f;
-	d_glFramebufferTexture2D(ctx, target, at, kind, name, level);
+	d_glFramebufferTexture2D(ctx, GL_FRAMEBUFFER, at, kind, name, level);
 	if ((!gx_small && !gx_windows) || at != GL_COLOR_ATTACHMENT0 || !c->fbo) return;
 	if ((f = fbo_find(c, c->fbo))) f->fbo = 0;
 	if (gx_small && name && !level && large_find(c, name) >= 0) {
@@ -783,12 +830,18 @@ static GLint small_filter(GLenum name, GLint value)
 static void x_glTexParameteri(void *ctx, GLenum target, GLenum name, GLint value) { d_glTexParameteri(ctx, target, name, small_filter(name, value)); }
 static void x_glTexParameterf(void *ctx, GLenum target, GLenum name, GLfloat value) { d_glTexParameterf(ctx, target, name, (GLfloat) small_filter(name, (GLint) value)); }
 
+static GLuint window_bound(GX_CONTEXT *c);
+#include "gx_more.h"
+
 static void x_glFramebufferRenderbuffer(void *ctx, GLenum target, GLenum at, GLenum kind, GLuint name)
 {
 	static int logs;
 	GX_CONTEXT *c = ctx;
 	struct GX_FBO *f;
-	d_glFramebufferRenderbuffer(ctx, target, at, kind, name);
+#if !defined(GX_ES1)
+	if (!sampled_attach(c, at, name))
+#endif
+	d_glFramebufferRenderbuffer(ctx, GL_FRAMEBUFFER, at, kind, name);
 	if (!gx_windows || at != GL_COLOR_ATTACHMENT0 || !c->fbo) return;
 	if ((f = fbo_find(c, c->fbo))) f->fbo = 0;
 	if (name) {
@@ -803,7 +856,7 @@ static void x_glFramebufferRenderbuffer(void *ctx, GLenum target, GLenum at, GLe
 }
 
 static void x_glClear(void *ctx, GLbitfield what) { GX_WINDOW_IN(ctx); d_glClear(ctx, what); }
-static GLenum x_glCheckFramebufferStatus(void *ctx, GLenum target) { GX_WINDOW_IN(ctx); return d_glCheckFramebufferStatus(ctx, target); }
+static GLenum x_glCheckFramebufferStatus(void *ctx, GLenum target) { GX_WINDOW_IN(ctx); return d_glCheckFramebufferStatus(ctx, GL_FRAMEBUFFER); }
 static void x_glReadPixels(void *ctx, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, GLvoid *to)
 {
 	GX_WINDOW_IN(ctx);
@@ -821,10 +874,13 @@ static void x_glCopyTexSubImage2D(void *ctx, GLenum target, GLint level, GLint t
 }
 static void x_glDiscardFramebufferEXT(void *ctx, GLenum target, GLsizei n, const GLenum *what)
 {
+#if !defined(GX_ES1)
 	if (((GX_CONTEXT *) ctx)->want) return;		/* after the frame was shown: nothing has been drawn since */
-	d_glDiscardFramebufferEXT(ctx, target, n, what);
+	if (target != 0x8CA8 /* READ_FRAMEBUFFER_APPLE: only a hint */) d_glDiscardFramebufferEXT(ctx, GL_FRAMEBUFFER, n, what);
+#endif
 }
 
+#if !defined(GX_ES1)
 /* EXT_separate_shader_objects: a uniform of a program that is not the one in use. */
 #define PROGRAM_UNIFORM(f, params, args) \
 static void x_glProgram##f params \
@@ -849,34 +905,42 @@ PROGRAM_VECTOR(Uniform1iv, GLint) PROGRAM_VECTOR(Uniform2iv, GLint) PROGRAM_VECT
 PROGRAM_VECTOR(Uniform1fv, GLfloat) PROGRAM_VECTOR(Uniform2fv, GLfloat) PROGRAM_VECTOR(Uniform3fv, GLfloat) PROGRAM_VECTOR(Uniform4fv, GLfloat)
 #define PROGRAM_MATRIX(f) PROGRAM_UNIFORM(f, (void *ctx, GLuint program, GLint at, GLsizei n, GLboolean t, const GLfloat *v), (ctx, at, n, t, v))
 PROGRAM_MATRIX(UniformMatrix2fv) PROGRAM_MATRIX(UniformMatrix3fv) PROGRAM_MATRIX(UniformMatrix4fv)
+#endif
 
 static void x_glFinish(void *ctx) { d_glFinish(ctx); surfaces_finish(); }
 static void x_glFinishObjectAPPLE(void *ctx, GLenum object, GLint name) { x_glFinish(ctx); }
 
 static const struct { short slot; void *f; } dispatch[] = {
 	GX_DISPATCH
-	{ 470, x_glFinishObjectAPPLE },
+	{ 470, x_glFinishObjectAPPLE }, { 901, x_glDiscardFramebufferEXT },
+	GX_MORE
+#if !defined(GX_ES1)
+	GX_MORE_ES2
 	{ 821, x_glProgramUniform1i }, { 822, x_glProgramUniform2i }, { 823, x_glProgramUniform3i }, { 824, x_glProgramUniform4i },
 	{ 825, x_glProgramUniform1f }, { 826, x_glProgramUniform2f }, { 827, x_glProgramUniform3f }, { 828, x_glProgramUniform4f },
 	{ 829, x_glProgramUniform1iv }, { 830, x_glProgramUniform2iv }, { 831, x_glProgramUniform3iv }, { 832, x_glProgramUniform4iv },
 	{ 833, x_glProgramUniform1fv }, { 834, x_glProgramUniform2fv }, { 835, x_glProgramUniform3fv }, { 836, x_glProgramUniform4fv },
 	{ 837, x_glProgramUniformMatrix2fv }, { 838, x_glProgramUniformMatrix3fv }, { 839, x_glProgramUniformMatrix4fv },
+#endif
 };
 static void x_glGetRenderbufferParameteriv(void *ctx, GLenum target, GLenum name, GLint *v);
 static void x_glGetFramebufferAttachmentParameteriv(void *ctx, GLenum target, GLenum at, GLenum name, GLint *v);
 static void x_glDeleteRenderbuffers(void *ctx, GLsizei n, const GLuint *list);
 static const struct { void *of, *f; } instead[] = {
 	{ d_glGetError, x_glGetError }, { d_glGetString, x_glGetString }, { d_glGetIntegerv, x_glGetIntegerv }, { d_glTexImage2D, x_glTexImage2D },
-	{ d_glTexSubImage2D, x_glTexSubImage2D }, { d_glPixelStorei, x_glPixelStorei }, { d_glShaderSource, x_glShaderSource }, { d_glCompileShader, x_glCompileShader }, { d_glLinkProgram, x_glLinkProgram },
+	{ d_glTexSubImage2D, x_glTexSubImage2D }, { d_glPixelStorei, x_glPixelStorei },
 	{ d_glDeleteTextures, x_glDeleteTextures }, { d_glDrawArrays, x_glDrawArrays }, { d_glDrawElements, x_glDrawElements },
 	{ d_glFlush, frame_done }, { d_glFinish, x_glFinish }, { d_glViewport, x_glViewport }, { d_glScissor, x_glScissor },
 	{ d_glBindFramebuffer, x_glBindFramebuffer }, { d_glDeleteFramebuffers, x_glDeleteFramebuffers },
 	{ d_glFramebufferTexture2D, x_glFramebufferTexture2D }, { d_glTexParameteri, x_glTexParameteri }, { d_glTexParameterf, x_glTexParameterf },
 	{ d_glFramebufferRenderbuffer, x_glFramebufferRenderbuffer }, { d_glClear, x_glClear }, { d_glCheckFramebufferStatus, x_glCheckFramebufferStatus },
 	{ d_glReadPixels, x_glReadPixels }, { d_glCopyTexImage2D, x_glCopyTexImage2D }, { d_glCopyTexSubImage2D, x_glCopyTexSubImage2D },
-	{ d_glDiscardFramebufferEXT, x_glDiscardFramebufferEXT }, { d_glGetRenderbufferParameteriv, x_glGetRenderbufferParameteriv },
+	{ d_glGetRenderbufferParameteriv, x_glGetRenderbufferParameteriv },
 	{ d_glGetFramebufferAttachmentParameteriv, x_glGetFramebufferAttachmentParameteriv }, { d_glDeleteRenderbuffers, x_glDeleteRenderbuffers },
-	{ d_glBindAttribLocation, x_glBindAttribLocation },
+#if !defined(GX_ES1)
+	{ d_glShaderSource, x_glShaderSource }, { d_glCompileShader, x_glCompileShader }, { d_glLinkProgram, x_glLinkProgram },
+	{ d_glBindAttribLocation, x_glBindAttribLocation }, { d_glRenderbufferStorage, x_glRenderbufferStorage },
+#endif
 };
 
 /* A slot without a function: eight bytes of code each that know their number. The answer is 0. */
@@ -890,7 +954,7 @@ __attribute__((used)) void gx_missing_log(unsigned slot)
 	static unsigned char seen[SLOTS];
 	if (slot < SLOTS && !seen[slot]) {
 		seen[slot] = 1;
-		gx_log("gl: slot %u has no function in the driver", slot);
+		gx_log("gl: slot %u has no function in the driver (ES " ES_NAME ")", slot);
 	}
 }
 
@@ -915,6 +979,7 @@ typedef struct GX_SURFACE {
 	struct GX_SURFACE *whole;	/* D-061: this is the small picture in the memory of that one; not in the list */
 	GLuint small;			/* our texture with the small picture, 0: none now */
 	int shrunk;			/* the memory holds the small picture, for good */
+	const PVRSRV_CLIENT_SYNC_INFO *sync;	/* the record of what is drawn into it */
 } GX_SURFACE;
 static GX_SURFACE *surfaces;
 
@@ -951,8 +1016,7 @@ static int ios_ready(void)
 
 static int surface_busy(const GX_SURFACE *s)	/* renders into it that the GPU has not finished */
 {
-	const PVRSRV_CLIENT_SYNC_INFO *sync = s->i.image.psMemInfo->psClientSyncInfo;
-	const volatile PVRSRV_SYNC_DATA *d = sync ? sync->psSyncData : 0;
+	const volatile PVRSRV_SYNC_DATA *d = s->sync ? s->sync->psSyncData : 0;
 	return d && (int) (d->ui32WriteOpsPending - d->ui32WriteOpsComplete) > 0;
 }
 
@@ -970,24 +1034,51 @@ static void surface_wait(const GX_SURFACE *s)
 	}
 }
 
+/* The surfaces that were drawn to and that the GPU has not finished, each with a reference for the caller. The others go off the list. */
+#define BUSY 8
+struct busy { GX_SURFACE *s; unsigned stamp; };
+static int surfaces_drawn(struct busy *busy)
+{
+	const void *to[GX_DRAWN];
+	unsigned stamp[GX_DRAWN];
+	GX_SURFACE *s;
+	int all, n = 0, i, k = gx_drawn(ES1, to, stamp, &all);
+	if (!k && !all) return 0;
+	pthread_mutex_lock(&lock);
+	for (s = surfaces; s; s = s->next) {
+		for (i = 0; i < k && to[i] != s->sync; i++) ;
+		if (i == k ? !all : 0) continue;
+		if (!surface_busy(s)) continue;
+		if (i < k) to[i] = 0;			/* stays on the list until it is finished, for other threads */
+		if (n == BUSY) continue;
+		__sync_fetch_and_add(&s->i.refs, 1);
+		busy[n].stamp = i < k ? stamp[i] : 0;
+		busy[n++].s = s;
+	}
+	pthread_mutex_unlock(&lock);
+	for (i = 0; i < k; i++) if (to[i]) gx_drawn_done(ES1, to[i], stamp[i]);
+	return n;
+}
+
 /*
  * Wait for all renders into surfaces of iOS. glFinish is not enough: iOS takes its surface off the framebuffer object
  * before it shows it, the driver only starts the render then, and glFinish waits for the target that is bound now.
  */
 static unsigned surfaces_finish(void)
 {
+	struct busy busy[BUSY];
 	unsigned n = 0;
-	GX_SURFACE *s;
-	for (;;) {
-		pthread_mutex_lock(&lock);
-		for (s = surfaces; s && !surface_busy(s); s = s->next) ;
-		if (s) __sync_fetch_and_add(&s->i.refs, 1);
-		pthread_mutex_unlock(&lock);
-		if (!s) return n;
-		surface_wait(s);
-		KEGLUnbindImage(&s->i);
-		if (++n > 32) return n;		/* the GPU hangs, or another thread keeps on drawing */
+	int i, k;
+	ahead_wait(0);
+	while (n <= 32 && (k = surfaces_drawn(busy))) {	/* more: the GPU hangs, or another thread keeps on drawing */
+		for (i = 0; i < k; i++) {
+			surface_wait(busy[i].s);
+			gx_drawn_done(ES1, busy[i].s->sync, busy[i].stamp);
+			KEGLUnbindImage(&busy[i].s->i);
+		}
+		n += k;
 	}
+	return n;
 }
 
 static void surfaces_note(unsigned frame, const char *when)	/* renders begun and finished, for a look at a few frames */
@@ -1039,23 +1130,19 @@ static void ahead_wait(int release)
 /* Leave the renders under way to the display, where it takes them; wait for the others. The number of all. */
 static unsigned surfaces_ahead(unsigned *left)
 {
-	GX_SURFACE *busy[8], *s;
-	int n = 0, i;
-	pthread_mutex_lock(&lock);
-	for (s = surfaces; s && n < 8; s = s->next) if (surface_busy(s)) {
-		__sync_fetch_and_add(&s->i.refs, 1);
-		busy[n++] = s;
-	}
-	pthread_mutex_unlock(&lock);
+	struct busy busy[BUSY];
+	int n = surfaces_drawn(busy), i;
 	for (i = 0; i < n; i++) {
-		const PVRSRV_CLIENT_SYNC_INFO *sync = busy[i]->i.image.psMemInfo->psClientSyncInfo;
-		if (aheads < 4 && !gx_fence(gx_gl_sys()->s3D.psConnection, sync, busy[i]->id)) {
-			ahead[aheads].s = busy[i];
+		const PVRSRV_CLIENT_SYNC_INFO *sync = busy[i].s->sync;
+		if (aheads < 4 && !gx_fence(gx_gl_sys()->s3D.psConnection, sync, busy[i].s->id)) {
+			ahead[aheads].s = busy[i].s;
 			ahead[aheads++].until = sync->psSyncData->ui32WriteOpsPending;
+			gx_drawn_done(ES1, sync, busy[i].stamp);
 			continue;
 		}
-		surface_wait(busy[i]);
-		KEGLUnbindImage(&busy[i]->i);
+		surface_wait(busy[i].s);
+		gx_drawn_done(ES1, sync, busy[i].stamp);
+		KEGLUnbindImage(&busy[i].s->i);
 	}
 	*left += aheads;
 	return n;
@@ -1096,8 +1183,8 @@ static PVRSRV_PIXEL_FORMAT pixel_format(unsigned format, unsigned type)
  * what is in the memory: with a copy the preview went round between old pictures (phone run 0201). */
 static PVRSRV_PIXEL_FORMAT surface_format(unsigned format, unsigned type)
 {
-	if (format == GL_LUMINANCE && type == GL_UNSIGNED_BYTE) return PVRSRV_PIXEL_FORMAT_L8;
-	if (format == GL_LUMINANCE_ALPHA && type == GL_UNSIGNED_BYTE) return PVRSRV_PIXEL_FORMAT_A8L8;
+	if (!ES1 && format == GL_LUMINANCE && type == GL_UNSIGNED_BYTE) return PVRSRV_PIXEL_FORMAT_L8;
+	if (!ES1 && format == GL_LUMINANCE_ALPHA && type == GL_UNSIGNED_BYTE) return PVRSRV_PIXEL_FORMAT_A8L8;
 	return pixel_format(format, type);
 }
 
@@ -1216,6 +1303,7 @@ static GX_SURFACE *small_view(GX_SURFACE *s)	/* the caller's reference to it */
 	k->i.image.ui32Height = GX_SMALL_H;
 	k->i.image.ui32Stride = GX_SMALL_W * 4;
 	k->i.image.hImage = &k->i;
+	k->sync = s->sync;
 	return k;
 }
 
@@ -1328,6 +1416,7 @@ static GX_SURFACE *surface_get(unsigned id, unsigned plane, unsigned w, unsigned
 	s->i.image.ui32HWSurfaceAddress = mem->sDevVAddr.uiAddr;
 	s->i.image.psMemInfo = mem;
 	s->i.image.hImage = &s->i;
+	s->sync = mem->psClientSyncInfo;
 	pthread_mutex_lock(&lock);
 	s->next = surfaces;
 	surfaces = s;
@@ -1536,12 +1625,22 @@ static void window_end(GX_CONTEXT *c, GX_WINDOW *w)
 	w->n = 0;
 }
 
+#if defined(GX_ES1)
+#define TO_ES1(call)
+#else
+int gx1_bind_view(GX_CONTEXT *c, GX_NATIVE *n, int keep, unsigned format), gx1_present_view(GX_CONTEXT *c), gx1_destroy_context(GX_CONTEXT *c);
+int gx1_create_context(void **ctx, void *pf, char *shared, void **table, void **table2, unsigned api);
+int gx1_set_integer(GX_CONTEXT *c, int name, const unsigned *v), gx1_get_integer(GX_CONTEXT *c, int name, unsigned *v);
+#define TO_ES1(call) if (c && c->es1) return call;
+#endif
+
 /* renderbufferStorage:fromDrawable:, first always without a window. keep: kEAGLDrawablePropertyRetainedBacking */
 EXPORT int gliBindViewES(GX_CONTEXT *c, GX_NATIVE *n, int keep, unsigned format)
 {
 	GX_WINDOW *w;
 	GLuint name;
 	int i, layout;
+	TO_ES1(gx1_bind_view(c, n, keep, format))
 	if (!c || !c->gc || !ios_ready()) return 0;
 	if (!(name = window_bound(c))) {
 		c->error = GL_INVALID_OPERATION;
@@ -1602,6 +1701,7 @@ EXPORT int gliPresentViewES(GX_CONTEXT *c)
 	GX_WINDOW *w;
 	GLuint bound;
 	int i;
+	TO_ES1(gx1_present_view(c))
 	if (!c || !c->gc) return 0;
 	if (!(w = window_find(c, window_bound(c)))) {
 		c->error = GL_INVALID_OPERATION;
@@ -1636,6 +1736,17 @@ static void x_glGetRenderbufferParameteriv(void *ctx, GLenum target, GLenum name
 {
 	GX_WINDOW *w = gx_windows ? window_find(ctx, window_bound(ctx)) : 0;
 	int small;
+#if !defined(GX_ES1)
+	struct GX_SAMPLED *s = sampled[0].share && v ? sampled_find(ctx, window_bound(ctx)) : 0;
+	if (s && name >= GL_RENDERBUFFER_WIDTH && name <= GL_RENDERBUFFER_INTERNAL_FORMAT) {
+		*v = name == GL_RENDERBUFFER_WIDTH ? s->w : name == GL_RENDERBUFFER_HEIGHT ? s->h : s->internal;
+		return;
+	}
+	if (s && name == 0x8CAB) {			/* RENDERBUFFER_SAMPLES_APPLE */
+		*v = s->samples;
+		return;
+	}
+#endif
 	if (!w || !v) {
 		d_glGetRenderbufferParameteriv(ctx, target, name, v);
 		return;
@@ -1672,10 +1783,14 @@ static void x_glDeleteRenderbuffers(void *ctx, GLsizei n, const GLuint *list)
 		if ((w = window_find(c, list[i]))) window_end(c, w);
 		for (k = 0; k < FBOS; k++) if (c->fbos[k].rb && c->fbos[k].name == list[i]) c->fbos[k].fbo = c->fbos[k].rb = 0;
 	}
+#if !defined(GX_ES1)
+	for (i = 0; i < n; i++) sampled_drop(c, list[i]);
+#endif
 	d_glDeleteRenderbuffers(ctx, n, list);
 	fbo_used(c);
 }
 
+#if !defined(GX_ES1)
 /* ---------------------------------------------------------------- libGFXShared: our driver and our device */
 static int gfx_create_shared(void *device, void **shared) { *shared = calloc(1, sizeof(GX_SHARE)); return *shared ? 0 : GLI_BAD_ALLOC; }
 static int gfx_destroy_shared(void *shared) { free(shared); return 0; }
@@ -1722,24 +1837,18 @@ int gx_eagl_pixel_format(void **pf)
 	*pf = p;
 	return 1;
 }
+#endif
 
-/* shared: libGFXShared's object, with ours at +296; table, table2: EAGLContext's functions; api: 8 = ES 2.0, 4 = ES 1.1 */
-EXPORT int gliCreateContextWithShared(void **ctx, void *pf, char *shared, void **table, void **table2, unsigned api)
+static int number;
+static GX_CONTEXT *context_new(SrvSysContext *sys, GX_SHARE *share)
 {
-	static int number;
-	SrvSysContext *sys = gx_gl_sys();
-	GX_SHARE *share = shared ? *(GX_SHARE **) (shared + 296) : 0;
 	GX_CONTEXT *c;
-	*ctx = 0;
-	if (!sys || !share || api != 8) {
-		gx_log("gl: no context: api %u, share group %p", api, share);
-		return GLI_BAD_VALUE;
-	}
 	pthread_once(&once, init_once);
-	if (!(c = calloc(1, sizeof(*c)))) return GLI_BAD_ALLOC;
+	if (!(c = calloc(1, sizeof(*c)))) return 0;
+	c->es1 = ES1;
 	pthread_mutex_lock(&lock);
 	c->d = gx_drawable_create(sys, 32, 32);		/* never drawn to: iOS only uses framebuffer objects */
-	if (c->d) c->gc = gx_context_create(sys, share->first ? share->first->gc : IMG_NULL);
+	if (c->d) c->gc = gx_context_create(driver.pfnGLESCreateGC, sys, share->first ? share->first->gc : IMG_NULL);
 	if (c->gc) {
 		c->share = share;
 		c->next = share->first;
@@ -1747,7 +1856,25 @@ EXPORT int gliCreateContextWithShared(void **ctx, void *pf, char *shared, void *
 		c->number = ++number;
 	}
 	pthread_mutex_unlock(&lock);
-	gx_log("gl: context %d %s, shares with %d", c->number, c->gc ? "created" : "FAILED", c->next ? c->next->number : 0);
+	return c;
+}
+
+/* shared: libGFXShared's object, with ours at +296; table, table2: EAGLContext's functions; api: 8 = ES 2.0, 4 = ES 1.1 */
+EXPORT int gliCreateContextWithShared(void **ctx, void *pf, char *shared, void **table, void **table2, unsigned api)
+{
+	SrvSysContext *sys = gx_gl_sys();
+	GX_SHARE *share = shared ? *(GX_SHARE **) (shared + 296) : 0;
+	GX_CONTEXT *c;
+	*ctx = 0;
+#if !defined(GX_ES1)
+	if (api == 4) return gx1_create_context(ctx, pf, shared, table, table2, api);
+#endif
+	if (!sys || !share || api != (ES1 ? 4 : 8)) {
+		gx_log("gl: no context: api %u, share group %p", api, share);
+		return GLI_BAD_VALUE;
+	}
+	if (!(c = context_new(sys, share))) return GLI_BAD_ALLOC;
+	gx_log("gl: context %d for ES " ES_NAME " %s, shares with %d", c->number, c->gc ? "created" : "FAILED", c->next ? c->next->number : 0);
 	if (!c->gc) return GLI_BAD_ALLOC;
 	fill(table);
 	if (table2) fill(table2);
@@ -1759,6 +1886,7 @@ EXPORT int gliDestroyContext(GX_CONTEXT *c)
 {
 	GX_CONTEXT **p;
 	EGLContextHandle gc;
+	TO_ES1(gx1_destroy_context(c))
 	if (!c || !c->gc) return 0;
 	gx_log("gl: context %d destroyed", c->number);
 	if (c->share->first == c && !c->next) {		/* the last one of its group: its windows go with it */
@@ -1772,7 +1900,7 @@ EXPORT int gliDestroyContext(GX_CONTEXT *c)
 	gc = c->gc;
 	c->gc = IMG_NULL;
 	pthread_mutex_unlock(&lock);
-	sGLES2FunctionTable.pfnGLESDestroyGC(gc);	/* may release surfaces, which takes the lock */
+	driver.pfnGLESDestroyGC(gc);	/* may release surfaces, which takes the lock */
 	gx_drawable_destroy(gx_gl_sys(), c->d);
 	return 0;
 }
@@ -1780,6 +1908,7 @@ EXPORT int gliDestroyContext(GX_CONTEXT *c)
 EXPORT int gliSetInteger(GX_CONTEXT *c, int name, const unsigned *v)
 {
 	static int logs;
+	TO_ES1(gx1_set_integer(c, name, v))
 	if (!c || !c->gc) return GLI_BAD_VALUE;
 	switch (name) {
 	case 910: return surface_bind(c, v);
@@ -1795,7 +1924,10 @@ EXPORT int gliSetInteger(GX_CONTEXT *c, int name, const unsigned *v)
 EXPORT int gliGetInteger(GX_CONTEXT *c, int name, unsigned *v)
 {
 	static int logs;
+	TO_ES1(gx1_get_integer(c, name, v))
 	if (logs++ < 20) gx_log("gl: gliGetInteger %d (answer 0)", name);
 	if (v) *v = 0;
 	return 0;
 }
+
+#include "gx_tests.h"

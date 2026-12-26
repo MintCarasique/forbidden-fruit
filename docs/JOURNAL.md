@@ -3682,3 +3682,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - The measurement of the memory has a third way: write-back that does not fetch a line for a write.
 - **Checked**: 26 programs on the host. **Ran in QEMU** up to the first picture, no panic; there backboardd is first, so the case of the phone is not proven. **Built** for the phone: `5f326f67…`.
 - **Next**: phone run 0213. Without the two waits the first picture should come at about 18 to 20 s.
+
+## 2026-12-26 — The GPU driver: less work for each frame, OpenGL ES 1.1, missing functions (booter 0214, not run on the phone yet)
+- The owner asked for the same kind of look at the GPU driver, and for a driver that is as complete as possible. D-097 has the decisions, `docs/hw/gpu-gles.md` the details.
+- **Looked at first**: the profile of backboardd in phone run 0207 and all phone logs. Only backboardd, Safari and Maps have ever used the GPU, and none has called a function that is missing. So the speed is what can be noticed;
+  OpenGL ES 1.1 and the new functions are for programs from outside.
+- **Changed, speed**: the driver writes down what it draws into, instead of a search through all surfaces after each frame; the kernel no longer measures its stack, clears 4 KB and searches a list at every call; no asserts and traces; errors
+  are asked for once a frame; light mutexes; vertices copied with NEON.
+- **New**: IMG's driver for OpenGL ES 1.1 beside the one for 2.0 (208 objects, 1.9 MB instead of 1.5), fences, sync objects, occlusion queries, texture storage, buffer ranges, framebuffer objects with samples. They are not named in the
+  extension string yet.
+- **Checked on the host**: 27 programs, all good. New is `gl-lock-test`: the mutexes and the list with threads that get in each other's way.
+- **Ran in QEMU**: five runs up to the first picture, no panic. The two with the last version show frames going through; in one of them the tests of the plugin ran to their end, OpenGL ES 1.1 too, without a GL error. **QEMU has no GPU: nothing was
+  drawn, and every comparison of points failed there as it must.** Whether 1.1 and the samples draw what they should, and how much faster a frame is, only the phone can say.
+- **Not explained**: in the first of the five runs backboardd ended with signal 4 in iOS's plugin for the light sensor, before our plugin was loaded, and was started again. The address holds a good Thumb instruction, but the processor was in ARM
+  mode. It did not come back in the four other runs. If a phone log shows it, look at the ways back from the kernel after a VFP trap.
+- **Built** for the phone: `30791a90…`, with `galaxys_gl=6165`, so the tests of the plugin run once at the start.
+- **Next**: phone run 0213 or straight 0214, which contains it: the start, "gl test ES 2.0" and "ES 1.1" PASSED, the lines "N calls in M ms", processor time of backboardd per frame against 5.9 to 7.3 ms.

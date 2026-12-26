@@ -1,0 +1,30 @@
+DEBUG stays defined, because the microkernel was built with it and shares structures with us (0101). What it costs goes: no asserts, no
+messages that are formatted and thrown away (D-097).
+--- a/include4/pvr_debug.h
++++ b/include4/pvr_debug.h
+@@ -48,3 +48,3 @@
+ 
+-#if !defined(PVRSRV_NEED_PVR_ASSERT) && defined(DEBUG)
++#if !defined(PVRSRV_NEED_PVR_ASSERT) && defined(DEBUG) && !defined(GALAXYS_XNU)
+ #define PVRSRV_NEED_PVR_ASSERT
+@@ -52,3 +52,3 @@
+ 
+-#if defined(PVRSRV_NEED_PVR_ASSERT) && !defined(PVRSRV_NEED_PVR_DPF)
++#if (defined(PVRSRV_NEED_PVR_ASSERT) || defined(GALAXYS_XNU)) && !defined(PVRSRV_NEED_PVR_DPF)
+ #define PVRSRV_NEED_PVR_DPF
+@@ -56,3 +56,3 @@
+ 
+-#if !defined(PVRSRV_NEED_PVR_TRACE) && (defined(DEBUG) || defined(TIMING))
++#if !defined(PVRSRV_NEED_PVR_TRACE) && (defined(DEBUG) || defined(TIMING)) && !defined(GALAXYS_XNU)
+ #define PVRSRV_NEED_PVR_TRACE
+@@ -102,2 +102,6 @@
+ 	#define __PVR_DPF_0x04UL(x...) PVRSRVDebugPrintf(DBGPRIV_WARNING, x)
++#else
++	#define __PVR_DPF_0x04UL(x...)
++#endif
++#if defined(DEBUG) && !defined(GALAXYS_XNU)
+ 	#define __PVR_DPF_0x08UL(x...) PVRSRVDebugPrintf(DBGPRIV_MESSAGE, x)
+@@ -108,3 +112,2 @@
+ #else
+-	#define __PVR_DPF_0x04UL(x...)
+ 	#define __PVR_DPF_0x08UL(x...)

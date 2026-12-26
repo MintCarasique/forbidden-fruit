@@ -1,0 +1,188 @@
+Subject: What the GPU's driver did beside its work in every call (D-097): 8 KiB allocated and cleared, eight pages of pictures compared (now only with galaxys_watch=1), all mappings searched. A line now and then says which calls there are and what they cost.
+---
+diff --git a/bsd/kern/galaxys_gx.c b/bsd/kern/galaxys_gx.c
+index 9907d62dc61c631f9e1fb2539be6889380215cd4..dbbdbb68176973de20273f4eab623bbe5e8079be 100644
+--- a/bsd/kern/galaxys_gx.c
++++ b/bsd/kern/galaxys_gx.c
+@@ -165,9 +165,7 @@ gx_ioctl(__unused dev_t dev, u_long cmd, caddr_t data, __unused int fflag, __unu
+ 		gpu->report(pid);
+ 		return 0;
+ 	case GXIOC_BRIDGE: {
+-		extern void galaxys_watch_step(void);	/* 0143 */
+ 		struct gx_bridge *a = (struct gx_bridge *)(void *)data;
+-		galaxys_watch_step();
+ 		return gpu->bridge(pid, a->id, a->in, a->in_size, a->out, a->out_size, a->services);
+ 	}
+ 	case GXIOC_MAP: {
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
+index 1ef6946c797fde504d4f8a8a9aea46054dd68b30..561be008822ea657ab0044cda67ba9278a5d7684 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/sgx/GalaxySSGXOS.c
+@@ -169,7 +169,7 @@ typedef struct _GSGX_MAP {
+ 	IMG_UINT32 ui32Magic;
+ 	IMG_UINT32 ui32Kind;          /* 1 allocated pages, 2 mapped physical range, 3 registered memory, 4 part of another,
+ 	                                 5 pages of a client, not mapped in the kernel */
+-	IMG_UINT32 ui32Ram;           /* pages of kind 1, or a part of them */
++	IMG_UINT32 ui32Ram, ui32Users;           /* pages of kind 1, or a part of them */
+ 	IMG_UINT8 *pbLin;
+ 	IMG_UINT32 ui32Phys;
+ 	IMG_UINT32 ui32Size;
+@@ -188,6 +188,7 @@ static GSGX_MAP *gsgx_map_new(IMG_UINT32 kind, void *lin, IMG_UINT32 phys, IMG_U
+ 	m->ui32Size = size;
+ 	m->pvCookie = cookie;
+ 	m->ui32Ram = kind == 1;
++	m->ui32Users = 0;
+ 	return m;
+ }
+ 
+@@ -205,9 +206,10 @@ static IMG_UINT32 gsgx_umap_drop(GSGX_MAP *m, IMG_UINT32 pid)
+ {
+ 	GSGX_UMAP **pp = &gsgx_umaps, *u;
+ 	IMG_UINT32 n = 0;
+-	while ((u = *pp)) {
++	while ((!m || m->ui32Users) && (u = *pp)) {
+ 		if ((m && u->psMap != m) || (pid && u->ui32PID != pid)) { pp = &u->psNext; continue; }
+ 		*pp = u->psNext;
++		u->psMap->ui32Users--;
+ 		gsgx_k_unmap_user(u->pvMap);
+ 		gsgx_k_free(u, sizeof(*u));
+ 		n++;
+@@ -1192,20 +1194,89 @@ static void gsgx_user_close(int pid, int all)
+ 	                       pid, n, before / 1024, left);
+ }
+ 
++/*
++ * Room for the parameters of a call: it was allocated and cleared for each, 8 KiB (D-097). A call may sleep, so there are some. What the last
++ * one left behind the parameters of this one is cleared: the handlers read whole structures.
++ */
++#define GSGX_ROOMS 4
++static struct { IMG_UINT8 *pbBuf; IMG_UINT32 ui32In; int busy; } gsgx_rooms[GSGX_ROOMS];
++
++static IMG_UINT8 *gsgx_room_take(IMG_UINT32 *slot, IMG_UINT32 in_size, IMG_UINT32 out_size)
++{
++	int old = gsgx_k_irq(0);
++	IMG_UINT32 i;
++	IMG_UINT8 *buf;
++	for (i = 0; i < GSGX_ROOMS && gsgx_rooms[i].busy; i++) ;
++	if (i < GSGX_ROOMS) gsgx_rooms[i].busy = 1;
++	gsgx_k_irq(old);
++	*slot = i;
++	buf = i < GSGX_ROOMS ? gsgx_rooms[i].pbBuf : IMG_NULL;
++	if (!buf) {
++		buf = gsgx_k_malloc(2 * GX_MAX_PARAM);
++		if (buf) OSMemSet(buf, 0, 2 * GX_MAX_PARAM);
++		if (i < GSGX_ROOMS) {
++			gsgx_rooms[i].pbBuf = buf;
++			gsgx_rooms[i].ui32In = in_size;
++			if (!buf) gsgx_rooms[i].busy = 0;
++		}
++		return buf;
++	}
++	if (gsgx_rooms[i].ui32In > in_size) OSMemSet(buf + in_size, 0, gsgx_rooms[i].ui32In - in_size);
++	gsgx_rooms[i].ui32In = in_size;
++	if (out_size) OSMemSet(buf + GX_MAX_PARAM, 0, out_size);
++	return buf;
++}
++
++static void gsgx_room_give(IMG_UINT32 slot, IMG_UINT8 *buf)
++{
++	if (slot < GSGX_ROOMS) gsgx_rooms[slot].busy = 0;
++	else gsgx_k_free(buf, 2 * GX_MAX_PARAM);
++}
++
++/* which calls there are, and what they cost: a line now and then */
++#define GSGX_CALLS 128
++static struct { IMG_UINT32 n, us; } gsgx_calls[GSGX_CALLS];
++static IMG_UINT32 gsgx_calls_n, gsgx_calls_lines;
++static unsigned long long gsgx_calls_from;
++
++static void gsgx_calls_count(IMG_UINT32 id, unsigned long long t0)
++{
++	char line[200];
++	IMG_UINT32 i, k, best, at = 0, us = 0;
++	unsigned long long now = gsgx_k_uptime_us();
++	if (id >= GSGX_CALLS) id = GSGX_CALLS - 1;
++	gsgx_calls[id].n++;
++	gsgx_calls[id].us += (IMG_UINT32) (now - t0);
++	if (++gsgx_calls_n < (gsgx_calls_lines < 6 ? 2000u : 20000u)) return;
++	for (i = 0; i < GSGX_CALLS; i++) us += gsgx_calls[i].us;
++	for (k = 0; k < 9 && at < sizeof(line) - 24; k++) {
++		for (best = 0, i = 1; i < GSGX_CALLS; i++) if (gsgx_calls[i].us > gsgx_calls[best].us) best = i;
++		if (!gsgx_calls[best].n) break;
++		at += gsgx_k_snprintf(line + at, sizeof(line) - at, ", %u: %u x %u", best, gsgx_calls[best].n, gsgx_calls[best].us / gsgx_calls[best].n);
++		gsgx_calls[best].n = gsgx_calls[best].us = 0;
++	}
++	line[at < sizeof(line) ? at : sizeof(line) - 1] = 0;
++	gsgx_log("%u calls in %u ms took %u ms; number: times x us%s\n", gsgx_calls_n,
++	         gsgx_calls_from ? (IMG_UINT32) (now - gsgx_calls_from) / 1000 : 0, us / 1000, line);
++	OSMemSet(gsgx_calls, 0, sizeof(gsgx_calls));
++	gsgx_calls_n = 0;
++	gsgx_calls_from = now;
++	gsgx_calls_lines++;
++}
++
+ static int gsgx_user_bridge(int pid, unsigned int id, unsigned int in, unsigned int in_size, unsigned int out,
+                             unsigned int out_size, unsigned int services)
+ {
+ 	PVRSRV_BRIDGE_PACKAGE pkg;
+ 	PVRSRV_PER_PROCESS_DATA *psPerProc;
+-	IMG_UINT32 size;
++	IMG_UINT32 slot;
+ 	IMG_UINT8 *buf;
+ 	int err = GX_EFAULT;
++	unsigned long long t0 = gsgx_k_uptime_us();
+ 	if (in_size > GX_MAX_PARAM || out_size > GX_MAX_PARAM) return GX_EINVAL;
+ 	/* the handlers read and write their whole parameter structures: always give them room */
+-	size = 2 * GX_MAX_PARAM;
+-	buf = gsgx_k_malloc(size);
++	buf = gsgx_room_take(&slot, in_size, out_size);
+ 	if (!buf) return GX_ENOMEM;
+-	OSMemSet(buf, 0, size);
+ 	if (in_size && gsgx_k_copyin(in, buf, in_size)) goto out_free;
+ 	gsgx_user_begin(pid);
+ 	psPerProc = id == PVRSRV_BRIDGE_CONNECT_SERVICES ? PVRSRVPerProcessData((IMG_UINT32) pid) : gsgx_user_data(pid, services);
+@@ -1222,10 +1293,11 @@ static int gsgx_user_bridge(int pid, unsigned int id, unsigned int in, unsigned
+ 		pkg.hKernelServices = (IMG_HANDLE) services;
+ 		err = BridgedDispatchKM(psPerProc, &pkg) ? GX_EINVAL : 0;
+ 	}
++	gsgx_calls_count(PVRSRV_GET_BRIDGE_ID(id), t0);
+ 	gsgx_user_end();
+ 	if (!err && out_size && gsgx_k_copyout(buf + GX_MAX_PARAM, out, out_size)) err = GX_EFAULT;
+ out_free:
+-	gsgx_k_free(buf, size);
++	gsgx_room_give(slot, buf);
+ 	return err;
+ }
+ 
+@@ -1244,7 +1316,7 @@ static int gsgx_user_map(int pid, unsigned int services, unsigned int handle, un
+ 	m = h;
+ 	if (!m || m->ui32Magic != GSGX_MAP_MAGIC || !m->ui32Phys) goto out;
+ 	off = m->ui32Phys & 4095u;
+-	for (u = gsgx_umaps; u; u = u->psNext) if (u->psMap == m && u->ui32PID == (IMG_UINT32) pid) break;
++	for (u = m->ui32Users ? gsgx_umaps : IMG_NULL; u; u = u->psNext) if (u->psMap == m && u->ui32PID == (IMG_UINT32) pid) break;
+ 	if (!u) {
+ 		err = GX_ENOMEM;
+ 		u = gsgx_k_malloc(sizeof(*u));
+@@ -1261,6 +1333,7 @@ static int gsgx_user_map(int pid, unsigned int services, unsigned int handle, un
+ 		}
+ 		u->psNext = gsgx_umaps;
+ 		gsgx_umaps = u;
++		m->ui32Users++;
+ 	}
+ 	*addr = u->ui32Addr + off;
+ 	*size = u->ui32Size;
+diff --git a/osfmk/arm/galaxys_diag.c b/osfmk/arm/galaxys_diag.c
+index 5de776b964aa1baff6d60c15bb744e8d2d4fc727..6e65c52f11ea80c85a97bd87f5d993206b18b843 100644
+--- a/osfmk/arm/galaxys_diag.c
++++ b/osfmk/arm/galaxys_diag.c
+@@ -84,7 +84,9 @@ void galaxys_watch_add(const void *key, uint32_t id, uint32_t va, uint32_t n, co
+     struct gwatch w;
+     uint32_t k, zeros = 0, shown = 0;
+     unsigned i;
+-    if (!n || n > 1024) return;
++    static int on = -1;                 /* galaxys_watch=1: it looked at eight pages in every call of the GPU's driver (D-097) */
++    if (on < 0) { on = 0; PE_parse_boot_argn("galaxys_watch", &on, sizeof(on)); }
++    if (!on || !n || n > 1024) return;
+     w.key = key; w.pmap = vm_map_pmap(current_map()); w.va = va & ~PAGE_MASK; w.id = id; w.n = n; w.readonly = readonly != 0;
+     w.page = (uint32_t *) kalloc(n * 5);
+     if (!w.page) return;

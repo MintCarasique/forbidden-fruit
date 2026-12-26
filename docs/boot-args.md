@@ -3,7 +3,7 @@
 XNU takes them from the command line that the booter passes on. For the phone it is written into the booter when it is built:
 
 ```bash
-GALAXYS_EXTRA_BOOTARGS="galaxys_gl=4117" bash tools/build-booter-sdcard.sh
+GALAXYS_EXTRA_BOOTARGS="galaxys_gl=6160" bash tools/build-booter-sdcard.sh
 ```
 
 `tools/build-booter-sdcard.sh` always gives `rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1
@@ -56,9 +56,10 @@ itself; a value that is not given is the default.
 | `galaxys_sgx_irq=0` | 1 | ask the GPU every millisecond whether it has finished, as before 0128, instead of waiting for its interrupt |
 | `galaxys_panelsync=0` | 1 | iOS draws to a clock of 60 Hz of our own, not to the panel's pictures (D-057) |
 | `galaxys_flip=N` | 4 | panel buffers: 4 = a frame waits for its picture (D-060), 3 = a later frame replaces it (D-059), 0 = one buffer, the picture tears |
+| `galaxys_watch=1` | 0 | measure how much of the kernel stack the GPU driver uses, at every call (D-097) |
 | `galaxys_gpu_present=0` | 1 | the processor scales the frames of iOS, not the GPU |
 | `galaxys_async_present=0` | 1 | iOS waits until a frame has been copied |
-| `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 4117 |
+| `galaxys_gl=N` | 1 | GPU for processes, a sum of the bits below. The phone runs with 6160, or 6165 for a run with the tests |
 | `galaxys_keepcon=0` | 1 | hand the screen to iOS at once; by default the text stays until the first frame that is not black |
 | `galaxys_dark=0` | 1 | do not darken the panel when iOS turns the backlight off |
 | `-galaxys-kprintf-fb` | off | kernel messages on the screen, until launchd starts; a panic is drawn too, until iOS has the screen |
@@ -69,19 +70,21 @@ Bits of `galaxys_gl`; 0 leaves Apple's software renderer alone:
 
 | Bit | Meaning |
 | --- | --- |
-| 1 | the plugin is offered to processes |
+| 1 | the tests of the plugin, once at the start: the way to the GPU, OpenGL ES 2.0, what we added to it, OpenGL ES 1.1 |
 | 2 | test: a child process ends with everything open, the kernel has to clean up |
 | 4 | go on with the tests after one has failed |
 | 8 | the GL test always cleans up |
-| 16 | backboardd gets OpenGL ES 2.0, so the GPU draws the interface |
+| 16 | backboardd gets OpenGL ES, so the GPU draws the interface |
 | 32 | the texture upload test, 15 s on the phone |
 | 64 | textures through the GPU's own copy path instead of the processor |
 | 128 | QEMU: backboardd plays system sounds |
 | 256 | do not reuse freed texture memory |
 | 512 | do not draw straight into the surface |
 | 1024 | flush always waits for the frame before |
-| 2048 | applications get OpenGL ES 2.0 and draw to their windows (D-058, D-062) |
+| 2048 | applications get OpenGL ES 2.0 and 1.1 and draw to their windows (D-058, D-062, D-097) |
 | 4096 | the frame buffers of iOS hold 480x720, the size of the panel, instead of 640x960 (D-061); needs 16 |
+| 8192 | set by the kernel with `galaxys_tall=1`: the frame buffers of the plugin are as tall as that screen (D-074) |
+| 16384 | ask for a GL error after every call and name it in the log; without it once a frame (D-097) |
 
 ## Log
 

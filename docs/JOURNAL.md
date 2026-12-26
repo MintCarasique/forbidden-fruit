@@ -3729,3 +3729,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   test before the phone: QEMU has another touch driver.
 - **Booter 0216** `076ca9ae91c963e342fbd418bce5e37580339db16b3600dd0c4d990bb9d6bc03`: `galaxys_gl=6160` (no GPU tests at the start), `galaxys_diag=2` (what a frame costs), without `galaxys_bootprof`.
 - **Next**: phone run 0216. To see: touch with several fingers, the buttons, both after a sleep; the line `[galaxys-touch] interrupts:`; the cost of a frame against 5.9 to 7.3 ms.
+
+## 2026-12-26 — Phone run 0216: the touch panel works by interrupts; what a frame costs
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0216-touch.log`), booter `076ca9ae…`, 207 s, no panic. First picture at 24.5 s.
+- **Touch**: 923 messages in 71 s, also with two fingers; none of the transfers failed, the driver never went back to polling. 8 times the timer was before the interrupt, of 797 calls. The processor was at it for 64 us a message in the interrupts and 60 us in the
+  thread, entering and leaving not counted. Before, the wait for the bus alone was about 450 us (computed; no run with `galaxys_touchirq=0` was made). One transfer in three reads nothing: CHG is still low for a moment after the last message.
+- **Buttons**: Home, nine times. **Not tried in this run**: power, volume, and everything after a sleep.
+- **A frame** (41 gestures of 20 frames and more, weighted by frames): backboardd 5.8 ms, SpringBoard 3.1, others 6.0; 86 % of the frames came within 20 ms. Runs 0207 and 0208: backboardd 5.5 and 4.5 ms, 77 and 71 % within 20 ms. The gestures were not the same
+  ones (camera and photos then, much of the home screen now), so this does not show that the GPU driver of 0214 made a frame cheaper for backboardd. The profile has no single place that stands out; the most is QuartzCore's own work.
+- **Found on the way**: in the first minute after the start the processor is never idle in a gesture, and services take 7.3 ms a frame (launchd, MobileMail, atc, MobilePhone, syslogd, locationd). After the minute it is idle for 6.3 ms a frame. The two longest
+  stops (428 and 362 ms, at 38 s) were of that kind: the interface was ready to run and was not let for 171 and 304 ms, while MobilePhone, apsd and others ran.
+- **Next**: power, volume and sleep with the new driver; the services that push in front of the interface in the first minute.

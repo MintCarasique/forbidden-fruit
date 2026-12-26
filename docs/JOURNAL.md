@@ -3740,3 +3740,16 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Found on the way**: in the first minute after the start the processor is never idle in a gesture, and services take 7.3 ms a frame (launchd, MobileMail, atc, MobilePhone, syslogd, locationd). After the minute it is idle for 6.3 ms a frame. The two longest
   stops (428 and 362 ms, at 38 s) were of that kind: the interface was ready to run and was not let for 171 and 304 ms, while MobilePhone, apsd and others ran.
 - **Next**: power, volume and sleep with the new driver; the services that push in front of the interface in the first minute.
+
+## 2026-12-26 — A program that makes the card from an IPSW and uses all of it; not run on a real card yet
+- The owner asked for it: 834 MiB for the data are too few on a card of 32 GB. `tools/cardmaker/` (D-099) has two ways: write a new card from the IPSW, or enlarge the data partition of a card in use without losing anything. Windows and Python are enough.
+- **Checked on image files:**
+  - The system image that the program decrypts and unpacks itself is byte for byte the one of `extract-rootfs.sh` (`162901b4…`).
+  - A new card of 30.9 GB: data partition 29.4 GB, `fsck.hfsplus` finds nothing on both volumes, nor `fsck.vfat` on the first partition.
+  - Enlarging, once with the image as built and once with one iOS had run from in QEMU and that was not unmounted: 172 blocks out of the journal, then all 322 files and folders are the same as before with their attributes, 29.1 GB free.
+  - **Ran in QEMU**: iOS starts from both, a new and an enlarged image of 32 GB; its own `fsck_hfs` is content, the kernel sets up the journal, SpringBoard draws.
+  - The part for Windows (writing without buffering, decryption by `bcrypt.dll`) on a file in the place of the disk: about 25 s for a new card, 1 s for enlarging. A card will take longer.
+  - `cardmaker-test`, 58 checks with invented files, one of them a card where enlarging was cut short, also for a journal in both byte orders, around its end and damaged.
+- **Found by these tests**: the checksum of the system image leaves out empty stretches; files with attributes need a mark in the catalog; the last block of a volume belongs to its second header.
+- **Not tried**: finding, locking and writing a real card. Only the list of cards ran on one, and it shows no other disk.
+- **Next**: the owner enlarges their card, with the copy of the data partition switched on.

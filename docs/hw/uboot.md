@@ -94,6 +94,8 @@ CM7 data is not affected (U-Boot never touched it).
 
 ## microSD with iOS 6 (M6, D-014)
 
+> Simpler, and with the whole card for the data: `tools/cardmaker/cardmaker.py`, see [build.md](../build.md) (D-099). What follows is the way with a ready image.
+
 Image: `local\flash\sdcard-ios6\galaxys-sd-ios6.img` (2.28 GB; hashes in `SHA256SUMS` next to it).
 Partitions: 1: FAT32 `GALAXYS` (`galaxys\booter.bin`: root on the card, `galaxys\booter-ramdisk.bin`:
 the old Darwin boot from a ramdisk), 2: HFS+ iOS root, 3: HFS+ `/private/var`.

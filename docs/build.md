@@ -136,6 +136,14 @@ wsl -d Ubuntu-24.04 -- bash tools/make-sdcard.sh local/flash/sdcard-ios6/card/ga
 The image is written to the card once ([hw/uboot.md](hw/uboot.md)); after that only `galaxys/booter.bin` on its FAT partition is
 replaced. The boot arguments for the GPU go into `GALAXYS_EXTRA_BOOTARGS="galaxys_gl=6160"`.
 
+**Or the card itself, from the IPSW, under Windows** (D-099): `tools/cardmaker/cardmaker.py` needs Python 3.10 or newer and nothing else, no WSL and no Docker. It uses the whole card.
+```powershell
+python tools\cardmaker\cardmaker.py
+```
+A window with two choices; the same from the command line with `install` and `enlarge` (`--help`), also on an image file.
+- **Enlarge** keeps iOS and the data and gives the data partition the rest of the card.
+- **Install** erases the card. It takes the IPSW, the booter and the key of the system image, a file with `ROOTFS_KEY=` or its 72 digits; the key does not come with the program. The files of the first partition (modem, log) can be kept.
+
 ## Log of a run on the phone
 
 The kernel writes its log to `galaxys-xnulog.bin` on the FAT partition while it runs (D-030):

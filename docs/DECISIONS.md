@@ -1299,3 +1299,14 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **If the interrupts do not come**: the look of the timer finds messages nobody called for, counts them, and after more than 20 of them, if they are more than a quarter of all calls, the driver goes back to polling and says so. A transfer that does not end within 30 ms is dropped.
 - **Not chosen**: a faster I2C clock (400 kHz is allowed). Without waiting it would save next to nothing.
 - **Way back.** `galaxys_touchirq=0` polls as before.
+
+## D-099 · 2026-12-26 · A program that makes the card from an IPSW and uses all of it
+- **Problem.** The image of `make-sdcard.sh` gives the data 834 MiB, whatever the card has, and needs WSL, Docker and a program to write images. The owner asked for a tool: choose the card, choose the IPSW, and the data get the rest.
+- **Decision.** `tools/cardmaker/`, plain Python for Windows with a window and a command line. It does itself what other programs did so far: decrypts and unpacks the system image, writes FAT32 and HFS+. `make-sdcard.sh` stays for the lab.
+- **Two ways.** *Install* writes a new card: the system as before (`/etc/fstab`, no Setup.app, 32 MiB of room), and a new data partition, case-sensitive as on an iPhone (the one of `make-sdcard.sh` is not). *Enlarge* keeps everything: it plays back
+  the journal, which is never empty on a card that comes out of the phone, makes the partition larger, writes a new bitmap behind the old end and the header last. Until the header is written the old volume is as it was.
+- **The journal** is read with the checks of `replay_journal` in xnu. If it is damaged before the first complete transaction, the program changes nothing and asks for one more start of the phone, instead of dropping what is in it as the kernel would.
+- **Other disks.** Only USB disks that call themselves removable and SD/MMC readers are offered, never the one Windows runs from, and none above 2 TB. The card is looked up again right before writing, its volumes are locked first, and it asks with name and size.
+  Enlarging refuses a card whose partitions are not ours. While a new card is written it has no partition table, so a half-written one does not look finished. At the end everything written is read back.
+- **Key.** Not included, neither here nor by a link; the user gives it.
+- **Way back.** With *Enlarge* a copy of the old data partition can be saved first (`local/backup`, it holds private data). There is no way to make the partition smaller again.

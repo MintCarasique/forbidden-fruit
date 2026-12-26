@@ -1257,3 +1257,22 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Problem.** Loading the modem kept the card busy for six seconds in the middle of the start of iOS (journal of 2026-12-26).
 - **Decision.** `galaxys_fat.h` follows a file through the table with one sector of it kept, and `readFile` lets others have the card between its pieces. The modem still starts 3 s after the root file system is there.
 - **Not chosen**: to start the modem after the first picture. CommCenter would wait longer for it, and the reading would only disturb something else.
+
+## D-095 · 2026-12-26 · A floor for the priority of lockdownd, securityd and launchd
+- **Problem.** backboardd and SpringBoard wait for lockdownd at the start, lockdownd for securityd, and both of those for launchd, at the priority of everybody else among sixty services (phone run 0210: ten seconds of waiting, about two of work).
+- **Decision.** They get the floor that SpringBoard and backboardd have had. **Not chosen**: a ceiling for the others; one that holds a lock of the file system would then keep everybody waiting.
+
+## D-096 · 2026-12-26 · What was slow on this phone
+- **Problem.** The base of the port was made for the HTC HD2, and much of it was only meant to work. At the start the processor is busy without a pause.
+- **Decision.** Patch `0032-speed`. Each part has a bit of the boot argument `galaxys_fast` (`osfmk/arm/galaxys_fast.h`); without the argument all are on, so a part can be switched off on the phone without a new kernel.
+  - **1, compressed files**: iOS asks for 4 to 32 KB, the file has blocks of 64 KB, and each question unpacked the whole block again. Up to 20 blocks and 12 tables are kept, only for the partition that is never written. `inflate_fast` reads and
+    writes words instead of bytes; this part has no switch.
+  - **2 and 128, TLB**: up to 32 pages by their address, more than that everything; nothing for a page that was not mapped before. This also repairs entries that stayed (see the journal).
+  - **4, the kernel's program** in pages of 64 KB. A Cortex-A8 has 32 entries for code.
+  - **16, services**: nineteen that nothing waits for sleep in launchd's child, before it becomes the service. They go on 3 s after the first picture, one every 0.4 s; or when the processor is idle; or after 30 s.
+  - **32, the screen**: one line instead of the kernel's messages. A panic is still drawn, and `galaxys_screenlog=1` brings the messages back.
+  - **64, the card**: no cleaning of the cache before a read. Memory is write-through, so there is nothing to clean. The one after the read stays.
+  - **`cc_fips_test`**: skipped with its own boot argument, `fips_mode=0`. It checks that Apple's cryptography is unchanged, which a certificate asks for; nothing in iOS works differently without it.
+- **Not chosen**: entries of the TLB with the number of their process (nG): with 32 entries almost nothing survives a change of the process, and every place that relies on global entries would have to be found.
+- **Still open**: memory as write-back instead of write-through, probably the largest gain that is left, but the GPU, the card and the page tables read memory behind the back of the cache; DMA of the card straight to where the data is wanted;
+  the tests of the sound, touch panel and card at the start; delays that keep the processor busy.

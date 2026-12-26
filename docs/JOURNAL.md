@@ -3648,3 +3648,23 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   `galaxys_bootprof=45` is on: it shows what the rest of the start is spent on.
 - **Checked**: 25 programs on the host, among them the new `fat-test` (files laid out by chance) and `sd-test` (the driver itself reads a file in pieces, with an error on the way too). **Built** for the phone: `fbb43ed2…`.
 - **Next**: phone run 0210: start time, does the modem still enter its network; then a night of sleep and an hour at 1 GHz.
+
+## 2026-12-26 — Phone run 0210: SpringBoard starts eight seconds earlier, the first picture five
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0210-start.log`), booter `fbb43ed2…`. No panic.
+- **The start**: the modem has its program after 3.7 s instead of 6.2. SpringBoard was started at 12.2 s (20.7 in 0208), the first picture came at 32.1 s (37.5 in 0208; 30.5 to 41.3 in other runs).
+- **Where the time goes**, 5 to 45 s: the processor is busy nearly all the time. Of the kernel's own work the unpacking of compressed files is the largest piece (2.0 s in `inflate_fast`, 3.8 s with all that belongs to it), then copying, page
+  faults and the change of threads. `cc_fips_test` takes 1.65 s during which launchd starts nothing. After that some sixty services start within two seconds.
+- **The camera** (the change of 0209): six searches, all sharp, and six times the lens stayed where it was. A photograph of 2560x1920 in 1.4 s.
+
+## 2026-12-26 — What was slow on this phone, first round (booter 0212, not run on the phone yet)
+- The owner asked for a look at the whole port: its base was written for another phone. D-096 has the list, what was done, and what was not.
+- **A fault found on the way**: every page is mapped as "global", but a changed page of a program was taken out of the TLB by the number of its address space, which leaves global entries alone. An old entry could live on until the next change of
+  the process. Now it goes by its address.
+- **Changed**: blocks of compressed files stay in memory for a while, a new `inflate_fast`, TLB by single pages, the kernel's program in pages of 64 KB, no `cc_fips_test`, nineteen services wait for the first picture, one line of text on the screen
+  instead of all of them, no needless cleaning of the cache before the card is read, faster copying (`bcopy`, the modem's program). lockdownd, securityd and launchd have a floor for their priority (D-095).
+- **Checked on the host**: 26 programs, all good. New is `unpack-test`: the kernel's zlib against that of the computer, with broken data too, and the kept blocks with eight threads. `sd-test` now wants the cleaning of the cache after
+  each read, and the one before only without the speed-up.
+- **Ran in QEMU**, with and without the speed-ups, no panic: 99 pages of 64 KB for a program of 6456 KB; of 2001 questions for compressed files 813 were answered from memory; the services waited and then went on one by one. How much faster
+  the phone is cannot be seen there.
+- **Built** for the phone: `9791083f…`, written to the card.
+- **Next**: phone run 0212: SpringBoard and the first picture against 12.2 s and 32.1 s. The log also has a measurement of small writes with write-through and write-back memory, for the next decision.

@@ -1,0 +1,1244 @@
+Subject: What was slow on this phone (D-096), each with a bit of galaxys_fast (osfmk/arm/galaxys_fast.h): blocks of compressed files stay in memory, a new inflate_fast, single pages out of the TLB (and really out of it), the kernel's program in pages of 64 KB, services that wait for the first picture, no text on the screen, faster copying.
+---
+diff --git a/bsd/kern/decmpfs.c b/bsd/kern/decmpfs.c
+index c46e76150f1c27a2c80632afd5bb66524563513c..8abf659a8e048aca225971133ffcd70f961b5aaa 100644
+--- a/bsd/kern/decmpfs.c
++++ b/bsd/kern/decmpfs.c
+@@ -2014,6 +2014,98 @@ out:
+     return err;
+ }
+ 
++/* galaxys (D-096): the blocks of type 4 by way of galaxys_unpack.h, which keeps what was unpacked for a while. */
++#include <arm/galaxys_fast.h>
++#include <kern/clock.h>
++
++static lck_mtx_t *gz_mtx;
++static uint32_t gz_us;		/* spent on unpacking */
++
++static int
++gz_inflate(z_stream *z, const uint8_t *src, uint32_t n, uint8_t *to, uint32_t room, uint32_t *got)
++{
++    const uint64_t from = mach_absolute_time();
++    int zr;
++
++    *got = 0;
++    if ((src[0] & 0x0f) == 0x0f) {		/* was not worth packing */
++        *got = n - 1 < room ? n - 1 : room;
++        memcpy(to, src + 1, *got);
++        return 0;
++    }
++    if (z->state == NULL) {
++        z->zalloc = cmpzlib_alloc;
++        z->zfree = cmpzlib_free;
++        if (inflateInit(z) != Z_OK) {
++            z->state = NULL;
++            return EIO;
++        }
++    } else if (inflateReset(z) != Z_OK)
++        return EIO;
++    z->next_in = (Bytef *)(uintptr_t)src;
++    z->avail_in = n;
++    z->next_out = to;
++    z->avail_out = room;
++    zr = inflate(z, Z_FINISH);
++    *got = room - z->avail_out;
++    gz_us += (uint32_t)((mach_absolute_time() - from) / 1000);
++    if (zr == Z_STREAM_END || (zr == Z_BUF_ERROR && z->avail_out == 0))
++        return 0;
++    ErrorLog("zlib inflate error %d (in %u, out %u)\n", zr, n, *got);
++    return EIO;
++}
++
++#define GZ_STREAM z_stream
++#define GZ_ALLOC(n) _MALLOC((n), M_TEMP, M_WAITOK)
++#define GZ_FREE(p) _FREE((p), M_TEMP)
++#define GZ_LOCK() lck_mtx_lock(gz_mtx)
++#define GZ_UNLOCK() lck_mtx_unlock(gz_mtx)
++#define GZ_WAIT(p) ((void)msleep((p), gz_mtx, PRIBIO, "galaxys_unpack", NULL))
++#define GZ_WAKE(p) wakeup(p)
++#define GZ_INFLATE(z, src, n, to, room, got) gz_inflate((z), (src), (n), (to), (room), (got))
++#define GZ_INFLATE_END(z) do { if ((z)->state) inflateEnd(z); } while (0)
++#include "galaxys_unpack.h"
++
++static int
++gz_rsrc_read(void *vp, uint64_t at, void *to, uint32_t n)
++{
++    return cmpzlib_rsrc_read((vnode_t)vp, (off_t)at, to, n);
++}
++
++static int
++cmpzlib_fetch_type4_kept(vnode_t vp, vfs_context_t ctx, decmpfs_header *hdr, off_t offset, user_ssize_t size, int nvec, decmpfs_vector *vec, uint64_t *bytes_read)
++{
++    static uint32_t told;
++    gz_file_t file = { vp, vnode_vid(vp), vnode_vfsisrdonly(vp) != 0, hdr->uncompressed_size, gz_rsrc_read, vp };
++    gz_part_t part[4];
++    uint64_t done = 0;
++    int i, err;
++
++    if (nvec > 4 || !galaxys_fast(GALAXYS_FAST_UNPACK))
++        return cmpzlib_fetch_type4(vp, ctx, hdr, offset, size, nvec, vec, bytes_read);
++    if (bytes_read)
++        *bytes_read = 0;
++    if (offset < 0 || (uint64_t)offset >= hdr->uncompressed_size || size <= 0)
++        return 0;
++    if ((uint64_t)(offset + size) > hdr->uncompressed_size)
++        size = hdr->uncompressed_size - offset;
++    for (i = 0; i < nvec; i++) {
++        part[i].buf = (uint8_t *)vec[i].buf;
++        part[i].size = vec[i].size;
++    }
++    err = gz_fetch(&file, offset, size, part, nvec, &done);
++    if (err)
++        ErrorLog("type4 fetch err %d at %lld+%lld\n", err, (long long)offset, (long long)size);
++    if (bytes_read)
++        *bytes_read = done;
++    if (gz.asked >= told + 2000) {
++        told = gz.asked;
++        printf("galaxys unpack: asked %u times, there already %u, straight %u; unpacked %u blocks in %u ms; %u tables, waited %u times\n",
++            gz.asked, gz.hits, gz.direct, gz.unpacked, gz_us / 1000, gz.tables, gz.waits);
++    }
++    return err;
++}
++
+ static decmpfs_registration ZlibXattrReg =
+ {
+     .decmpfs_registration = DECMPFS_REGISTRATION_VERSION,
+@@ -2029,7 +2121,7 @@ static decmpfs_registration ZlibRsrcReg =
+     .decmpfs_registration = DECMPFS_REGISTRATION_VERSION,
+     .validate          = cmpzlib_validate_type4,
+     .adjust_fetch      = cmpzlib_adjust_type4,
+-    .fetch             = cmpzlib_fetch_type4,
++    .fetch             = cmpzlib_fetch_type4_kept,
+     .free_data         = NULL,
+     .get_flags         = NULL
+ };
+@@ -2047,6 +2139,7 @@ void decmpfs_init()
+     decmpfs_lockgrp = lck_grp_alloc_init("VFSCOMP",  attr);
+     decompressorsLock = lck_rw_alloc_init(decmpfs_lockgrp, NULL);
+     decompress_channel_mtx = lck_mtx_alloc_init(decmpfs_lockgrp, NULL);
++    gz_mtx = lck_mtx_alloc_init(decmpfs_lockgrp, NULL);
+     
+     register_decmpfs_decompressor(CMP_Type1, &Type1Reg);
+     register_decmpfs_decompressor(CMP_ZlibXattr, &ZlibXattrReg);
+diff --git a/bsd/kern/galaxys_unpack.h b/bsd/kern/galaxys_unpack.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..75e9a2ef3c2e95120791d8c70e2fe443a9d795fe
+--- /dev/null
++++ b/bsd/kern/galaxys_unpack.h
+@@ -0,0 +1,295 @@
++/*
++ * galaxys (D-096): files of iOS that are compressed (type 4: blocks of 64 KB, each packed by itself, in the resource fork).
++ *
++ * A program touches its pages one after the other, and every page that is missing asks for 4 to 32 KB. Each such question used to read the
++ * head and the table of the file again, unpack the whole block of 64 KB and throw away what was not asked for: 3.8 of the first 40
++ * seconds. Now
++ *   - the last blocks that were unpacked stay in memory (GZ_SLOTS of them), and so do the tables of the last files;
++ *   - who wants a whole block gets it unpacked into its own memory, without a copy;
++ *   - the memory of zlib and the one for the packed block are kept from one block to the next.
++ *
++ * Only files of a volume that is mounted read-only are kept (the system partition): nothing can change them. A file is known by its vnode
++ * and the number of its use (vnode_vid), so a vnode that is used again for another file does not fit any more.
++ *
++ * The file has no kernel in it but what the macros below stand for: tools/tests/unpack-test.cpp runs it with threads.
++ *   GZ_ALLOC(n) GZ_FREE(p)       memory
++ *   GZ_LOCK() GZ_UNLOCK()        one lock for all that is below
++ *   GZ_WAIT(p) GZ_WAKE(p)        sleep on an address with the lock given back meanwhile; wake all who sleep there
++ *   GZ_INFLATE(z, src, n, dst, room, got)   unpack one block with the memory z of zlib; 0 or an error
++ *   GZ_INFLATE_END(z)            and give that memory back
++ */
++#define GZ_BLOCK	65536U
++#define GZ_SLOTS	20
++#define GZ_TABLES	12
++#define GZ_ENGINES	2
++#define GZ_TABLE_MAX	8192U		/* bytes; a file of more than 64 MB has its entries read one by one */
++#define GZ_HEAD		256U		/* where the blocks begin in every file of iOS 6 */
++
++typedef int (*gz_read_t)(void *file, uint64_t at, void *to, uint32_t n);	/* all n bytes or an error */
++
++typedef struct { const void *file; uint32_t id; int keep; uint64_t size; gz_read_t read; void *with; } gz_file_t;
++
++struct gz_table { const void *file; uint32_t id, data, blocks, used; uint8_t *entry; };
++struct gz_slot { const void *file; uint32_t id, block, got, used; int busy, users; uint8_t *data; };
++struct gz_engine { GZ_STREAM z; uint8_t *packed; int busy; };
++
++static struct {
++	struct gz_table table[GZ_TABLES];
++	struct gz_slot slot[GZ_SLOTS];
++	struct gz_engine engine[GZ_ENGINES];
++	uint32_t clock;
++	uint32_t asked, hits, direct, unpacked, tables, waits;
++} gz;
++
++static uint32_t gz_le(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
++static uint32_t gz_be(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
++
++/* Where the packed block lies in the resource fork, out of a table that is known already or out of the file. */
++static int
++gz_place(const gz_file_t *f, uint32_t block, uint64_t *at, uint32_t *n)
++{
++	uint8_t head[GZ_HEAD + 8], entry[8], *all = NULL;
++	uint32_t i, data, blocks, oldest = 0;
++	int err;
++
++	GZ_LOCK();
++	for (i = 0; f->keep && i < GZ_TABLES; i++) {
++		struct gz_table *t = &gz.table[i];
++		if (t->entry && t->file == f->file && t->id == f->id) {
++			t->used = ++gz.clock;
++			data = t->data;
++			blocks = t->blocks;
++			if (block < blocks)
++				memcpy(entry, t->entry + block * 8, 8);
++			GZ_UNLOCK();
++			goto found;
++		}
++	}
++	GZ_UNLOCK();
++
++	/* The head says where the blocks begin; mostly that is right behind it, and one reading brings both. */
++	if ((err = f->read(f->with, 0, head, sizeof(head)))) {
++		memset(head, 0, 16);
++		if ((err = f->read(f->with, 0, head, 16)))
++			return err;
++		if ((err = f->read(f->with, gz_be(head), head + GZ_HEAD, 8)))
++			return err;
++	} else if (gz_be(head) != GZ_HEAD && (err = f->read(f->with, gz_be(head), head + GZ_HEAD, 8)))
++		return err;
++	data = gz_be(head);
++	blocks = gz_le(head + GZ_HEAD + 4);
++	if (block >= blocks)
++		return EIO;
++	if (!f->keep || blocks > GZ_TABLE_MAX / 8 || !(all = (uint8_t *)GZ_ALLOC(blocks * 8))) {
++		if ((err = f->read(f->with, (uint64_t)data + 8 + (uint64_t)block * 8, entry, 8)))
++			return err;
++	} else {
++		if ((err = f->read(f->with, (uint64_t)data + 8, all, blocks * 8))) {
++			GZ_FREE(all);
++			return err;
++		}
++		memcpy(entry, all + block * 8, 8);
++		GZ_LOCK();
++		gz.tables++;
++		for (i = 1; i < GZ_TABLES; i++)
++			if (gz.table[i].used < gz.table[oldest].used)
++				oldest = i;
++		uint8_t *old = gz.table[oldest].entry;
++		gz.table[oldest].file = f->file;
++		gz.table[oldest].id = f->id;
++		gz.table[oldest].data = data;
++		gz.table[oldest].blocks = blocks;
++		gz.table[oldest].used = ++gz.clock;
++		gz.table[oldest].entry = all;
++		GZ_UNLOCK();
++		if (old)
++			GZ_FREE(old);
++	}
++found:
++	if (block >= blocks)
++		return EIO;
++	*at = (uint64_t)data + 4 + gz_le(entry);
++	*n = gz_le(entry + 4);
++	return *n == 0 || *n > 2 * GZ_BLOCK ? EIO : 0;
++}
++
++/* Reads and unpacks one block. */
++static int
++gz_unpack(const gz_file_t *f, uint32_t block, uint8_t *to, uint32_t room, uint32_t *got)
++{
++	struct gz_engine own, *e = NULL;
++	uint8_t *packed;
++	uint64_t at = 0;
++	uint32_t n = 0, i;
++	int err;
++
++	if ((err = gz_place(f, block, &at, &n)))
++		return err;
++	GZ_LOCK();
++	gz.unpacked++;
++	for (i = 0; i < GZ_ENGINES && !e; i++)
++		if (!gz.engine[i].busy) {
++			e = &gz.engine[i];
++			e->busy = 1;
++		}
++	GZ_UNLOCK();
++	if (!e) {
++		memset(&own, 0, sizeof(own));
++		e = &own;
++	}
++	if (n > GZ_BLOCK + 1)
++		packed = (uint8_t *)GZ_ALLOC(n);
++	else {
++		if (!e->packed)
++			e->packed = (uint8_t *)GZ_ALLOC(GZ_BLOCK + 1);
++		packed = e->packed;
++	}
++	if (!packed)
++		err = ENOMEM;
++	else if (!(err = f->read(f->with, at, packed, n)))
++		err = GZ_INFLATE(&e->z, packed, n, to, room, got);
++	if (packed && packed != e->packed)
++		GZ_FREE(packed);
++	if (e == &own) {
++		GZ_INFLATE_END(&own.z);
++		if (own.packed)
++			GZ_FREE(own.packed);
++	} else {
++		GZ_LOCK();
++		e->busy = 0;
++		GZ_UNLOCK();
++	}
++	return err;
++}
++
++typedef struct { uint8_t *buf; uint64_t size; } gz_part_t;
++
++/* Copies n bytes into the list of memory, or skips them (src is NULL), and moves on in it. */
++static void
++gz_give(gz_part_t *part, int parts, int *i, uint64_t *off, const uint8_t *src, uint64_t n)
++{
++	while (n && *i < parts) {
++		uint64_t now = part[*i].size - *off;
++		if (now > n)
++			now = n;
++		if (src) {
++			memcpy(part[*i].buf + *off, src, (size_t)now);
++			src += now;
++		}
++		n -= now;
++		*off += now;
++		if (*off >= part[*i].size) {
++			(*i)++;
++			*off = 0;
++		}
++	}
++}
++
++/* The bytes from..from+n of the file into the list of memory; *done tells how many are there. The caller has cut n to the size of the file. */
++static int
++gz_fetch(const gz_file_t *f, uint64_t from, uint64_t n, gz_part_t *part, int parts, uint64_t *done)
++{
++	int pi = 0, err = 0;
++	uint64_t poff = 0;
++
++	*done = 0;
++	while (n) {
++		const uint32_t block = (uint32_t)(from / GZ_BLOCK), in = (uint32_t)(from % GZ_BLOCK);
++		const uint64_t left = f->size - (uint64_t)block * GZ_BLOCK;
++		const uint32_t full = left < GZ_BLOCK ? (uint32_t)left : GZ_BLOCK;	/* what the block holds */
++		const uint32_t want = n < full - in ? (uint32_t)n : full - in;
++		struct gz_slot *s = NULL;
++		uint8_t *own = NULL, *data = NULL;
++		uint32_t got = 0, i;
++		int ready = 0;
++
++		GZ_LOCK();
++		gz.asked++;
++	again:
++		for (i = 0; f->keep && i < GZ_SLOTS; i++) {
++			struct gz_slot *t = &gz.slot[i];
++			if (t->file == f->file && t->id == f->id && t->block == block) {
++				if (t->busy) {			/* somebody is unpacking it right now */
++					gz.waits++;
++					GZ_WAIT(t);
++					goto again;
++				}
++				t->users++;
++				t->used = ++gz.clock;
++				gz.hits++;
++				s = t;
++				ready = 1;
++				break;
++			}
++		}
++		if (!ready && want == full && pi < parts && part[pi].size - poff >= full)
++			gz.direct++;				/* all of it, and in one piece: straight to where it belongs */
++		else if (!ready && f->keep) {
++			for (i = 0; i < GZ_SLOTS; i++) {
++				struct gz_slot *t = &gz.slot[i];
++				if (!t->busy && !t->users && (!s || t->used < s->used))
++					s = t;
++			}
++			if (s) {
++				s->file = f->file;
++				s->id = f->id;
++				s->block = block;
++				s->busy = 1;
++				s->used = ++gz.clock;
++			}
++		}
++		GZ_UNLOCK();
++
++		if (ready) {
++			data = s->data;
++			got = s->got;
++		} else if (s) {
++			if (!s->data)
++				s->data = (uint8_t *)GZ_ALLOC(GZ_BLOCK);
++			err = s->data ? gz_unpack(f, block, s->data, full, &got) : ENOMEM;
++			if (!err && got != full)
++				err = EIO;
++			GZ_LOCK();
++			s->busy = 0;
++			s->got = got;
++			if (err) {
++				s->file = NULL;
++				s->used = 0;
++			} else
++				s->users++;
++			GZ_WAKE(s);
++			GZ_UNLOCK();
++			if (err)
++				return err;
++			data = s->data;
++		} else if (want == full && pi < parts && part[pi].size - poff >= full) {
++			if ((err = gz_unpack(f, block, part[pi].buf + poff, full, &got)))
++				return err;
++			if (got != full)
++				return EIO;
++		} else {
++			if (!(own = (uint8_t *)GZ_ALLOC(GZ_BLOCK)))
++				return ENOMEM;
++			if (!(err = gz_unpack(f, block, own, full, &got)) && got != full)
++				err = EIO;
++			if (err) {
++				GZ_FREE(own);
++				return err;
++			}
++			data = own;
++		}
++
++		gz_give(part, parts, &pi, &poff, data ? data + in : NULL, want);
++		if (s) {
++			GZ_LOCK();
++			s->users--;
++			GZ_UNLOCK();
++		}
++		if (own)
++			GZ_FREE(own);
++		from += want;
++		n -= want;
++		*done += want;
++	}
++	return 0;
++}
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 1109f8928ad0c2656a20325e0d25dba6bf7bf7f0..a60f57f1e7cf995eaa467156e00274932a3c0ba1 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1991,6 +1991,10 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+ 			ios7lab_preferences_spawn = TRUE;
+ 		if (strcmp(ap->p_comm, "launchd") == 0 && ios7lab_parent_spawn_logs++ < 128)
+ 			ios7lab_parent_spawn = TRUE;
++		if (ap->p_pid != 1 && strcmp(ap->p_comm, "launchd") == 0) {	/* a child of launchd that is about to become a service */
++			extern void galaxys_hold(const char *path);
++			galaxys_hold(ios7lab_spawn_path);
++		}
+ 	}
+ #endif
+ 	vap = (struct vnode_attr *) (bufp + sizeof(*imgp));
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
+index 1dbea070ea5b438799a5b7ccd689f1b9206b3433..fee9e6f0a801c061724ab7333bc1046bddc6b395 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
+@@ -89,6 +89,19 @@ static GMd gmd;                                 /* only the thread touches it */
+ static uint8_t gmdLoader[GMD_LOADER];
+ struct GmdCopy { uint32_t got, sum, us; };      /* us: the part of the time that the copying takes */
+ 
++/* D-096: eight words with one instruction; each word on its own waits for the memory of the modem, which has no cache. */
++static void gmd_words(volatile uint32_t *to, const uint32_t *w, uint32_t words)
++{
++    uint32_t i = 0;
++#if defined(__arm__)
++    volatile uint32_t *t = to; const uint32_t *f = w;
++    for (; i + 8 <= words; i += 8)
++        __asm__ volatile("pld [%1, #192]\n\tldmia %1!, {r3, r4, r5, r6, r8, r10, r11, r12}\n\tstmia %0!, {r3, r4, r5, r6, r8, r10, r11, r12}"
++                         : "+r" (t), "+r" (f) : : "r3", "r4", "r5", "r6", "r8", "r10", "r11", "r12", "memory");
++#endif
++    for (; i < words; ++i) to[i] = w[i];
++    OSSynchronizeIO();
++}
+ static void gmd_take_loader(void *with, uint32_t at, const uint8_t *d, uint32_t n) { if (at < GMD_LOADER) memcpy(gmdLoader + at, d, n < GMD_LOADER - at ? n : GMD_LOADER - at); ((GmdCopy *) with)->got = at + n; }
+ static void gmd_take_program(void *with, uint32_t at, const uint8_t *d, uint32_t n)
+ {
+@@ -96,11 +109,8 @@ static void gmd_take_program(void *with, uint32_t at, const uint8_t *d, uint32_t
+     if (at < GMD_LOADER) { const uint32_t skip = GMD_LOADER - at; if (n <= skip) return; at += skip; d += skip; n -= skip; }
+     const uint64_t from = galaxys_uptime_ns();
+     if (((at - GMD_LOADER) & 3) == 0 && ((uintptr_t) d & 3) == 0) {     /* 10 MB: in order anyway, so the processor need not wait for every word */
+-        volatile uint32_t *to = (volatile uint32_t *) (gmdShared + at - GMD_LOADER);
+-        const uint32_t *w = (const uint32_t *) d;
+         const uint32_t words = n / 4;
+-        for (uint32_t i = 0; i < words; ++i) to[i] = w[i];
+-        OSSynchronizeIO();
++        gmd_words((volatile uint32_t *) (gmdShared + at - GMD_LOADER), (const uint32_t *) d, words);
+         gmd_put(at - GMD_LOADER + words * 4, d + words * 4, n & 3);
+     } else gmd_put(at - GMD_LOADER, d, n);
+     ((GmdCopy *) with)->us += (uint32_t) ((galaxys_uptime_ns() - from) / 1000);
+@@ -145,9 +155,10 @@ static bool gmd_begin(bool patient)
+     const uint32_t from = gmd_now();
+     if (galaxys_sd_read_file("galaxys-modem.bin", GMD_PROGRAM, gmd_take_program, &c) != 0 || c.got != GMD_PROGRAM) { gmd_log("program: only %u bytes\n", c.got); return false; }
+     const uint32_t read = gmd_now() - from;
+-    gmd_put(GMD_NV_AT, gmd.nv, GMD_NV);
+     uint32_t wrong = 0;                                         /* did the memory take it? */
+-    for (uint32_t i = 0; i < GMD_NV; i += 4) { uint32_t w; memcpy(&w, gmd.nv + i, 4); if (gmd_rd(GMD_NV_AT + i) != w) ++wrong; }
++    if ((uintptr_t) gmd.nv & 3) gmd_put(GMD_NV_AT, gmd.nv, GMD_NV);
++    else gmd_words((volatile uint32_t *) (gmdShared + GMD_NV_AT), (const uint32_t *) gmd.nv, GMD_NV / 4);
++    for (uint32_t i = 0; i < GMD_NV; i += 4) { uint32_t w; memcpy(&w, gmd.nv + i, 4); if (*(volatile uint32_t *) (gmdShared + GMD_NV_AT + i) != w) ++wrong; }
+     gmd_log("program and settings in place after %u ms (program %u, %u of them copying), %u words of the settings read back wrong\n", gmd_now() - from, read, c.us / 1000, wrong);
+     gmd_wr(GMD_SEM, 0); (void) gmd_rd(GMD_SEM);
+     gmd_tell(&gmd, GMD_BINARY_LOAD);
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
+index e726431ab36315ff014e68ef6a4804fb947be3a3..825c5725e48518c0a0c10e638b4906401cb370b9 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
+@@ -30,6 +30,7 @@
+ extern "C" {
+ #include <pexpert/pexpert.h>
+ #include <kern/sched_prim.h>
++#include <arm/galaxys_fast.h>
+ #include <vm/pmap.h>
+ void flush_dcache(vm_offset_t va, unsigned length, boolean_t phys);     /* cleans and invalidates */
+ void GalaxyS_irq_attach(uint32_t irq, void (*handler)(void));           /* pexpert/arm/pe_s5pv210_galaxys.c */
+@@ -468,7 +469,8 @@ IOReturn GalaxySSDHCI::waitDma(void)
+ IOReturn GalaxySSDHCI::readDma(uint32_t arg, uint32_t count)
+ {
+     uint32_t resp[4], len = count * 512U;
+-    flush_dcache((vm_offset_t) bounce, len, FALSE);         /* a dirty line must not be written over the new data */
++    if (!galaxys_fast(GALAXYS_FAST_DMA))                    /* a dirty line must not be written over the new data; memory is write-through, there is none */
++        flush_dcache((vm_offset_t) bounce, len, FALSE);
+     wr32(SD_SYSADDR, bouncePa);
+     wr32(SD_BLKSIZE, (count << 16) | kDmaBoundary | 512U);
+     IOReturn r = command(count > 1 ? 18 : 17, arg, R1, resp,
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
+index 5c5b82616b5d868117fe1ed5067fa34d7e15955f..959db66f334f5623d2bfb6b7309549af453e8066 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
+@@ -447,10 +447,23 @@ extern "C" void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys)
+  * 0103: RAM is mapped write-through (pmap_get_cache_attributes), so every store goes to the DRAM. How much would
+  * write-back bring? Measured once at start on memory of our own: clear, copy and blend, best of 5.
+  */
++extern "C" uint32_t galaxys_large_pages[4];        /* arm_vm_init.c */
+ static void gsgx_cache_bench(void)
+ {
+     static const struct { unsigned int wimg; const char *name; } mode[2] = { { GSGX_WIMG_WTHRU, "write-through" }, { 2 /* VM_WIMG_COPYBACK */, "write-back" } };
+     static const unsigned int sizes[2] = { 128 << 10, 1 << 20 };        /* in and beyond the L2 cache (512 KiB) */
++#if defined(__arm__)
++    {
++        unsigned int id, control, more, second;
++        __asm__ volatile("mrc p15, 0, %0, c0, c0, 0" : "=r" (id));
++        __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r" (control));
++        __asm__ volatile("mrc p15, 0, %0, c1, c0, 1" : "=r" (more));
++        __asm__ volatile("mrc p15, 1, %0, c9, c0, 2" : "=r" (second));
++        IOLog("[galaxys-sgx] processor %08x: control %08x, more of it %08x, second cache %08x\n", id, control, more, second);
++        IOLog("[galaxys-sgx] the kernel's program: %u KB, %u pages of 64 KB; %08x is mapped to %08x\n", galaxys_large_pages[1] / 1024, galaxys_large_pages[0],
++              galaxys_large_pages[2], galaxys_large_pages[3]);
++    }
++#endif
+     uint8_t *m = (uint8_t *) IOMallocContiguous(sizes[1], 4096, 0);
+     if (!m) return;
+     unsigned int pn = (unsigned int) ml_vtophys((vm_offset_t) m) >> 12;
+@@ -471,6 +484,27 @@ static void gsgx_cache_bench(void)
+                 unsigned int t[3] = { (unsigned int) (t1 - t0), (unsigned int) (t2 - t1), (unsigned int) (t3 - t2) };
+                 for (int j = 0; j < 3; j++) if (t[j] < best[j]) best[j] = t[j];
+             }
++            if (z == 0) {       /* D-096: what a program does: calls (16 words on a stack, written and read) and single words here and there */
++                volatile uint32_t *p = (volatile uint32_t *) m;
++                unsigned int b[3] = { ~0u, ~0u, ~0u }, sum = 0;
++                for (int run = 0; run < 5; run++) {
++                    uint64_t t0 = mach_absolute_time();
++                    for (unsigned int i = 0; i < 4096; i++) {
++                        volatile uint32_t *s = p + (i & 15) * 16;
++                        s[0] = i; s[1] = i; s[2] = i; s[3] = i; s[4] = i; s[5] = i; s[6] = i; s[7] = i;
++                        sum += s[0] + s[1] + s[2] + s[3] + s[4] + s[5] + s[6] + s[7];
++                    }
++                    uint64_t t1 = mach_absolute_time();
++                    for (unsigned int i = 0; i < 16384; i++) p[(i * 1657) & 8191] = i;                          /* 32 KiB: the first cache */
++                    uint64_t t2 = mach_absolute_time();
++                    for (unsigned int i = 0; i < 16384; i++) { unsigned int at = (i * 7919) & 32767; p[at] = p[at] + 1; }     /* 128 KiB: a counter in an object */
++                    uint64_t t3 = mach_absolute_time();
++                    unsigned int t[3] = { (unsigned int) (t1 - t0), (unsigned int) (t2 - t1), (unsigned int) (t3 - t2) };
++                    for (int j = 0; j < 3; j++) if (t[j] < b[j]) b[j] = t[j];
++                }
++                IOLog("[galaxys-sgx] memory %s: 4096 calls %u us, 16384 words here and there %u us, 16384 counters %u us (%x)\n", mode[k].name,
++                      b[0] / 1000, b[1] / 1000, b[2] / 1000, sum & 1);
++            }
+             IOLog("[galaxys-sgx] memory %s, %u KiB: clear %u us, copy half %u us, blend %u us\n", mode[k].name, size >> 10,
+                   best[0] / 1000, best[1] / 1000, best[2] / 1000);
+         }
+diff --git a/libkern/zlib/galaxys_inffast.h b/libkern/zlib/galaxys_inffast.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..87aaf8ab4eb5cd197ccb039bef4141d46b27da2d
+--- /dev/null
++++ b/libkern/zlib/galaxys_inffast.h
+@@ -0,0 +1,206 @@
++/*
++ * galaxys (D-096): this inflate_fast is written anew for a 32-bit processor that reads and writes words at any address (Cortex-A8).
++ * The one of zlib 1.2.3 took its input and copied its matches byte by byte. The tables, the state and the way back into inflate() are
++ * those of zlib. It looks further ahead and writes a little further than what counts, so it wants INFLATE_FAST_IN bytes of input and
++ * INFLATE_FAST_OUT bytes of room (inffast.h); inflate() does the rest by itself.
++ */
++typedef unsigned int u32;
++struct four { unsigned char b[4]; };
++
++static inline __attribute__((always_inline)) u32
++get32(const unsigned char *p)
++{
++    u32 v;
++#if defined(__arm__)
++    /* the kernel is compiled for a processor that must not do this; ours can */
++    __asm__ ("ldr %0, [%1]" : "=r" (v) : "r" (p), "m" (*(const struct four *)(const void *)p));
++#else
++    __builtin_memcpy(&v, p, 4);
++#endif
++    return v;
++}
++
++static inline __attribute__((always_inline)) void
++copy32(unsigned char *to, const unsigned char *from)
++{
++#if defined(__arm__)
++    u32 v;
++    __asm__ ("ldr %0, [%3]\n\tstr %0, [%2]" : "=&r" (v), "=m" (*(struct four *)(void *)to) : "r" (to), "r" (from), "m" (*(const struct four *)(const void *)from));
++#else
++    u32 v;
++    __builtin_memcpy(&v, from, 4);
++    __builtin_memcpy(to, &v, 4);
++#endif
++}
++
++/* one entry of a table as a word: op, bits, val */
++static inline __attribute__((always_inline)) u32
++entry(code const FAR *table, u32 i)
++{
++#if defined(__arm__)
++    return *(const u32 *)(const void *)&table[i];
++#else
++    return get32((const unsigned char *)&table[i]);
++#endif
++}
++#define OP(t)   ((t) & 0xff)
++#define BITS_(t) (((t) >> 8) & 0xff)
++#define VAL(t)  ((t) >> 16)
++
++/* 24 bits or more in hold afterwards. The bits above "bits" are those of the bytes that come next, so putting them in twice changes nothing. */
++#define REFILL() do { hold |= get32(in) << bits; in += (31 - bits) >> 3; bits |= 24; } while (0)
++
++void inflate_fast(strm, start)
++z_streamp strm;
++unsigned start;         /* inflate()'s starting value for strm->avail_out */
++{
++    struct inflate_state FAR *state = (struct inflate_state FAR *)strm->state;
++    const unsigned char *in = strm->next_in;
++    const unsigned char *last = in + (strm->avail_in - (INFLATE_FAST_IN - 1));      /* while in < last, enough input */
++    unsigned char *out = strm->next_out;
++    unsigned char *beg = out - (start - strm->avail_out);                           /* inflate()'s first strm->next_out */
++    unsigned char *end = out + (strm->avail_out - (INFLATE_FAST_OUT - 1));          /* while out < end, enough room */
++    const unsigned wsize = state->wsize, whave = state->whave, write = state->write;
++    unsigned char *window = state->window;
++    u32 hold = (u32)state->hold;
++    unsigned bits = state->bits;
++    code const FAR *lcode = state->lencode;
++    code const FAR *dcode = state->distcode;
++    const unsigned lmask = (1U << state->lenbits) - 1, dmask = (1U << state->distbits) - 1;
++    const unsigned char *from;
++    unsigned char *stop;
++    u32 this;
++    unsigned op, len, dist;
++
++    do {
++        if (bits < 20)                          /* a code of 15 bits and 5 more of the length */
++            REFILL();
++        this = entry(lcode, hold & lmask);
++      dolen:
++        hold >>= BITS_(this);
++        bits -= BITS_(this);
++        op = OP(this);
++        if (op == 0) {                          /* literal; mostly there is another one */
++            *out++ = (unsigned char)VAL(this);
++            if (bits < 20)
++                continue;
++            this = entry(lcode, hold & lmask);
++            if (OP(this) != 0)
++                goto dolen;
++            hold >>= BITS_(this);
++            bits -= BITS_(this);
++            *out++ = (unsigned char)VAL(this);
++            continue;
++        }
++        if (op & 16) {                          /* length */
++            op &= 15;
++            len = VAL(this) + (hold & ((1U << op) - 1));
++            hold >>= op;
++            bits -= op;
++            if (bits < 15)
++                REFILL();
++            this = entry(dcode, hold & dmask);
++          dodist:
++            hold >>= BITS_(this);
++            bits -= BITS_(this);
++            op = OP(this);
++            if (op & 16) {                      /* distance */
++                op &= 15;
++                if (bits < op)
++                    REFILL();
++                dist = VAL(this) + (hold & ((1U << op) - 1));
++                hold >>= op;
++                bits -= op;
++#ifdef INFLATE_STRICT
++                if (dist > state->dmax) {
++                    strm->msg = (char *)"invalid distance too far back";
++                    state->mode = BAD;
++                    break;
++                }
++#endif
++                op = (unsigned)(out - beg);
++                if (dist > op) {                /* it begins in the window */
++                    op = dist - op;             /* so far back in there */
++                    if (op > whave) {
++                        strm->msg = (char *)"invalid distance too far back";
++                        state->mode = BAD;
++                        break;
++                    }
++                    if (write < op) {           /* at its end; write is 0 most of the time */
++                        from = window + (wsize + write - op);
++                        op -= write;
++                        while (op && len) {
++                            *out++ = *from++;
++                            op--;
++                            len--;
++                        }
++                        from = window;
++                        op = write;
++                    } else
++                        from = window + (write - op);
++                    while (op && len) {
++                        *out++ = *from++;
++                        op--;
++                        len--;
++                    }
++                    if (!len)
++                        continue;
++                }
++                from = out - dist;
++                stop = out + len;
++                if (dist >= 4) {                /* up to 3 bytes too many: the next ones go over them */
++                    do {
++                        copy32(out, from);
++                        out += 4;
++                        from += 4;
++                    } while (out < stop);
++                    out = stop;
++                } else if (dist == 1) {
++                    const unsigned char c = *from;
++                    do
++                        *out++ = c;
++                    while (out < stop);
++                } else {
++                    do
++                        *out++ = *from++;
++                    while (out < stop);
++                }
++            }
++            else if ((op & 64) == 0) {          /* 2nd level distance code */
++                this = entry(dcode, VAL(this) + (hold & ((1U << op) - 1)));
++                goto dodist;
++            }
++            else {
++                strm->msg = (char *)"invalid distance code";
++                state->mode = BAD;
++                break;
++            }
++        }
++        else if ((op & 64) == 0) {              /* 2nd level length code */
++            this = entry(lcode, VAL(this) + (hold & ((1U << op) - 1)));
++            goto dolen;
++        }
++        else if (op & 32) {                     /* end of the block */
++            state->mode = TYPE;
++            break;
++        }
++        else {
++            strm->msg = (char *)"invalid literal/length code";
++            state->mode = BAD;
++            break;
++        }
++    } while (in < last && out < end);
++
++    /* whole bytes that were not used go back */
++    len = bits >> 3;
++    in -= len;
++    bits -= len << 3;
++    hold &= (1U << bits) - 1;
++
++    strm->avail_in = (unsigned)((INFLATE_FAST_IN - 1) + (last - in));
++    strm->avail_out = (unsigned)((INFLATE_FAST_OUT - 1) + (end - out));
++    strm->next_in = (Bytef *)in;
++    strm->next_out = out;
++    state->hold = hold;
++    state->bits = bits;
++}
+diff --git a/libkern/zlib/infback.c b/libkern/zlib/infback.c
+index 46e1f5aa2f51d742970770237ba65d5cd507bbdd..df459afc75dedef885946c63c08f31526379f33f 100644
+--- a/libkern/zlib/infback.c
++++ b/libkern/zlib/infback.c
+@@ -493,7 +493,7 @@ void FAR *out_desc;
+ 
+         case LEN:
+             /* use inflate_fast() if we have enough input and output */
+-            if (have >= 6 && left >= 258) {
++            if (have >= INFLATE_FAST_IN && left >= INFLATE_FAST_OUT) {
+                 RESTORE();
+                 if (state->whave < state->wsize)
+                     state->whave = state->wsize - left;
+diff --git a/libkern/zlib/inffast.c b/libkern/zlib/inffast.c
+index 71e493cb8a27da9cefcaef3b769aa2256d7b653d..14e459a223f67f7163b2129927ccb16618debfc9 100644
+--- a/libkern/zlib/inffast.c
++++ b/libkern/zlib/inffast.c
+@@ -32,7 +32,7 @@
+  */
+ 
+ 
+-#if defined __x86_64__ || defined __i386__ || defined _ARM_ARCH_6
++#if defined(KERNEL) && (defined __x86_64__ || defined __i386__) || defined _ARM_ARCH_6
+ 
+ 	// dummy definition, for x86_64 or i386 or armv6 or up, compile code from inffastS.s
+     typedef char DummyDefinition;
+@@ -45,6 +45,9 @@
+ #include "inflate.h"
+ #include "inffast.h"
+ 
++#include "galaxys_inffast.h"
++
++#if 0 /* the one of zlib 1.2.3 */
+ #ifndef ASMINF
+ 
+ /* Allow machine dependent optimization for post-increment or pre-increment.
+@@ -353,5 +356,6 @@ unsigned start;         /* inflate()'s starting value for strm->avail_out */
+  */
+ 
+ #endif /* !ASMINF */
++#endif
+ 
+ #endif 	// architecture
+diff --git a/libkern/zlib/inffast.h b/libkern/zlib/inffast.h
+index fadc7249e99d9f6725e9a9d0564d1fbd43a3ed79..b778bbaa7dbad328bfada9849310de8f7cf58e16 100644
+--- a/libkern/zlib/inffast.h
++++ b/libkern/zlib/inffast.h
+@@ -37,3 +37,12 @@
+  */
+ 
+ void inflate_fast OF((z_streamp strm, unsigned start));
++
++/* galaxys (D-096): what the fast part needs in front of it, see galaxys_inffast.h */
++#if defined(__x86_64__) && defined(KERNEL) || defined(__i386__) && defined(KERNEL) || defined(_ARM_ARCH_6)
++#define INFLATE_FAST_IN         6
++#define INFLATE_FAST_OUT        258
++#else
++#define INFLATE_FAST_IN         10
++#define INFLATE_FAST_OUT        262
++#endif
+diff --git a/libkern/zlib/inflate.c b/libkern/zlib/inflate.c
+index b97cfde6621c7a4a871e21e613abb75430f9f08a..203de2d095381dbf76607daae93caff51f48e115 100644
+--- a/libkern/zlib/inflate.c
++++ b/libkern/zlib/inflate.c
+@@ -978,7 +978,7 @@ int flush;
+             Tracev((stderr, "inflate:       codes ok\n"));
+             state->mode = LEN;
+         case LEN:
+-            if (have >= 6 && left >= 258) {
++            if (have >= INFLATE_FAST_IN && left >= INFLATE_FAST_OUT) {
+                 RESTORE();
+                 inflate_fast(strm, out);
+                 LOAD();
+diff --git a/osfmk/arm/Makefile b/osfmk/arm/Makefile
+index ae056c42005eaadd7af5299b0bdefe7143986acc..b5b3ca461d62f4942f2d39bfda442da476776eb1 100644
+--- a/osfmk/arm/Makefile
++++ b/osfmk/arm/Makefile
+@@ -12,7 +12,7 @@ EXPORT_ONLY_FILES = 	\
+ 		    locks.h lock.h cpu_number.h \
+ 		cpu_capabilities.h mp.h io_map_entries.h \
+ 		thread.h task.h ast.h ast_types.h \
+-		pmap.h machlimits.h cpu_affinity.h  asm_help.h cpu_data.h cpuid.h
++		pmap.h machlimits.h cpu_affinity.h  asm_help.h cpu_data.h cpuid.h galaxys_fast.h
+  
+ INSTALL_MD_DIR = arm
+ 
+diff --git a/osfmk/arm/arm_vm_init.c b/osfmk/arm/arm_vm_init.c
+index 94e02aec7d6efefba0cb38c433a50134d481e549..c4e170bf47da877baafc4511f312ba1dcd36a794 100644
+--- a/osfmk/arm/arm_vm_init.c
++++ b/osfmk/arm/arm_vm_init.c
+@@ -35,6 +35,7 @@
+  * ARM VM initialization
+  */
+ 
++#include <arm/galaxys_fast.h>
+ #include <mach_debug.h>
+ #include <debug.h>
+ #include <mach/vm_types.h>
+@@ -230,6 +231,29 @@ void l2_map_linear_range_no_cache(uint32_t pa_cache_start, uint32_t phys_start,
+     }
+ }
+ 
++/*
++ * galaxys (D-096): the program of the kernel is five megabytes, the TLB of a Cortex-A8 holds 32 pages. In pages of 64 KB (the same table, an
++ * entry sixteen times) it covers sixteen times as much of it. Only the read-only part is mapped like this, before the tables are in use;
++ * pmap_init sets the same bit in all sixteen when it takes the right to write away.
++ */
++uint32_t galaxys_large_pages[4];        /* how many, bytes of the program, where it is and what is mapped there: for the log (GalaxySSGX.cpp) */
++static void l2_map_large(uint32_t pa_cache_start, uint32_t va_start, uint32_t phys_start, uint32_t from, uint32_t to)
++{
++    uint32_t va, i;
++
++    galaxys_large_pages[1] = to - from;
++    galaxys_large_pages[2] = va_start;
++    galaxys_large_pages[3] = phys_start;
++    if ((va_start ^ phys_start) & 0xFFFF)
++        return;
++    for (va = (from + 0xFFFF) & ~0xFFFFU; va + 0x10000 <= to; va += 0x10000) {
++        uint32_t *pte = (uint32_t *) phys_to_virt(pa_cache_start) + ((va - va_start) >> PAGE_SHIFT);
++        for (i = 0; i < 16; i++)
++            pte[i] = (phys_start + (va - va_start)) | 1 | L2_ACCESS_PRW | (MMU_TEXCB_CA_WT_NWA << 2);
++        galaxys_large_pages[0]++;
++    }
++}
++
+ /**
+  * l2_cache_to_range
+  *
+@@ -367,6 +391,12 @@ void arm_vm_init(uint32_t mem_limit, boot_args * args)
+          sectionOffset);
+     l2_map_linear_range(identityCachePA, gPhysBase - sectionOffset,
+                         gPhysBase + gMemSize);
++    if (galaxys_fast(GALAXYS_FAST_TEXT)) {
++        unsigned long text_size = 0;
++        uint32_t text = (uint32_t) getsegdatafromheader(&_mh_execute_header, "__TEXT", &text_size);
++        if (text && text >= identityBaseVA)
++            l2_map_large(identityCachePA, identityBaseVA, gPhysBase - sectionOffset, text, text + text_size);
++    }
+ 
+     /*
+      * Set high exception vectors.. Steal one page from first_avail. 
+diff --git a/osfmk/arm/bcopy.s b/osfmk/arm/bcopy.s
+index e068cc48a0af75900fd634859cd5faf62dae8d99..599532a8dcbf9fe66051273d1b495662b44deca4 100644
+--- a/osfmk/arm/bcopy.s
++++ b/osfmk/arm/bcopy.s
+@@ -86,6 +86,8 @@ L64loop:
+ 	ldmia	r1!, { r3, r4, r5, r6, r8, r10, r11, r12 }
+ #ifdef _ARM_ARCH_6
+ 	pld		[r1, #32]
++#elif defined(_ARM_ARCH_7)
++	pld		[r1, #224]	/* galaxys (D-096): Cortex-A8 has lines of 64 bytes; four lines ahead */
+ #endif
+ 	stmia	r0!, { r3, r4, r5, r6, r8, r10, r11, r12 }
+ 	ldmia	r1!, { r3, r4, r5, r6, r8, r10, r11, r12 }
+@@ -251,6 +253,8 @@ L64loop_reverse:
+ 	ldmdb	r1!, { r3, r4, r5, r6, r8, r10, r11, r12 }
+ #ifdef _ARM_ARCH_6
+ 	pld		[r1, #-32]
++#elif defined(_ARM_ARCH_7)
++	pld		[r1, #-224]
+ #endif
+ 	stmdb	r0!, { r3, r4, r5, r6, r8, r10, r11, r12 }	
+ 	ldmdb	r1!, { r3, r4, r5, r6, r8, r10, r11, r12 }	
+diff --git a/osfmk/arm/galaxys_fast.h b/osfmk/arm/galaxys_fast.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..16591704abb10544fd723c654476e51fb6dd99ea
+--- /dev/null
++++ b/osfmk/arm/galaxys_fast.h
+@@ -0,0 +1,29 @@
++/* galaxys (D-096): the speed-ups of booter 0212, each with a bit of the boot argument galaxys_fast. Without the argument all of them are on. */
++#ifndef _GALAXYS_FAST_H_
++#define _GALAXYS_FAST_H_
++
++#define GALAXYS_FAST_UNPACK	1	/* compressed files: blocks that were unpacked stay in memory for a while (bsd/kern/galaxys_unpack.h) */
++#define GALAXYS_FAST_TLB	2	/* a changed page is taken out of the TLB alone, not everything */
++#define GALAXYS_FAST_TEXT	4	/* the program of the kernel is mapped in pages of 64 KB */
++#define GALAXYS_FAST_FREE	8	/* free: cc_fips_test is told by the boot argument fips_mode=0 */
++#define GALAXYS_FAST_HOLD	16	/* services that nothing waits for start after the first picture */
++#define GALAXYS_FAST_QUIET	32	/* no text on the screen during the start; a panic is always shown */
++#define GALAXYS_FAST_DMA	64	/* no cleaning of caches that hold nothing the memory does not have */
++#define GALAXYS_FAST_NEW	128	/* no TLB work for a page that was not mapped before */
++
++#ifndef __cplusplus
++extern int PE_parse_boot_argn(const char *, void *, int);
++#endif
++
++static inline int
++galaxys_fast(unsigned int bit)
++{
++	static unsigned int bits, known;
++	if (!known) {
++		unsigned int n;
++		bits = PE_parse_boot_argn("galaxys_fast", &n, sizeof(n)) ? n : ~0U;
++		known = 1;
++	}
++	return (bits & bit) != 0;
++}
++#endif
+diff --git a/osfmk/arm/galaxys_hold.c b/osfmk/arm/galaxys_hold.c
+new file mode 100755
+index 0000000000000000000000000000000000000000..7111a363fc06a11bba026dac527cf4aa7c6fe941
+--- /dev/null
++++ b/osfmk/arm/galaxys_hold.c
+@@ -0,0 +1,101 @@
++/*
++ * galaxys (D-096): services that nothing waits for start after the first picture.
++ *
++ * launchd starts some fifty services within two seconds, and from the eighth to the forty-fifth second they, SpringBoard and backboardd have
++ * to share one processor. The ones below collect reports, look after accessories that are not there, or talk to a computer or to the iCloud.
++ * launchd's child for such a service sleeps here, before it becomes the service: it holds nothing that another one could need, and for
++ * launchd it is a service that starts slowly. It goes on
++ *   - three seconds after the first picture of iOS, one service after the other;
++ *   - or when the processor has little to do before that: somebody may be waiting for it after all;
++ *   - or after 30 s in any case.
++ */
++#include <mach/mach_types.h>
++#include <kern/kern_types.h>
++#include <kern/processor.h>
++#include <kern/sched_prim.h>
++#include <kern/thread.h>
++#include <kern/timer.h>
++#include <libkern/OSAtomic.h>
++#include <pexpert/pexpert.h>
++#include <arm/galaxys_fast.h>
++#include <string.h>
++
++#define HOLD_END	30000		/* ms after the start of the kernel */
++#define HOLD_AFTER	3000		/* ms after the first picture */
++#define HOLD_STEP	400		/* and so many more for each one that has waited */
++#define HOLD_IDLE	70		/* percent of the last 700 ms */
++
++extern uint64_t mach_absolute_time(void);	/* nanoseconds here */
++void galaxys_hold(const char *path);
++void galaxys_hold_picture(void);
++
++static const char *const galaxys_held[] = {
++	"/awdd", "/itunescloudd", "/backupd", "/mstreamd", "/fud", "/ptpd", "/misd", "/lskdd", "/OTACrashCopier", "/CrashHousekeeping", "/DumpPanic",
++	"/prdaily", "/daily", "/mtmergeprops", "/hpfd", "/deleted", "/MobileStorageMounter", "/atwakeup", "/AppleIDAuthAgent",
++};
++
++static volatile uint32_t hold_picture;		/* when it was there, ms */
++static volatile SInt32 hold_count;
++static uint32_t hold_seen, hold_let;
++static uint64_t hold_idle;
++
++void
++galaxys_hold_picture(void)
++{
++	if (!hold_picture)
++		hold_picture = (uint32_t)(mach_absolute_time() / 1000000) | 1;
++}
++
++void
++galaxys_hold(const char *path)
++{
++	const size_t n = strlen(path);
++	const uint32_t came = (uint32_t)(mach_absolute_time() / 1000000);
++	const char *why = "it is late";
++	static uint32_t end;			/* galaxys_hold=<ms>: another limit than HOLD_END, for the slow emulator */
++	uint32_t now, turn;
++	unsigned i;
++
++	if (!end && !PE_parse_boot_argn("galaxys_hold", &end, sizeof(end)))
++		end = HOLD_END;
++	if (came >= end || hold_picture || !galaxys_fast(GALAXYS_FAST_HOLD))
++		return;
++	for (i = 0; i < sizeof(galaxys_held) / sizeof(galaxys_held[0]); i++) {
++		const size_t k = strlen(galaxys_held[i]);
++		if (n > k && !strcmp(path + n - k, galaxys_held[i]))
++			break;
++	}
++	if (i == sizeof(galaxys_held) / sizeof(galaxys_held[0]))
++		return;
++	turn = (uint32_t)OSIncrementAtomic(&hold_count);
++
++	for (;;) {
++		assert_wait_timeout((event_t)&hold_picture, THREAD_ABORTSAFE, 100, NSEC_PER_MSEC);
++		if (thread_block(THREAD_CONTINUE_NULL) == THREAD_INTERRUPTED) {
++			why = "a signal";
++			break;
++		}
++		now = (uint32_t)(mach_absolute_time() / 1000000);
++		if (hold_picture) {
++			if ((int32_t)(now - hold_picture) >= (int32_t)(HOLD_AFTER + HOLD_STEP * turn)) {
++				why = "the picture is there";
++				break;
++			}
++			continue;
++		}
++		if (now >= end + HOLD_STEP * turn)
++			break;
++		if (now - hold_seen >= 700) {		/* one of them looks how busy the processor was, for all of them */
++			const uint64_t idle = timer_grab(&PROCESSOR_DATA(master_processor, idle_state));
++			const uint32_t part = hold_seen ? (uint32_t)((idle - hold_idle) / 10000 / (now - hold_seen)) : 0;
++			hold_seen = now;
++			hold_idle = idle;
++			if (part >= HOLD_IDLE && now - hold_let >= 700) {
++				hold_let = now;
++				why = "the processor is idle";
++				break;
++			}
++		}
++	}
++	printf("galaxys: %s has waited from %u to %u ms: %s\n", path + n - strlen(galaxys_held[i]) + 1, came, (uint32_t)(mach_absolute_time() / 1000000), why);
++}
+diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
+index bfedd08c6016ce193350172b3005213c45fa36ac..ed9cd28e815191321d053e3e4a913d525b9cb1a0 100644
+--- a/osfmk/arm/pmap.c
++++ b/osfmk/arm/pmap.c
+@@ -132,6 +132,7 @@
+ #include <kern/cpu_number.h>
+ #include <kern/thread.h>
+ #include <arm/pmap.h>
++#include <arm/galaxys_fast.h>
+ #include <arm/mp.h>
+ #include <arm/misc_protos.h>
+ #include <kern/ledger.h>
+@@ -1364,13 +1365,17 @@ pmap_flush_tlbs(pmap_t  pmap, vm_map_offset_t startv, vm_map_offset_t endv)
+      * Do this now to overlap with other processors responding.
+      */
+     if (flush_self) {
+-        if (pmap_asid_ncpus) {
++        if (pmap_asid_ncpus)
+             pmap_asid_validate_cpu(pmap, my_cpu);
+-            if (pmap_is_shared)
+-                arm_tlb_flushID();
+-            else
+-                arm_tlb_flushID_ASID(pmap->pm_asid & 0xFF);
+-        }
++        /*
++         * galaxys (D-096): every page of this kernel is mapped as "global": nothing sets the nG bit. To take out the entries of one
++         * address space by its number leaves global ones where they are, so until here a page of a program that was taken away,
++         * protected or replaced could stay in the TLB with its old address and rights until the next change of the process. By the
++         * address of the page a global entry goes as well. Cortex-A8 has 32 entries for data and 32 for code: for more pages than
++         * that, all of them.
++         */
++        if (startv < endv && endv - startv <= 32 * PAGE_SIZE && galaxys_fast(GALAXYS_FAST_TLB))
++            arm_tlb_flushID_RANGE((u_int) startv, (u_int) endv);
+         else
+             arm_tlb_flushID();
+     }
+@@ -2403,6 +2408,11 @@ ppnum_t pmap_find_phys(pmap_t pmap, addr64_t va)
+     }
+     pte = (*(uint32_t *) (ptep));
+ 
++    if ((pte & ARM_PAGE_MASK_VALUE) == ARM_PTE_DESCRIPTOR_64K) {     /* galaxys (D-096) */
++        ppn = pa_index((pte & 0xFFFF0000) | ((uint32_t) va & 0xF000));
++        goto out;
++    }
++
+     /*
+      * Make sure it's a PTE. 
+      */
+@@ -3043,11 +3053,12 @@ vm_offset_t pmap_extract(pmap_t pmap, vm_offset_t virt)
+         ptep = (uint32_t *) ((phys_to_virt(pte) + pte_offset(virt)));
+ 
+         /*
+-         * Make sure it's not a large page. They're not supported yet, but they will 
+-         * be at some point.
++         * galaxys (D-096): the program of the kernel is mapped in pages of 64 KB (arm_vm_init).
+          */
+-        if (((*ptep & ARM_PAGE_MASK_VALUE) == ARM_PTE_DESCRIPTOR_64K))
+-            panic("pmap_extract: 64kb pages not supported yet");
++        if (((*ptep & ARM_PAGE_MASK_VALUE) == ARM_PTE_DESCRIPTOR_64K)) {
++            ppn = (*ptep & 0xFFFF0000) | (virt & 0xFFFF);
++            goto extract_out;
++        }
+ 
+         /*
+          * Clean the PTE bits off the address.
+@@ -3571,9 +3582,13 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+ 
+  enter_options_done:
+     /*
+-     * Done, now invalidate the TLB for a single page.
++     * Done, now invalidate the TLB for a single page. galaxys (D-096): where nothing was mapped before, the TLB knows nothing either; the
++     * entry only has to be in memory before the program goes on.
+      */
+-    pmap_flush_tlbs(pmap, va, va + PAGE_SIZE);
++    if (old_pte == 0 && galaxys_fast(GALAXYS_FAST_NEW))
++        __asm__ __volatile__("dsb sy\n\tisb sy" ::: "memory");
++    else
++        pmap_flush_tlbs(pmap, va, va + PAGE_SIZE);
+ 
+     if (pvh_e != PV_HASHED_ENTRY_NULL) {
+         PV_HASHED_FREE_LIST(pvh_e, pvh_e, 1);
+@@ -3964,9 +3979,8 @@ void pmap_remove(pmap_t map, vm_offset_t sva, vm_offset_t eva)
+     }
+ 
+     /*
+-     * Flush TLBs since we modified page table entries.
++     * galaxys (D-096): pmap_remove_range has taken what it removed out of the TLB.
+      */
+-    pmap_flush_tlbs(map, sva, eva);
+ 
+     /*
+      * Return. 
+@@ -4421,9 +4435,9 @@ void pmap_protect(pmap_t map, vm_map_offset_t sva, vm_map_offset_t eva, vm_prot_
+     }
+ 
+     /*
+-     * We're done with that, bye.
++     * We're done with that, bye. galaxys (D-096): sva is at the end by now.
+      */
+-    pmap_flush_tlbs(map, sva, eva);
++    pmap_flush_tlbs(map, orig_sva, eva);
+     PMAP_UNLOCK(map);
+ 
+     return;
+diff --git a/osfmk/conf/files.arm b/osfmk/conf/files.arm
+index eae26993370b8b80177057b204a15eb30304cd04..7ccb8c2d00fb88a029786d4be51ea1121bc701d9 100644
+--- a/osfmk/conf/files.arm
++++ b/osfmk/conf/files.arm
+@@ -30,6 +30,7 @@ osfmk/arm/pmCPU.c		standard
+ osfmk/arm/status.c		standard
+ osfmk/arm/rtclock.c		standard
+ osfmk/arm/galaxys_diag.c	standard
++osfmk/arm/galaxys_hold.c	standard
+ osfmk/arm/trap.c		standard
+ osfmk/arm/loose_ends.c	standard
+ osfmk/arm/commpage/commpage.c	standard
+diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
+index 9f8b5f5177bfcced4e567278d9099acbb92becf3..8543c27d01786c0ab9d48de785a18364cd65e42b 100644
+--- a/pexpert/arm/pe_s5pv210_galaxys.c
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -13,6 +13,7 @@
+ 
+ #if defined(BOARD_CONFIG_S5PV210_GALAXYS)
+ 
++#include <arm/galaxys_fast.h>
+ #include <mach/mach_types.h>
+ #include <kern/debug.h>
+ 
+@@ -136,6 +137,7 @@ int GalaxyS_getc(void)
+ static int gGalaxySLogAll;
+ static int gGalaxySScreenLog;            /* galaxys_screenlog=1: draw the log until iOS has the screen */
+ extern struct proc *initproc;
++extern void galaxys_hold_picture(void);  /* galaxys_hold.c */
+ static char gGalaxySLine[256];
+ static uint32_t gGalaxySLineLen;
+ static const char *const gGalaxySQuiet[] = {
+@@ -257,12 +259,13 @@ static void GalaxyS_line_flush(void)
+     }
+     /*
+      * Drawing the text takes the processor 4 s while the daemons start (run 0125). So the screen gets the kernel's own
+-     * start and a panic; what comes once launchd exists goes to the log only.
++     * start and a panic; what comes once launchd exists goes to the log only. D-096: the kernel's own start took another
++     * second of drawing, so now there is one line and nothing else until iOS, or a panic, has something to show.
+      */
+     int draw = kprintf_to_fb && fb_ready;
+-    if (draw && initproc && !debug_mode && !gGalaxySScreenLog) {
++    if (draw && !debug_mode && !gGalaxySScreenLog && (initproc || galaxys_fast(GALAXYS_FAST_QUIET))) {
+         static int said;
+-        const char *c = said++ ? "" : "\r\nThe kernel is up, iOS is starting. The log goes on in galaxys-xnulog.bin.\r\n";
++        const char *c = said++ ? "" : "\r\nThe kernel is running, iOS is starting. The log goes to galaxys-xnulog.bin.\r\n";
+         for (; *c; c++)
+             vcputc(0, 0, *c);
+         draw = 0;
+@@ -653,6 +656,7 @@ int ios7lab_realview_present_framebuffer(uint32_t physical)
+             return 1;
+         }
+         gGalaxySIOSOwnsFb = TRUE;
++        galaxys_hold_picture();
+         kprintf_to_fb = FALSE;
+         initialize_screen(NULL, kPEDisableScreen);
+         for (y = 0; y < PE_state.video.v_height; y++)

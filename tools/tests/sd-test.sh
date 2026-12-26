@@ -11,6 +11,7 @@ grep -q test_read "$T/GalaxySSDHCI.cpp"; grep -q test_write "$T/GalaxySSDHCI.cpp
 git -C "$REPO/references/xnu-hd2" show "HEAD:xnu/$D/IOS7LabSDProtocol.h" > "$T/IOS7LabSDProtocol.h"
 echo 'static const char ios7labStoragePersonalities[] = "";' > "$T/IOS7LabStoragePersonalities.h"
 echo 'static void ios7lab_sd_is_solid_state(IOService *) {}' > "$T/galaxys_solid_state.h"
+mkdir -p "$T/arm"; echo 'enum { GALAXYS_FAST_DMA = 64 }; extern "C" int noFirstFlush; static inline int galaxys_fast(unsigned) { return noFirstFlush; }' > "$T/arm/galaxys_fast.h"
 for h in IOKit/storage/IOBlockStorageDevice IOKit/IOLib IOKit/IOCatalogue IOKit/IOWorkLoop IOKit/IOTimerEventSource libkern/c++/OSArray \
          libkern/c++/OSUnserialize pexpert/pexpert kern/sched_prim vm/pmap; do mkdir -p "$T/$(dirname $h)"; echo '#include "stub.h"' > "$T/$h.h"; done
 clang++-18 --target=armv7a-none-eabi -mcpu=cortex-a9 -mfloat-abi=soft -std=gnu++98 -ffreestanding -fno-exceptions -fno-rtti -O1 -mno-unaligned-access \

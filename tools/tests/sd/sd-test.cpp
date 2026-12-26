@@ -12,6 +12,7 @@ static uint32_t gpio[1024], clocks[1024]; static uint8_t ramlog[0x100000] __attr
 static uint8_t heap[8 << 20] __attribute__((aligned(1 << 20))); static size_t used;
 static uint64_t now; static int noSleep, dmaArg = 1, hsArg = 1;
 /* what the test does to the driver */
+extern "C" { int noFirstFlush = 1; }             /* galaxys_fast: memory is write-through, nothing to clean before a read */
 static int loseInterrupts, injectError, wrongAddress, blocks, wakes, armed, flushes; static uint32_t flushVa, flushLen;
 static void (*handler)(void); static bool waiting, woken;
 #define HW 0x12530000U
@@ -181,8 +182,8 @@ extern "C" void test(void)
     check(d->bouncePa == (uint32_t) d->bounce && !(d->bouncePa & 0x1FFFF), "buffer aligned to its size");
     for (int i = 0; i < 300; ++i) {
         seed = seed * 1103515245U + 12345U; uint32_t count = i % 3 ? 1 + (seed >> 16) % 600 : 8U << (seed >> 16) % 6, b = first + (seed >> 8) % 50000;
-        int f = flushes; check(request(d, b, count, false) && right(b, count), "read");
-        if (count % 256 >= 8) check(flushes >= f + 2 && flushVa == (uint32_t) d->bounce, "cache flushed around the DMA");
+        noFirstFlush = i & 1; int f = flushes; check(request(d, b, count, false) && right(b, count), "read");
+        if (count % 256 >= 8) check(flushes >= f + (int) (count / 256 + 1) * (noFirstFlush ? 1 : 2) && flushVa == (uint32_t) d->bounce, noFirstFlush ? "cache flushed after the DMA" : "cache flushed around the DMA");
     }
     check(!d->dmaErrors && !d->irqMissed && d->dmaOk, "no errors on the way");
     say("   %u interrupts, %u waits\n", d->irqCount, blocks);

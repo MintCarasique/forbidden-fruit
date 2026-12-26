@@ -1,0 +1,131 @@
+# Phone run 0210 (booter fbb43ed2), 2026-12-26: the start and the focus of the camera. Extract of the kernel's log.
+# "bp proc": ms of the processor for a process, program+kernel, in parts of 5 s from 0 to 45 s.
+gBootArgs.commandLine = [rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb galaxys_gl=6165 galaxys_wifi=23 galaxys_tall=1 galaxys_sleep=3 galaxys_modem=9 galaxys_cpu=1000 galaxys_camera=2 galaxys_bootprof=45]
+[      4.226] FIPS User Space Integrity Check Success
+[      5.919] FIPS USER Space POST Success!
+[      5.919] galaxys exit: cc_fips_test[20] status 0 sig 0 code 0
+[      6.081] [galaxys-sgx] memory write-through, 128 KiB: clear 91 us, copy half 46 us, blend 248 us
+[      6.108] [galaxys-sgx] memory write-through, 1024 KiB: clear 728 us, copy half 928 us, blend 3193 us
+[      6.111] [galaxys-sgx] memory write-back, 128 KiB: clear 22 us, copy half 29 us, blend 245 us
+[      6.142] [galaxys-sgx] memory write-back, 1024 KiB: clear 748 us, copy half 1258 us, blend 3729 us
+[      7.440] IOS7LAB spawn trace parent=33 child=33 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/backboardd
+[      8.295] IOS7LAB spawn trace parent=52 child=52 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockdownd
+[     12.223] galaxys: /System/Library/CoreServices/SpringBoard.app/SpringBoard stays at priority 33 or above
+[     12.223] IOS7LAB spawn trace parent=72 child=72 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+[     12.909] [galaxys-modem] program and settings in place after 3684 ms (program 3426, 311 of them copying), 0 words of the settings read back wrong
+[     14.008] IOS7LAB spawn trace parent=74 child=74 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[     31.092] PE_GalaxyS: idle timer before the first frame: 45 s instead of 8
+[     32.126] PE_GalaxyS: iOS display: first frame from 41660000, panel scaled 640x1064 -> 480x798 (after 13 black)
+[     32.126] [galaxys-sgx] WRN GalaxySSGXTQ.c:339: tq: first frame queued: 00028000 -> 01ca8000, at least 7496 bytes of kernel stack were free
+[     45.062] galaxys bp proc 0 kernel[0] 0:0+1432 1:0+447 2:0+599 3:0+35 4:0+44 5:0+26 6:0+35 7:0+105 8:0+131
+[     45.062] galaxys bp proc 1 launchd[1] 0:17+250 1:118+348 2:34+52 3:55+74 4:104+157 5:44+71 6:32+213 7:37+114 8:51+48
+[     45.063] galaxys bp proc 2 launchctl[10] 0:11+45 1:143+120
+[     45.063] galaxys bp proc 3 fsck[11] 0:6+9
+[     45.063] galaxys bp proc 4 fsck_hfs[12] 0:12+42
+[     45.063] galaxys bp proc 5 fsck_hfs[13] 0:0+4
+[     45.063] galaxys bp proc 6 fsck_hfs[14] 0:10+27
+[     45.063] galaxys bp proc 7 fsck_hfs[15] 0:0+5
+[     45.063] galaxys bp proc 8 mount[16] 0:7+14
+[     45.063] galaxys bp proc 9 mount_hfs[17] 0:4+16
+[     45.063] galaxys bp proc 10 mount_hfs[18] 0:7+106
+[     45.063] galaxys bp proc 11 FinishRestoreFro[19] 0:8+4
+[     45.063] galaxys bp proc 12 cc_fips_test[20] 0:773+11 1:860+1
+[     45.063] galaxys bp proc 13 UserEventAgent[21] 1:19+61 2:48+50 3:14+20 4:128+104 5:141+143 6:138+94 7:98+73 8:85+63
+[     45.063] galaxys bp proc 14 wifid[22] 1:19+30 2:31+25 3:55+129 4:34+43 5:76+17 6:29+16 7:7+1 8:1+3
+[     45.063] galaxys bp proc 15 awdd[23] 1:24+35 2:59+145 3:12+14 4:15+20 6:0+3
+[     45.064] galaxys bp proc 16 timed[24] 1:12+25 2:23+20 3:42+23 4:8+5 5:8+4 6:3+1 7:20+22 8:100+23
+[     45.064] galaxys bp proc 17 audio_device_arb[25] 1:10+9 2:6+1 3:0+2
+[     45.064] galaxys bp proc 18 misd[26] 1:17+33 2:6+13 3:7+8 4:0+1 5:1+2 6:1+2 7:2+0
+[     45.064] galaxys bp proc 19 mediaremoted[27] 1:25+32 2:45+70 4:2+0 5:6+3 6:1+2 7:1+0
+[     45.064] galaxys bp proc 20 backupd[28] 1:38+38 2:2+17 3:23+36 4:5+3 5:32+7 6:12+1 7:2+1 8:0+1
+[     45.064] galaxys bp proc 21 mtmergeprops[29] 1:19+9 2:6+6
+[     45.064] galaxys bp proc 22 iaptransportd[30] 1:33+37 2:9+33 4:2+0 5:4+0 6:0+1 8:1+0
+[     45.064] galaxys bp proc 23 ptpd[31] 1:31+14 3:47+29 4:3+2 5:5+1 7:1+0 8:0+1
+[     45.064] galaxys bp proc 24 prdaily[32] 1:12+11 2:23+17 3:0+2
+[     45.064] galaxys bp proc 25 backboardd[33] 1:15+40 2:51+52 4:166+397 5:118+184 6:264+448 7:689+445 8:1029+274
+[     45.065] galaxys bp proc 26 CrashHousekeepin[34] 1:11+9 2:13+11
+[     45.065] galaxys bp proc 27 daily[35] 1:15+10 3:7+28 4:1+6
+[     45.065] galaxys bp proc 28 hpfd[36] 1:14+15
+[     45.065] galaxys bp proc 29 itunescloudd[37] 1:23+41 2:23+21 3:90+128 4:14+15 5:0+2 6:0+6
+[     45.065] galaxys bp proc 30 mDNSResponder[38] 1:51+78 2:18+33 3:19+35 4:16+14 5:17+26 6:10+10 7:26+25 8:96+15
+[     45.065] galaxys bp proc 31 launchd[39] 1:1+2
+[     45.065] galaxys bp proc 32 OTACrashCopier[40] 1:18+15 2:18+9 3:6+0 4:2+1 5:6+6 6:10+1 7:2+2 8:10+5
+[     45.065] galaxys bp proc 33 fud[41] 1:13+23 2:26+13 3:23+16 4:0+1 7:4+1 8:11+7
+[     45.087] galaxys bp proc 34 syslogd[42] 1:57+53 2:49+18 3:102+42 4:105+46 5:139+64 6:137+53 7:145+42 8:74+31
+[     45.087] galaxys bp proc 35 USBDeviceArbitra[43] 1:10+12 2:2+2 3:0+2
+[     45.087] galaxys bp proc 36 CommCenterClassi[44] 1:27+56 2:50+164 3:249+346 4:94+136 5:101+129 6:27+11 7:5+1 8:6+8
+[     45.087] galaxys bp proc 37 keybagd[45] 1:15+19 7:0+2
+[     45.087] galaxys bp proc 38 mediaserverd[46] 1:30+27 2:65+79 3:223+386 4:31+25 5:4+6 6:9+25 7:70+34 8:109+75
+[     45.087] galaxys bp proc 39 powerd[47] 1:14+41 2:38+68 4:4+1 5:6+4 6:10+8 7:12+6 8:25+8
+[     45.087] galaxys bp proc 40 wifiFirmwareLoad[48] 1:14+15
+[     45.087] galaxys bp proc 41 fairplayd.N90[49] 1:17+135 2:3+118 6:2+74 7:9+186 8:73+127
+[     45.088] galaxys bp proc 42 atwakeup[50] 1:17+11 2:25+9 3:0+1 7:0+2
+[     45.088] galaxys bp proc 43 DumpPanic[51] 1:11+12 2:5+8
+[     45.088] galaxys bp proc 44 lockdownd[52] 1:23+52 2:0+1 3:837+44 4:554+53 5:7+3 6:1+1
+[     45.088] galaxys bp proc 45 locationd[53] 1:27+52 2:38+266 3:18+42 4:202+266 5:232+146 6:148+43 7:119+53 8:233+78
+[     45.088] galaxys bp proc 46 vendor_device_ar[54] 1:11+12 2:2+2 3:0+2
+[     45.088] galaxys bp proc 47 configd[55] 1:54+55 2:109+59 3:435+217 4:160+58 5:333+146 6:116+52 7:54+33 8:24+15
+[     45.088] galaxys bp proc 48 imagent[56] 1:19+27 2:40+32 3:28+45 4:32+22 5:101+98 6:73+32 7:51+10 8:11+0
+[     45.088] galaxys bp proc 49 accessory_device[57] 1:12+10 2:4+3 3:0+2
+[     45.088] galaxys bp proc 50 kbd[58] 1:28+35 2:69+109 4:79+37 5:4+3 6:6+0 7:45+18 8:1+1
+[     45.089] galaxys bp proc 51 ptp_device_arbit[59] 1:11+11 2:1+5 3:0+1
+[     45.089] galaxys bp proc 52 BTServer[60] 1:29+55 2:28+169 3:2+0 4:4+1 5:1+3 6:3+0 7:25+61 8:16+8
+[     45.089] galaxys bp proc 53 installd[61] 1:18+36 2:33+13 3:2+2 4:18+6 5:11+8 6:35+21 7:1+1 8:3+4
+[     45.089] galaxys bp proc 54 fseventsd[62] 1:11+28 2:4+13 5:68+112 7:1+0 8:0+1
+[     45.089] galaxys bp proc 55 passd[63] 1:24+42 2:22+34 3:31+48 4:61+32 5:3+3 7:0+1 8:1+6
+[     45.089] galaxys bp proc 56 deleted[64] 1:30+10 2:15+12 3:2+2 4:0+1 5:0+2 8:1+1
+[     45.089] galaxys bp proc 57 MobileStorageMou[65] 1:9+13 2:5+8 4:1+1
+[     45.089] galaxys bp proc 58 AppleIDAuthAgent[66] 1:11+19 2:10+15 4:6+3 5:3+0
+[     45.089] galaxys bp proc 59 lskdd[67] 1:22+29 2:3+21 3:6+2 4:2+2 6:0+2
+[     45.089] galaxys bp proc 60 atc[68] 1:27+18 2:25+35 6:19+61 8:86+30
+[     45.090] galaxys bp proc 61 mstreamd[69] 1:21+25 2:11+9 3:27+10 4:23+7 5:9+1 6:4+2 7:2+2
+[     45.090] galaxys bp proc 62 notifyd[70] 1:23+30 2:29+49 3:17+19 4:20+32 5:12+18 6:21+19 7:13+18 8:12+15
+[     45.090] galaxys bp proc 63 mDNSResponderHel[71] 1:18+14 3:1+0 6:0+1 7:0+3
+[     45.090] galaxys bp proc 64 SpringBoard[72] 2:132+253 4:221+190 5:910+580 6:1400+476 7:944+277 8:714+139
+[     45.090] galaxys bp proc 65 mobileassetd[73] 2:28+49 3:35+22 4:6+13 5:1+0 7:1+6
+[     45.090] galaxys bp proc 66 securityd[74] 2:24+31 3:5+7 4:19+20 5:16+7 6:5+6 7:83+25 8:48+15
+[     45.090] galaxys bp proc 67 networkd[75] 2:26+34 3:29+15 4:51+33 5:134+39 6:134+53 7:149+54 8:7+0
+[     45.090] galaxys bp proc 68 networkd_privile[76] 2:14+12 4:1+0 6:0+1 7:1+2
+[     45.090] galaxys bp proc 69 aggregated[77] 2:2+2 3:21+17 4:42+12 5:2+7 6:1+1 7:2+0 8:6+0
+[     45.091] galaxys bp proc 70 BlueTool[78] 3:35+23 4:53+55 5:2+5 6:0+1 7:1+2
+[     45.091] galaxys bp proc 71 CommCenterRootHe[79] 3:28+23 5:0+3
+[     45.091] galaxys bp proc 72 apsd[80] 3:83+62 4:74+45 5:20+14 6:28+5 7:9+10 8:11+11
+[     45.091] galaxys bp proc 73 itunesstored[81] 3:68+121 4:246+168 5:105+44 6:1+7 7:0+2 8:0+2
+[     45.113] galaxys bp proc 74 SCHelper[82] 3:21+33 7:0+1
+[     45.113] galaxys bp proc 75 CommCenterMobile[83] 3:100+49 4:21+13 6:1+4
+[     45.113] galaxys bp proc 76 ?[0]
+[     45.113] galaxys bp proc 77 lockbot[84] 4:12+19
+[     45.113] galaxys bp proc 78 tccd[85] 4:26+28 5:0+2 6:9+8 7:11+8 8:8+1
+[     45.113] galaxys bp proc 79 distnoted[86] 4:17+17 6:0+1
+[     45.113] galaxys bp proc 80 librariand[87] 4:44+37 5:0+1 6:1+0 7:0+2 8:1+0
+[     45.113] galaxys bp proc 81 filecoordination[88] 4:7+7 5:18+7 6:2+0 7:0+1 8:0+2
+[     45.113] galaxys bp proc 82 ubd[89] 4:9+11 5:24+18 8:0+11
+[     45.113] galaxys bp proc 83 lsd[90] 5:35+31 6:14+13
+[     45.113] galaxys bp proc 84 profiled[91] 5:122+73 6:15+4 7:11+7 8:1+0
+[     45.113] galaxys bp proc 85 vsassetd[92] 5:1+4 6:13+9 7:2+0
+[     45.113] galaxys bp proc 86 voiced[93] 5:2+3 6:77+111 7:74+105 8:91+113
+[     45.114] galaxys bp proc 87 calaccessd[94] 6:72+61 7:114+43 8:26+30
+[     45.114] galaxys bp proc 88 MobilePhone[95] 6:48+31 7:82+57 8:174+55
+[     45.114] galaxys bp proc 89 MobileMail[96] 7:73+55 8:7+22
+[     45.114] galaxys bp proc 90 sandboxd[97] 7:19+19
+[     45.114] galaxys bp proc 91 mobile_profile_j[98] 7:2+4 8:16+11
+[     45.114] galaxys bp proc 92 calaccessd[99] 8:74+50
+[     45.114] galaxys bp proc 93 searchd[100] 8:118+40
+[     45.114] galaxys bp proc 94 Camera[101] 8:64+49
+[     45.115] galaxys bp image SpringBoard 0006e000 /System/Library/CoreServices/SpringBoard.app/SpringBoard
+[     51.225] [galaxys-camera] focus 1 at 320 240 (its own choice): sharp after 2169 ms (state 02); so far 1 sharp, 0 not found, 0 late, 0 without an answer
+[     55.964] [galaxys-camera] focus 2 at 320 240 (its own choice): sharp after 1168 ms (state 02); so far 2 sharp, 0 not found, 0 late, 0 without an answer
+[     58.067] [galaxys-camera] focus 3 at 320 240 (its own choice): sharp after 735 ms (state 02); so far 3 sharp, 0 not found, 0 late, 0 without an answer
+[     61.638] [galaxys-camera] focus 4 at 321 240 (its own choice): sharp after 768 ms (state 02); so far 4 sharp, 0 not found, 0 late, 0 without an answer
+[     62.364] IOS7LAB spawn trace parent=110 child=110 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[     63.846] galaxys exit: launchctl[10] status 0 sig 0 code 0
+[     65.876] [galaxys-camera] focus 5 at 327 200: sharp after 801 ms (state 02); so far 5 sharp, 0 not found, 0 late, 0 without an answer
+[     69.753] [galaxys-camera] photograph 1: good, 2560 x 1920, 1528900 bytes, 9920 of the chip left out; lens at rest after 0 ms, capture unit ready after 54, taken 326, made 255, sent 126, copied 25, preview again after 1436 ms
+[     69.753] [galaxys-camera] photograph: state@ms: take 1@1 0@326; make 6@1 0@255; send 2@1 0@126
+[     69.753] [galaxys-camera] photograph: commands 7ff of 7ff, the chip says 1538802 bytes (61) and 44082 (5a), 00 e8 35, 00 e8 35; status 0e530800 0e530800; memory written up to 3238400, begins ff d8 ff e1
+[     69.755] [galaxys-camera] ios: photograph in full size: 1528900 bytes after 1439 ms; iOS got the last picture 19 times meanwhile
+[     72.842] [galaxys-camera] focus 6 at 320 240 (its own choice): sharp after 1234 ms (state 02); so far 6 sharp, 0 not found, 0 late, 0 without an answer
+[     74.485] [galaxys-camera] ios: another picture 3 times; 6 searches, 6 times the lens stayed where it was
+[     76.053] IOS7LAB spawn trace parent=111 child=111 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[     91.957] IOS7LAB spawn trace parent=116 child=116 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[    110.384] IOS7LAB spawn trace parent=117 child=117 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd

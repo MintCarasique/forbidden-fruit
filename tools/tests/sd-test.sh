@@ -2,7 +2,7 @@
 # Runs the phone's card driver (GalaxySSDHCI.cpp out of the patches, or $1) against QEMU's emulation of a Samsung SD host
 # controller. Needs clang-18, lld-18 and qemu-system-arm (WSL). No xnu tree and no phone needed.
 source "$(dirname "$0")/lib.sh"
-if [ -n "${1:-}" ]; then cp "$1" "$T/GalaxySSDHCI.cpp"; else take "" GalaxySSDHCI.cpp; fi
+if [ -n "${1:-}" ]; then cp "$1" "$(dirname "$1")/galaxys_fat.h" "$T"; else take "" GalaxySSDHCI.cpp galaxys_fat.h; fi
 D=iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform
 # the only changes: registers are read and written through the test, which delays the end of a transfer and spoils things
 sed -i 's/uint32_t rd32(unsigned o) { .*/uint32_t rd32(unsigned o) { OSSynchronizeIO(); return test_read((uint32_t) (regs + o)); }/' "$T/GalaxySSDHCI.cpp"

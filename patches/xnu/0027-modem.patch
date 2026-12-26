@@ -379,10 +379,10 @@ index 0000000000000000000000000000000000000000..b1176cbe47011f8991c85aba198828bc
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..2730bb25657e8de4c8a0f09770e9eddbd3b7f7b9
+index 0000000000000000000000000000000000000000..1dbea070ea5b438799a5b7ccd689f1b9206b3433
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySModem.cpp
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,325 @@
 +/*
 + * The modem of the Galaxy S (D-088): starts it and asks it what it is. What is said: galaxys_modem.h. Here are the pins, the serial line
 + * (UART3), the memory that both processors share, and the files.
@@ -472,14 +472,23 @@ index 0000000000000000000000000000000000000000..2730bb25657e8de4c8a0f09770e9eddb
 +static int gmdWanted;
 +static GMd gmd;                                 /* only the thread touches it */
 +static uint8_t gmdLoader[GMD_LOADER];
-+struct GmdCopy { uint32_t got, sum; };
++struct GmdCopy { uint32_t got, sum, us; };      /* us: the part of the time that the copying takes */
 +
 +static void gmd_take_loader(void *with, uint32_t at, const uint8_t *d, uint32_t n) { if (at < GMD_LOADER) memcpy(gmdLoader + at, d, n < GMD_LOADER - at ? n : GMD_LOADER - at); ((GmdCopy *) with)->got = at + n; }
 +static void gmd_take_program(void *with, uint32_t at, const uint8_t *d, uint32_t n)
 +{
 +    ((GmdCopy *) with)->got = at + n;
 +    if (at < GMD_LOADER) { const uint32_t skip = GMD_LOADER - at; if (n <= skip) return; at += skip; d += skip; n -= skip; }
-+    gmd_put(at - GMD_LOADER, d, n);
++    const uint64_t from = galaxys_uptime_ns();
++    if (((at - GMD_LOADER) & 3) == 0 && ((uintptr_t) d & 3) == 0) {     /* 10 MB: in order anyway, so the processor need not wait for every word */
++        volatile uint32_t *to = (volatile uint32_t *) (gmdShared + at - GMD_LOADER);
++        const uint32_t *w = (const uint32_t *) d;
++        const uint32_t words = n / 4;
++        for (uint32_t i = 0; i < words; ++i) to[i] = w[i];
++        OSSynchronizeIO();
++        gmd_put(at - GMD_LOADER + words * 4, d + words * 4, n & 3);
++    } else gmd_put(at - GMD_LOADER, d, n);
++    ((GmdCopy *) with)->us += (uint32_t) ((galaxys_uptime_ns() - from) / 1000);
 +}
 +static void gmd_take_settings(void *with, uint32_t at, const uint8_t *d, uint32_t n) { if (at + n <= GMD_NV) memcpy(gmd.nv + at, d, n); ((GmdCopy *) with)->got = at + n; }
 +
@@ -517,13 +526,14 @@ index 0000000000000000000000000000000000000000..2730bb25657e8de4c8a0f09770e9eddb
 +    if (!gmd_loader(gmdLoader, GMD_LOADER, patient)) { gmd_log("loader not taken, errors on the line %u\n", gmdLineErrors); gmd_state("after it"); return false; }
 +    if (!gmd_wait_word(GMD_SBL_DONE, 4000)) { gmd_log("the loader does not say that it is ready; going on\n"); IOSleep(1500); }
 +    gmd_state("loader runs");
-+    GmdCopy c = { 0, 0 };
++    GmdCopy c = { 0, 0, 0 };
 +    const uint32_t from = gmd_now();
 +    if (galaxys_sd_read_file("galaxys-modem.bin", GMD_PROGRAM, gmd_take_program, &c) != 0 || c.got != GMD_PROGRAM) { gmd_log("program: only %u bytes\n", c.got); return false; }
++    const uint32_t read = gmd_now() - from;
 +    gmd_put(GMD_NV_AT, gmd.nv, GMD_NV);
 +    uint32_t wrong = 0;                                         /* did the memory take it? */
 +    for (uint32_t i = 0; i < GMD_NV; i += 4) { uint32_t w; memcpy(&w, gmd.nv + i, 4); if (gmd_rd(GMD_NV_AT + i) != w) ++wrong; }
-+    gmd_log("program and settings in place after %u ms, %u words of the settings read back wrong\n", gmd_now() - from, wrong);
++    gmd_log("program and settings in place after %u ms (program %u, %u of them copying), %u words of the settings read back wrong\n", gmd_now() - from, read, c.us / 1000, wrong);
 +    gmd_wr(GMD_SEM, 0); (void) gmd_rd(GMD_SEM);
 +    gmd_tell(&gmd, GMD_BINARY_LOAD);
 +    const bool taken = gmd_wait_word(GMD_BINARY_DONE, 25000);
@@ -623,7 +633,7 @@ index 0000000000000000000000000000000000000000..2730bb25657e8de4c8a0f09770e9eddb
 +            gmd_pins(GPH3), gmd_pins(GPH3 + 4), gmd_pins(GPH3 + 8), gmd_pins(MP03), gmd_pins(MP03 + 4), gmd_pins(GPJ1), gmd_pins(GPJ1 + 4), gmd_pins(GPA1));
 +    gmd_state("before");
 +
-+    GmdCopy c = { 0, 0 };
++    GmdCopy c = { 0, 0, 0 };
 +    int r = galaxys_sd_read_file("galaxys-modem.bin", GMD_LOADER, gmd_take_loader, &c);
 +    if (r || c.got != GMD_LOADER) { gmd_log("galaxys-modem.bin: %s; the modem stays off\n", r > 0 ? "not on the card" : "cannot be read"); return; }
 +    r = galaxys_sd_read_file("galaxys-nv.bin", GMD_NV, gmd_take_settings, &c);
@@ -699,20 +709,36 @@ index 0000000000000000000000000000000000000000..2730bb25657e8de4c8a0f09770e9eddb
 +#endif
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-index 3aeb3a3abfcdcbb8438b042069706cbc527573af..951cd28c04cb9c1bf074e854d942cea61f4e8b3e 100644
+index 3aeb3a3abfcdcbb8438b042069706cbc527573af..e726431ab36315ff014e68ef6a4804fb947be3a3 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSDHCI.cpp
-@@ -156,6 +156,9 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
+@@ -23,6 +23,7 @@
+ #include <IOKit/IOTimerEventSource.h>
+ #include <libkern/c++/OSArray.h>
+ #include <libkern/c++/OSUnserialize.h>
++#include "galaxys_fat.h"
+ #include "IOS7LabSDProtocol.h"
+ #include "galaxys_solid_state.h"
+ #include "IOS7LabStoragePersonalities.h"
+@@ -156,6 +157,17 @@ class GalaxySSDHCI : public IOBlockStorageDevice {
      IOTimerEventSource *logTimer;
      struct RootFile { uint32_t p1, p1n, fat, data, spc, first, size; };
      bool findInRoot(const char *want, RootFile *f);
++    struct FatPlace { GalaxySSDHCI *card; uint32_t fat; };
++    static bool tableSector(void *with, uint32_t n, uint8_t *to)
++    {
++        const FatPlace *const p = (const FatPlace *) with;
++        if (!p->card->again(p->fat + n, 1)) return false;
++        memcpy(to, p->card->bounce, 512);
++        return true;
++    }
 +    int readFile(const char *want, uint32_t most, void (*take)(void *, uint32_t, const uint8_t *, uint32_t), void *with);
 +    friend int galaxys_sd_read_file(const char *, uint32_t, void (*)(void *, uint32_t, const uint8_t *, uint32_t), void *);
 +    bool again(uint32_t lba, uint32_t n) { return transfer(lba, n, bounce, false) == kIOReturnSuccess || transfer(lba, n, bounce, false) == kIOReturnSuccess; }
      bool findLogFile(void);
      void flushLog(void);
      void flushLogLocked(void);
-@@ -666,6 +669,52 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
+@@ -666,6 +678,55 @@ IOReturn GalaxySSDHCI::transfer(UInt64 block, uint32_t count, uint8_t *data, boo
  
  /* 0060: the live log driver, for the panic path */
  static GalaxySSDHCI *gGalaxySLiveSD;
@@ -732,18 +758,19 @@ index 3aeb3a3abfcdcbb8438b042069706cbc527573af..951cd28c04cb9c1bf074e854d942cea6
 +    if (!readable) return -1;
 +    if (!f.first) return 1;
 +    if (f.size < most) most = f.size;
++    GsdTable *const table = (GsdTable *) IOMalloc(sizeof(GsdTable));
++    if (!table) return -1;
++    table->kept = 0;
++    const FatPlace place = { this, f.fat };
 +    uint32_t at = 0, c = f.first;
++    int result = 0;
 +    while (at < most) {
 +        /* clusters that follow each other, as many as fit into one transfer */
-+        uint32_t run = 0, next = c;
-+        const uint32_t from = c;
++        uint32_t next = 0, few = (most - at + f.spc * 512U - 1) / (f.spc * 512U);
++        const uint32_t from = c, fit = f.spc < kDmaBlocks ? kDmaBlocks / f.spc : 1;
 +        IOLockLock(mutex);
-+        bool good = !faulted;
-+        while (good && (run == 0 || (run + 1) * f.spc <= kDmaBlocks) && next == from + run && at + run * f.spc * 512U < most) {
-+            ++run;
-+            good = next >= 2 && next < 0x0FFFFFF7U && again(f.fat + next / 128, 1);
-+            if (good) next = gsd_le32(bounce + next % 128 * 4) & 0x0FFFFFFFU;
-+        }
++        const uint32_t run = faulted ? 0 : gsd_table_run(table, c, few < fit ? few : fit, tableSector, (void *) &place, &next);
++        bool good = run != 0;
 +        for (uint32_t s = 0; good && s < run * f.spc && at < most; ) {              /* a cluster may be larger than a transfer */
 +            uint32_t n = run * f.spc - s, need = (most - at + 511) / 512;
 +            if (n > need) n = need;
@@ -757,10 +784,12 @@ index 3aeb3a3abfcdcbb8438b042069706cbc527573af..951cd28c04cb9c1bf074e854d942cea6
 +            at += bytes; s += n;
 +        }
 +        IOLockUnlock(mutex);
-+        if (!good) return -1;
++        if (!good) { result = -1; break; }
 +        c = next;
++        if (at < most) IOSleep(1);                              /* others wait for the card: without this the lock is ours again before they wake up */
 +    }
-+    return 0;
++    IOFree(table, sizeof(GsdTable));
++    return result;
 +}
  extern "C" void (*gGalaxySLastLog)(void);     /* 0099: pexpert/arm/pe_s5pv210_galaxys.c */
  extern "C" void (*galaxys_panic_flush)(void);
@@ -805,6 +834,39 @@ index 0000000000000000000000000000000000000000..185729f5b1cd8dfc01b11937d91c83be
 +void galaxys_lines_code(uint32_t kind, const uint8_t *d, uint32_t n);          /* the answer of the network to a code, with what stands before it */
 +void galaxys_lines_signal(int rat, int dbm);                    /* 0 GSM, 2 UMTS; -51 is strong, -110 nothing, 0 no news about it */
 +void galaxys_lines_gone(void);                                  /* the modem runs no more */
++#endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_fat.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_fat.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb984ad6d6a2c163888db82788b41a8d58ba45df
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_fat.h
+@@ -0,0 +1,27 @@
++/* galaxys (D-094): the way of a file through the table of a FAT32 partition (tools/tests/fat-test.cpp) */
++#ifndef GALAXYS_FAT_H
++#define GALAXYS_FAT_H
++/*
++ * The partition may have clusters of one sector only: then the 10 MB of the modem are 20480 clusters. One sector of the table knows 128 of them, so it
++ * is kept; until booter 0209 it was read again for every cluster, and iOS had no card for six seconds of its start.
++ */
++struct GsdTable { uint32_t kept; uint8_t sector[512]; };        /* kept: number of the sector + 1, 0: none */
++/* How many clusters from c on follow each other on the card, "most" at most; the cluster after them in *next. 0: the table cannot be read or is wrong */
++static uint32_t gsd_table_run(GsdTable *t, uint32_t c, uint32_t most, bool (*read)(void *, uint32_t, uint8_t *), void *with, uint32_t *next)
++{
++    uint32_t run = 0, at = c;
++    while (run < most && at == c + run) {
++        if (at < 2 || at >= 0x0FFFFFF7U) return 0;
++        if (t->kept != at / 128 + 1) {
++            t->kept = 0;
++            if (!read(with, at / 128, t->sector)) return 0;
++            t->kept = at / 128 + 1;
++        }
++        const uint8_t *e = t->sector + at % 128 * 4;
++        at = ((uint32_t) e[0] | (uint32_t) e[1] << 8 | (uint32_t) e[2] << 16 | (uint32_t) e[3] << 24) & 0x0FFFFFFFU;
++        ++run;
++    }
++    *next = at;
++    return run;
++}
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_hide.h
 new file mode 100644

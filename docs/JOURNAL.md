@@ -3637,3 +3637,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Checked**: all 24 programs on the host pass. **Built** for the phone: `b07d5be9…`, written to the card. A run in the emulator was still going on when this was written.
 - **The owner's decision**: the camera works, that is enough for now. Left for later: the front camera, video, 30 pictures per second, why iOS wants the second search, and to see on the phone that 0209 still searches by itself when
   it should. The port for commands to the chip (bit 64 of `galaxys_camera`) is still open in 0209; close it in a normal booter.
+
+## 2026-12-26 — The modem no longer takes the card away from iOS; a booter without the debugging (0210, not run on the phone yet)
+- The run of 0209 in the emulator has ended meanwhile: photographs taken in both runs, no panic.
+- **Found in the log of phone run 0208**: nothing at all is written between 11.5 s and 16.1 s of the start, which is when the program of the modem goes from the card into its memory (6.2 s for 10 MB, about 1.6 MB/s; the card gives 19).
+  SpringBoard was started at 12.3 to 15.3 s in four runs without the modem or with a late one (0155, 0163, 0181, 0183), and at 17.0 to 21.3 s in five with it (0190, 0191, 0196, 0204, 0208). The FAT32 partition has clusters of one sector, and our
+  code read the table once for each of the 20480 clusters.
+- **Changed** (D-094): one sector of the table is kept, so 161 reads instead of 20480; the card is free for a moment after every 128 KB; the program is copied without waiting for each word. The log says how long reading and copying take.
+- **The debugging is off** in the arguments of the booter: `galaxys_diag`, the messages of BTServer (`galaxys_bt` bit 8), CommCenter's log (`galaxys_modem` bit 16), the port of the camera (`galaxys_camera` bit 64). For one run
+  `galaxys_bootprof=45` is on: it shows what the rest of the start is spent on.
+- **Checked**: 25 programs on the host, among them the new `fat-test` (files laid out by chance) and `sd-test` (the driver itself reads a file in pieces, with an error on the way too). **Built** for the phone: `fbb43ed2…`.
+- **Next**: phone run 0210: start time, does the modem still enter its network; then a night of sleep and an hour at 1 GHz.

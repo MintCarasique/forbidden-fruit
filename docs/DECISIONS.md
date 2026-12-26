@@ -1252,3 +1252,8 @@ the next steps, once it is confirmed that iOS accepts the events.
     the photograph, one booter after the other; each run answers one question only.
   - **The order of a photograph** (run 0207): the preview of the chip goes on, only the capture unit of the phone stops; the lens has to rest. Found by trials from the computer, as every other order fails without a word.
   - **No second search for the same picture** (after run 0208): iOS decides when to search, but for 3 s after a search the driver only pretends to, unless there was a touch or the picture changed.
+
+## D-094 · 2026-12-26 · The start: the program of the modem and the card
+- **Problem.** Loading the modem kept the card busy for six seconds in the middle of the start of iOS (journal of 2026-12-26).
+- **Decision.** `galaxys_fat.h` follows a file through the table with one sector of it kept, and `readFile` lets others have the card between its pieces. The modem still starts 3 s after the root file system is there.
+- **Not chosen**: to start the modem after the first picture. CommCenter would wait longer for it, and the reading would only disturb something else.

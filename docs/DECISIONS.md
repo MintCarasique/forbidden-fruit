@@ -1250,3 +1250,4 @@ the next steps, once it is confirmed that iOS accepts the events.
     number that never changes (the lens would search once and then only at a touch); the raw measure (3 % beside it are enough for iOS, noise alone does that).
   - **Trials from the computer** (after run 0206): a port of the kernel at the cable passes commands on to the chip. Off unless `galaxys_camera` has bit 64, since anybody at the cable could use the camera. **Not chosen**: more ways built into
     the photograph, one booter after the other; each run answers one question only.
+  - **The order of a photograph** (run 0207): the preview of the chip goes on, only the capture unit of the phone stops; the lens has to rest. Found by trials from the computer, as every other order fails without a word.

@@ -3608,3 +3608,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - This booter takes photographs of 640x480 as in 0204 (`galaxys_camera=98`), until the way for the large one is known.
 - **Checked on the host**: `photo-test` with 54 checks, all 24 programs pass. **Built** for the phone: `d5b54338…`.
 - **Next**: the phone at the cable, and trials.
+
+## 2026-12-26 — Phone run 0207: the chip of the camera makes a photograph of 2560x1920
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0207-camera.log`), booter `d5b54338…`, with commands from the computer over port 5141. No panic.
+- **The photograph**: we had stopped the preview of the chip first. Samsung only stops the capture unit of the phone; the chip goes on. With the preview running "take" (0x74) works: 0.47 s to take, 0.25 s to make the file, 0.13 s to
+  send it, 0.69 s until the preview runs again. Five photographs in a row came. One file was fetched to the computer and decodes: 2560x1920, black, since the phone lay on its back. The states of 0x6C: 8 preview, 1 takes, 6 makes the file,
+  0 done, 7 waits for a picture that never comes.
+- **While the lens moves** the chip answers "take" and "lens down" but does neither. After "stop" (0x35) the lens needs about 60 ms.
+- **The click**: the owner heard it when the camera was left with the picture out of focus. The log agrees: "the lens does not go down" twice, both times in the middle of a search. With the wait after "stop" the lens went down
+  three times out of three, in 80 ms.
+- **The focus**: each start of the camera now has two searches one after the other, then the lens rests until a touch. The log never said "another picture" in this run.
+- The first try to connect failed: Windows saw the phone, Apple's service did not. After the cable was put in again it worked. Cause not known.
+
+## 2026-12-26 — Camera: photographs in full size as tried out (booter 0208, not run on the phone yet)
+- The driver now takes the photograph in that order, waits for the lens to rest, and tries again if the chip did not begin. The five ways of 0206 are gone. The lens goes down gently in the middle of a search too.
+- **Checked**: the file from the phone goes through our code for files and still decodes, 160842 bytes. All 24 programs on the host pass. **Built** for the phone: `3d09314f…`.
+- **Next**: photographs of something bright, taken by iOS: saved, opened, turned the right way; the click; does the lens search again when the camera looks at something at another distance?

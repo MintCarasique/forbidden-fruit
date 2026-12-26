@@ -58,7 +58,7 @@ index 747140bfbb95c558a87f261df459ed56472e0a07..8d7f33127786105219bab529191f3a3d
  	if ((flags & FOF_OFFSET) == 0)
  		fp->f_fglob->fg_offset += count - uio_resid(uio);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
-index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f97106f36 100644
+index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..d159b9f138d51fe9cad8b76b4f51b8e72bcceb64 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
 @@ -1,17 +1,21 @@
@@ -87,27 +87,34 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
  
  static GalaxySBitBang gcmBus;
  static volatile uint8_t *gcmUnit, *gcmClock, *gcmPower, *gcmVic;
-@@ -69,6 +73,19 @@ static bool gcm_on(void)
+@@ -69,6 +73,26 @@ static bool gcm_on(void)
      gbb_stop(&gcmBus);
      return true;
  }
-+/*
-+ * Without this the lens drops to its stop when the power goes, which can be heard. Mode 8 is Samsung's for it; the state 8 says that it is down.
-+ */
++/* Stops the lens and waits: until it rests the chip takes most commands but does nothing about them. Milliseconds, -1: it does not come to rest */
++static int gcm_lens_rests(void)
++{
++    static const uint8_t zero = 0;
++    uint8_t state = 1;
++    (void) gcm_send(&gcmBus, GCM_LENS_STOP, &zero, 1);
++    for (unsigned i = 0; i < 100; ++i) { IOSleep(10); if (gcm_ask(&gcmBus, GCM_FOCUS_STATE, 0, 0, &state, 1) && !(state & 1)) return (int) (i + 1) * 10; }
++    return -1;
++}
++/* Without this the lens drops to its stop when the power goes, which can be heard. Mode 8 is Samsung's for it; the state 8 says that it is down. */
 +static bool gcm_land(void)
 +{
-+    static const uint8_t zero = 0, down = 8;
++    static const uint8_t down = 8;
 +    uint8_t state = 0;
-+    (void) gcm_send(&gcmBus, GCM_LENS_STOP, &zero, 1);
++    (void) gcm_lens_rests();
 +    if (!gcm_send(&gcmBus, GCM_FOCUS_MODE, &down, 1)) return false;
-+    for (unsigned i = 0; i < 60; ++i) { IOSleep(10); if (gcm_ask(&gcmBus, GCM_FOCUS_STATE, 0, 0, &state, 1) && state == 8) return true; }
++    for (unsigned i = 0; i < 100; ++i) { IOSleep(10); if (gcm_ask(&gcmBus, GCM_FOCUS_STATE, 0, 0, &state, 1) && state == 8) return true; }
 +    return false;
 +}
 +
  static void gcm_off(void)
  {
      gcm_pin(GCM_GPB, 0, 1, 0); IODelay(1000);
-@@ -81,6 +98,7 @@ static void gcm_off(void)
+@@ -81,6 +105,7 @@ static void gcm_off(void)
      gcm_bits(gcmClock, 0x280, 1U << 3, 0); gcm_bits(gcmClock, 0x284, 1U << 2, 0);
  }
  
@@ -115,7 +122,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
  static int gcm_wait(uint8_t command, uint8_t want, unsigned ms, uint8_t *last)      /* milliseconds, -1 no answer, -2 too long */
  {
      const UInt64 begin = galaxys_uptime_ns();
-@@ -90,7 +108,7 @@ static int gcm_wait(uint8_t command, uint8_t want, unsigned ms, uint8_t *last)
+@@ -90,7 +115,7 @@ static int gcm_wait(uint8_t command, uint8_t want, unsigned ms, uint8_t *last)
          const unsigned passed = (unsigned) ((galaxys_uptime_ns() - begin) / 1000000);
          if (*last == want) return (int) passed;
          if (passed > ms) return -2;
@@ -124,7 +131,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
      }
  }
  
-@@ -221,12 +239,237 @@ static void gcm_take(const GcmPicture *p, bool show)
+@@ -221,12 +246,241 @@ static void gcm_take(const GcmPicture *p, bool show)
      for (unsigned r = 0; r < (rows + 1) / 2; ++r) { gcm_row(line, memory + best * GCM_BUFFER, p, 2 * step, r, true); IOLog("[galaxys-camera] C%02u %s\n", r, line); IOSleep(4); }
  }
  
@@ -201,7 +208,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
 +    if (gcmMeanwhile) gcmMeanwhile(gcmMeanwhileFor);
 +}
 +
-+/* Waits for the state 0 after a command that begins some work, and writes down what the chip said and when. settle: it may take so long until the work shows. */
++/* Waits for the state 0 after a command that begins some work, and writes down what the chip said and when. -3: the preview (8) goes on, so it did not begin. */
 +static char gcmTrace[160];
 +static unsigned gcmTraced;
 +static void gcm_noted(int written)
@@ -209,11 +216,10 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
 +    if (written > 0) gcmTraced += (unsigned) written;
 +    if (gcmTraced > sizeof(gcmTrace) - 1) gcmTraced = sizeof(gcmTrace) - 1;
 +}
-+static int gcm_follow(uint8_t command, const char *what, unsigned settle, unsigned ms)
++static int gcm_follow(uint8_t command, const char *what, unsigned ms)
 +{
 +    const uint32_t begin = gcm_ms();
 +    int state = -1;
-+    bool busy = false;
 +    gcm_noted(snprintf(gcmTrace + gcmTraced, sizeof(gcmTrace) - gcmTraced, "%s%s", gcmTraced ? "; " : "", what));
 +    for (;;) {
 +        uint8_t v = 0xFF;
@@ -221,8 +227,8 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
 +        const uint32_t passed = gcm_ms() - begin;
 +        const int now = ok ? v : -2;
 +        if (now != state) { state = now; gcm_noted(snprintf(gcmTrace + gcmTraced, sizeof(gcmTrace) - gcmTraced, " %d@%u", now, passed)); }
-+        if (now > 0) busy = true;
-+        if (!now && (busy || passed >= settle)) return (int) passed;
++        if (!now) return (int) passed;
++        if (now == 8 && passed > 100) return -3;
 +        if (passed > ms || (!ok && passed > 1000)) return -2;
 +        gcm_sleep(10);
 +    }
@@ -244,18 +250,17 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
 +    static const uint8_t zero = 0, both = 0x11, file[2] = { 0, 4 }, send[2] = { 2, 0 }, one = 1;
 +    static const uint8_t quality[7] = { 0, 1700 & 255, 1700 >> 8, 1400 & 255, 1400 >> 8, 5, 1 };        /* 17 % of 2 bytes for a point, 14 % at least */
 +    static GcmWrite list[GCM_WRITES];
-+    static unsigned way, works;
-+    const GcmWay *const how = &gcmWays[way];
-+    const uint8_t size[4] = { how->size, 0, 1, 0 }, exif[2] = { 0x10, how->exif };
++    static const uint8_t size[4] = { 0x0B, 0, 1, 0 }, exif[2] = { 0x10, 1 };
++    static unsigned works;
 +    uint8_t *m = (uint8_t *) gcmMemory->getBytesNoCopy(), main[4] = { 0, 0, 0, 0 }, small[4] = { 0, 0, 0, 0 }, set[3] = { 0, 0, 0 }, now[3] = { 0, 0, 0 };
 +    const uint32_t begin = gcm_ms();
 +    unsigned ok = 0;
 +    int taken = -9, made = -9, sent = -9;
 +    gcmMeanwhile = meanwhile; gcmMeanwhileFor = me; gcmTraced = 0; gcmTrace[0] = 0;
-+    if (gcmLens.doing != GCM_LENS_RESTS) { (void) gcm_send(&gcmBus, GCM_LENS_STOP, &zero, 1); gcmLens.doing = GCM_LENS_RESTS; gcmLens.known = false; gcmLens.since = 0; }
++    const int rests = gcmLens.doing != GCM_LENS_RESTS ? gcm_lens_rests() : 0;
++    if (gcmLens.doing != GCM_LENS_RESTS) { gcmLens.doing = GCM_LENS_RESTS; gcmLens.known = false; gcmLens.since = 0; }
 +    gcm_wr(gcmUnit, GCM_CAPTURE, 0);
-+    gcm_sleep(40);                                              /* the picture under way comes to its end */
-+    gcm_still();
++    gcm_sleep(40);                                              /* the picture under way comes to its end. The chip's preview has to go on: without it there is no photograph */
 +    memset(m, 0, GCM_FILE_BYTES);
 +    flush_dcache((vm_offset_t) m, GCM_FILE_BYTES, FALSE);
 +    gcm_reset();
@@ -264,21 +269,24 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
 +    const uint32_t stopped = gcm_ms();
 +    if (gcm_send(&gcmBus, GCM_PHOTO_SIZE, size, 4)) ok |= 1;
 +    if (gcm_send(&gcmBus, GCM_LOCK, &both, 1)) ok |= 2;
-+    if (gcm_send(&gcmBus, GCM_PHOTO, &zero, 1)) ok |= 4;
-+    if (ok == 7) taken = gcm_follow(GCM_PREVIEW_STATE, "take", how->settle, 4000);
++    for (unsigned i = 0; i < 3 && (i == 0 || taken == -3); ++i) {
++        if (i) (void) gcm_lens_rests();                         /* it does not listen while the lens moves */
++        if (gcm_send(&gcmBus, GCM_PHOTO, &zero, 1)) ok |= 4;
++        taken = gcm_follow(GCM_PREVIEW_STATE, "take", 4000);
++    }
 +    if (taken >= 0) {
 +        if (gcm_send(&gcmBus, GCM_EXIF, exif, 2)) ok |= 8;
 +        if (gcm_about()) ok |= 0x400;
 +        if (gcm_send(&gcmBus, GCM_FILE_QUALITY, quality, 7)) ok |= 0x10;
 +        if (gcm_send(&gcmBus, GCM_FILE, file, 2)) ok |= 0x20;
-+        made = gcm_follow(GCM_PREVIEW_STATE, "make", 300, 4000);
++        made = gcm_follow(GCM_PREVIEW_STATE, "make", 4000);
 +        if (gcm_ask(&gcmBus, GCM_FILE_SIZE, &zero, 1, main, 4)) ok |= 0x40;
 +        if (gcm_ask(&gcmBus, GCM_FILE_SIZE, &one, 1, small, 4)) ok |= 0x80;
 +    }
 +    if (made >= 0) {
 +        if (gcm_ask(&gcmBus, GCM_SEND, send, 2, set, 3)) ok |= 0x100;
 +        if (gcm_ask(&gcmBus, GCM_SEND_NOW, 0, 0, now, 3)) ok |= 0x200;
-+        sent = gcm_follow(GCM_SENT, "send", 100, 4000);
++        sent = gcm_follow(GCM_SENT, "send", 4000);
 +        gcm_sleep(20);
 +    }
 +    const uint32_t status = gcm_rd(gcmUnit, GCM_STATUS), says = main[1] | (uint32_t) main[2] << 8 | (uint32_t) main[3] << 16;
@@ -294,22 +302,25 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
 +    while (end && !m[end - 1]) --end;
 +    const uint32_t copied = gcm_ms();
 +    (void) gcm_send(&gcmBus, GCM_LOCK, &zero, 1);
-+    if (!good) {                                                /* after run 0205 it did not even stop its preview any more: off and on */
++    bool again = false;
++    uint8_t last = 0;
++    if (good) again = gcm_send(&gcmBus, GCM_PREVIEW, &one, 1) && gcm_wait(GCM_PREVIEW_STATE, 8, 2000, &last) >= 0;     /* it still knows size and speed */
++    if (!good) {                                                /* a chip that waits for a picture does not even stop its preview any more: off and on */
 +        (void) gcm_land();
 +        gcm_off();
 +        gcm_sleep(30);
 +        if (!gcm_on() || !gcm_who()) gcm_log("photograph: the camera does not come back\n");
 +        bzero(&gcmLens, sizeof(gcmLens));
 +    }
-+    const bool again = gcm_preview(gcmLive.fromHeight == 720);
++    if (!again) again = gcm_preview(gcmLive.fromHeight == 720);
 +    (void) gcm_unit_preview(&gcmLive);
 +    gcmMeanwhile = 0;
-+    gcm_log("photograph (way %u, worked %u times): %s, %u x %u, %u bytes, %u of the chip left out; preview stopped after %u ms, taken %d, made %d, sent %d, copied %u, preview %s after %u ms\n",
-+            way, works, good ? "good" : f.wrong, f.width, f.height, f.bytes, f.dropped, stopped - begin, taken, made, sent, copied - arrived, again ? "again" : "DEAD", gcm_ms() - begin);
++    gcm_log("photograph %u: %s, %u x %u, %u bytes, %u of the chip left out; lens at rest after %d ms, capture unit ready after %u, taken %d, made %d, sent %d, copied %u, preview %s after %u ms\n",
++            works + good, good ? "good" : f.wrong, f.width, f.height, f.bytes, f.dropped, rests, stopped - begin, taken, made, sent, copied - arrived, again ? "again" : "DEAD", gcm_ms() - begin);
 +    gcm_log("photograph: state@ms: %s\n", gcmTrace);
 +    gcm_log("photograph: commands %03x of 7ff, the chip says %u bytes (%02x) and %u (%02x), %02x %02x %02x, %02x %02x %02x; status %08x %08x; memory written up to %u, begins %02x %02x %02x %02x\n",
 +            ok, says, main[0], small[1] | (unsigned) small[2] << 8 | (unsigned) small[3] << 16, small[0], set[0], set[1], set[2], now[0], now[1], now[2], status, over, end, m[0], m[1], m[2], m[3]);
-+    if (good) ++works; else if (!works) way = (way + 1) % GCM_WAYS;
++    if (good) ++works;
 +    return good ? f.bytes : 0;
 +}
 +
@@ -362,7 +373,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f
          gcm_log("round %u\n", round);
          if (round == 1) gcm_show("before");
          const bool on = gcm_on();
-@@ -241,21 +484,32 @@ static void gcm_test(void *)
+@@ -241,21 +495,32 @@ static void gcm_test(void *)
              }
          }
          gcm_off();
@@ -2325,10 +2336,10 @@ index 0000000000000000000000000000000000000000..0ce1ee0bf795d510537f1a5e9935c94c
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_photo.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_photo.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..f0287ad3b08796625319e3c62178201eaae1747b
+index 0000000000000000000000000000000000000000..b904011a4931264f31fee41ff1b99345c4c6a168
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_photo.h
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,160 @@
 +/*
 + * galaxys (D-093): the lens and the photograph in full size of the camera at the back; what needs no hardware to be checked
 + * (tools/tests/photo-test.cpp). Facts: ce147.c and fimc_capture.c, see galaxys_camera.h.
@@ -2413,12 +2424,9 @@ index 0000000000000000000000000000000000000000..f0287ad3b08796625319e3c62178201e
 +
 +/* ---- the photograph */
 +/*
-+ * Run 0205: with "the file gets EXIF with a place" (0) and without telling the chip any of it, the file never became ready (state 7). So now all
-+ * that Samsung tells. Should that not do either, the next photograph tries the next way; the first that works stays.
++ * Tried out on the chip from a computer (booter 0207, galaxys_camera_talk.h). "Take" (0x74) only works while the preview runs and the lens rests; at other
++ * times the chip says nothing and waits for ever when it is to make the file. States: 8 preview, 1 takes, 6 makes the file, 0 done, 7 waits for a picture.
 + */
-+struct GcmWay { uint8_t exif, size; uint16_t settle; };     /* settle: ms in which the state has to leave 0 */
-+static const GcmWay gcmWays[] = { { 1, 0x0B, 300 }, { 4, 0x0B, 300 }, { 1, 0x0B, 1500 }, { 1, 0x08, 300 }, { 0, 0x0B, 300 } };
-+enum { GCM_WAYS = sizeof(gcmWays) / sizeof(gcmWays[0]) };
 +enum {
 +    GCM_FILE_BYTES = 0x360000,      /* what the unit writes: the file, a small one at 0x271000 and a picture for the screen at 0x280A00 */
 +    GCM_FILE_ROOM = 0x271000        /* the file has this much */

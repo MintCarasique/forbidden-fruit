@@ -583,10 +583,10 @@ index 0000000000000000000000000000000000000000..6b816d57b4e5e05984c70fa51daea988
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..ff09383eabad1efbe084635d526fbcd5395e1243
+index 0000000000000000000000000000000000000000..febbca1599d685b40b513baefb28675dbf7beb5c
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
-@@ -0,0 +1,560 @@
+@@ -0,0 +1,570 @@
 +/*
 + * galaxys (D-093): the service AppleH3CamIn, the driver below the camera plug-in of iOS (H3ISP.mediacapture, in the media server).
 + *
@@ -718,7 +718,8 @@ index 0000000000000000000000000000000000000000..ff09383eabad1efbe084635d526fbcd5
 +    uint16_t window[4];         /* where iOS wants it sharp */
 +    bool focus;                 /* it wants it now */
 +    unsigned lens;              /* 0: rests, 1: iOS has not heard yet that it works, 2: it has */
-+    unsigned drawnFocus;
++    unsigned drawnFocus, pretend, kept;     /* pretend: so many pictures more say that the lens moves, though it rests; kept: how often */
++    bool pointed;
 +    GcmScene scene;
 +    uint32_t sharpness;         /* what iOS is told, see galaxys_photo_scene.h */
 +    unsigned others;            /* how often the picture became another one */
@@ -887,8 +888,16 @@ index 0000000000000000000000000000000000000000..ff09383eabad1efbe084635d526fbcd5
 +    const bool begin = focus;
 +    memcpy(where, window, sizeof(where));
 +    focus = false;
++    const bool finger = pointed;
++    if (begin) pointed = false;
 +    IOLockUnlock(lock);
-+    if (begin && searches++ < 40) gh3_log("search %u, %u ms after the last one; iOS was told %u\n", searches, rested ? (unsigned) ((mach_absolute_time() - rested) / 1000000) : 0, (unsigned) sharpness);
++    if (begin) {
++        const unsigned since = rested ? (unsigned) ((mach_absolute_time() - rested) / 1000000) : 0;
++        if (!gcm_scene_search(finger, sharpness, !rested, since)) { pretend = 5; ++kept; return true; }
++        pretend = 0;
++        if (searches++ < 40) gh3_log("search %u, %u ms after the last one; iOS was told %u%s\n", searches, since, (unsigned) sharpness, finger ? "; a finger" : "");
++    }
++    if (pretend) { --pretend; return pretend != 0; }
 +#if BOARD_CONFIG_S5PV210_GALAXYS
 +    if (real) { if (begin) galaxys_camera_focus(where); return galaxys_camera_focusing(); }
 +#endif
@@ -971,7 +980,7 @@ index 0000000000000000000000000000000000000000..ff09383eabad1efbe084635d526fbcd5
 +    gh3_log("size %u (%u x %u), %s\n", (unsigned) power[0], width, height, real ? "camera runs" : drawn ? "drawn pictures" : "NOTHING");
 +    const bool half = power[2] && power[2] <= 15 && !(gh3Camera & 8);     /* the camera gives 30, whatever iOS wants */
 +    uint64_t next = began = mach_absolute_time();
-+    before = 0; lens = drawnFocus = others = searches = 0; rested = 0;
++    before = 0; lens = drawnFocus = pretend = kept = others = searches = 0; rested = 0;
 +    bzero(&scene, sizeof(scene)); sharpness = GCM_SCENE_SAME;
 +    bzero(&gh3Look, sizeof(gh3Look));
 +    gh3_photo_open(ready);
@@ -992,9 +1001,9 @@ index 0000000000000000000000000000000000000000..ff09383eabad1efbe084635d526fbcd5
 +            gpl_draw(drawn, drawn + 640 * 480, 640, 480, turn);
 +            when = mach_absolute_time();
 +        }
-+        const bool moves = focusing(real);
++        const bool quiet = pretend != 0, moves = focusing(real);
 +        if (moves && !lens) lens = 1;
-+        else if (!moves && lens == 2) { lens = 0; rested = mach_absolute_time(); }
++        else if (!moves && lens == 2) { lens = 0; if (!quiet) rested = mach_absolute_time(); }
 +        uint32_t sharp, bright;
 +        gcm_scene_look(picture.luma, picture.width, picture.height, &sharp, &bright);
 +        const uint32_t was = scene.sharp, wasBright = scene.bright, told = gcm_scene_step(&scene, sharp, bright, lens != 0, (uint32_t) (mach_absolute_time() / 1000000));
@@ -1010,7 +1019,7 @@ index 0000000000000000000000000000000000000000..ff09383eabad1efbe084635d526fbcd5
 +#endif
 +    if (drawn) IOFree(drawn, 640 * 480 * 3 / 2);
 +    gh3_log("stopped after %u pictures, %u without a request, %u failed\n", given, missed, failed);
-+    gh3_log("another picture %u times\n", others);
++    gh3_log("another picture %u times; %u searches, %u times the lens stayed where it was\n", others, searches, kept);
 +    if (given) gh3_report(given);
 +    IOLockLock(lock);
 +    ready = running = false;
@@ -1077,6 +1086,7 @@ index 0000000000000000000000000000000000000000..ff09383eabad1efbe084635d526fbcd5
 +    case 21:                                                    /* where: up to five windows of four numbers, their weights, how many there are */
 +        if (args->structureInputSize != 46 || !args->structureInput) return kIOReturnBadArgument;
 +        IOLockLock(lock);
++        pointed = true;
 +        if (((const uint8_t *) args->structureInput)[45]) memcpy(window, args->structureInput, sizeof(window)); else bzero(window, sizeof(window));
 +        IOLockUnlock(lock);
 +        return kIOReturnSuccess;
@@ -2502,10 +2512,10 @@ index 0000000000000000000000000000000000000000..b904011a4931264f31fee41ff1b99345
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_photo_scene.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_photo_scene.h
 new file mode 100755
-index 0000000000000000000000000000000000000000..aca34ff32f63bcc85044b7eb1813c5d98bb03edd
+index 0000000000000000000000000000000000000000..950e51be397cc7b681be9ebde9008970ad8f694f
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_photo_scene.h
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,45 @@
 +/* galaxys (D-093): the camera, whether the lens has to search again (tools/tests/photo-test.cpp) */
 +#ifndef GALAXYS_PHOTO_SCENE_H
 +#define GALAXYS_PHOTO_SCENE_H
@@ -2544,6 +2554,12 @@ index 0000000000000000000000000000000000000000..aca34ff32f63bcc85044b7eb1813c5d9
 +    }
 +    return s->other ? GCM_SCENE_OTHER : GCM_SCENE_SAME;
 +}
++/*
++ * Run 0208: iOS often wants the next search 0.2 s after the last one, up to three times in a row, though the picture is the same. The lens stays then
++ * where it is. A finger on the screen (pointed), another picture (told) and the first search always count. since: milliseconds since the lens came to rest.
++ */
++enum { GCM_SCENE_FRESH = 3000 };
++static bool gcm_scene_search(bool pointed, uint32_t told, bool first, uint32_t since) { return pointed || first || told != GCM_SCENE_SAME || since >= GCM_SCENE_FRESH; }
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h
 new file mode 100755

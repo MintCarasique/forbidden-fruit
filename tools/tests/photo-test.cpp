@@ -167,6 +167,8 @@ static void scenes()
     printf("searches: %u %u %u %u %u %u %u %u\n", at[0], at[1], at[2], at[3], at[4], at[5], at[6], at[7]);
     CHECK(at[0] == 0 && at[1] == 1 && at[2] == 1 && at[3] == 1 && at[4] == 1 && at[5] == 1 && at[6] == 0 && at[7] == 0);
     gcm_scene_look(luma.data(), 0, 0, &sharp, &bright); CHECK(!sharp && !bright);
+    CHECK(gcm_scene_search(false, GCM_SCENE_SAME, true, 0) && gcm_scene_search(true, GCM_SCENE_SAME, false, 200) && gcm_scene_search(false, GCM_SCENE_OTHER, false, 200));
+    CHECK(!gcm_scene_search(false, GCM_SCENE_SAME, false, 200) && gcm_scene_search(false, GCM_SCENE_SAME, false, 3000));
 }
 
 static void talk()

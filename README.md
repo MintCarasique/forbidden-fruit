@@ -42,7 +42,7 @@ a SIM card it enters the mobile network, but there are no calls yet. It is an ex
 | Bluetooth (the other half of the BCM4329) | headphones pair, connect by themselves and play music, their volume buttons work, pause from them does not hold; calls and Voice Memos have no sound there |
 | Cellular modem (XMM6180) | iOS takes the PIN of the SIM card, stays in the network, shows its name and strength; codes such as `*100#` work; calls, messages and data are not there yet |
 | Activation | works |
-| Cameras | the one at the back: preview and photographs of 640x480; no focus, full size, video or front camera yet |
+| Cameras | the one at the back: preview, focus and photographs of 2560x1920; no video or front camera yet |
 
 Setup Assistant is skipped in the SD image. lockdownd is made to report the device as activated (D-090); this is not an Apple activation, and there is no App Store.
 

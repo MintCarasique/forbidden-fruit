@@ -3624,3 +3624,16 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - The driver now takes the photograph in that order, waits for the lens to rest, and tries again if the chip did not begin. The five ways of 0206 are gone. The lens goes down gently in the middle of a search too.
 - **Checked**: the file from the phone goes through our code for files and still decodes, 160842 bytes. All 24 programs on the host pass. **Built** for the phone: `3d09314f…`.
 - **Next**: photographs of something bright, taken by iOS: saved, opened, turned the right way; the click; does the lens search again when the camera looks at something at another distance?
+
+## 2026-12-26 — Phone run 0208: photographs in full size out of iOS
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0208-camera.log`), booter `3d09314f…`. No panic.
+- **Photographs**: four of four came, 2560x1920, 1.4 MB each; iOS stored them and read them again. From the button until the preview runs again: 1.4 s. The owner finds the pictures fine, a little soft, as the glass over the lens of this phone is scratched and dull.
+- **Focus**: 21 searches in 72 s, all ended sharp. The camera noticed another picture 7 times and searched again without a touch, which had not been seen in 0207.
+- **What is not right**: iOS often wants the next search 0.2 s after the last one, up to three times more, though we tell it that the picture is the same. Why is not found: the numbers we give should lie inside of what iOS accepts.
+- **The click**: the owner did not hear it any more. In the log the camera was left only once, while the lens rested, so leaving in the middle of a search is proven by the trials over the cable only.
+
+## 2026-12-26 — Camera: the lens does not search twice for the same picture (booter 0209, not run on the phone yet)
+- For 3 s after a search the lens stays where it is when iOS wants another one, unless a finger pointed somewhere or the picture became another one. iOS is told for five pictures that the lens moves, so that it gets its answer.
+- **Checked**: all 24 programs on the host pass. **Built** for the phone: `b07d5be9…`, written to the card. A run in the emulator was still going on when this was written.
+- **The owner's decision**: the camera works, that is enough for now. Left for later: the front camera, video, 30 pictures per second, why iOS wants the second search, and to see on the phone that 0209 still searches by itself when
+  it should. The port for commands to the chip (bit 64 of `galaxys_camera`) is still open in 0209; close it in a normal booter.

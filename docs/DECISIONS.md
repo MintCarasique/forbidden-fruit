@@ -1251,3 +1251,4 @@ the next steps, once it is confirmed that iOS accepts the events.
   - **Trials from the computer** (after run 0206): a port of the kernel at the cable passes commands on to the chip. Off unless `galaxys_camera` has bit 64, since anybody at the cable could use the camera. **Not chosen**: more ways built into
     the photograph, one booter after the other; each run answers one question only.
   - **The order of a photograph** (run 0207): the preview of the chip goes on, only the capture unit of the phone stops; the lens has to rest. Found by trials from the computer, as every other order fails without a word.
+  - **No second search for the same picture** (after run 0208): iOS decides when to search, but for 3 s after a search the driver only pretends to, unless there was a touch or the picture changed.

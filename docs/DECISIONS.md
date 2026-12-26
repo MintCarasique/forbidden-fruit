@@ -1246,3 +1246,5 @@ the next steps, once it is confirmed that iOS accepts the events.
   - If anything goes wrong, the file is made of the small picture, as before. `galaxys_camera` bit 5 (value 32): always so.
   - **Not chosen**: surfaces in full size (seven of 7.5 MB and more); 2560x1920 as a raw picture and our own maker of files (7 MB in one piece, and at least 16 times the work of a small one).
   - **The price**: the photograph is taken about a second after the picture that iOS chose, and zoomed ones stay small.
+  - **When to search again** (after run 0205): iOS decides that from a number for the sharpness, which the chip does not give. We make it from the picture and only change it when the picture has become another one. **Not chosen**: a
+    number that never changes (the lens would search once and then only at a touch); the raw measure (3 % beside it are enough for iOS, noise alone does that).

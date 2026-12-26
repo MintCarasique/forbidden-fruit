@@ -3576,3 +3576,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Built** for the phone: `25203bc9…`, arguments as before; it is on the card.
 - **Not known**: everything about the real chip, that is the search for the focus, the photograph, its file, and whether the preview comes back.
 - **Next**: the phone run; then the front camera.
+
+## 2026-12-26 — Phone run 0205: the lens works, the photograph in full size does not come
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0205-camera.log`), booter `25203bc9…`. No panic.
+- **The lens**: 12 searches, 9 of them "sharp" after 0.7 to 0.8 s (two took 3 s), one of them at the point that the owner touched. Three ended with the state 4 after a tenth of a second.
+- **Seen by the owner**: the focus jumps all the time. The log agrees: iOS begins the next search as soon as one has ended. The reason, from the code of Celestial: it remembers the sharpness only from a picture that says "the
+  lens is stable" (byte 194), and we never said so. Without that number every picture looks like another one.
+- **The photograph**: the chip took all commands, but the state for "the file is ready" stayed at 7 for 3 s. We went back to the small picture as planned; the file was saved and read again. When the camera was closed the chip did not stop
+  its preview any more. Likely reason: we chose "the file gets EXIF with a place" and never told the chip any of it. Not proven.
+
+## 2026-12-26 — Camera: the focus comes to rest, a second try at the photograph (booter 0206, not run on the phone yet)
+- **Focus**: iOS now gets "stable" and a number for the sharpness, made from the middle of the picture (`galaxys_photo_scene.h`). It stays the same until the picture has really become another one for five pictures in a row, much
+  sharper, softer, brighter or darker. The state 4 has to last for a second before it counts as "not found".
+- **The photograph**: the chip is told everything that Samsung's driver tells. The log now has every change of the chip's state with its time. If a photograph fails, the chip is switched off and on, and the next photograph tries the next of
+  five ways; the first that works stays.
+- **Checked on the host**: `photo-test`, now also with a model of how iOS decides: no new search over noise and a shaking hand, exactly one after each real change. All 24 programs pass. **Built** for the phone: `f58ae95f…`.
+- **Next**: the phone run, with about five photographs.

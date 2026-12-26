@@ -39,6 +39,7 @@ static uint8_t gbb_read(const GalaxySBitBang *, bool) { return chip.state(); }
 static void gbb_stop(const GalaxySBitBang *) { if (!chip.reading) chip.done(); chip.now.clear(); }
 #include "galaxys_camera.h"
 #include "galaxys_photo.h"
+#include "galaxys_photo_scene.h"
 #include "galaxys_jpeg.h"
 
 static unsigned checks, failed;
@@ -76,6 +77,7 @@ static void lens()
     CHECK(gcm_lens_step(&bus, &l, chip.ms) && !chip.stopped);
     gcm_lens_begin(&bus, &l, chip.ms); CHECK(chip.stopped && count(0x4D) == 2);     // once more while it works
     chip.ends = 1; run(&l); CHECK(l.result == GCM_FOCUS_FAILED && !l.known);        // not found: the mode again next time
+    chip.ends = 4; gcm_lens_begin(&bus, &l, chip.ms); n = run(&l); CHECK(l.result == GCM_FOCUS_FAILED && l.took > 1050 && l.took < 1200);     // 4 has to stay for a while
     chip.ends = 2; gcm_lens_begin(&bus, &l, chip.ms); CHECK(l.doing == GCM_LENS_MODE); run(&l); CHECK(l.result == GCM_FOCUS_SHARP);
     chip.searchTakes = 100000; chip.stopped = false; gcm_lens_begin(&bus, &l, chip.ms); run(&l);
     CHECK(l.result == GCM_FOCUS_LATE && l.took > 5000 && l.took < 5200 && chip.stopped);
@@ -139,9 +141,36 @@ static void files()
     CHECK(!gcm_file_copy(chips.data(), chips.size(), out.data(), 400000, &f) && !strcmp(f.wrong, "broken picture"));
 }
 
+// iOS as its code reads: a band around the number that came while the lens moved; three pictures beside it and it searches again
+struct Ios { uint32_t low = 0, high = 0; unsigned beside = 0, searches = 0; int moves = 0; };
+static void scenes()
+{
+    std::vector<uint8_t> luma(640 * 480);
+    GcmScene s; memset(&s, 0, sizeof(s)); Ios ios; ios.moves = 20;
+    uint32_t now = 0, sharp, bright; unsigned at[8] = {};
+    srand(5);
+    // detail: how strong the pattern is; noise of the sensor and a hand that shakes on top
+    const struct { unsigned pictures; int detail, light, noise; } part[8] = { { 300, 40, 120, 4 }, { 300, 12, 120, 4 }, { 300, 40, 120, 4 }, { 300, 40, 190, 4 }, { 300, 0, 60, 10 }, { 300, 60, 100, 2 }, { 300, 66, 110, 2 }, { 300, 55, 95, 6 } };
+    for (unsigned k = 0; k < 8; ++k) for (unsigned i = 0; i < part[k].pictures; ++i, now += 33) {
+        const int shift = rand() % 5;
+        for (uint32_t y = 160; y < 320; y += 2) for (uint32_t x = 0; x < 640; ++x)
+            luma[y * 640 + x] = (uint8_t) gpl_byte(part[k].light + (((x + shift) / 5 + y / 7) % 2 ? part[k].detail : -part[k].detail) / 2 + rand() % (part[k].noise + 1));
+        gcm_scene_look(luma.data(), 640, 480, &sharp, &bright);
+        const bool moves = ios.moves > 0; if (moves) --ios.moves;
+        const uint32_t v = gcm_scene_step(&s, sharp, bright, moves, now);
+        if (moves) { ios.low = v - v / 32; ios.high = v + v / 32 * 7 / 4; ios.beside = 0; continue; }
+        ios.beside = v < ios.low || v > ios.high ? ios.beside + 1 : 0;
+        if (ios.beside == 3) { ++ios.searches; ++at[k]; ios.moves = 20; }
+    }
+    printf("searches: %u %u %u %u %u %u %u %u\n", at[0], at[1], at[2], at[3], at[4], at[5], at[6], at[7]);
+    CHECK(at[0] == 0 && at[1] == 1 && at[2] == 1 && at[3] == 1 && at[4] == 1 && at[5] == 1 && at[6] == 0 && at[7] == 0);
+    gcm_scene_look(luma.data(), 0, 0, &sharp, &bright); CHECK(!sharp && !bright);
+}
+
 int main()
 {
     lens();
+    scenes();
     files();
     GcmWrite w[GCM_WRITES]; const unsigned n = gcm_file_setup(w, 0x40000000);
     std::map<unsigned, uint32_t> v; for (unsigned i = 0; i < n; ++i) v[w[i].reg] = w[i].value;

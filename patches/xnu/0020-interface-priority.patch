@@ -56,7 +56,7 @@ index 5e4beec836194c5bc6a538ad28eaf8dab00ad875..1a0c17b7064f6e38743c90b4a7b80984
  	/* Task security and audit tokens */
  	security_token_t sec_token;
 diff --git a/osfmk/kern/task_policy.c b/osfmk/kern/task_policy.c
-index aac2e11851c424f0377d46cad8ab14a27dfd467d..a760b7fd8a76c2be5e309a7e5bb1f88857247ff1 100644
+index aac2e11851c424f0377d46cad8ab14a27dfd467d..32790647d49647513e03d43c04a1a016351f1183 100644
 --- a/osfmk/kern/task_policy.c
 +++ b/osfmk/kern/task_policy.c
 @@ -37,6 +37,8 @@
@@ -68,7 +68,7 @@ index aac2e11851c424f0377d46cad8ab14a27dfd467d..a760b7fd8a76c2be5e309a7e5bb1f888
  #include <kern/thread_call.h>
  #if CONFIG_EMBEDDED
  #include <kern/kalloc.h>
-@@ -157,6 +159,27 @@ task_role_default_handler(task_t task, task_role_t role)
+@@ -157,6 +159,34 @@ task_role_default_handler(task_t task, task_role_t role)
  }
  
  
@@ -76,18 +76,25 @@ index aac2e11851c424f0377d46cad8ab14a27dfd467d..a760b7fd8a76c2be5e309a7e5bb1f888
 + * galaxys: backboardd and SpringBoard, which draw and follow the finger, have the same base priority as sixty services. Under load a
 + * timeshare thread sinks, and the services got in between the frames. With a floor just above BASEPRI_DEFAULT (31) the two only share
 + * the processor with each other; sound (54) and the kernel (81 and more) still come first. galaxys_uipri=0 switches it off.
++ * During the start SpringBoard waits for backboardd, that for lockdownd, that for securityd, and launchd has to start each of them
++ * (D-095): these three have the floor as well. After the start they do little.
 + */
 +void
 +galaxys_task_floor(task_t task, const char *path)
 +{
++	static const char *const programs[] = { "/usr/libexec/backboardd", "/System/Library/CoreServices/SpringBoard.app/SpringBoard", "/usr/libexec/lockdownd",
++		"/usr/libexec/securityd", "/sbin/launchd" };
 +	static int floor = -1;
++	unsigned i = 0;
 +	if (floor < 0) {
 +		int n = 0;
 +		if (!PE_parse_boot_argn("galaxys_uipri", &n, sizeof(n)))
 +			n = 33;
 +		floor = n > 0 && n < BASEPRI_FOREGROUND ? n : 0;
 +	}
-+	if (!floor || (strcmp(path, "/usr/libexec/backboardd") && strcmp(path, "/System/Library/CoreServices/SpringBoard.app/SpringBoard")))
++	while (i < sizeof(programs) / sizeof(programs[0]) && strcmp(path, programs[i]))
++		i++;
++	if (!floor || i == sizeof(programs) / sizeof(programs[0]))
 +		return;
 +	task->galaxys_floor = floor;
 +	printf("galaxys: %s stays at priority %d or above\n", path, floor);

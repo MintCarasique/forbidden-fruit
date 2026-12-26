@@ -3698,3 +3698,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   mode. It did not come back in the four other runs. If a phone log shows it, look at the ways back from the kernel after a VFP trap.
 - **Built** for the phone: `30791a90…`, with `galaxys_gl=6165`, so the tests of the plugin run once at the start.
 - **Next**: phone run 0213 or straight 0214, which contains it: the start, "gl test ES 2.0" and "ES 1.1" PASSED, the lines "N calls in M ms", processor time of backboardd per frame against 5.9 to 7.3 ms.
+
+## 2026-12-26 — Phone run 0213: the first picture at 24.1 s, eleven seconds earlier than in 0212
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0213-start.log`), booter `5f326f67…`, 155 s, then switched off properly. No panic, no crash of backboardd.
+- **The start**: SpringBoard starts at 9.4 s and only once; the first picture comes at 24.1 s (35.8 in 0212, 32.1 in 0210). The estimate was 18 to 20 s. The twelve services waited and went on between 27 and 32 s.
+- **What is left before the picture**: from 5 s on the processor has hardly anything to spare. 1.1 s of lockdownd are arithmetic in `libcorecrypto` (5 to 10 s); SpringBoard's main thread stands still for 3.3 s between 10 and 15 s and 1.3 s
+  between 15 and 20 s, about half of it for pages from the card; `inflate_fast` takes 1.0 s from 5 to 25 s.
+- **Memory**: the third way, write-back that does not fetch a line for a write, is the best of the three for clearing 1 MB (524 us, 701 with write-through), and still slower for copying (945 and 700 us) and blending (3725 and 3249 us).
+  Small writes gain most, as before (407 and 82 us).
+- Booter 0214 is on the card now.
+- **Next**: phone run 0214.

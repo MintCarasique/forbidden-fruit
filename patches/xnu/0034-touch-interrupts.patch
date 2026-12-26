@@ -1,0 +1,517 @@
+Subject: The touch panel and the buttons by interrupts instead of a timer every 4 or 10 ms, and its I2C bus one byte for each interrupt instead of waiting 0.45 ms for each message (D-098). galaxys_touchirq=0 goes back to polling.
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+index b4f0582baf3d6afc130967c423122c219c4082fd..f50762fb259874c59a3498d0a166e82c2fc4759e 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySTouch.cpp
+@@ -5,8 +5,9 @@
+  * built without a new files.arm entry. Hardware (references/linux-s5pv210/s5pv210-aries.dtsi):
+  *   - I2C2 at 0xE1A00000 (Samsung s3c2440-i2c), pins GPD1-4/5 function 2, chip address 0x4a;
+  *   - CHG (message pending, active low) on GPJ0-5, TOUCH_EN / nRESET on GPJ1-3 (high = run);
+- *   - polled: no controller IRQ (VIC stays masked), a 10 ms work-loop timer reads T5 messages while
+- *     CHG is low, and every 500 ms regardless.
++ *   - interrupts (D-098): CHG low calls (GPJ0, group interrupt), then the I2C controller after every byte; the thread gets whole
++ *     messages. The buttons call too. A timer looks after them every 100 ms. If the interrupts of the chip do not come, or with
++ *     galaxys_touchirq=0, the timer polls as before: every 10 ms, every 4 ms with a finger down.
+  * Protocol: Linux drivers/input/touchscreen/atmel_mxt_ts.c (information block, object table, T5
+  * message processor, T7 power, T9 multitouch). The first five T9 contacts are reported to iOS.
+  *
+@@ -29,6 +30,7 @@
+ #include <IOKit/IODataQueueShared.h>
+ #include <IOKit/IOWorkLoop.h>
+ #include <IOKit/IOTimerEventSource.h>
++#include <IOKit/IOInterruptEventSource.h>
+ #include <libkern/c++/OSArray.h>
+ #include <libkern/c++/OSNumber.h>
+ #include <libkern/c++/OSString.h>
+@@ -42,6 +44,9 @@ extern void galaxys_perf_touch(int down);     /* osfmk/arm/galaxys_diag.c */
+ extern int galaxys_perf_stalled(void);
+ extern void galaxys_mark(int kind, uint32_t arg, const char *name);  /* 0106 */
+ static int galaxys_touch_diag;                /* 0077: boot-arg galaxys_touchdiag=1 */
++extern int galaxys_diag;                      /* osfmk/arm/galaxys_diag.c */
++void GalaxyS_irq_attach(uint32_t irq, void (*handler)(void));           /* pexpert/arm/pe_s5pv210_galaxys.c */
++void GalaxyS_irq_arm(uint32_t irq);
+ }
+ 
+ #define GTS_I2C_BASE        0xE1A00000U
+@@ -78,6 +83,28 @@ static int galaxys_touch_diag;                /* 0077: boot-arg galaxys_touchdia
+ #define T9_RELEASE          0x20U
+ 
+ #include "galaxys_touch_packet.h"
++static inline uint32_t gtb_rd(const struct GalaxySTouchBus *b, unsigned at);
++static inline void gtb_wr(const struct GalaxySTouchBus *b, unsigned at, uint32_t value);
++#include "galaxys_touch_bus.h"
++static inline uint32_t gtb_rd(const GalaxySTouchBus *b, unsigned at) { return b->regs[at / 4]; }
++static inline void gtb_wr(const GalaxySTouchBus *b, unsigned at, uint32_t value) { b->regs[at / 4] = value; }
++
++/* VIC0 30: all ordinary pins, 16: GPH2 and GPH3; VIC1 19: I2C2. Offsets for the pins of a bank: kind (4 bits each), mask, waiting. */
++enum { GTS_IRQ_PINS = 30, GTS_IRQ_KEYS = 16, GTS_IRQ_I2C = 32 + 19 };
++enum { GPJ0_KIND = 0x744, GPJ0_MASK = 0x944, GPJ0_WAITING = 0xA44, GPH_KIND = 0xE00, GPH_MASK = 0xF00, GPH_WAITING = 0xF40 };
++enum { GTS_RING = 16 };         /* messages between the interrupt and the thread */
++static uint64_t gts_us(uint64_t span)
++{
++    uint64_t ns;
++    absolutetime_to_nanoseconds(*(AbsoluteTime *) &span, &ns);
++    return ns / 1000;
++}
++static uint64_t gts_span(uint32_t ms)
++{
++    uint64_t span;
++    nanoseconds_to_absolutetime(ms * 1000000ULL, (AbsoluteTime *) &span);
++    return span;
++}
+ #include "galaxys_service.h"
+ 
+ /* 0082: s5pv210-galaxys.dts gpio-keys, all active low */
+@@ -122,6 +149,28 @@ class IOHIDEventService : public IOService {
+     bool keysOn;                /* 0082: buttons */
+     uint8_t keyDown, keyArmed, keyCount[4];
+     unsigned keyLogs;
++    /* D-098. The first group belongs to the interrupts, or to a thread that has them off. */
++    GalaxySTouchBus bus;
++    uint8_t ring[GTS_RING][16];
++    unsigned ringIn, ringOut, calls, keyCalls, steps;
++    bool looked;                /* the transfer under way is the timer's, not the chip's */
++    bool lost, broken;          /* the chip had something and did not call; a transfer failed */
++    uint64_t busSince, irqTime;
++    IOInterruptEventSource *work;
++    bool byInterrupt, keysByInterrupt, withheld;
++    unsigned lostCalls, brokenReads, messages, reports, saidMessages, saidSteps, saidCalls, saidReports;
++    uint64_t due, threadTime, saidAt;
++    static IOHIDEventService *self;
++    static void chipCalls(void);
++    static void busCalls(void);
++    static void keyCalled(void);
++    static void worked(OSObject *owner, IOInterruptEventSource *source, int count);
++    bool beginRead(void);
++    void rearm(bool byTimer);
++    void takeMessages(void);
++    void setupInterrupts(void);
++    void setTimer(void);
++    void tell(void);
+     void setupKeys(void);
+     void pollKeys(void);
+     void emitKey(unsigned index, bool isDown);
+@@ -167,6 +216,7 @@ public:
+ };
+ OSDefineMetaClassAndStructors(GalaxySHIDQueue, IOSharedDataQueue)
+ OSDefineMetaClassAndStructors(IOHIDEventService, IOService)
++IOHIDEventService *IOHIDEventService::self;
+ OSDefineMetaClassAndStructors(GalaxySHIDTouchClient, IOUserClient)
+ 
+ static volatile uint32_t *gts_map(uint32_t phys, IOMemoryDescriptor **mem, IOMemoryMap **map)
+@@ -187,6 +237,9 @@ bool IOHIDEventService::init(OSDictionary *dictionary)
+     observedHead = 0;
+     keysOn = false; keyDown = keyArmed = 0; bzero(keyCount, sizeof(keyCount)); keyLogs = 0;
+     bzero(&packet, sizeof(packet)); bzero(finger, sizeof(finger));
++    bzero(&bus, sizeof(bus)); ringIn = ringOut = calls = keyCalls = steps = 0; looked = lost = broken = false; busSince = irqTime = 0;
++    work = 0; byInterrupt = keysByInterrupt = withheld = false; due = threadTime = saidAt = 0;
++    lostCalls = brokenReads = messages = reports = saidMessages = saidSteps = saidCalls = saidReports = 0;
+     return true;
+ }
+ 
+@@ -448,6 +501,7 @@ void IOHIDEventService::handleMessage(const uint8_t *msg)
+ /* Tells iOS what changed since the last packet. What does not fit now stays news and goes with a later poll. */
+ void IOHIDEventService::report(void)
+ {
++    withheld = false;
+     int news = galaxys_touch_news(finger);
+     if (news == GALAXYS_TOUCH_NOTHING) return;
+     IOLockLock(lock);
+@@ -463,7 +517,7 @@ void IOHIDEventService::report(void)
+         UInt32 used = (queue->writerTail() + 4096U - queue->readerHead()) % 4096U;
+         nanoseconds_to_absolutetime(14ULL * 1000000ULL, (AbsoluteTime *) &gap);
+         if (used > 4096U - 4U * (size + 4U) || now - lastEnqueue < gap) {
+-            ++moveSkips;
++            ++moveSkips; withheld = true;
+             IOLockUnlock(lock);
+             return;
+         }
+@@ -472,10 +526,11 @@ void IOHIDEventService::report(void)
+         galaxys_stuck();
+         if (queueErrors++ < 8) IOLog("[galaxys-touch] HID queue full, packet delayed (head %u tail %u)\n",
+                                      (unsigned) queue->readerHead(), (unsigned) queue->writerTail());
++        withheld = true;
+         IOLockUnlock(lock);
+         return;
+     }
+-    lastEnqueue = now;
++    lastEnqueue = now; ++reports;
+     unsigned touching = 0;
+     for (unsigned i = 0; i < GALAXYS_FINGERS; ++i) touching += finger[i].down;
+     if (touching > most) {
+@@ -494,8 +549,189 @@ void IOHIDEventService::report(void)
+ void IOHIDEventService::tick(OSObject *owner, IOTimerEventSource *source)
+ {
+     IOHIDEventService *service = OSDynamicCast(IOHIDEventService, owner);
+-    if (service) service->poll();
+-    source->setTimeoutMS(service && service->down ? 4 : 10);   /* 0106 */
++    if (!service) return;
++    service->due = 0;
++    service->poll();
++    service->setTimer();
++}
++
++/* ------------------------------------------------------------------ interrupts (D-098) */
++/* Interrupts are off. false: the controller is still busy with its STOP, or with a transfer. */
++bool IOHIDEventService::beginRead(void)
++{
++    if (bus.state != GTB_REST) return false;
++    for (unsigned i = 0; !gtb_idle(&bus); ++i) if (i == 40) return false;       /* a few microseconds */
++    busSince = mach_absolute_time();
++    gtb_begin(&bus, t5Addr, t5Size - 1);
++    GalaxyS_irq_arm(GTS_IRQ_I2C);
++    return true;
++}
++
++/* CHG is low. The line stays closed until the chip has nothing more to say (rearm). */
++void IOHIDEventService::chipCalls(void)
++{
++    if (!self) return;
++    ++self->calls;
++    if (self->byInterrupt && !self->beginRead()) self->work->interruptOccurred(0, 0, 0);
++}
++
++void IOHIDEventService::busCalls(void)
++{
++    IOHIDEventService *t = self;
++    if (!t) return;
++    const uint64_t from = galaxys_diag ? mach_absolute_time() : 0;
++    const int result = gtb_step(&t->bus);
++    ++t->steps;
++    if (result == GTB_GOES_ON) {
++        if (t->bus.state != GTB_REST) GalaxyS_irq_arm(GTS_IRQ_I2C);
++    } else {
++        const bool message = result == GTB_DONE && t->bus.data[0] != 0xFF;
++        if (result == GTB_FAILED) t->broken = true;
++        if (message) {
++            if (t->looked) t->lost = true;
++            bcopy(t->bus.data, t->ring[t->ringIn++ % GTS_RING], sizeof(t->ring[0]));
++        }
++        t->looked = false;
++        /* The messages of one look of the chip, one for each finger, go to the thread together. */
++        if (!message || !t->chg() || t->ringIn - t->ringOut >= GTS_RING || !t->beginRead()) t->work->interruptOccurred(0, 0, 0);
++    }
++    if (from) t->irqTime += mach_absolute_time() - from;
++}
++
++void IOHIDEventService::keyCalled(void)
++{
++    if (!self) return;
++    ++self->keyCalls;
++    self->work->interruptOccurred(0, 0, 0);
++}
++
++/* The thread: let the chip call again, or go on reading if it has more. byTimer: read even if CHG is high. */
++void IOHIDEventService::rearm(bool byTimer)
++{
++    if (!byInterrupt) return;
++    boolean_t was = ml_set_interrupts_enabled(FALSE);
++    if (bus.state == GTB_REST && (byTimer || chg())) {
++        ml_set_interrupts_enabled(was);
++        waitIdle();
++        was = ml_set_interrupts_enabled(FALSE);
++        if (bus.state == GTB_REST) { looked = byTimer; beginRead(); }
++    }
++    if (bus.state == GTB_REST) {
++        gpio[GPJ0_WAITING / 4] = 1U << 5;                       /* it is a level: if CHG is low by now, it calls at once */
++        GalaxyS_irq_arm(GTS_IRQ_PINS);
++    }
++    ml_set_interrupts_enabled(was);
++}
++
++void IOHIDEventService::takeMessages(void)
++{
++    uint8_t msg[16];
++    for (;;) {
++        boolean_t was = ml_set_interrupts_enabled(FALSE);
++        const bool any = ringOut != ringIn;
++        if (any) bcopy(ring[ringOut++ % GTS_RING], msg, sizeof(msg));
++        ml_set_interrupts_enabled(was);
++        if (!any) break;
++        ++messages;
++        handleMessage(msg);
++    }
++    report();
++    down = false;
++    for (unsigned i = 0; i < GALAXYS_FINGERS; ++i) if (finger[i].down || finger[i].sent) down = true;
++}
++
++void IOHIDEventService::worked(OSObject *owner, IOInterruptEventSource *, int)
++{
++    IOHIDEventService *t = OSDynamicCast(IOHIDEventService, owner);
++    if (!t) return;
++    const uint64_t from = galaxys_diag ? mach_absolute_time() : 0;
++    static unsigned keysSeen;
++    if (t->keysByInterrupt && t->keyCalls != keysSeen) {
++        keysSeen = t->keyCalls;
++        t->gpio[(GPH_WAITING + 8) / 4] = 1U << 6;
++        t->gpio[(GPH_WAITING + 12) / 4] = 1U << 1 | 1U << 2 | 1U << 5;
++        GalaxyS_irq_arm(GTS_IRQ_KEYS);
++        bool busy = false;                                      /* the timer is at it: two looks must be 10 ms apart */
++        for (unsigned i = 0; i < GTS_NKEYS; ++i) busy |= t->keyCount[i] != 0;
++        if (!busy) t->pollKeys();
++    }
++    if (t->byInterrupt) {
++        t->takeMessages();
++        if (t->broken) { t->broken = false; ++t->brokenReads; }
++        t->rearm(false);
++    }
++    t->setTimer();
++    if (from) t->threadTime += mach_absolute_time() - from;
++}
++
++void IOHIDEventService::setTimer(void)
++{
++    bool button = false;
++    unsigned left = 0;
++    const uint64_t now = mach_absolute_time();
++    for (unsigned i = 0; i < GTS_NKEYS; ++i) button |= keyCount[i] != 0;
++    if (withheld) {                                             /* a move that came less than 14 ms after the one before */
++        const uint64_t us = gts_us(now - lastEnqueue);
++        left = us < 14000 ? (unsigned) (14000 - us) / 1000 + 1 : 4;
++    }
++    unsigned ms = galaxys_touch_rest(byInterrupt || !chipReady, down, button, left);
++    if (!keysByInterrupt && keysOn && ms > 10) ms = 10;
++    const uint64_t span = gts_span(ms);
++    if (due && due <= now + span) return;                       /* it looks early enough already */
++    due = now + span;
++    timer->setTimeoutMS(ms);
++}
++
++void IOHIDEventService::setupInterrupts(void)
++{
++    int wanted = 1;
++    PE_parse_boot_argn("galaxys_touchirq", &wanted, sizeof(wanted));
++    if (!wanted || !(work = IOInterruptEventSource::interruptEventSource(this, worked))) return;
++    if (loop->addEventSource(work) != kIOReturnSuccess) { work->release(); work = 0; return; }
++    self = this;
++    if (keysOn) {
++        uint32_t kind = gpio[(GPH_KIND + 8) / 4], kind3 = gpio[(GPH_KIND + 12) / 4];
++        gpio[(GPH_KIND + 8) / 4] = (kind & ~(0xFU << 24)) | 4U << 24;                           /* both ways */
++        gpio[(GPH_KIND + 12) / 4] = (kind3 & ~0x00F00FF0U) | 0x00400440U;
++        gpio[GPH2 / 4] = gpio[GPH2 / 4] | 0xFU << 24;                                           /* the pin as an interrupt; it can still be read */
++        gpio[GPH3 / 4] = gpio[GPH3 / 4] | 0x00F00FF0U;
++        gpio[(GPH_WAITING + 8) / 4] = 1U << 6; gpio[(GPH_WAITING + 12) / 4] = 1U << 1 | 1U << 2 | 1U << 5;
++        gpio[(GPH_MASK + 8) / 4] = gpio[(GPH_MASK + 8) / 4] & ~(1U << 6);
++        gpio[(GPH_MASK + 12) / 4] = gpio[(GPH_MASK + 12) / 4] & ~(1U << 1 | 1U << 2 | 1U << 5);
++        GalaxyS_irq_attach(GTS_IRQ_KEYS, keyCalled);
++        keysByInterrupt = true;
++        GalaxyS_irq_arm(GTS_IRQ_KEYS);
++    }
++    if (chipReady && t5Size > 1) {
++        bus.regs = i2c; bus.chip = MXT_ADDR;
++        const bool before = chg();
++        for (unsigned at = 0x900; at <= 0x954; at += 4) gpio[at / 4] = 0xFF;                    /* the other pins of the group stay silent */
++        gpio[GPJ0_KIND / 4] = gpio[GPJ0_KIND / 4] & ~(0xFU << 20);                              /* while low */
++        gpio[GPJ0 / 4] = gpio[GPJ0 / 4] | 0xFU << 20;
++        gpio[GPJ0_WAITING / 4] = 1U << 5;
++        gpio[GPJ0_MASK / 4] = gpio[GPJ0_MASK / 4] & ~(1U << 5);
++        GalaxyS_irq_attach(GTS_IRQ_I2C, busCalls);
++        GalaxyS_irq_attach(GTS_IRQ_PINS, chipCalls);
++        byInterrupt = true;
++        IOLog("[galaxys-touch] interrupts: CHG %s and %s, kind %08x mask %02x; buttons mask %02x %02x\n", before ? "low" : "high", chg() ? "low" : "high",
++              gpio[GPJ0_KIND / 4], gpio[GPJ0_MASK / 4] & 0xFF, gpio[(GPH_MASK + 8) / 4] & 0xFF, gpio[(GPH_MASK + 12) / 4] & 0xFF);
++        rearm(true);
++    }
++}
++
++/* What it costs, with galaxys_diag. */
++void IOHIDEventService::tell(void)
++{
++    if (!galaxys_diag || messages - saidMessages < 200 || down) return;
++    const uint64_t now = mach_absolute_time();
++    uint64_t irq;
++    boolean_t was = ml_set_interrupts_enabled(FALSE);
++    irq = irqTime; irqTime = 0;
++    ml_set_interrupts_enabled(was);
++    IOLog("[galaxys-touch] %s: %u messages, %u calls, %u bytes, %u reports in %u ms; processor: interrupts %u us, thread %u us; %u calls lost, %u reads failed\n",
++          byInterrupt ? "interrupts" : "polling", messages - saidMessages, calls - saidCalls, steps - saidSteps, reports - saidReports,
++          (unsigned) (gts_us(now - saidAt) / 1000), (unsigned) gts_us(irq), (unsigned) gts_us(threadTime), lostCalls, brokenReads);
++    saidMessages = messages; saidCalls = calls; saidSteps = steps; saidReports = reports; saidAt = now; threadTime = 0;
+ }
+ 
+ void IOHIDEventService::poll(void)
+@@ -510,18 +746,47 @@ void IOHIDEventService::poll(void)
+     }
+     if (keysOn) pollKeys();                          /* 0082 */
+     if (!chipReady) return;
++    const uint64_t from = galaxys_diag ? mach_absolute_time() : 0;
++    tell();
++    if (byInterrupt) {
++        const uint64_t limit = gts_span(30);
++        boolean_t was = ml_set_interrupts_enabled(FALSE);
++        const bool stuck = bus.state != GTB_REST && mach_absolute_time() - busSince > limit;
++        if (stuck) gtb_drop(&bus);
++        const bool missed = lost;
++        lost = false;
++        ml_set_interrupts_enabled(was);
++        if (stuck && brokenReads++ < 8) IOLog("[galaxys-touch] a transfer did not end\n");
++        if (missed) ++lostCalls;
++        takeMessages();                              /* also a move that was held back */
++        /* The chip has something and nobody was called? Give the interrupt that may be on its way time to come. */
++        bool look = down;
++        if (chg() && bus.state == GTB_REST) { const unsigned n = calls; IODelay(30); look |= n == calls && bus.state == GTB_REST; }
++        if (stuck || look) rearm(look);
++        if (lostCalls > 20 && lostCalls > calls / 4) {
++            was = ml_set_interrupts_enabled(FALSE);
++            byInterrupt = false; gtb_drop(&bus);
++            ml_set_interrupts_enabled(was);
++            waitIdle();
++            IOLog("[galaxys-touch] the interrupts do not come (%u calls, %u lost): polling\n", calls, lostCalls);
++        }
++        if (from) threadTime += mach_absolute_time() - from;
++        return;
++    }
+     /* CHG is low while there are messages. Now and then a look without it, more often while a finger is down. */
+     bool look = chg() || !(ticks % (down ? 8U : 50U));
+     if (!look && !down) return;
+     uint8_t msg[10];
+     for (unsigned n = 0; look && n < 8; ++n) {
+         if (!readReg(t5Addr, msg, t5Size - 1) || msg[0] == 0xFF) break;
++        ++messages;
+         handleMessage(msg);
+         look = chg();
+     }
+     report();
+     down = false;
+     for (unsigned i = 0; i < GALAXYS_FINGERS; ++i) if (finger[i].down || finger[i].sent) down = true;
++    if (from) threadTime += mach_absolute_time() - from;
+ }
+ 
+ bool IOHIDEventService::start(IOService *provider)
+@@ -590,13 +855,20 @@ bool IOHIDEventService::start(IOService *provider)
+     plugins->setObject("0516B563-B15B-11DA-96EB-0014519758EF", path);
+     plugins->setObject("40A57A4E-26A0-11D8-9295-000A958A2C78", path);
+     setProperty("IOCFPlugInTypes", plugins); path->release(); plugins->release();
+-    timer->setTimeoutMS(10);
++    setupInterrupts();
++    setTimer();
+     IOLog("[galaxys-touch] HID event service ready (chip %s)\n", chipReady ? "ok" : "NOT FOUND");
+     return true;
+ }
+ 
+ void IOHIDEventService::free(void)
+ {
++    if (self == this) {
++        GalaxyS_irq_attach(GTS_IRQ_PINS, 0); GalaxyS_irq_attach(GTS_IRQ_I2C, 0); GalaxyS_irq_attach(GTS_IRQ_KEYS, 0);
++        self = 0;
++    }
++    if (loop && work) loop->removeEventSource(work);
++    if (work) work->release();
+     if (timer) timer->cancelTimeout();
+     if (loop && timer) loop->removeEventSource(timer);
+     if (timer) timer->release(); if (loop) loop->release();
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_touch_bus.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_touch_bus.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..58621f3de38b016cd8db787b5f27eccb1bacd6ca
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_touch_bus.h
+@@ -0,0 +1,94 @@
++/*
++ * Galaxy S: reading from the touch panel's chip without waiting (D-098). The I2C controller (Samsung s3c2440) calls after every byte; each
++ * call does the next step and leaves. The order of the registers is that of the polled transfer in GalaxySTouch.cpp and of Linux' i2c-s3c2410.c.
++ * The includer defines gtb_rd(bus, offset) and gtb_wr(bus, offset, value); tools/tests/touch-bus-test.cpp has a model of the controller there.
++ */
++#ifndef GALAXYS_TOUCH_BUS_H
++#define GALAXYS_TOUCH_BUS_H
++
++enum { GTB_CON = 0x00, GTB_STAT = 0x04, GTB_DATA = 0x0C };
++enum { GTB_CON_ACK = 0x80, GTB_CON_PEND = 0x10, GTB_CON_SETUP = 0xAF };     /* acknowledge, interrupts, PCLK / 16 / 16 = 260 kHz */
++enum { GTB_STAT_READ = 0x90, GTB_STAT_WRITE = 0xD0, GTB_STAT_START = 0x20, GTB_STAT_NACK = 0x01 };  /* master, output on */
++enum GalaxySTouchBusState { GTB_REST, GTB_ADDRESS, GTB_REGISTER, GTB_AGAIN, GTB_READ };
++enum { GTB_GOES_ON = 0, GTB_DONE = 1, GTB_FAILED = -1 };
++
++struct GalaxySTouchBus {
++    volatile uint32_t *regs;
++    uint16_t reg;               /* where to read in the chip */
++    uint8_t chip, length, at;
++    uint8_t state;
++    uint8_t data[16];
++};
++
++static bool gtb_idle(const GalaxySTouchBus *b) { return !(gtb_rd(b, GTB_STAT) & GTB_STAT_START); }
++/* A byte must be in the register before the clock starts: the time of a few reads over the bus. */
++static void gtb_settle(const GalaxySTouchBus *b) { for (unsigned i = 0; i < 4; ++i) (void) gtb_rd(b, GTB_STAT); }
++static void gtb_go_on(const GalaxySTouchBus *b) { gtb_wr(b, GTB_CON, gtb_rd(b, GTB_CON) & ~GTB_CON_PEND); }
++
++/* The bus must be idle. */
++static void gtb_begin(GalaxySTouchBus *b, uint16_t reg, uint8_t length)
++{
++    b->reg = reg; b->length = length > sizeof(b->data) ? sizeof(b->data) : length; b->at = 0; b->state = GTB_ADDRESS;
++    gtb_wr(b, GTB_CON, GTB_CON_SETUP);
++    gtb_wr(b, GTB_STAT, GTB_STAT_WRITE);
++    gtb_wr(b, GTB_DATA, b->chip << 1);
++    gtb_settle(b);
++    gtb_wr(b, GTB_STAT, GTB_STAT_WRITE | GTB_STAT_START);
++}
++
++static int gtb_end(GalaxySTouchBus *b, uint32_t mode, int result)
++{
++    gtb_wr(b, GTB_STAT, mode);                                  /* STOP */
++    gtb_go_on(b);
++    b->state = GTB_REST;
++    return result;
++}
++
++/* Call it when a byte is over. GTB_DONE: "length" bytes are in "data". */
++static int gtb_step(GalaxySTouchBus *b)
++{
++    if (b->state == GTB_REST || !(gtb_rd(b, GTB_CON) & GTB_CON_PEND)) return GTB_GOES_ON;
++    if (b->state != GTB_READ && (gtb_rd(b, GTB_STAT) & GTB_STAT_NACK))
++        return gtb_end(b, b->state == GTB_AGAIN ? GTB_STAT_READ : GTB_STAT_WRITE, GTB_FAILED);
++    switch (b->state) {
++    case GTB_ADDRESS:
++    case GTB_REGISTER:
++        b->state = GTB_REGISTER;
++        if (b->at < 2) {
++            gtb_wr(b, GTB_DATA, b->at++ ? b->reg >> 8 : b->reg & 0xFF);
++            gtb_settle(b);
++            break;
++        }
++        b->at = 0; b->state = GTB_AGAIN;                        /* a second START, to read */
++        gtb_wr(b, GTB_CON, gtb_rd(b, GTB_CON) | GTB_CON_ACK);
++        gtb_wr(b, GTB_DATA, b->chip << 1 | 1);
++        gtb_settle(b);
++        gtb_wr(b, GTB_STAT, GTB_STAT_READ | GTB_STAT_START);
++        break;
++    case GTB_READ:
++        b->data[b->at++] = (uint8_t) gtb_rd(b, GTB_DATA);
++        if (b->at == b->length) return gtb_end(b, GTB_STAT_READ, GTB_DONE);
++        /* fall through */
++    default:
++        b->state = GTB_READ;
++        if (b->at == b->length - 1) gtb_wr(b, GTB_CON, gtb_rd(b, GTB_CON) & ~GTB_CON_ACK);     /* the last one is not acknowledged */
++    }
++    gtb_go_on(b);
++    return GTB_GOES_ON;
++}
++
++/* A transfer that does not end: let go of everything. */
++static void gtb_drop(GalaxySTouchBus *b)
++{
++    if (b->state != GTB_REST) gtb_end(b, b->state >= GTB_AGAIN ? GTB_STAT_READ : GTB_STAT_WRITE, GTB_FAILED);
++}
++
++/* When the driver looks again by itself. In milliseconds, never 0. */
++static inline unsigned galaxys_touch_rest(bool interrupts, bool finger, bool button, unsigned withheldMs)
++{
++    unsigned ms = interrupts ? 100 : finger ? 4 : 10;
++    if (button && ms > 10) ms = 10;                             /* a button must hold its state for two looks */
++    if (withheldMs && ms > withheldMs) ms = withheldMs;
++    return ms;
++}
++#endif
+diff --git a/pexpert/arm/pe_s5pv210_galaxys.c b/pexpert/arm/pe_s5pv210_galaxys.c
+index 8543c27d01786c0ab9d48de785a18364cd65e42b..e9129b0238bb62c68d41aa8a7228dc5554a4efb7 100644
+--- a/pexpert/arm/pe_s5pv210_galaxys.c
++++ b/pexpert/arm/pe_s5pv210_galaxys.c
+@@ -375,7 +375,7 @@ void GalaxyS_interrupt_init(void)
+  * Interrupts for drivers of ours (the card's DMA, the GPU). One is masked when it fires and has to be armed again for the
+  * next one, so a device that keeps its line up cannot cause a storm.
+  */
+-#define GALAXYS_IRQS 8
++#define GALAXYS_IRQS 12
+ static struct { uint32_t number; void (*handler)(void); } galaxys_irqs[GALAXYS_IRQS];
+ 
+ void GalaxyS_irq_attach(uint32_t irq, void (*handler)(void))

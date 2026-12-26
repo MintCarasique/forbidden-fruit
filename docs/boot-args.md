@@ -28,6 +28,7 @@ itself; a value that is not given is the default.
 | `galaxys_sd_hs=0` | 1 | the card stays at 24 MHz |
 | `galaxys_touch=0` | 1 | no touchscreen and no buttons |
 | `galaxys_keys=0` | 1 | no buttons |
+| `galaxys_touchirq=0` | 1 | look at the touch panel and the buttons with a timer instead of interrupts (D-098) |
 | `galaxys_backlight=0` | 1 | iOS cannot set the brightness; the panel stays at full brightness and is not darkened either |
 | `galaxys_vibrator=0` | 1 | no vibration |
 | `galaxys_audio=0` | 1 | no sound device at all |

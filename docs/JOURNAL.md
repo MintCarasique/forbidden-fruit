@@ -3719,3 +3719,13 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Speed**: the driver spends 111 to 199 ms in the kernel for 2000 calls, 0.7 to 1.8 % of the time that passed. After the first 200, a flush waits 85 to 139 us on average (244 to 262 us in run 0213, though other things were done there). **What a frame costs backboardd
   was not measured**: the lines about gestures need `galaxys_diag=2`.
 - **Next**: `galaxys_gl=6160` (no tests at the start) and one run with `galaxys_diag=2` to compare with 5.9 to 7.3 ms; the names of the new extensions may now be reported, one at a time.
+
+## 2026-12-26 — The touch panel without waiting; booter 0216, built, not run on the phone yet
+- The owner asked for another look at the touch driver, because it seems greedy. It is: a timer 100 times a second for ever, 250 times with a finger down, and about 0.45 ms of waiting for every message of the chip (from the bus clock and the number of bytes, not measured).
+- **Now** by interrupts, D-098: the panel, its I2C bus byte by byte, and the buttons. The timer is down to 10 looks a second and is the safety net.
+- **Measured from now on**: with `galaxys_diag` the driver says after a touch, once it has 200 messages, how many messages, calls, bytes and reports there were and how long the processor was at it in the interrupts and in the thread. The same line comes with
+  `galaxys_touchirq=0`, so both ways can be compared on the phone. Entering and leaving an interrupt is not in these numbers.
+- **Checked**: `touch-bus-test`, a model of the controller and of the chip: messages of 1 to 16 bytes, no answer at every place, a transfer dropped at every byte, calls that come too early. 28 host tests, 0 failed. Built. The interrupts themselves have no
+  test before the phone: QEMU has another touch driver.
+- **Booter 0216** `076ca9ae91c963e342fbd418bce5e37580339db16b3600dd0c4d990bb9d6bc03`: `galaxys_gl=6160` (no GPU tests at the start), `galaxys_diag=2` (what a frame costs), without `galaxys_bootprof`.
+- **Next**: phone run 0216. To see: touch with several fingers, the buttons, both after a sleep; the line `[galaxys-touch] interrupts:`; the cost of a frame against 5.9 to 7.3 ms.

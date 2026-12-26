@@ -1289,3 +1289,13 @@ the next steps, once it is confirmed that iOS accepts the events.
 - **Decision, missing functions**: `gx_more.h` gives them a simple and right answer, not a fast one. The strings of the driver do not name them until the tests have passed on the phone, because programs of iOS choose their way by those strings.
 - **DEBUG stays defined** for the parts that share structures with the microkernel; without it the sizes differ.
 - **Way back.** `galaxys_gl=0` as before; 1.1 is used by nobody who does not ask for it.
+
+## D-098 · 2026-12-26 · The touch panel and the buttons by interrupts
+- **Problem.** The driver of the first days (D-025) looks at the pins of the panel and of the buttons every 10 ms for as long as the phone runs, every 4 ms with a finger down, and reads each message of the chip over I2C while the processor waits: 13 bytes at
+  260 kHz, about 0.45 ms (computed, not measured). That is worst when the time is needed most, while a finger moves the picture. The owner suspected as much.
+- **Decision** (patch `0034-touch-interrupts`). The chip's line CHG (GPJ0-5) calls while it is low, by the group interrupt of the pins (VIC0, 30). The handler starts the I2C transfer, and the controller (VIC1, 19) calls after each byte; a call does the next
+  step and leaves. The thread gets whole messages, those of one look of the chip together. The buttons call at both edges (VIC0, 16). `galaxys_touch_bus.h` has the steps, apart from the driver, so that a host test can run them against a model of the controller.
+- **What is left of the timer**: a look every 100 ms; 10 ms after a button moved, for as long as it is not sure; a few ms after a move that was held back because the one before it was less than 14 ms ago (so far such a move waited for the next poll, too).
+- **If the interrupts do not come**: the look of the timer finds messages nobody called for, counts them, and after more than 20 of them, if they are more than a quarter of all calls, the driver goes back to polling and says so. A transfer that does not end within 30 ms is dropped.
+- **Not chosen**: a faster I2C clock (400 kHz is allowed). Without waiting it would save next to nothing.
+- **Way back.** `galaxys_touchirq=0` polls as before.

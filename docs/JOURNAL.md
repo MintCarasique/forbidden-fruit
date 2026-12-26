@@ -3592,3 +3592,19 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   five ways; the first that works stays.
 - **Checked on the host**: `photo-test`, now also with a model of how iOS decides: no new search over noise and a shaking hand, exactly one after each real change. All 24 programs pass. **Built** for the phone: `f58ae95f…`.
 - **Next**: the phone run, with about five photographs.
+
+## 2026-12-26 — Phone run 0206: the focus rests more, the photograph still does not come
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0206-camera.log`), booter `f58ae95f…`. No panic.
+- **The lens**: 18 searches in 80 s, 16 sharp, 2 not found; before it was one a second. Six times the log says that the picture had become another one. But some searches still followed right after another without that.
+- **Why** (read out of Celestial): iOS remembers the sharpness together with the place of the lens, and only if the place is another one than before. We always gave the same place.
+- **The photograph**: four ways, four times the same. After "take the picture" (0x74) the state of the chip never leaves 0, not even in 1.5 s; after "make the file" (0x8F) it is 7 and stays so for 4 s. So probably the chip never
+  takes the picture and has nothing to make a file of. Two other drivers for chips of this family have the same order of commands as ours; the power, the clock and the order of switching on are the same as Samsung's, too.
+- **The owner** hears a click while a photograph is taken. There are two things that can click: iOS plays the sound of its shutter (the log shows it), and our switching off and on after a failed photograph lets the lens drop.
+
+## 2026-12-26 — Camera: the chip can be spoken to from the computer (booter 0207, not run on the phone yet)
+- **Port 5141 at the cable** (`galaxys_camera` bit 64, `tools/galaxys-usb.py camera`): commands for the chip of the camera, one a line, while iOS does not use the camera. So orders of commands can be tried without a new booter for each.
+- **Focus**: the place of the lens that iOS is told changes with every search. The log says when each search came and what iOS had been told.
+- **The lens** is let down gently before the power goes (Samsung's mode 8).
+- This booter takes photographs of 640x480 as in 0204 (`galaxys_camera=98`), until the way for the large one is known.
+- **Checked on the host**: `photo-test` with 54 checks, all 24 programs pass. **Built** for the phone: `d5b54338…`.
+- **Next**: the phone at the cable, and trials.

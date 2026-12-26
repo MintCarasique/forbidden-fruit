@@ -1248,3 +1248,5 @@ the next steps, once it is confirmed that iOS accepts the events.
   - **The price**: the photograph is taken about a second after the picture that iOS chose, and zoomed ones stay small.
   - **When to search again** (after run 0205): iOS decides that from a number for the sharpness, which the chip does not give. We make it from the picture and only change it when the picture has become another one. **Not chosen**: a
     number that never changes (the lens would search once and then only at a touch); the raw measure (3 % beside it are enough for iOS, noise alone does that).
+  - **Trials from the computer** (after run 0206): a port of the kernel at the cable passes commands on to the chip. Off unless `galaxys_camera` has bit 64, since anybody at the cable could use the camera. **Not chosen**: more ways built into
+    the photograph, one booter after the other; each run answers one question only.

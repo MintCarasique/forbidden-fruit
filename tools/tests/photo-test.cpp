@@ -1,3 +1,4 @@
+#include <string>
 // Host test of the lens and of the photograph in full size (D-093): galaxys_photo.h out of the patches. The lens against a model of the chip that
 // counts the milliseconds; the copy of a file against files made by galaxys_jpeg.h, with the parts put in that the real chip adds, and against
 // broken ones. The model knows what the driver knows: it finds slips in the logic, not wrong facts about the real chip.
@@ -40,6 +41,7 @@ static void gbb_stop(const GalaxySBitBang *) { if (!chip.reading) chip.done(); c
 #include "galaxys_camera.h"
 #include "galaxys_photo.h"
 #include "galaxys_photo_scene.h"
+#include "galaxys_camera_talk.h"
 #include "galaxys_jpeg.h"
 
 static unsigned checks, failed;
@@ -167,9 +169,26 @@ static void scenes()
     gcm_scene_look(luma.data(), 0, 0, &sharp, &bright); CHECK(!sharp && !bright);
 }
 
+static void talk()
+{
+    GctCommand c;
+#define SAYS(line, w) (gct_parse(line, &c), c.what == (w))
+    CHECK(SAYS("", GCT_NONE) && SAYS("  # words", GCT_NONE) && SAYS("on", GCT_ON) && SAYS(" off ", GCT_OFF) && SAYS("cap file", GCT_CAP_FILE) && SAYS("cap off", GCT_CAP_OFF) && SAYS("land", GCT_LAND));
+    CHECK(SAYS("w 73 0b 00 01 00", GCT_WRITE) && c.code == 0x73 && c.n == 4 && c.data[0] == 0x0B && c.data[2] == 1 && SAYS("w 66", GCT_WRITE) && !c.n);
+    CHECK(SAYS("r 4 8E 01", GCT_READ) && c.count == 4 && c.code == 0x8E && c.n == 1 && c.data[0] == 1);
+    CHECK(SAYS("t 6c 3000", GCT_TRACE) && c.count == 3000 && !c.until && SAYS("t 6c 3000 08", GCT_TRACE) && c.until && c.value == 8);
+    CHECK(SAYS("u 64", GCT_LOOK) && c.from == 0x64 && SAYS("U 8 ffffffff", GCT_SET) && c.value == 0xFFFFFFFFU && SAYS("s 100", GCT_SLEEP) && c.count == 100);
+    char all[32]; snprintf(all, sizeof(all), "get 0 %u", (unsigned) GCM_FILE_BYTES); CHECK(SAYS(all, GCT_GET));
+    snprintf(all, sizeof(all), "get 1 %u", (unsigned) GCM_FILE_BYTES); CHECK(SAYS(all, GCT_WRONG));
+    CHECK(SAYS("w", GCT_WRONG) && SAYS("w 100", GCT_WRONG) && SAYS("w 1 xy", GCT_WRONG) && SAYS("r 0 6c", GCT_WRONG) && SAYS("r 133 6c", GCT_WRONG) && SAYS("u 3", GCT_WRONG) && SAYS("U 200 0", GCT_WRONG));
+    CHECK(SAYS("onn", GCT_WRONG) && SAYS("on 1", GCT_WRONG) && SAYS("t 6c 99999", GCT_WRONG) && SAYS("s 4294967297", GCT_WRONG) && SAYS("U 8 100000000", GCT_WRONG));
+    std::string many = "w a1"; for (int i = 0; i < 132; ++i) many += " 00"; CHECK(SAYS(many.c_str(), GCT_WRITE) && c.n == 132); many += " 00"; CHECK(SAYS(many.c_str(), GCT_WRONG));
+}
+
 int main()
 {
     lens();
+    talk();
     scenes();
     files();
     GcmWrite w[GCM_WRITES]; const unsigned n = gcm_file_setup(w, 0x40000000);

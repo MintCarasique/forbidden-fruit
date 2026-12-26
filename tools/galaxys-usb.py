@@ -5,6 +5,7 @@
   galaxys-usb.py log [-f] [-o FILE]      the kernel's log since the start; -f: go on until Ctrl-C
   galaxys-usb.py info                    asks lockdownd for the version of iOS
   galaxys-usb.py forward LOCAL PORT      127.0.0.1:LOCAL on this computer leads to PORT of the phone
+  galaxys-usb.py camera [FILE]           commands for the chip of the camera, one a line (docs/boot-args.md, galaxys_camera bit 64)
 
 It speaks to the usbmux service of this computer: on Windows "Apple Mobile Device Service" (part of iTunes), elsewhere usbmuxd.
 --lab HOST:PORT speaks usbmux itself, over the second serial port of the QEMU lab (tools/run-lab-qemu.sh, MUX=PORT).
@@ -12,7 +13,7 @@ The log can contain addresses and names of web sites: mask them before publishin
 """
 import argparse, os, plistlib, socket, struct, sys, threading, time
 
-LOG_PORT, LOCKDOWN_PORT = 5140, 62078
+LOG_PORT, CAMERA_PORT, LOCKDOWN_PORT = 5140, 5141, 62078
 
 
 def exactly(sock, n):
@@ -226,6 +227,45 @@ def read_log(way, follow):
         time.sleep(0.5)
 
 
+def camera(way, lines, data):
+    """Sends each line, prints what comes until ".". The bytes of "get" go into the file "data"."""
+    sock = way.connect(CAMERA_PORT)
+    sock.settimeout(40)
+    rest = b''
+
+    def line():
+        nonlocal rest
+        while b'\n' not in rest:
+            piece = sock.recv(65536)
+            if not piece:
+                raise ConnectionError('the phone closed the connection')
+            rest += piece
+        one, _, rest = rest.partition(b'\n')
+        return one.decode('ascii', 'replace')
+
+    for command in lines:
+        command = command.strip()
+        if not command or command.startswith('#'):
+            continue
+        sock.sendall(command.encode('ascii') + b'\n')
+        said = []
+        while (one := line()) != '.':
+            if one.startswith('data '):
+                n = int(one.split()[1])
+                while len(rest) < n:
+                    piece = sock.recv(65536)
+                    if not piece:
+                        raise ConnectionError('the phone closed the connection')
+                    rest += piece
+                with open(data, 'wb') as f:
+                    f.write(rest[:n])
+                rest = rest[n:]
+                one = f'{n} bytes in {data}'
+            said.append(one)
+        print(f'{command:<28} {" | ".join(said)}', flush=True)
+    sock.close()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--lab', metavar='HOST:PORT')
@@ -238,6 +278,9 @@ def main():
     forward = sub.add_parser('forward')
     forward.add_argument('local', type=int)
     forward.add_argument('port', type=int)
+    talk = sub.add_parser('camera')
+    talk.add_argument('file', nargs='?', help='without it: from the keyboard')
+    talk.add_argument('-o', metavar='DATA', default='camera.bin', help='for the bytes of "get"')
     a = p.parse_args()
     if a.lab and a.command == 'forward':
         p.error('forward works only through the usbmux service, not with --lab')
@@ -267,6 +310,9 @@ def main():
             pass
         if a.o:
             print(total, 'bytes in', a.o)
+    elif a.command == 'camera':
+        with open(a.file, encoding='ascii') if a.file else sys.stdin as f:
+            camera(way, f, a.o)
     else:
         server = socket.create_server(('127.0.0.1', a.local))
         print(f'127.0.0.1:{a.local} -> port {a.port} of the phone; Ctrl-C ends it')

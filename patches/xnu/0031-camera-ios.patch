@@ -58,7 +58,7 @@ index 747140bfbb95c558a87f261df459ed56472e0a07..8d7f33127786105219bab529191f3a3d
  	if ((flags & FOF_OFFSET) == 0)
  		fp->f_fglob->fg_offset += count - uio_resid(uio);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
-index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..90d64f9facc0e2eb22e333368e0c9ff3323276d9 100644
+index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..e9ee113a4cab8484f49dcc151838cb5f97106f36 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
 @@ -1,17 +1,21 @@
@@ -87,7 +87,27 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..90d64f9facc0e2eb22e333368e0c9ff3
  
  static GalaxySBitBang gcmBus;
  static volatile uint8_t *gcmUnit, *gcmClock, *gcmPower, *gcmVic;
-@@ -81,6 +85,7 @@ static void gcm_off(void)
+@@ -69,6 +73,19 @@ static bool gcm_on(void)
+     gbb_stop(&gcmBus);
+     return true;
+ }
++/*
++ * Without this the lens drops to its stop when the power goes, which can be heard. Mode 8 is Samsung's for it; the state 8 says that it is down.
++ */
++static bool gcm_land(void)
++{
++    static const uint8_t zero = 0, down = 8;
++    uint8_t state = 0;
++    (void) gcm_send(&gcmBus, GCM_LENS_STOP, &zero, 1);
++    if (!gcm_send(&gcmBus, GCM_FOCUS_MODE, &down, 1)) return false;
++    for (unsigned i = 0; i < 60; ++i) { IOSleep(10); if (gcm_ask(&gcmBus, GCM_FOCUS_STATE, 0, 0, &state, 1) && state == 8) return true; }
++    return false;
++}
++
+ static void gcm_off(void)
+ {
+     gcm_pin(GCM_GPB, 0, 1, 0); IODelay(1000);
+@@ -81,6 +98,7 @@ static void gcm_off(void)
      gcm_bits(gcmClock, 0x280, 1U << 3, 0); gcm_bits(gcmClock, 0x284, 1U << 2, 0);
  }
  
@@ -95,7 +115,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..90d64f9facc0e2eb22e333368e0c9ff3
  static int gcm_wait(uint8_t command, uint8_t want, unsigned ms, uint8_t *last)      /* milliseconds, -1 no answer, -2 too long */
  {
      const UInt64 begin = galaxys_uptime_ns();
-@@ -90,7 +95,7 @@ static int gcm_wait(uint8_t command, uint8_t want, unsigned ms, uint8_t *last)
+@@ -90,7 +108,7 @@ static int gcm_wait(uint8_t command, uint8_t want, unsigned ms, uint8_t *last)
          const unsigned passed = (unsigned) ((galaxys_uptime_ns() - begin) / 1000000);
          if (*last == want) return (int) passed;
          if (passed > ms) return -2;
@@ -104,7 +124,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..90d64f9facc0e2eb22e333368e0c9ff3
      }
  }
  
-@@ -221,12 +226,235 @@ static void gcm_take(const GcmPicture *p, bool show)
+@@ -221,12 +239,237 @@ static void gcm_take(const GcmPicture *p, bool show)
      for (unsigned r = 0; r < (rows + 1) / 2; ++r) { gcm_row(line, memory + best * GCM_BUFFER, p, 2 * step, r, true); IOLog("[galaxys-camera] C%02u %s\n", r, line); IOSleep(4); }
  }
  
@@ -275,6 +295,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..90d64f9facc0e2eb22e333368e0c9ff3
 +    const uint32_t copied = gcm_ms();
 +    (void) gcm_send(&gcmBus, GCM_LOCK, &zero, 1);
 +    if (!good) {                                                /* after run 0205 it did not even stop its preview any more: off and on */
++        (void) gcm_land();
 +        gcm_off();
 +        gcm_sleep(30);
 +        if (!gcm_on() || !gcm_who()) gcm_log("photograph: the camera does not come back\n");
@@ -324,6 +345,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..90d64f9facc0e2eb22e333368e0c9ff3
 +    gcm_wr(gcmUnit, GCM_CAPTURE, 0);
 +    IOSleep(50);                                                /* the picture under way comes to its end */
 +    gcm_reset();
++    if (!gcm_land()) gcm_log("the lens does not go down\n");
 +    gcm_still();
 +    gcm_off();
 +    if (gcmLost || gcmSpilled) gcm_log("%u times no picture, %u times data lost\n", gcmLost, gcmSpilled);
@@ -340,7 +362,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..90d64f9facc0e2eb22e333368e0c9ff3
          gcm_log("round %u\n", round);
          if (round == 1) gcm_show("before");
          const bool on = gcm_on();
-@@ -241,6 +469,7 @@ static void gcm_test(void *)
+@@ -241,21 +484,32 @@ static void gcm_test(void *)
              }
          }
          gcm_off();
@@ -348,8 +370,10 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..90d64f9facc0e2eb22e333368e0c9ff3
          if (round == 1) gcm_show("off");
          gcm_log("round %u took %u ms\n", round, (unsigned) ((galaxys_uptime_ns() - begin) / 1000000));
      }
-@@ -248,14 +477,21 @@ static void gcm_test(void *)
+ }
  
++#include "GalaxySCameraTalk.cpp"
++
  static void galaxys_register_camera(void)
  {
 -    if (!(galaxys_sensor_argument("galaxys_camera", 0) & 1)) return;
@@ -370,16 +394,188 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..90d64f9facc0e2eb22e333368e0c9ff3
 +        if (gcmMemory) { gcmMemory->release(); gcmMemory = 0; }
 +        return;
 +    }
++    if (argument & 64) gct_start();
 +    gcm_log("memory at %08x%s\n", gcmPlace, argument & 1 ? ", test at 60 s and at 100 s" : "");
 +    if (!(argument & 1)) return;
      IOCreateThread(gcm_test, 0);
  }
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCameraTalk.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCameraTalk.cpp
+new file mode 100755
+index 0000000000000000000000000000000000000000..6b816d57b4e5e05984c70fa51daea988b1106fac
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCameraTalk.cpp
+@@ -0,0 +1,165 @@
++/* galaxys (D-093): the camera's chip from a computer at the cable, see galaxys_camera_talk.h. Included at the end of GalaxySCamera.cpp. */
++#include "galaxys_camera_talk.h"
++
++void galaxys_usb_kick(void);                    /* GalaxySUSB.cpp: there is something to send */
++
++enum { GCT_IN = 4096, GCT_OUT = 65536 };
++static struct { IOLock *lock; bool open, there; uint8_t in[GCT_IN], out[GCT_OUT]; unsigned inHead, inTail, outHead, outTail; } *gct;
++static bool gctOn;
++
++bool galaxys_camera_talks(void) { return gct != 0; }
++/* The three for the cable; none of them waits */
++bool galaxys_camera_talk_open(bool open)
++{
++    IOLockLock(gct->lock);
++    const bool ok = !open || (!gct->open && !gct->there);        /* one at a time, and the last one has to have ended */
++    if (ok) { if (open) gct->inHead = gct->inTail = gct->outHead = gct->outTail = 0; gct->open = open; }
++    if (open && ok) gct->there = true;
++    IOLockUnlock(gct->lock);
++    thread_wakeup((event_t) &gct);
++    return ok;
++}
++unsigned galaxys_camera_talk_put(const uint8_t *p, unsigned n)
++{
++    unsigned i = 0;
++    IOLockLock(gct->lock);
++    for (; i < n && gct->inHead - gct->inTail < GCT_IN; ++i) gct->in[gct->inHead++ % GCT_IN] = p[i];
++    IOLockUnlock(gct->lock);
++    thread_wakeup((event_t) &gct);
++    return i;
++}
++unsigned galaxys_camera_talk_get(uint8_t *p, unsigned most)
++{
++    unsigned i = 0;
++    IOLockLock(gct->lock);
++    for (; i < most && gct->outTail != gct->outHead; ++i) p[i] = gct->out[gct->outTail++ % GCT_OUT];
++    IOLockUnlock(gct->lock);
++    return i;
++}
++
++static bool gct_open(void) { IOLockLock(gct->lock); const bool open = gct->open; IOLockUnlock(gct->lock); return open; }
++static void gct_send(const uint8_t *p, unsigned n)
++{
++    while (n) {
++        IOLockLock(gct->lock);
++        const bool open = gct->open;
++        while (open && n && gct->outHead - gct->outTail < GCT_OUT) { gct->out[gct->outHead++ % GCT_OUT] = *p++; --n; }
++        IOLockUnlock(gct->lock);
++        galaxys_usb_kick();
++        if (!open) return;
++        if (n) IOSleep(5);
++    }
++}
++static void gct_say(const char *format, ...) __attribute__((format(printf, 1, 2)));
++static void gct_say(const char *format, ...)
++{
++    char line[256];
++    va_list a;
++    va_start(a, format);
++    const int n = vsnprintf(line, sizeof(line), format, a);
++    va_end(a);
++    if (n > 0) gct_send((const uint8_t *) line, n < (int) sizeof(line) ? (unsigned) n : sizeof(line) - 1);
++}
++static void gct_do(const GctCommand *c)
++{
++    uint8_t *m = (uint8_t *) gcmMemory->getBytesNoCopy(), v[GCT_BYTES];
++    const uint32_t begin = gcm_ms();
++    if (c->what == GCT_NONE) return;
++    if (c->what == GCT_WRONG) { gct_say("not understood\n"); return; }
++    if (c->what == GCT_SLEEP) { IOSleep(c->count); return; }
++    if (c->what == GCT_ON) {
++        if (!gctOn && !gcm_claim(true)) { gct_say("iOS has the camera\n"); return; }
++        gctOn = true;
++        gct_say("power %s\n", gcm_on() ? "on" : "FAILED");
++        return;
++    }
++    if (!gctOn) { gct_say("not on\n"); return; }
++    switch (c->what) {
++    case GCT_OFF: gcm_wr(gcmUnit, GCM_CAPTURE, 0); gcm_off(); gctOn = false; gcm_claim(false); break;
++    case GCT_WHO: gct_say(gcm_who() ? "answers, see the log\n" : "NO ANSWER\n"); break;
++    case GCT_PREVIEW: case GCT_HD: gct_say(gcm_preview(c->what == GCT_HD) ? "runs\n" : "DOES NOT RUN\n"); break;
++    case GCT_STILL: gcm_still(); break;
++    case GCT_LAND: gct_say(gcm_land() ? "lens is down\n" : "no\n"); break;
++    case GCT_CAP_OFF: gcm_wr(gcmUnit, GCM_CAPTURE, 0); break;
++    case GCT_CAP_PREVIEW: { const GcmPicture p = { 640, 480, 640, 480, false }; gcmLive = p; gct_say(gcm_unit_preview(&p) ? "ready\n" : "no\n"); break; }
++    case GCT_CAP_FILE: {
++        static GcmWrite list[GCM_WRITES];
++        gcm_reset();
++        const unsigned n = gcm_file_setup(list, gcmPlace);
++        for (unsigned i = 0; i < n; ++i) gcm_wr(gcmUnit, list[i].reg, list[i].value);
++        break;
++    }
++    case GCT_CLEAR: memset(m, 0, GCM_FILE_BYTES); flush_dcache((vm_offset_t) m, GCM_FILE_BYTES, FALSE); break;
++    case GCT_MEM: {
++        unsigned end = GCM_FILE_BYTES, first = 0;
++        flush_dcache((vm_offset_t) m, GCM_FILE_BYTES, FALSE);
++        while (end && !m[end - 1]) --end;
++        while (first < end && !m[first]) ++first;
++        gct_say("from %u to %u, status %08x, begins", first, end, gcm_rd(gcmUnit, GCM_STATUS));
++        for (unsigned i = 0; i < 16; ++i) gct_say(" %02x", m[first + i < GCM_FILE_BYTES ? first + i : i]);
++        gct_say("\n");
++        break;
++    }
++    case GCT_WRITE: gct_say("%s\n", gcm_send(&gcmBus, c->code, c->data, c->n) ? "ok" : "REFUSED"); break;
++    case GCT_READ:
++        if (!gcm_ask(&gcmBus, c->code, c->data, c->n, v, c->count)) { gct_say("REFUSED\n"); break; }
++        for (unsigned i = 0; i < c->count; ++i) gct_say("%s%02x", i ? " " : "", v[i]);
++        gct_say("\n");
++        break;
++    case GCT_TRACE: {
++        int state = -1;
++        for (;;) {
++            uint8_t s = 0xFF;
++            const int now = gcm_ask(&gcmBus, c->code, 0, 0, &s, 1) ? s : -2;
++            const uint32_t passed = gcm_ms() - begin;
++            if (now != state) { gct_say("%02x@%u ", (unsigned) now & 0xFFF, passed); state = now; }
++            if (passed >= c->count || (c->until && now == (int) c->value) || !gct_open()) break;
++            IOSleep(2);
++        }
++        gct_say("end@%u\n", gcm_ms() - begin);
++        break;
++    }
++    case GCT_LOOK: gct_say("%08x\n", gcm_rd(gcmUnit, c->from)); break;
++    case GCT_SET: gcm_wr(gcmUnit, c->from, c->value); break;
++    case GCT_GET:
++        flush_dcache((vm_offset_t) m, GCM_FILE_BYTES, FALSE);
++        gct_say("data %u\n", c->count);
++        gct_send(m + c->from, c->count);
++        break;
++    }
++}
++static void gct_thread(void *)
++{
++    static char line[GCT_LINE];
++    static GctCommand command;
++    unsigned n = 0;
++    for (;;) {
++        int ch = -1;
++        IOLockLock(gct->lock);
++        const bool open = gct->open, there = gct->there;
++        if (open && gct->inTail != gct->inHead) ch = gct->in[gct->inTail++ % GCT_IN];
++        IOLockUnlock(gct->lock);
++        if (there && !open) {                                   /* the computer has gone: iOS gets the camera back */
++            if (gctOn) { memset(&command, 0, sizeof(command)); command.what = GCT_OFF; gct_do(&command); }
++            n = 0;
++            IOLockLock(gct->lock); gct->there = false; IOLockUnlock(gct->lock);
++        }
++        if (ch < 0) { assert_wait_timeout((event_t) &gct, THREAD_UNINT, open ? 20 : 1000, NSEC_PER_MSEC); (void) thread_block(THREAD_CONTINUE_NULL); continue; }
++        if (ch == '\r') continue;
++        if (ch != '\n') { if (n < GCT_LINE) line[n++] = (char) ch; continue; }
++        if (n == GCT_LINE) gct_say("too long\n");
++        else { line[n] = 0; gct_parse(line, &command); gct_do(&command); }
++        n = 0;
++        gct_say(".\n");
++    }
++}
++static void gct_start(void)
++{
++    gct = (__typeof__(gct)) IOMalloc(sizeof(*gct));
++    if (!gct) return;
++    bzero(gct, sizeof(*gct));
++    gct->lock = IOLockAlloc();
++    if (!gct->lock) { IOFree(gct, sizeof(*gct)); gct = 0; return; }
++    IOCreateThread(gct_thread, 0);
++    gcm_log("a computer at the cable may speak to the camera\n");
++}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..1c9e74468a8911ff115d060768a808ff8a70fde5
+index 0000000000000000000000000000000000000000..ff09383eabad1efbe084635d526fbcd5395e1243
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
-@@ -0,0 +1,557 @@
+@@ -0,0 +1,560 @@
 +/*
 + * galaxys (D-093): the service AppleH3CamIn, the driver below the camera plug-in of iOS (H3ISP.mediacapture, in the media server).
 + *
@@ -515,6 +711,8 @@ index 0000000000000000000000000000000000000000..1c9e74468a8911ff115d060768a808ff
 +    GcmScene scene;
 +    uint32_t sharpness;         /* what iOS is told, see galaxys_photo_scene.h */
 +    unsigned others;            /* how often the picture became another one */
++    unsigned searches;          /* of the lens. The chip does not say where the lens is; but iOS remembers the sharpness with the place, and only for a new place */
++    uint64_t rested;
 +    uint64_t began, before;
 +    GplPicture still;           /* what iOS gets while the photograph is taken */
 +    uint64_t stillAt;
@@ -606,7 +804,7 @@ index 0000000000000000000000000000000000000000..1c9e74468a8911ff115d060768a808ff
 +}
 +
 +/* Facts about a picture. We know little: as long an exposure as a picture lasts, no gain. Zero elsewhere ("no strobe", "no focus run"). */
-+static OSData *gh3_facts(uint32_t number, bool focusing, uint32_t sharp)
++static OSData *gh3_facts(uint32_t number, bool focusing, uint32_t sharp, uint8_t place)
 +{
 +    static uint8_t facts[GH3_FACTS];    /* only the camera thread is here */
 +    bzero(facts, sizeof(facts));
@@ -616,7 +814,7 @@ index 0000000000000000000000000000000000000000..1c9e74468a8911ff115d060768a808ff
 +    *(uint16_t *) (facts + 122) = 128;                  /* average brightness */
 +    facts[124] = 1;                                     /* the exposure has settled */
 +    facts[192] = focusing ? 2 : 1;                      /* the lens: 2 while it moves. iOS is told "sharp now" by the first picture without the 2 */
-+    facts[193] = 100;                                   /* where it is: not known, but iOS keeps the sharpness for a place only */
++    facts[193] = place;
 +    facts[194] = 1;                                     /* the numbers for the sharpness are good; without this iOS never remembers any and searches all the time (run 0205) */
 +    for (unsigned i = 0; i < 5; ++i) *(uint32_t *) (facts + 172 + 4 * i) = sharp;
 +    *(uint16_t *) (facts + 128) = 256; *(uint16_t *) (facts + 130) = 100;
@@ -638,7 +836,7 @@ index 0000000000000000000000000000000000000000..1c9e74468a8911ff115d060768a808ff
 +        gh3Look.fill += took;
 +        if (took > gh3Look.longest) gh3Look.longest = took;
 +        gh3_look(to, &layout);
-+        OSData *data = gh3_facts(given, lens != 0, sharpness);
++        OSData *data = gh3_facts(given, lens != 0, sharpness, lens ? (uint8_t) (40 + given * 8 % 60) : (uint8_t) (110 + searches % 8 * 10));
 +        if (data) { galaxys_surface_value(surface, "H3ISPFrameMetaData", data); data->release(); }
 +    }
 +    galaxys_surface_drop(surface);
@@ -679,6 +877,7 @@ index 0000000000000000000000000000000000000000..1c9e74468a8911ff115d060768a808ff
 +    memcpy(where, window, sizeof(where));
 +    focus = false;
 +    IOLockUnlock(lock);
++    if (begin && searches++ < 40) gh3_log("search %u, %u ms after the last one; iOS was told %u\n", searches, rested ? (unsigned) ((mach_absolute_time() - rested) / 1000000) : 0, (unsigned) sharpness);
 +#if BOARD_CONFIG_S5PV210_GALAXYS
 +    if (real) { if (begin) galaxys_camera_focus(where); return galaxys_camera_focusing(); }
 +#endif
@@ -761,7 +960,7 @@ index 0000000000000000000000000000000000000000..1c9e74468a8911ff115d060768a808ff
 +    gh3_log("size %u (%u x %u), %s\n", (unsigned) power[0], width, height, real ? "camera runs" : drawn ? "drawn pictures" : "NOTHING");
 +    const bool half = power[2] && power[2] <= 15 && !(gh3Camera & 8);     /* the camera gives 30, whatever iOS wants */
 +    uint64_t next = began = mach_absolute_time();
-+    before = 0; lens = drawnFocus = others = 0;
++    before = 0; lens = drawnFocus = others = searches = 0; rested = 0;
 +    bzero(&scene, sizeof(scene)); sharpness = GCM_SCENE_SAME;
 +    bzero(&gh3Look, sizeof(gh3Look));
 +    gh3_photo_open(ready);
@@ -784,7 +983,7 @@ index 0000000000000000000000000000000000000000..1c9e74468a8911ff115d060768a808ff
 +        }
 +        const bool moves = focusing(real);
 +        if (moves && !lens) lens = 1;
-+        else if (!moves && lens == 2) lens = 0;
++        else if (!moves && lens == 2) { lens = 0; rested = mach_absolute_time(); }
 +        uint32_t sharp, bright;
 +        gcm_scene_look(picture.luma, picture.width, picture.height, &sharp, &bright);
 +        const uint32_t was = scene.sharp, wasBright = scene.bright, told = gcm_scene_step(&scene, sharp, bright, lens != 0, (uint32_t) (mach_absolute_time() / 1000000));
@@ -1461,6 +1660,97 @@ index 5d06e83afdacbe0254f127375c0b6a812c87a2c8..541e1a2835a1833c04043c32bcf85a06
      galaxys_register_panel(platform);
      galaxys_register_usb(platform);
      galaxys_register_bluetooth(platform);
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp
+index 6f3675773cad4c168e2c9976d9547b575e8eec04..d316545e3340406c6f280540abb0fc93fbe893be 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySUSB.cpp
+@@ -29,12 +29,25 @@ uint32_t galaxys_ramlog_read(uint32_t at, char *to, uint32_t most);
+ }
+ 
+ #define GUSB_LOG_PORT       5140
++#define GUSB_CAMERA_PORT    5141            /* galaxys_camera_talk.h */
++#if defined(BOARD_CONFIG_S5PV210_GALAXYS)
++bool galaxys_camera_talks(void);
++bool galaxys_camera_talk_open(bool open);
++unsigned galaxys_camera_talk_put(const uint8_t *p, unsigned n);
++unsigned galaxys_camera_talk_get(uint8_t *p, unsigned most);
++#else
++static bool galaxys_camera_talks(void) { return false; }
++static bool galaxys_camera_talk_open(bool) { return false; }
++static unsigned galaxys_camera_talk_put(const uint8_t *, unsigned) { return 0; }
++static unsigned galaxys_camera_talk_get(uint8_t *, unsigned) { return 0; }
++#endif
+ #define GUSB_HOST_MESSAGE   0xE3FF8201U     /* what lockdownd waits for: argument 1 a computer is there, 0 it has gone */
+ 
+ static int gusbWanted;
+ static volatile UInt32 gusbKick;
+ static volatile bool gusbCable;
+ static void gusb_kick(void) { gusbKick = 1; thread_wakeup((event_t) &gusbKick); }
++void galaxys_usb_kick(void) { gusb_kick(); }
+ 
+ /* The battery driver: the power of the USB part is on (a computer is at the cable), or will go off in two seconds. */
+ void galaxys_usb_cable(bool there) { gusbCable = there; gusb_kick(); }
+@@ -48,7 +61,7 @@ OSDefineMetaClassAndStructors(AppleUSBDeviceMux, IOService)
+ static AppleUSBDeviceMux *gusbService;
+ 
+ /* ---- connections inside the phone ---- */
+-struct GUsbChannel { socket_t so; bool log; uint32_t at; unsigned port; UInt64 again; };     /* so 0: the log, or not reached yet */
++struct GUsbChannel { socket_t so; bool log, camera; uint32_t at; unsigned port; UInt64 again; };     /* so 0: the log, or not reached yet */
+ static void gusb_upcall(socket_t, void *, int) { gusb_kick(); }
+ 
+ static void *gmux_alloc(unsigned n) { return IOMalloc(n); }
+@@ -77,6 +90,10 @@ static void *gmux_open(unsigned port)
+     c->port = port;
+     if (gusbLogs++ < 60) IOLog("[galaxys-usb] connection to port %u\n", port);
+     if (port == GUSB_LOG_PORT && gusbWanted != 2) c->log = true;
++    if (port == GUSB_CAMERA_PORT && galaxys_camera_talks()) {
++        if (!galaxys_camera_talk_open(true)) { IOFree(c, sizeof(*c)); return 0; }
++        c->camera = true;
++    }
+     return c;                               /* gmux_opened() dials */
+ }
+ /*
+@@ -87,7 +104,7 @@ static int gmux_opened(void *channel)
+ {
+     GUsbChannel *c = (GUsbChannel *) channel;
+     int error = 0, size = sizeof(error);
+-    if (c->log) return 1;
++    if (c->log || c->camera) return 1;
+     const UInt64 now = galaxys_uptime_ns();
+     if (!c->so) {
+         if (now < c->again) return 0;
+@@ -107,6 +124,7 @@ static int gmux_give(void *channel, const uint8_t *p, unsigned n)
+ {
+     GUsbChannel *c = (GUsbChannel *) channel;
+     if (c->log) return (int) n;
++    if (c->camera) return (int) galaxys_camera_talk_put(p, n);
+     struct iovec v = { (void *) p, n };
+     struct msghdr m;
+     size_t sent = 0;
+@@ -117,6 +135,7 @@ static int gmux_give(void *channel, const uint8_t *p, unsigned n)
+ static int gmux_get(void *channel, uint8_t *p, unsigned most)
+ {
+     GUsbChannel *c = (GUsbChannel *) channel;
++    if (c->camera) return (int) galaxys_camera_talk_get(p, most);
+     if (c->log) { const uint32_t n = galaxys_ramlog_read(c->at, (char *) p, most); c->at += n; return (int) n; }
+     struct iovec v = { p, most };
+     struct msghdr m;
+@@ -128,6 +147,7 @@ static int gmux_get(void *channel, uint8_t *p, unsigned most)
+ static void gmux_close(void *channel)
+ {
+     GUsbChannel *c = (GUsbChannel *) channel;
++    if (c->camera) (void) galaxys_camera_talk_open(false);
+     if (c->so) { (void) sock_setupcall(c->so, 0, 0); sock_close(c->so); }
+     IOFree(c, sizeof(*c));
+ }
+@@ -153,6 +173,7 @@ static unsigned gusb_patience(void)
+         const GMuxSession *s = &gusbMux.s[i];
+         if (s->state == GMUX_OPENING || (s->state && s->fill)) return 10;
+         if (s->state && ((GUsbChannel *) s->channel)->log) ms = 100;
++        if (s->state && ((GUsbChannel *) s->channel)->camera) return 10;
+     }
+     return ms;
+ }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2067d7ef18bb7f44c0b107289c5e2efef455fc23 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
@@ -1752,6 +2042,92 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2067d7ef18bb7f44c0b107289c5e2efe
  #endif
  
  #endif /* RealView transport is not active in Leo entry-only image. */
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_camera_talk.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_camera_talk.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..cf0cec170ea5e09c85879913857d7b8200f68ef3
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_camera_talk.h
+@@ -0,0 +1,80 @@
++/*
++ * galaxys (D-093): the camera's chip from a computer at the cable, port 5141 (tools/galaxys-usb.py camera), only with galaxys_camera bit 64.
++ * NEC never published what the chip understands; so the order of commands can be tried without a new kernel for each trial. One command a line, numbers
++ * of the chip in hex, times and counts in decimal; each answer ends with a line ".".
++ *
++ *   on, off, who         the power; who also loads the chip's program         w CC [XX...]        sends command CC with bytes
++ *   preview, hd, still   the preview on and off                              r N CC [XX...]      the same, then reads N bytes
++ *   cap file|preview|off the capture unit of the phone                       t CC MS [VV]        looks at the state CC for MS ms, or until it is VV
++ *   mem, clear           what has arrived in the memory; empties it          u AT, U AT VALUE    a register of the capture unit, in hex
++ *   get AT N             N bytes of it: a line "data N", then the bytes      s MS                waits
++ *   land                 lets the lens down gently
++ *
++ * This half only takes a line apart (tools/tests/photo-test.cpp).
++ */
++#ifndef GALAXYS_CAMERA_TALK_H
++#define GALAXYS_CAMERA_TALK_H
++enum { GCT_NONE, GCT_ON, GCT_OFF, GCT_WHO, GCT_PREVIEW, GCT_HD, GCT_STILL, GCT_CAP_FILE, GCT_CAP_PREVIEW, GCT_CAP_OFF, GCT_MEM, GCT_CLEAR, GCT_LAND, GCT_WRITE, GCT_READ, GCT_TRACE,
++       GCT_SLEEP, GCT_LOOK, GCT_SET, GCT_GET, GCT_WRONG };
++enum { GCT_BYTES = 132, GCT_LINE = 480 };
++struct GctCommand { unsigned what, count, n, from, value; bool until; uint8_t code, data[GCT_BYTES]; };   /* count: bytes to read, ms or length */
++
++static bool gct_word(const char **p, const char *word)
++{
++    const char *q = *p;
++    while (*word && *q == *word) { ++q; ++word; }
++    if (*word || (*q && *q != ' ')) return false;
++    while (*q == ' ') ++q;
++    *p = q;
++    return true;
++}
++static bool gct_number(const char **p, unsigned base, unsigned most, unsigned *value)
++{
++    const char *q = *p;
++    uint64_t v = 0;
++    unsigned digits = 0;
++    for (; *q && *q != ' '; ++q, ++digits) {
++        const unsigned d = *q >= '0' && *q <= '9' ? (unsigned) (*q - '0') : *q >= 'a' && *q <= 'f' ? (unsigned) (*q - 'a') + 10 : *q >= 'A' && *q <= 'F' ? (unsigned) (*q - 'A') + 10 : 99;
++        if (d >= base) return false;
++        v = v * base + d;
++        if (v > most) return false;
++    }
++    if (!digits) return false;
++    while (*q == ' ') ++q;
++    *p = q; *value = (unsigned) v;
++    return true;
++}
++static void gct_parse(const char *line, GctCommand *c)
++{
++    static const struct { const char *word; unsigned what; } plain[] = { { "on", GCT_ON }, { "off", GCT_OFF }, { "who", GCT_WHO }, { "preview", GCT_PREVIEW }, { "hd", GCT_HD },
++        { "still", GCT_STILL }, { "cap file", GCT_CAP_FILE }, { "cap preview", GCT_CAP_PREVIEW }, { "cap off", GCT_CAP_OFF }, { "mem", GCT_MEM }, { "clear", GCT_CLEAR }, { "land", GCT_LAND } };
++    const char *p = line;
++    unsigned v;
++    bzero(c, sizeof(*c));
++    while (*p == ' ') ++p;
++    if (!*p || *p == '#') return;
++    c->what = GCT_WRONG;
++    for (unsigned i = 0; i < sizeof(plain) / sizeof(plain[0]); ++i) { const char *q = p; if (gct_word(&q, plain[i].word) && !*q) { c->what = plain[i].what; return; } }
++    const bool read = *p == 'r';
++    if (gct_word(&p, "w") || gct_word(&p, "r")) {
++        if (read && (!gct_number(&p, 10, GCT_BYTES, &c->count) || !c->count)) return;
++        if (!gct_number(&p, 16, 0xFF, &v)) return;
++        c->code = (uint8_t) v;
++        while (*p) { if (c->n == GCT_BYTES || !gct_number(&p, 16, 0xFF, &v)) return; c->data[c->n++] = (uint8_t) v; }
++        c->what = read ? GCT_READ : GCT_WRITE;
++    } else if (gct_word(&p, "t")) {
++        if (!gct_number(&p, 16, 0xFF, &v) || !gct_number(&p, 10, 20000, &c->count)) return;
++        c->code = (uint8_t) v;
++        if (*p) { if (!gct_number(&p, 16, 0xFF, &c->value) || *p) return; c->until = true; }
++        c->what = GCT_TRACE;
++    } else if (gct_word(&p, "s")) {
++        if (gct_number(&p, 10, 20000, &c->count) && !*p) c->what = GCT_SLEEP;
++    } else if (gct_word(&p, "u")) {
++        if (gct_number(&p, 16, 0x1FC, &c->from) && !*p && !(c->from & 3)) c->what = GCT_LOOK;
++    } else if (gct_word(&p, "U")) {
++        if (gct_number(&p, 16, 0x1FC, &c->from) && gct_number(&p, 16, 0xFFFFFFFFU, &c->value) && !*p && !(c->from & 3)) c->what = GCT_SET;
++    } else if (gct_word(&p, "get")) {
++        if (gct_number(&p, 10, GCM_FILE_BYTES, &c->from) && gct_number(&p, 10, GCM_FILE_BYTES, &c->count) && !*p && c->from + c->count <= GCM_FILE_BYTES) c->what = GCT_GET;
++    }
++}
++#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_jpeg.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_jpeg.h
 new file mode 100755
 index 0000000000000000000000000000000000000000..0ce1ee0bf795d510537f1a5e9935c94c6c791cb1

@@ -35,7 +35,7 @@ blocks (D-097).
 +/* The target is an uncached ring: whole vertices at a time, and four of them when there are four (a rectangle). NEON may be unaligned here. */
 +static inline void Copy2Longs(const IMG_UINT8 *pui8Src, IMG_UINT8 * IMG_RESTRICT pui8Dst, IMG_UINT32 ui32SrcStride, IMG_UINT32 ui32Count)
 +{
-+	IMG_UINT32 s = ui32SrcStride * 4;
++	IMG_UINT32 s = ui32SrcStride;	/* bytes */
 +	for (; ui32Count >= 4; ui32Count -= 4)
 +		__asm__ volatile("vld1.32 {d0}, [%0], %2\n vld1.32 {d1}, [%0], %2\n vld1.32 {d2}, [%0], %2\n vld1.32 {d3}, [%0], %2\n"
 +						 "pld [%0]\n vst1.32 {d0-d3}, [%1]!" : "+r" (pui8Src), "+r" (pui8Dst) : "r" (s) : "q0", "q1", "memory");
@@ -45,7 +45,7 @@ blocks (D-097).
 +
 +static inline void Copy4Longs(const IMG_UINT8 *pui8Src, IMG_UINT8 * IMG_RESTRICT pui8Dst, IMG_UINT32 ui32SrcStride, IMG_UINT32 ui32Count)
 +{
-+	IMG_UINT32 s = ui32SrcStride * 4;
++	IMG_UINT32 s = ui32SrcStride;	/* bytes */
 +	for (; ui32Count >= 4; ui32Count -= 4)
 +		__asm__ volatile("vld1.32 {q0}, [%0], %2\n vld1.32 {q1}, [%0], %2\n vld1.32 {q2}, [%0], %2\n vld1.32 {q3}, [%0], %2\n"
 +						 "pld [%0]\n vst1.32 {d0-d3}, [%1]!\n vst1.32 {d4-d7}, [%1]!"

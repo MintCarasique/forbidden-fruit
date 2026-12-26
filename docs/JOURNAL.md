@@ -3708,3 +3708,14 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   Small writes gain most, as before (407 and 82 us).
 - Booter 0214 is on the card now.
 - **Next**: phone run 0214.
+
+## 2026-12-26 — Phone runs 0214 and 0215: vertices from the wrong place, repaired; the GPU driver passes its tests on the phone
+- **0214** (`docs/hw/logs/phone-ios6-0214-gl.log`), booter `30791a90…`: the tests of the plugin passed, but the interface was a heap of wrong triangles, and at 29.2 s backboardd ended with signal 10 in `DrawVertexArray`.
+- **Cause, our own fault**: the NEON copies of vertices in `gl-0003` multiplied the stride by four. The driver gives it in bytes. So every vertex but the first of each call came from somewhere else, at times from behind the end of the memory.
+- **Why no test saw it**: these copies are only used when there is something between the vertices, as iOS has it. The vertices of all our tests followed each other directly, and QEMU draws nothing.
+- **Now** (0215): the stride as it is. The plugin compares all copies of vertices with a plain loop, 19640 cases of size, stride and count; that needs no GPU, so QEMU checks it too. The picture with samples is drawn from vertices with something in between.
+- **0215 ran on the phone** (`docs/hw/logs/phone-ios6-0215-gl.log`), booter `faa27e27…`: the owner says the picture is right again. All tests passed: copies, OpenGL ES 2.0, framebuffer objects with samples, OpenGL ES 1.1. No panic, no crash. Maps used the
+  GPU as before. First picture at 25.3 s, about half a second of it for the tests.
+- **Speed**: the driver spends 111 to 199 ms in the kernel for 2000 calls, 0.7 to 1.8 % of the time that passed. After the first 200, a flush waits 85 to 139 us on average (244 to 262 us in run 0213, though other things were done there). **What a frame costs backboardd
+  was not measured**: the lines about gestures need `galaxys_diag=2`.
+- **Next**: `galaxys_gl=6160` (no tests at the start) and one run with `galaxys_diag=2` to compare with 5.9 to 7.3 ms; the names of the new extensions may now be reported, one at a time.

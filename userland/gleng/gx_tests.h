@@ -54,9 +54,38 @@ static int test_end(GX_CONTEXT *c, IMG_UINT32 t0)
 }
 
 #if !defined(GX_ES1)
+/*
+ * The driver's copies of vertices, two of which are ours (gl-0003): every size, stride and count against a plain loop. Needs no chip, so
+ * QEMU checks it too. Booter 0214 took a stride of bytes for one of words, and no test had vertices with something between them.
+ */
+extern void (*const CopyData[4][7])(const unsigned char *src, unsigned char *dst, unsigned stride, unsigned count);
+extern void (*const MemCopyData[4][7])(const unsigned char *src, unsigned char *dst, unsigned stride, unsigned count);
+static int copy_test(void)
+{
+	static const unsigned char bytes[7] = { 1, 1, 2, 2, 4, 2, 4 };	/* GLES2_STREAMTYPE_... */
+	static unsigned char src[64 * 20 + 16], dst[16 * 20 + 16];
+	unsigned words, type, size, step, n, i, k, checks = 0, wrong = 0;
+	for (i = 0; i < sizeof(src); i++) src[i] = i * 7 + (i >> 8) * 3 + 1;
+	for (words = 1; words <= 4; words++) for (type = 0; type < 7; type++) {
+		size = words * bytes[type];
+		for (step = size; step <= 64; step += bytes[type]) for (n = 0; n <= 19; n++) {
+			memset(dst, 0, sizeof(dst));
+			(step == size ? MemCopyData : CopyData)[words - 1][type](src + bytes[type], dst, step, n);
+			for (k = 0; k < n; k++) if (memcmp(dst + k * size, src + bytes[type] + k * step, size)) break;
+			for (i = n * size; i < sizeof(dst) && !dst[i]; i++) ;
+			checks++;
+			if (k == n && i == sizeof(dst)) continue;
+			if (wrong++ < 5) gx_log("gl test: copy of %u vertices, %u of type %u, %u bytes apart: vertex %u is wrong", n, words, type, step, k);
+		}
+	}
+	gx_log("gl test: copies of vertices %s, %u of %u wrong", wrong ? "FAILED" : "PASSED", wrong, checks);
+	return wrong;
+}
+
 int gx_es2_test(void)
 {
-	static const GLfloat tri[] = { -1, -1, 0, 0, 1, -1, 0, 0, -1, 1, 0, 0 };	/* lower left half; the texture's first point everywhere */
+	/* Lower left half; the texture's first point everywhere. As iOS has it: other things between the vertices, which must not be drawn */
+	static const GLfloat tri[] = { -1, -1, 0, 0, 9, 9, 9, 9, 1, -1, 0, 0, 9, 9, 9, 9, -1, 1, 0, 0, 9, 9, 9, 9 };
 	static const GLubyte white[4] = { 255, 255, 255, 255 };
 	IMG_UINT32 t0 = PVRSRVClockus();
 	GX_CONTEXT *c = test_context();
@@ -65,6 +94,7 @@ int gx_es2_test(void)
 	GLubyte e[4];
 	void *sync;
 	int i, soft = 0;
+	if (copy_test()) test_bad++;
 	if (!c) return 1;
 	target = test_target(c, &texture);
 	d_glGenFramebuffers(c, 1, &fbo);
@@ -84,7 +114,7 @@ int gx_es2_test(void)
 	d_glTexParameterf(c, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	p = copy_program();
 	d_glUseProgram(c, p);
-	d_glVertexAttribPointer(c, 0, 4, GL_FLOAT, GL_FALSE, 0, tri);
+	d_glVertexAttribPointer(c, 0, 4, GL_FLOAT, GL_FALSE, 32, tri);
 	d_glEnableVertexAttribArray(c, 0);
 	x_glDrawArrays(c, GL_TRIANGLES, 0, 3);
 	d_glEnable(c, GL_BLEND);

@@ -11,11 +11,12 @@ Inspired by [xnu-hd2](https://github.com/Garysss123/xnu-hd2) (iOS 7 on the HTC H
 > **There is no ready image here, and there will not be one.** The repository holds only our own patches, code, scripts and
 > notes. Apple's files and the PowerVR driver sources are not included; see [What is not included](#what-is-not-included).
 
-## Status (2026-12-25)
+## Status (2026-12-26)
 
-The phone boots from a microSD card to the lock screen and the Home screen, reacts to touch and buttons, draws its UI with
-the GPU, joins Wi-Fi, plays sound through the speaker, wired or Bluetooth headphones and records with the microphone. With
-a SIM card it enters the mobile network, but there are no calls yet. It is an experiment, not something for daily use.
+The phone boots from a microSD card to the lock screen in about 25 seconds, reacts to touch and buttons, draws its UI with
+the GPU, joins Wi-Fi, takes photographs, plays sound through the speaker, wired or Bluetooth headphones and records with the
+microphone. With a SIM card it enters the mobile network, but there are no calls yet. It is an experiment, not something for
+daily use.
 
 | Part | State |
 | --- | --- |
@@ -32,7 +33,7 @@ a SIM card it enters the mobile network, but there are no calls yet. It is an ex
 | Sound (WM8994 codec, I2S, DMA) | works |
 | Accelerometer (BMA023), so that the picture turns with the phone | works |
 | Microphone | the main one works; the one of a headset is not used |
-| OpenGL ES in applications | OpenGL ES 2.0 works in Apple's Maps, other applications are not tried; OpenGL ES 1.1 has passed our own test on the phone, no application has used it yet |
+| OpenGL ES in applications | 2.0 works in Apple's Maps, other applications are not tried; 1.1 has only run in our own test on the phone |
 | Wi-Fi (BCM4329, our own driver) | works |
 | Light sensor (GP2AP002) | works |
 | Compass (YAS529) | works after calibration; sometimes the arrow stops or iOS reports interference until it is calibrated again |
@@ -53,7 +54,8 @@ Setup Assistant is skipped in the SD image. lockdownd is made to report the devi
 2. **The booter** ([booter/](booter/), on top of GenericBooter) lays out the kernel, the device tree and the boot arguments.
 3. **XNU** (xnu-hd2 at a pinned commit + [patches/xnu/](patches/xnu/)) has the S5PV210 platform code and the drivers.
 4. **iOS 6.1.3** starts from the card's HFS+ partitions.
-5. **The GL plugin** ([userland/gleng/](userland/gleng/)) takes the place of Apple's GPU driver in backboardd and SpringBoard.
+5. **The GL plugin** ([userland/gleng/](userland/gleng/)) takes the place of Apple's GPU driver, in backboardd and in
+   applications.
 
 The same iOS image also runs in QEMU (`realview-pb-a8`). Everything that does not need the real hardware is tested there first.
 

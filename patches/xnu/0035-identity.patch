@@ -1,0 +1,42 @@
+Subject: The phone says what it is: a serial number (made up), the model and the region, which were empty, so that iTunes showed an iPod touch (D-100).
+---
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+index 541e1a2835a1833c04043c32bcf85a06c89f3f8a..775adfc2c4a2e0c8cfd31e0506b2ad51aec1d7d5 100644
+--- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySStubs.cpp
+@@ -121,11 +121,35 @@ void galaxys_register_bluetooth(IOService *platform);     /* D-084: GalaxySBluet
+ void galaxys_register_modem(IOService *platform);     /* D-088: GalaxySModem.cpp */
+ void galaxys_register_baseband(IOService *platform);  /* D-089: GalaxySBaseband.cpp */
+ 
++/* What the phone says it is (D-100): iBoot writes these into the device tree of an iPhone, here they were empty, and iTunes showed an iPod touch
++ * with "n/a" for a serial number. The number is made up and the same on every phone: Apple has no I and no O in serial numbers, so it cannot be
++ * anybody's. Its end is that of a black iPhone 4 with 16 GB, which iOS itself goes by for the colour. */
++static void galaxys_identity(IOService *platform)
++{
++    static const char serial[] = "GTI90000A4S", model[] = "MC603", region[] = "LL/A";
++    static const uint32_t chip = 0x8930, board = 0;
++    static const struct { const char *path, *name; const void *data; unsigned size; } facts[] = {
++        { "/", "serial-number", serial, sizeof(serial) }, { "/", "model-number", model, sizeof(model) },
++        { "/", "region-info", region, sizeof(region) }, { "/chosen", "chip-id", &chip, 4 }, { "/chosen", "board-id", &board, 4 } };
++    for (unsigned i = 0; i < sizeof(facts) / sizeof(facts[0]); i++) {
++        IORegistryEntry *entry = IORegistryEntry::fromPath(facts[i].path, gIODTPlane);
++        OSData *data = OSData::withBytes(facts[i].data, facts[i].size);
++        if (entry && data) entry->setProperty(facts[i].name, data);
++        if (data) data->release();
++        if (entry) entry->release();
++    }
++    IOService *expert = platform->getProvider();             /* IOPlatformExpertDevice */
++    if (expert) expert->setProperty("IOPlatformSerialNumber", serial);
++    IOLog("galaxys stubs: serial number %s (made up), model %s%s%s\n", serial, model, region, expert ? "" : ", no platform device");
++}
++
+ void galaxys_register_stubs(IOService *platform)
+ {
+     int enabled = 1;
+     if (PE_parse_boot_argn("galaxys_stubs", &enabled, sizeof(enabled)) && enabled == 0) return;
+ 
++    galaxys_identity(platform);
++
+     /* syscfg header: magic "gfCS", used size, max size, version, big-endian flag, key count */
+     static const uint32_t syscfg[6] = { 0x53436667, 24, 0x2000, 0x00010001, 0, 0 };
+     AppleDiagnosticDataAccess *dda = new AppleDiagnosticDataAccess;

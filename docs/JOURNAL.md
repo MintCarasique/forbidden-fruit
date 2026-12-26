@@ -3753,3 +3753,11 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **Found by these tests**: the checksum of the system image leaves out empty stretches; files with attributes need a mark in the catalog; the last block of a volume belongs to its second header.
 - **Not tried**: finding, locking and writing a real card. Only the list of cards ran on one, and it shows no other disk.
 - **Next**: the owner enlarges their card, with the copy of the data partition switched on.
+
+## 2026-12-26 — What the phone tells iTunes; booter 0217, built, not run on the phone yet
+- iTunes calls the phone an iPod touch and has "n/a" for the serial number. Asked over the usbmux of the lab, lockdownd gave chip 0x8900 and no board; the serial number, the model and the region were empty in the device tree.
+- **Now** (patch `0035-identity`, D-100) the kernel sets them: a made-up serial number, `MC603`, `LL/A`, chip 0x8930, board 0.
+- **Ran in QEMU**: lockdownd now says chip 0x8930, board 0. The serial number, the model and the region it gives only to a paired computer (`GetProhibited`), so these were not seen there; that libMobileGestalt reads them from the object the kernel writes them
+  to is read from its code. That iTunes then shows an iPhone 4 is a guess: what it goes by is not known.
+- **Booter 0217** `680656baec5fe66d565a14eaeab6446a925d481805a4eeb626c376027d0a166f`, boot arguments as 0216. 29 host tests, 0 failed.
+- **Next**: phone run 0217 with iTunes; Settings, General, About shows the serial number and the model as well.

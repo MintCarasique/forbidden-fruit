@@ -1310,3 +1310,10 @@ the next steps, once it is confirmed that iOS accepts the events.
   Enlarging refuses a card whose partitions are not ours. While a new card is written it has no partition table, so a half-written one does not look finished. At the end everything written is read back.
 - **Key.** Not included, neither here nor by a link; the user gives it.
 - **Way back.** With *Enlarge* a copy of the old data partition can be saved first (`local/backup`, it holds private data). There is no way to make the partition smaller again.
+
+## D-100 · 2026-12-26 · What the phone says it is
+- **Problem.** iTunes shows an "iPod touch" without a serial number. iBoot of an iPhone fills in the serial number, the model and the region in the device tree; here they were empty, and the number of the chip was 0x8900.
+- **Decision** (patch `0035-identity`). The kernel sets them when it starts: serial number `GTI90000A4S`, model `MC603`, region `LL/A`, chip 0x8930, board 0. That is a black iPhone 4 with 16 GB, the device this iOS is made for.
+- **The serial number is made up** and the same on every phone. Apple uses no I and no O in serial numbers, so it is nobody's. The real one of the phone is not used: it is private, and it means nothing to iTunes. The end `A4S` is in libMobileGestalt's list of black iPhones.
+- **Left as it is.** The phone number comes from the SIM card, if the owner's number is stored there. The unique device ID is still unknown to iOS (`udid-version` is missing); iTunes goes by the one of the USB descriptor.
+  The capacity is that of the data partition, so it is right after D-099.

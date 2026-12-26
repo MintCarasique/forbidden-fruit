@@ -58,10 +58,10 @@ index 747140bfbb95c558a87f261df459ed56472e0a07..8d7f33127786105219bab529191f3a3d
  	if ((flags & FOF_OFFSET) == 0)
  		fp->f_fglob->fg_offset += count - uio_resid(uio);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
-index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88fecf3b3e 100644
+index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..72502a827628ea910926871130879f8ccd7579b9 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySCamera.cpp
-@@ -1,17 +1,20 @@
+@@ -1,17 +1,21 @@
  /*
 - * Galaxy S: the camera at the back (D-093), first step: the kernel itself switches it on, asks what it is, lets it send pictures into the
 - * memory, tells in the log what came, and switches it off again. Nothing of it reaches iOS yet.
@@ -76,6 +76,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88
   */
  #include <IOKit/IOBufferMemoryDescriptor.h>
  #include "galaxys_camera.h"
++#include "galaxys_photo.h"
 +#include "galaxys_planar.h"
  extern "C" void flush_dcache(vm_offset_t addr, unsigned length, int phys);
  unsigned galaxys_camera_power(bool on);             /* GalaxySBattery.cpp */
@@ -86,7 +87,24 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88
  
  static GalaxySBitBang gcmBus;
  static volatile uint8_t *gcmUnit, *gcmClock, *gcmPower, *gcmVic;
-@@ -221,12 +224,83 @@ static void gcm_take(const GcmPicture *p, bool show)
+@@ -81,6 +85,7 @@ static void gcm_off(void)
+     gcm_bits(gcmClock, 0x280, 1U << 3, 0); gcm_bits(gcmClock, 0x284, 1U << 2, 0);
+ }
+ 
++static void gcm_sleep(unsigned ms);
+ static int gcm_wait(uint8_t command, uint8_t want, unsigned ms, uint8_t *last)      /* milliseconds, -1 no answer, -2 too long */
+ {
+     const UInt64 begin = galaxys_uptime_ns();
+@@ -90,7 +95,7 @@ static int gcm_wait(uint8_t command, uint8_t want, unsigned ms, uint8_t *last)
+         const unsigned passed = (unsigned) ((galaxys_uptime_ns() - begin) / 1000000);
+         if (*last == want) return (int) passed;
+         if (passed > ms) return -2;
+-        IOSleep(10);
++        gcm_sleep(10);
+     }
+ }
+ 
+@@ -221,12 +226,189 @@ static void gcm_take(const GcmPicture *p, bool show)
      for (unsigned r = 0; r < (rows + 1) / 2; ++r) { gcm_row(line, memory + best * GCM_BUFFER, p, 2 * step, r, true); IOLog("[galaxys-camera] C%02u %s\n", r, line); IOSleep(4); }
  }
  
@@ -95,6 +113,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88
 +static GcmPicture gcmLive;
 +static unsigned gcmIndex, gcmSkip, gcmLost, gcmSpilled;
 +static UInt64 gcmLast;
++static GcmLens gcmLens;
 +
 +static bool gcm_claim(bool take)
 +{
@@ -102,24 +121,129 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88
 +    return OSCompareAndSwap(0, 1, &gcmTaken);
 +}
 +
++/* The capture unit takes the preview; the first pictures after that are left out. */
++static bool gcm_unit_preview(const GcmPicture *p)
++{
++    static GcmWrite list[GCM_WRITES];
++    uint32_t place[4];
++    for (unsigned i = 0; i < 4; ++i) place[i] = gcmPlace + i * GCM_LARGE;
++    const unsigned n = gcm_setup(list, p, place);
++    flush_dcache((vm_offset_t) gcmMemory->getBytesNoCopy(), 4 * GCM_LARGE, FALSE);
++    gcm_reset();
++    for (unsigned i = 0; i < n; ++i) gcm_wr(gcmUnit, list[i].reg, list[i].value);
++    gcmIndex = gcm_rd(gcmUnit, GCM_STATUS) >> 26 & 3; gcmSkip = 3; gcmLast = galaxys_uptime_ns();
++    return n != 0;
++}
++
 +/* The preview of the camera is 640 x 480 or 1280 x 720; the capture unit makes it smaller, for a larger picture the service does. */
 +bool galaxys_camera_begin(uint32_t width, uint32_t height)
 +{
-+    static GcmWrite list[GCM_WRITES];
++    unsigned ratio, shift, fine;
 +    if (!gcmMemory || !gcm_claim(true)) return false;
 +    const bool hd = width * 3 > height * 4 + 64;
 +    const uint16_t w = hd ? 1280 : 640, h = hd ? 720 : 480;
 +    const GcmPicture p = { w, h, (uint16_t) (width < w ? width & ~15U : w), (uint16_t) (height < h ? height & ~1U : h), false };
-+    uint32_t place[4];
-+    for (unsigned i = 0; i < 4; ++i) place[i] = gcmPlace + i * GCM_LARGE;
-+    const unsigned n = gcm_setup(list, &p, place);
-+    if (!n || !gcm_on() || !gcm_who() || !gcm_preview(hd)) { gcm_off(); gcm_claim(false); return false; }
-+    flush_dcache((vm_offset_t) gcmMemory->getBytesNoCopy(), 4 * GCM_LARGE, FALSE);
++    if (!gcm_scaler(w, p.width, &ratio, &shift, &fine) || !gcm_scaler(h, p.height, &ratio, &shift, &fine)) { gcm_claim(false); return false; }
++    if (!gcm_on() || !gcm_who() || !gcm_preview(hd)) { gcm_off(); gcm_claim(false); return false; }
++    gcmLive = p; gcmLost = gcmSpilled = 0;
++    bzero(&gcmLens, sizeof(gcmLens));
++    return gcm_unit_preview(&p);
++}
++
++/* The lens. iOS asks all the time while something moves in front of the camera: only the first runs are told, and every 50th. */
++static uint32_t gcm_ms(void) { return (uint32_t) (galaxys_uptime_ns() / 1000000); }
++void galaxys_camera_focus(const uint16_t window[4])
++{
++    gcm_focus_window(&gcmLens, window[0], window[1], window[2], window[3], gcmLive.fromWidth, gcmLive.fromHeight);
++    gcm_lens_begin(&gcmBus, &gcmLens, gcm_ms());
++}
++bool galaxys_camera_focusing(void)
++{
++    static const char *const how[] = { "?", "sharp", "not found", "takes too long", "no answer" };
++    static unsigned runs, ended[5];
++    if (gcmLens.doing == GCM_LENS_RESTS && !gcmLens.since) return false;
++    const bool works = gcm_lens_step(&gcmBus, &gcmLens, gcm_ms());
++    if (works) return true;
++    ++ended[gcmLens.result]; gcmLens.since = 0;
++    if (runs++ < 30 || runs % 50 == 0)
++        gcm_log("focus %u at %u %u%s: %s after %u ms (state %02x); so far %u sharp, %u not found, %u late, %u without an answer\n", runs, gcmLens.x, gcmLens.y,
++                gcmLens.point ? "" : " (its own choice)", how[gcmLens.result], gcmLens.took, gcmLens.last, ended[1], ended[2], ended[3], ended[4]);
++    return false;
++}
++
++/* While the chip works on the photograph, "meanwhile" is called again and again: iOS wants pictures. */
++static void (*gcmMeanwhile)(void *);
++static void *gcmMeanwhileFor;
++static void gcm_sleep(unsigned ms)
++{
++    for (; ms > 10; ms -= 10) { IOSleep(10); if (gcmMeanwhile) gcmMeanwhile(gcmMeanwhileFor); }
++    IOSleep(ms);
++    if (gcmMeanwhile) gcmMeanwhile(gcmMeanwhileFor);
++}
++
++/* A photograph with all 5 megapixels, as a file from the chip, into "to". The order is Samsung's. How many bytes; 0: none. The preview runs again after it. */
++uint32_t galaxys_camera_photo(uint8_t *to, uint32_t room, void (*meanwhile)(void *), void *me)
++{
++    static const uint8_t zero = 0, both = 0x11, size[4] = { 0x0B, 0, 1, 0 }, exif[2] = { 0x10, 0 }, file[2] = { 0, 4 }, send[2] = { 2, 0 }, one = 1;
++    static const uint8_t quality[7] = { 0, 1700 & 255, 1700 >> 8, 1400 & 255, 1400 >> 8, 5, 1 };        /* 17 % of 2 bytes for a point, 14 % at least */
++    static GcmWrite list[GCM_WRITES];
++    uint8_t *m = (uint8_t *) gcmMemory->getBytesNoCopy(), last[4] = { 0xFF, 0xFF, 0xFF, 0xFF }, main[4] = { 0, 0, 0, 0 }, small[4] = { 0, 0, 0, 0 }, set[3] = { 0, 0, 0 }, now[3] = { 0, 0, 0 };
++    const uint32_t begin = gcm_ms();
++    unsigned ok = 0;
++    int taken = -9, made = -9, sent = -9;
++    gcmMeanwhile = meanwhile; gcmMeanwhileFor = me;
++    if (gcmLens.doing != GCM_LENS_RESTS) { (void) gcm_send(&gcmBus, GCM_LENS_STOP, &zero, 1); gcmLens.doing = GCM_LENS_RESTS; gcmLens.known = false; gcmLens.since = 0; }
++    gcm_wr(gcmUnit, GCM_CAPTURE, 0);
++    gcm_sleep(40);                                              /* the picture under way comes to its end */
++    gcm_still();
++    memset(m, 0, GCM_FILE_BYTES);
++    flush_dcache((vm_offset_t) m, GCM_FILE_BYTES, FALSE);
 +    gcm_reset();
++    const unsigned n = gcm_file_setup(list, gcmPlace);
 +    for (unsigned i = 0; i < n; ++i) gcm_wr(gcmUnit, list[i].reg, list[i].value);
-+    gcmLive = p;
-+    gcmIndex = gcm_rd(gcmUnit, GCM_STATUS) >> 26 & 3; gcmSkip = 3; gcmLost = gcmSpilled = 0; gcmLast = galaxys_uptime_ns();
-+    return true;
++    const uint32_t stopped = gcm_ms();
++    if (gcm_send(&gcmBus, GCM_PHOTO_SIZE, size, 4)) ok |= 1;
++    if (gcm_send(&gcmBus, GCM_LOCK, &both, 1)) ok |= 2;
++    if (gcm_send(&gcmBus, GCM_PHOTO, &zero, 1)) ok |= 4;
++    gcm_sleep(10);
++    if (ok == 7) taken = gcm_wait(GCM_PREVIEW_STATE, 0, 3000, &last[0]);
++    if (taken >= 0) {
++        if (gcm_send(&gcmBus, GCM_EXIF, exif, 2)) ok |= 8;
++        if (gcm_send(&gcmBus, GCM_FILE_QUALITY, quality, 7)) ok |= 0x10;
++        if (gcm_send(&gcmBus, GCM_FILE, file, 2)) ok |= 0x20;
++        gcm_sleep(10);
++        made = gcm_wait(GCM_PREVIEW_STATE, 0, 3000, &last[1]);
++    }
++    if (made >= 0) {
++        if (gcm_ask(&gcmBus, GCM_FILE_SIZE, &zero, 1, main, 4)) ok |= 0x40;
++        if (gcm_ask(&gcmBus, GCM_FILE_SIZE, &one, 1, small, 4)) ok |= 0x80;
++        if (gcm_ask(&gcmBus, GCM_SEND, send, 2, set, 3)) ok |= 0x100;
++        if (gcm_ask(&gcmBus, GCM_SEND_NOW, 0, 0, now, 3)) ok |= 0x200;
++        sent = gcm_wait(GCM_SENT, 0, 3000, &last[2]);
++        gcm_sleep(20);
++    }
++    const uint32_t status = gcm_rd(gcmUnit, GCM_STATUS), says = main[1] | (uint32_t) main[2] << 8 | (uint32_t) main[3] << 16;
++    gcm_wr(gcmUnit, GCM_CAPTURE, 0);
++    gcm_sleep(40);
++    const uint32_t over = gcm_rd(gcmUnit, GCM_STATUS), arrived = gcm_ms();
++    gcm_reset();
++    flush_dcache((vm_offset_t) m, GCM_FILE_BYTES, FALSE);
++    GcmFile f;
++    bzero(&f, sizeof(f)); f.wrong = "not sent";
++    const bool good = sent >= 0 && gcm_file_copy(m, GCM_FILE_ROOM, to, room, &f);
++    unsigned end = GCM_FILE_BYTES;                              /* did anything come at all, and how far? */
++    while (end && !m[end - 1]) --end;
++    const uint32_t copied = gcm_ms();
++    (void) gcm_send(&gcmBus, GCM_LOCK, &zero, 1);
++    const bool again = gcm_preview(gcmLive.fromHeight == 720);
++    (void) gcm_unit_preview(&gcmLive);
++    gcmMeanwhile = 0;
++    gcm_log("photograph: %s, %u x %u, %u bytes, %u of the chip left out; preview stopped after %u ms, taken %d, made %d, sent %d (states %02x %02x %02x), copied %u, preview %s after %u ms\n",
++            good ? "good" : f.wrong, f.width, f.height, f.bytes, f.dropped, stopped - begin, taken, made, sent, last[0], last[1], last[2], copied - arrived, again ? "again" : "DEAD",
++            gcm_ms() - begin);
++    gcm_log("photograph: commands %03x of 3ff, the chip says %u bytes (%02x) and %u (%02x), %02x %02x %02x, %02x %02x %02x; status %08x %08x; memory written up to %u, begins %02x %02x %02x %02x\n",
++            ok, says, main[0], small[1] | (unsigned) small[2] << 8 | (unsigned) small[3] << 16, small[0], set[0], set[1], set[2], now[0], now[1], now[2], status, over, end, m[0], m[1], m[2], m[3]);
++    return good ? f.bytes : 0;
 +}
 +
 +bool galaxys_camera_next(GplPicture *picture, uint64_t *when)
@@ -170,7 +294,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88
          gcm_log("round %u\n", round);
          if (round == 1) gcm_show("before");
          const bool on = gcm_on();
-@@ -241,6 +315,7 @@ static void gcm_test(void *)
+@@ -241,6 +423,7 @@ static void gcm_test(void *)
              }
          }
          gcm_off();
@@ -178,7 +302,7 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88
          if (round == 1) gcm_show("off");
          gcm_log("round %u took %u ms\n", round, (unsigned) ((galaxys_uptime_ns() - begin) / 1000000));
      }
-@@ -248,14 +323,21 @@ static void gcm_test(void *)
+@@ -248,14 +431,21 @@ static void gcm_test(void *)
  
  static void galaxys_register_camera(void)
  {
@@ -206,10 +330,10 @@ index e782c59b2ad1b7c7ba20bd3c7c138e18b97a259a..6026655798af651677926929c7417b88
  }
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f91da14de8
+index 0000000000000000000000000000000000000000..06701c0ead1a7d0b5d5f7873d3edae2cc4ceeb7b
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySH3Camera.cpp
-@@ -0,0 +1,389 @@
+@@ -0,0 +1,543 @@
 +/*
 + * galaxys (D-093): the service AppleH3CamIn, the driver below the camera plug-in of iOS (H3ISP.mediacapture, in the media server).
 + *
@@ -219,8 +343,11 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 + * The meaning of the 85 methods: read out of the plug-in of iOS 6.1.3 (10B329).
 + *
 + * The pictures: from GalaxySCamera.cpp on the phone, or drawn here (QEMU lab, or galaxys_camera bit 2 on the phone).
-+ * Boot argument galaxys_camera: bit 1 this service, bit 2 the drawn picture, bit 3 all 30 pictures of a second where iOS wants 15. Without
-+ * bit 1 iOS finds no camera, as before.
++ * Boot argument galaxys_camera: bit 1 this service, bit 2 the drawn picture, bit 3 all 30 pictures of a second where iOS wants 15, bit 5 no
++ * photographs in full size. Without bit 1 iOS finds no camera, as before.
++ *
++ * iOS believes that every picture has 640 x 480 points. When it wants a photograph as a JPEG file, GalaxySJpeg.cpp asks here for the file in full
++ * size, which the chip of the camera makes itself: gh3_photo(). The thread of the pictures does that, as nobody else may talk to the camera.
 + *
 + * Included at the end of IOS7LabDisplay.cpp, for the IOSurfaces.
 + */
@@ -228,6 +355,9 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +bool galaxys_camera_begin(uint32_t width, uint32_t height);             /* GalaxySCamera.cpp; about 1.5 s */
 +bool galaxys_camera_next(GplPicture *picture, uint64_t *when);          /* the next picture, good until the one after the next; false: none came */
 +void galaxys_camera_end(void);
++void galaxys_camera_focus(const uint16_t window[4]);                    /* x, y, width, height in thousandths of the picture */
++bool galaxys_camera_focusing(void);                                     /* asked once for each picture */
++uint32_t galaxys_camera_photo(uint8_t *to, uint32_t room, void (*meanwhile)(void *), void *me);     /* bytes of the file, 0: none; about 2 s */
 +#endif
 +
 +static int gh3Camera;
@@ -284,6 +414,43 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +            gh3Look.far[1][0], gh3Look.far[1][1], gh3Look.far[1][2], gh3Look.far[1][3], gh3Look.back[1]);
 +}
 +
++/* ---- the photograph in full size: asked for by one program at a time, made by the thread of the pictures */
++enum { GH3_NO_PHOTO, GH3_PHOTO_WANTED, GH3_PHOTO_UNDER_WAY, GH3_PHOTO_DONE, GH3_PHOTO_ROOM = 0x271000 };
++static struct { IOLock *lock; bool open; unsigned state; uint8_t *to; uint32_t room, bytes; } gh3Photo;
++
++static uint32_t gh3_photo_room(void)        /* how large the memory for a file has to be now; 0: as iOS says */
++{
++    return gh3Photo.open && !(gh3Camera & 32) ? GH3_PHOTO_ROOM : 0;
++}
++static uint32_t gh3_photo(uint8_t *to, uint32_t room)
++{
++    uint32_t bytes = 0;
++    if (!gh3Photo.lock || !gh3_photo_room()) return 0;
++    IOLockLock(gh3Photo.lock);
++    if (gh3Photo.open && gh3Photo.state == GH3_NO_PHOTO) {
++        gh3Photo.to = to; gh3Photo.room = room; gh3Photo.bytes = 0; gh3Photo.state = GH3_PHOTO_WANTED;
++        AbsoluteTime when;
++        clock_interval_to_deadline(3, kSecondScale, &when);
++        while (gh3Photo.state != GH3_PHOTO_DONE) {
++            if (gh3Photo.state == GH3_PHOTO_UNDER_WAY) IOLockSleep(gh3Photo.lock, &gh3Photo, THREAD_UNINT);     /* it writes to our memory, and it does end */
++            else if (IOLockSleepDeadline(gh3Photo.lock, &gh3Photo, when, THREAD_UNINT) == THREAD_TIMED_OUT && gh3Photo.state == GH3_PHOTO_WANTED) {
++                gh3_log("nobody takes the photograph\n");
++                break;
++            }
++        }
++        bytes = gh3Photo.bytes; gh3Photo.state = GH3_NO_PHOTO;
++    }
++    IOLockUnlock(gh3Photo.lock);
++    return bytes;
++}
++static void gh3_photo_open(bool open)
++{
++    IOLockLock(gh3Photo.lock);
++    gh3Photo.open = open;
++    if (!open && gh3Photo.state == GH3_PHOTO_WANTED) { gh3Photo.state = GH3_PHOTO_DONE; IOLockWakeup(gh3Photo.lock, &gh3Photo, false); }
++    IOLockUnlock(gh3Photo.lock);
++}
++
 +class AppleH3CamInUserClient : public IOUserClient {
 +    OSDeclareDefaultStructors(AppleH3CamInUserClient);
 +    IOLock *lock;
@@ -294,9 +461,20 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +    uint32_t colorSpace[2];
 +    bool wanted, ready, running;        /* running: the thread is there */
 +    unsigned given, missed, failed, turn;
++    uint16_t window[4];         /* where iOS wants it sharp */
++    bool focus;                 /* it wants it now */
++    unsigned lens;              /* 0: rests, 1: iOS has not heard yet that it works, 2: it has */
++    unsigned drawnFocus;
++    uint64_t began, before;
++    GplPicture still;           /* what iOS gets while the photograph is taken */
++    uint64_t stillAt;
 +    void answer(const Gh3Request *r, IOReturn result, uint64_t when);
 +    void abort(void);
 +    bool fill(uint32_t surface, const GplPicture *from, bool facts);
++    void give(const GplPicture *picture, uint64_t when);
++    bool focusing(bool real);
++    void photo(bool real, const GplPicture *last);
++    static void meanwhile(void *me);
 +    void down(void);
 +    void run(void);
 +    static void thread(void *me);
@@ -320,8 +498,8 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +
 +bool AppleH3CamInUserClient::initWithTask(task_t task, void *security, UInt32 type, OSDictionary *properties)
 +{
-+    lock = 0; port = MACH_PORT_NULL; count = 0; wanted = ready = running = false; given = missed = failed = turn = 0;
-+    bzero(power, sizeof(power)); bzero(colorSpace, sizeof(colorSpace));
++    lock = 0; port = MACH_PORT_NULL; count = 0; wanted = ready = running = focus = false; given = missed = failed = turn = lens = drawnFocus = 0;
++    bzero(window, sizeof(window)); bzero(power, sizeof(power)); bzero(colorSpace, sizeof(colorSpace));
 +    if (!IOUserClient::initWithTask(task, security, type, properties)) return false;
 +    lock = IOLockAlloc();
 +    return lock != 0;
@@ -378,7 +556,7 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +}
 +
 +/* Facts about a picture. We know little: as long an exposure as a picture lasts, no gain. Zero elsewhere ("no strobe", "no focus run"). */
-+static OSData *gh3_facts(uint32_t number)
++static OSData *gh3_facts(uint32_t number, bool focusing)
 +{
 +    static uint8_t facts[GH3_FACTS];    /* only the camera thread is here */
 +    bzero(facts, sizeof(facts));
@@ -387,6 +565,7 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +    *(uint16_t *) (facts + 116) = *(uint16_t *) (facts + 118) = *(uint16_t *) (facts + 120) = 256;      /* gains, 256 is one */
 +    *(uint16_t *) (facts + 122) = 128;                  /* average brightness */
 +    facts[124] = 1;                                     /* the exposure has settled */
++    facts[192] = focusing ? 2 : 1;                      /* the lens: 2 while it moves. iOS is told "sharp now" by the first picture without the 2 */
 +    *(uint16_t *) (facts + 128) = 256; *(uint16_t *) (facts + 130) = 100;
 +    *(uint16_t *) (facts + 418) = *(uint16_t *) (facts + 420) = *(uint16_t *) (facts + 422) = 256;      /* white balance */
 +    *(uint32_t *) (facts + 428) = GH3_SENSOR;
@@ -406,7 +585,7 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +        gh3Look.fill += took;
 +        if (took > gh3Look.longest) gh3Look.longest = took;
 +        gh3_look(to, &layout);
-+        OSData *data = gh3_facts(given);
++        OSData *data = gh3_facts(given, lens != 0);
 +        if (data) { galaxys_surface_value(surface, "H3ISPFrameMetaData", data); data->release(); }
 +    }
 +    galaxys_surface_drop(surface);
@@ -414,6 +593,105 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +}
 +
 +void AppleH3CamInUserClient::thread(void *me) { ((AppleH3CamInUserClient *) me)->run(); }
++
++/* One picture for iOS, if it has asked for one */
++void AppleH3CamInUserClient::give(const GplPicture *picture, uint64_t when)
++{
++    Gh3Request r;
++    IOLockLock(lock);
++    const bool have = count != 0;
++    if (have) { r = waiting[0]; --count; memmove(waiting, waiting + 1, count * sizeof(waiting[0])); }
++    IOLockUnlock(lock);
++    if (!have) { ++missed; return; }
++    gh3_filled(r.surface, when);
++    const bool ok = fill(r.surface, picture, true);
++    if (before && when - before > gh3Look.gap) gh3Look.gap = when - before;
++    before = when;
++    if ((r.flags & 1) && r.surface2 != 0xFFFFFFFFU && r.surface2 != r.surface) (void) fill(r.surface2, picture, false);
++    if (!ok && failed++ < 8) gh3_log("no surface %u\n", r.surface);
++    answer(&r, ok ? kIOReturnSuccess : kIOReturnNotFound, when);
++    if (lens == 1) lens = 2;
++    ++given;
++    if (given == 30 || given % 300 == 0) gh3_report(given);
++    if (given == 1 || given == 30 || given % 900 == 0)
++        gh3_log("%u pictures given in %u ms, %u without a request, %u failed\n", given, (unsigned) ((mach_absolute_time() - began) / 1000000), missed, failed);
++}
++
++/* The lens: begins if iOS wants it, and asks how far it is. iOS has to see one picture at least that says "it moves". */
++bool AppleH3CamInUserClient::focusing(bool real)
++{
++    uint16_t where[4];
++    IOLockLock(lock);
++    const bool begin = focus;
++    memcpy(where, window, sizeof(where));
++    focus = false;
++    IOLockUnlock(lock);
++#if BOARD_CONFIG_S5PV210_GALAXYS
++    if (real) { if (begin) galaxys_camera_focus(where); return galaxys_camera_focusing(); }
++#endif
++    if (begin) { drawnFocus = 15; gh3_log("drawn: focus at %u %u %u %u\n", where[0], where[1], where[2], where[3]); }       /* half a second */
++    return drawnFocus && --drawnFocus;
++}
++
++void AppleH3CamInUserClient::meanwhile(void *arg)
++{
++    AppleH3CamInUserClient *me = (AppleH3CamInUserClient *) arg;
++    const uint64_t now = mach_absolute_time();
++    if (now - me->stillAt < 66000000ULL) return;
++    me->stillAt = now;
++    me->give(&me->still, now);
++}
++
++/* A picture with colour bars as large as a photograph, for the lab */
++static uint32_t gh3_drawn_photo(uint8_t *to, uint32_t room, unsigned turn, void (*meanwhile)(void *), void *me)
++{
++    const uint32_t width = 2560, height = 1920;
++    GplLayout l;
++    bzero(&l, sizeof(l)); l.width = width; l.height = height; l.format = GPL_420F;
++    if (!gpl_layout(&l)) return 0;
++    uint8_t *m = (uint8_t *) IOMalloc(l.bytes);
++    GjpWork *work = (GjpWork *) IOMalloc(sizeof(GjpWork));
++    uint32_t bytes = 0;
++    if (m && work) {
++        const GplRect all = { 0, 0, width, height };
++        gpl_draw(m + l.plane[0].offset, m + l.plane[1].offset, width, height, turn);
++        meanwhile(me);
++        bytes = gjp_encode(m, &l, &all, 5, to, room, work);
++        meanwhile(me);
++    }
++    if (m) IOFree(m, l.bytes);
++    if (work) IOFree(work, sizeof(GjpWork));
++    return bytes;
++}
++
++void AppleH3CamInUserClient::photo(bool real, const GplPicture *last)
++{
++    IOLockLock(gh3Photo.lock);
++    const bool now = gh3Photo.state == GH3_PHOTO_WANTED;
++    if (now) gh3Photo.state = GH3_PHOTO_UNDER_WAY;
++    IOLockUnlock(gh3Photo.lock);
++    if (!now) return;
++    const uint64_t begin = mach_absolute_time();
++    const unsigned had = given;
++    uint32_t bytes = 0;
++    const uint32_t size = last->width * last->height;
++    uint8_t *copy = (uint8_t *) IOMalloc(size * 3 / 2);     /* the memory of the preview is needed for the file */
++    if (copy) {
++        memcpy(copy, last->luma, size); memcpy(copy + size, last->chroma, size / 2);
++        still = *last; still.luma = copy; still.chroma = copy + size; stillAt = begin;
++#if BOARD_CONFIG_S5PV210_GALAXYS
++        if (real) bytes = galaxys_camera_photo(gh3Photo.to, gh3Photo.room, meanwhile, this);
++        else
++#endif
++        bytes = gh3_drawn_photo(gh3Photo.to, gh3Photo.room, turn, meanwhile, this);
++        IOFree(copy, size * 3 / 2);
++    }
++    gh3_log("photograph in full size: %u bytes after %u ms; iOS got the last picture %u times meanwhile\n", bytes, (unsigned) ((mach_absolute_time() - begin) / 1000000), given - had);
++    IOLockLock(gh3Photo.lock);
++    gh3Photo.bytes = bytes; gh3Photo.state = GH3_PHOTO_DONE;
++    IOLockWakeup(gh3Photo.lock, &gh3Photo, false);
++    IOLockUnlock(gh3Photo.lock);
++}
 +
 +void AppleH3CamInUserClient::run(void)
 +{
@@ -429,8 +707,10 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +    IOLockUnlock(lock);
 +    gh3_log("size %u (%u x %u), %s\n", (unsigned) power[0], width, height, real ? "camera runs" : drawn ? "drawn pictures" : "NOTHING");
 +    const bool half = power[2] && power[2] <= 15 && !(gh3Camera & 8);     /* the camera gives 30, whatever iOS wants */
-+    uint64_t began = mach_absolute_time(), next = began, before = 0;
++    uint64_t next = began = mach_absolute_time();
++    before = 0; lens = drawnFocus = 0;
 +    bzero(&gh3Look, sizeof(gh3Look));
++    gh3_photo_open(ready);
 +    while (real || drawn) {
 +        GplPicture picture = { drawn, drawn + 640 * 480, 640, 480 };
 +        uint64_t when = 0;
@@ -448,26 +728,14 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +            gpl_draw(drawn, drawn + 640 * 480, 640, 480, turn);
 +            when = mach_absolute_time();
 +        }
++        const bool moves = focusing(real);
++        if (moves && !lens) lens = 1;
++        else if (!moves && lens == 2) lens = 0;
 +        ++turn;
-+        if (half && (turn & 1)) continue;
-+        Gh3Request r;
-+        IOLockLock(lock);
-+        const bool have = count != 0;
-+        if (have) { r = waiting[0]; --count; memmove(waiting, waiting + 1, count * sizeof(waiting[0])); }
-+        IOLockUnlock(lock);
-+        if (!have) { ++missed; continue; }
-+        gh3_filled(r.surface, when);
-+        const bool ok = fill(r.surface, &picture, true);
-+        if (before && when - before > gh3Look.gap) gh3Look.gap = when - before;
-+        before = when;
-+        if ((r.flags & 1) && r.surface2 != 0xFFFFFFFFU && r.surface2 != r.surface) (void) fill(r.surface2, &picture, false);
-+        if (!ok && failed++ < 8) gh3_log("no surface %u\n", r.surface);
-+        answer(&r, ok ? kIOReturnSuccess : kIOReturnNotFound, when);
-+        ++given;
-+        if (given == 30 || given % 300 == 0) gh3_report(given);
-+        if (given == 1 || given == 30 || given % 900 == 0)
-+            gh3_log("%u pictures given in %u ms, %u without a request, %u failed\n", given, (unsigned) ((mach_absolute_time() - began) / 1000000), missed, failed);
++        if (!half || !(turn & 1)) give(&picture, when);
++        photo(real, &picture);
 +    }
++    gh3_photo_open(false);
 +#if BOARD_CONFIG_S5PV210_GALAXYS
 +    if (real) galaxys_camera_end();
 +#endif
@@ -533,6 +801,15 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +        return ok ? kIOReturnSuccess : kIOReturnNotReady;
 +    }
 +    case 10: abort(); return kIOReturnSuccess;
++    case 11:                                                    /* focus now */
++        IOLockLock(lock); focus = running; IOLockUnlock(lock);
++        return kIOReturnSuccess;
++    case 21:                                                    /* where: up to five windows of four numbers, their weights, how many there are */
++        if (args->structureInputSize != 46 || !args->structureInput) return kIOReturnBadArgument;
++        IOLockLock(lock);
++        if (((const uint8_t *) args->structureInput)[45]) memcpy(window, args->structureInput, sizeof(window)); else bzero(window, sizeof(window));
++        IOLockUnlock(lock);
++        return kIOReturnSuccess;
 +    case 40: {                                                  /* which cameras there are */
 +        if (args->structureOutputSize < 56) return kIOReturnBadArgument;
 +        uint32_t *m = (uint32_t *) args->structureOutput;
@@ -593,7 +870,8 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +    if (isp) isp->release();
 +    if (io) io->release();
 +    if (root) root->release();
-+    AppleH3CamIn *camera = new AppleH3CamIn;
++    gh3Photo.lock = IOLockAlloc();
++    AppleH3CamIn *camera = gh3Photo.lock ? new AppleH3CamIn : 0;
 +    if (camera && !camera->init()) { camera->release(); camera = 0; }
 +    galaxys_publish_stub(platform, camera, "AppleH3CamIn");
 +    galaxys_register_scaler(platform);
@@ -601,16 +879,17 @@ index 0000000000000000000000000000000000000000..673c038d4b8ee5ec6b5a07058316e5f9
 +}
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySJpeg.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySJpeg.cpp
 new file mode 100755
-index 0000000000000000000000000000000000000000..68d25470e8a817806f2b77aec2fbab955964471a
+index 0000000000000000000000000000000000000000..2454af5bee1097787374f7e77287be557f604a3a
 --- /dev/null
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySJpeg.cpp
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,128 @@
 +/*
 + * galaxys (D-093): the service AppleJPEGDriver, which makes JPEG files on an iPhone. iOS has to find it: a photograph asks Celestial whether the
 + * encoder takes 420 pictures, and without the service __initalizeService() calls pthread_once() for itself out of itself and never comes back; the
 + * camera stood still until the media server was killed (phone run 0202).
 + *
-+ * Here the processor does it (galaxys_jpeg.h). Reading JPEG files is refused; ImageIO then does it by itself, as it does without the service.
++ * Here the processor does it (galaxys_jpeg.h), or, for a whole picture of the camera while the camera runs, its own chip, with all 5 megapixels
++ * (gh3_photo in GalaxySH3Camera.cpp); iOS believes the picture small, its memory for the file is made larger (createOffscreen). Reading JPEG files is refused; ImageIO then does it by itself, as it does without the service.
 + * The structure was read out of Celestial of iOS 6.1.3. Included at the end of IOS7LabDisplay.cpp, before GalaxySH3Camera.cpp, which registers it.
 + */
 +#include "galaxys_jpeg.h"
@@ -623,6 +902,7 @@ index 0000000000000000000000000000000000000000..68d25470e8a817806f2b77aec2fbab95
 +    uint32_t more[11];
 +};
 +typedef char GjpRequestMustBe88[sizeof(GjpRequest) == 88 ? 1 : -1];
++static uint32_t gh3_photo(uint8_t *to, uint32_t room);      /* GalaxySH3Camera.cpp: the file in full size, how many bytes; 0: no */
 +static IOLock *gjpLock;
 +static GjpWork *gjpWork;
 +
@@ -653,11 +933,21 @@ index 0000000000000000000000000000000000000000..68d25470e8a817806f2b77aec2fbab95
 +    IOReturn result = kIOReturnNotFound;
 +    uint32_t bytes = 0;
 +    unsigned us = 0;
++    bool full = false;
 +    if (from && to && r->from != r->to) {
 +        const uint32_t room = r->toBytes < t.bytes ? r->toBytes : t.bytes;
 +        const GplRect part = { r->x, r->y, r->width, r->height };
 +        if (!gpl_picture(f.format) || !gpl_inside(&part, &f)) result = kIOReturnUnsupported;
 +        else {
++            uint64_t when;
++            const uint32_t large = gh3_photo_room();
++            if (large && gh3_number(r->from, &when) && !part.x && !part.y && part.width == f.width && part.height == f.height) {
++                if (room >= large) bytes = gh3_photo(to, room); else gjp_log("only %u bytes of memory for the file, %u needed for full size\n", room, large);
++                full = bytes != 0;
++            }
++        }
++        if (result != kIOReturnUnsupported && full) result = kIOReturnSuccess;
++        else if (result != kIOReturnUnsupported) {
 +            IOLockLock(gjpLock);
 +            const uint64_t begin = mach_absolute_time();        /* nanoseconds here */
 +            bytes = gjp_encode(from, &f, &part, r->grade, to, room, gjpWork);
@@ -669,8 +959,8 @@ index 0000000000000000000000000000000000000000..68d25470e8a817806f2b77aec2fbab95
 +    if (from) galaxys_surface_drop(r->from);
 +    if (to) galaxys_surface_drop(r->to);
 +    if (result == kIOReturnSuccess ? done++ < 20 : refused++ < 20)
-+        gjp_log("surface %u, %08x %ux%u (%u %u %u %u), grade %u, to %u with %u bytes: %x, %u bytes, %u us\n", r->from, f.format, f.width, f.height, r->x, r->y, r->width, r->height,
-+                r->grade, r->to, t.bytes, result, bytes, us);
++        gjp_log("surface %u, %08x %ux%u (%u %u %u %u), grade %u, to %u with %u bytes: %x, %u bytes, %s %u us\n", r->from, f.format, f.width, f.height, r->x, r->y, r->width, r->height,
++                r->grade, r->to, t.bytes, result, bytes, full ? "full size," : "small,", us);
 +    *answer = *r;
 +    answer->bytes = bytes;
 +    return result;
@@ -1112,18 +1402,19 @@ index 5d06e83afdacbe0254f127375c0b6a812c87a2c8..541e1a2835a1833c04043c32bcf85a06
      galaxys_register_usb(platform);
      galaxys_register_bluetooth(platform);
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f32603132b431 100644
+index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..2067d7ef18bb7f44c0b107289c5e2efef455fc23 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS7LabDisplay.cpp
-@@ -24,6 +24,7 @@ extern void galaxys_watch_step(void);
+@@ -24,6 +24,8 @@ extern void galaxys_watch_step(void);
  extern int galaxys_present_advance(void);        /* D-060 */
  extern int galaxys_panel_look(uint64_t *now, uint32_t *con1, uint32_t *tcon0, uint32_t *tcon2);     /* platform expert */
  }
 +#include "galaxys_planar.h"    /* D-093: pictures of cameras */
++static uint32_t gh3_photo_room(void);  /* GalaxySH3Camera.cpp: room for the file of a photograph; 0: as iOS says */
  #include "GalaxySLabDisplay.h" /* galaxys M6: phone adapter */
  
  #if BOARD_CONFIG_ARMPBA8 || BOARD_CONFIG_S5PV210_GALAXYS
-@@ -47,6 +48,9 @@ struct IOS7LabOffscreenSurface {
+@@ -47,6 +49,9 @@ struct IOS7LabOffscreenSurface {
      IOMemoryDescriptor *control;
      IOMemoryMap *kernelPixels;
      IOMemoryMap *kernelControl;
@@ -1133,7 +1424,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
  };
  
  static IOS7LabOffscreenSurface offscreenSurfaces[IOS7LAB_MAX_OFFSCREEN];
-@@ -380,6 +384,7 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
+@@ -380,6 +385,7 @@ static IOReturn ios7lab_present_owned_scanout(uint32_t id)
      if (retired.kernelControl) retired.kernelControl->release();
      galaxys_unwrap(retired.pixels, retired.userPrepared, retired.userFile);
      if (retired.control) retired.control->release();
@@ -1141,7 +1432,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
      return result;
  }
  
-@@ -425,12 +430,14 @@ class IOS7LabSurfaceClient : public IOUserClient {
+@@ -425,12 +431,14 @@ class IOS7LabSurfaceClient : public IOUserClient {
          uint32_t id;
          IOMemoryMap *pixels;
          IOMemoryMap *control;
@@ -1157,7 +1448,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
      void releaseOffscreen(unsigned index);
      void releaseMaps(void);
      IOS7LabSurfaceClient *nextClient;   /* 0122: list of the started clients, under primaryLock */
-@@ -510,6 +517,7 @@ static void galaxys_surface_drop(uint32_t id)
+@@ -510,6 +518,7 @@ static void galaxys_surface_drop(uint32_t id)
      IOMemoryMap *kernelControl = 0;
      IODirection userPrepared = kIODirectionNone;
      void *userFile = 0;
@@ -1165,7 +1456,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
      IOLockLock(primaryLock);
      for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
          IOS7LabOffscreenSurface *surface = &offscreenSurfaces[i];
-@@ -523,6 +531,7 @@ static void galaxys_surface_drop(uint32_t id)
+@@ -523,6 +532,7 @@ static void galaxys_surface_drop(uint32_t id)
              kernelControl = surface->kernelControl;
              userPrepared = surface->userPrepared;
              userFile = surface->userFile;
@@ -1173,7 +1464,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
              if (surface->userPrepared) --wrapped.now;
                      else if (!surface->scanoutPhysical) offscreenHeapBytes -= surface->allocationSize;
              bzero(surface, sizeof(*surface));
-@@ -534,12 +543,101 @@ static void galaxys_surface_drop(uint32_t id)
+@@ -534,12 +544,101 @@ static void galaxys_surface_drop(uint32_t id)
      if (kernelControl) kernelControl->release();
      galaxys_unwrap(pixels, userPrepared, userFile);
      if (control) control->release();
@@ -1275,7 +1566,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
      if (offscreenMaps[index].pixels) offscreenMaps[index].pixels->release();
      if (offscreenMaps[index].control) offscreenMaps[index].control->release();
      bzero(&offscreenMaps[index], sizeof(offscreenMaps[index]));
-@@ -656,6 +754,8 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+@@ -656,6 +755,8 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
      IOMemoryMap *kernelControl = 0;
      IOOptionBits mapPixels = kIOMapAnywhere | kIOMapCopybackCache;
      IOS7LabSimpleSurfaceRequest geometry;
@@ -1284,7 +1575,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
      bzero(&geometry, sizeof(geometry));
      IOLockLock(primaryLock);
      for (unsigned i = 0; i < IOS7LAB_MAX_OFFSCREEN; ++i) {
-@@ -670,6 +770,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+@@ -670,6 +771,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
          geometry.bytesPerRow = offscreenSurfaces[i].rowBytes;
          geometry.allocationSize = offscreenSurfaces[i].allocationSize;
          geometry.pixelFormat = offscreenSurfaces[i].pixelFormat;
@@ -1292,7 +1583,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
          if (acquireReference) {
              ++offscreenSurfaces[i].references;
              galaxys_frame_note("looked up", &offscreenSurfaces[i]);
-@@ -707,6 +808,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
+@@ -707,6 +809,7 @@ IOReturn IOS7LabSurfaceClient::describeOffscreen(uint32_t id,
      info[14] = 0x01010004U; /* uint16 bytes=4, uint8 elementWidth=1, uint8 elementHeight=1 */
      info[15] = 1;
      info[16] = ((uint32_t *)kernelControl->getAddress())[2];
@@ -1300,7 +1591,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
      memcpy(args->structureOutput, info, sizeof(info));
      args->structureOutputSize = sizeof(info);
      static unsigned int mapLogs;
-@@ -726,8 +828,17 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
+@@ -726,8 +829,18 @@ IOReturn IOS7LabSurfaceClient::createOffscreen(IOExternalMethodArguments *args)
           memcmp(args->structureInput, ios7lab_fullscreen_surface_request, sizeof(ios7lab_fullscreen_surface_request)))) {
          IOS7LabSimpleSurfaceRequest request, geometry;
          bool tiled = false;
@@ -1309,6 +1600,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
 +        GplLayout layout;
 +        if (!galaxys_surface_request_geometry(args->structureInput, args->structureInputSize, &request, &tiled, &layout))
 +            return kIOReturnUnsupported;
++        if (!layout.width && layout.format == GPL_JPEG && layout.bytes < gh3_photo_room()) layout.bytes = gh3_photo_room();     /* the photograph comes in full size */
 +        const bool memory = gpl_memory(&layout);
 +        if (memory || gpl_ours(request.pixelFormat)) {  /* D-093 */
 +            if (!memory && !gpl_layout(&layout)) return kIOReturnUnsupported;
@@ -1320,7 +1612,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
          return createSurface(&geometry, args, tiled);
      }
  #endif
-@@ -787,7 +898,7 @@ static IOMemoryDescriptor *galaxys_wrap_client(const IOS7LabSimpleSurfaceRequest
+@@ -787,7 +900,7 @@ static IOMemoryDescriptor *galaxys_wrap_client(const IOS7LabSimpleSurfaceRequest
  }
  
  IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *geometry,
@@ -1329,7 +1621,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
  {
      uint32_t id = 0;
      bool userBuffer = geometry->memoryAddressLow != 0;
-@@ -848,6 +959,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
+@@ -848,6 +961,7 @@ IOReturn IOS7LabSurfaceClient::createSurface(const IOS7LabSimpleSurfaceRequest *
          offscreenSurfaces[i].userPrepared = userPrepared;
          offscreenSurfaces[i].userFile = userFile;
          offscreenSurfaces[i].tiled = tiled;
@@ -1337,7 +1629,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
          offscreenSurfaces[i].pixels = pixels;
          offscreenSurfaces[i].control = control;
          offscreenSurfaces[i].kernelPixels = kernelPixels;
-@@ -950,7 +1062,51 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
+@@ -950,7 +1064,51 @@ IOReturn IOS7LabSurfaceClient::externalMethod(uint32_t selector, IOExternalMetho
      if (logs++ < 96)
          IOLog("IOS7LAB surface method=%u scalar-in=%u struct-in=%u scalar-out=%u struct-out=%u\n",
                selector, args->scalarInputCount, args->structureInputSize, args->scalarOutputCount, args->structureOutputSize);
@@ -1390,7 +1682,7 @@ index 01121aae3200ab487a1f2d9ff5bd137efe2794a6..3bcf06d9900b56ff2738432bad9f3260
      IOReturn result = kIOReturnUnsupported;
      IOLockLock(mappingLock);
      if (selector == 0) {
-@@ -1789,6 +1945,9 @@ void ios7lab_register_display(IOService *platform)
+@@ -1789,6 +1947,9 @@ void ios7lab_register_display(IOService *platform)
  #include "GalaxySStubs.cpp"  /* 0062: empty services iOS 6 daemons wait for */
  #include "GalaxySPanel.cpp"  /* 0123: brightness and vibration */
  #include "GalaxySAudio.cpp"  /* 0080: silent IOAudio2Device codec (D-035) */
@@ -1593,6 +1885,166 @@ index 0000000000000000000000000000000000000000..0ce1ee0bf795d510537f1a5e9935c94c
 +    if (w->held) gjp_put(w, (1U << (8 - w->held)) - 1, 8 - w->held);
 +    gjp_word(w, 0xFFD9);
 +    return w->full ? 0 : (uint32_t) (w->at - to);
++}
++#endif
+diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_photo.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_photo.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..c23a5937c2c0902c67570422cddf663b38fe278f
+--- /dev/null
++++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_photo.h
+@@ -0,0 +1,154 @@
++/*
++ * galaxys (D-093): the lens and the photograph in full size of the camera at the back; what needs no hardware to be checked
++ * (tools/tests/photo-test.cpp). Facts: ce147.c and fimc_capture.c, see galaxys_camera.h.
++ *
++ * The CE147 finds the sharpness by itself, in the middle or around a point. For a photograph it stops the preview, takes a picture with all of its
++ * 5 megapixels, makes a JPEG file of it and sends the file through the wires of the pictures; the capture unit writes it as it comes.
++ */
++#ifndef GALAXYS_PHOTO_H
++#define GALAXYS_PHOTO_H
++
++enum {
++    GCM_EXIF = 0x07, GCM_LOCK = 0x11, GCM_FOCUS_MODE = 0x20, GCM_FOCUS = 0x23, GCM_FOCUS_STATE = 0x24, GCM_LENS_STOP = 0x35, GCM_FOCUS_POINT = 0x4D,
++    GCM_SENT = 0x61, GCM_SEND = 0x65, GCM_SEND_NOW = 0x66, GCM_PHOTO_SIZE = 0x73, GCM_PHOTO = 0x74, GCM_FILE_SIZE = 0x8E, GCM_FILE = 0x8F, GCM_FILE_QUALITY = 0x90
++};
++
++/* ---- the lens */
++enum { GCM_LENS_RESTS, GCM_LENS_MODE, GCM_LENS_SEARCHES };
++enum { GCM_FOCUS_NONE, GCM_FOCUS_SHARP, GCM_FOCUS_FAILED, GCM_FOCUS_LATE, GCM_FOCUS_DEAF };      /* how it ended */
++struct GcmLens {
++    unsigned doing, result;
++    bool known, point, pointSet;            /* known: the chip has been told the mode since the preview began */
++    uint16_t x, y;                          /* in the preview of the chip */
++    uint8_t last;                           /* what it answered */
++    uint32_t since, took, waits;            /* ms */
++};
++
++/* iOS names a window in thousandths of the picture; the middle one, which it takes by itself, is left to the chip. The chip wants 100 x 100 points. */
++static void gcm_focus_window(GcmLens *l, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t width, uint32_t height)
++{
++    const uint32_t cx = x + w / 2, cy = y + h / 2;
++    l->point = w && h && cx <= 1000 && cy <= 1000 && (cx < 480 || cx > 520 || cy < 480 || cy > 520);
++    const uint32_t px = cx * width / 1000, py = cy * height / 1000;
++    l->x = (uint16_t) (px < 50 ? 50 : px + 50 > width ? width - 50 : px);
++    l->y = (uint16_t) (py < 50 ? 50 : py + 50 > height ? height - 50 : py);
++}
++static void gcm_focus_point(const GcmLens *l, uint8_t data[11])
++{
++    bzero(data, 11);
++    if (!l->point) return;
++    const uint16_t v[4] = { (uint16_t) (l->x - 50), (uint16_t) (l->y - 50), (uint16_t) (l->x + 50), (uint16_t) (l->y + 50) };
++    data[0] = 1; data[1] = 3;
++    for (unsigned i = 0; i < 4; ++i) { data[3 + 2 * i] = (uint8_t) v[i]; data[4 + 2 * i] = (uint8_t) (v[i] >> 8); }
++}
++
++static void gcm_lens_end(GcmLens *l, unsigned result, uint32_t now) { l->doing = GCM_LENS_RESTS; l->result = result; l->took = now - l->since; }
++static void gcm_lens_go(const GalaxySBitBang *b, GcmLens *l, uint32_t now)
++{
++    static const uint8_t zero = 0;
++    uint8_t data[11];
++    bool ok = true;
++    if (l->point || l->pointSet) { gcm_focus_point(l, data); ok = gcm_send(b, GCM_FOCUS_POINT, data, sizeof(data)); l->pointSet = l->point; }
++    if (!ok || !gcm_send(b, GCM_FOCUS, &zero, 1)) { gcm_lens_end(l, GCM_FOCUS_DEAF, now); return; }
++    l->doing = GCM_LENS_SEARCHES; l->waits = now;
++}
++static void gcm_lens_begin(const GalaxySBitBang *b, GcmLens *l, uint32_t now)
++{
++    static const uint8_t zero = 0;
++    if (l->doing != GCM_LENS_RESTS) (void) gcm_send(b, GCM_LENS_STOP, &zero, 1);
++    l->since = l->waits = now; l->result = GCM_FOCUS_NONE; l->last = 0xFF;
++    if (l->known) { gcm_lens_go(b, l, now); return; }
++    if (!gcm_send(b, GCM_FOCUS_MODE, &zero, 1)) { gcm_lens_end(l, GCM_FOCUS_DEAF, now); return; }
++    l->doing = GCM_LENS_MODE;
++}
++/* Once for each picture. true: it still works. */
++static bool gcm_lens_step(const GalaxySBitBang *b, GcmLens *l, uint32_t now)
++{
++    static const uint8_t zero = 0;
++    if (l->doing == GCM_LENS_RESTS) return false;
++    if (!gcm_ask(b, GCM_FOCUS_STATE, 0, 0, &l->last, 1)) gcm_lens_end(l, GCM_FOCUS_DEAF, now);
++    else if (l->doing == GCM_LENS_MODE) {
++        if (!(l->last & 1) || now - l->waits > 2000) { l->known = true; gcm_lens_go(b, l, now); }
++    } else if (l->last == 5) {
++        if (now - l->waits > 5000) { (void) gcm_send(b, GCM_LENS_STOP, &zero, 1); l->known = false; gcm_lens_end(l, GCM_FOCUS_LATE, now); }
++    } else {
++        if (l->last != 2) l->known = false;                 /* not found: Samsung then tells it the mode once more */
++        gcm_lens_end(l, l->last == 2 ? GCM_FOCUS_SHARP : GCM_FOCUS_FAILED, now);
++    }
++    return l->doing != GCM_LENS_RESTS;
++}
++
++/* ---- the photograph */
++enum {
++    GCM_FILE_BYTES = 0x360000,      /* what the unit writes: the file, a small one at 0x271000 and a picture for the screen at 0x280A00 */
++    GCM_FILE_ROOM = 0x271000        /* the file has this much */
++};
++#define GCM_RAW_FILE    (1U << 8)           /* GCM_CONTROL: the wires carry a file */
++
++/* The capture unit for the file: nothing is scaled or converted, all four places are the same. The rest as Samsung's reset leaves it. */
++static unsigned gcm_file_setup(GcmWrite *w, uint32_t place)
++{
++    static const uint16_t zero[] = { 0x48, 0x4C, 0x50, 0x54, 0xD4, 0xD8, 0xDC, 0xF8, 0x168, 0x16C, 0x170, 0x174, 0x178, 0x17C, 0x180, 0x184, 0x188, 0x18C };
++    unsigned n = 0;
++#define GCM_W(r, v) do { w[n].reg = (uint16_t) (r); w[n++].value = (v); } while (0)
++    for (unsigned i = 0; i < sizeof(zero) / sizeof(zero[0]); ++i) GCM_W(zero[i], 0);
++    GCM_W(0xC4, 0xFFFFFFFFU); GCM_W(0xD0, 0x00100080U); GCM_W(0xFC, 0x04000000U); GCM_W(0x194, 0x1E);
++    for (unsigned i = 0; i < 4; ++i) {      /* there are no colours of their own; should the unit write some after all, then behind the file */
++        GCM_W(GCM_Y + 4 * i, place); GCM_W(GCM_CB + 4 * i, place + GCM_FILE_BYTES); GCM_W(GCM_CR + 4 * i, place + GCM_FILE_BYTES);
++    }
++    GCM_W(GCM_AREA, GCM_FILE_BYTES / 2);
++    GCM_W(GCM_CONTROL, 1U << 29 | 1U << 25 | 1U << 20 | 1U << 16 | GCM_RAW_FILE);
++    GCM_W(GCM_SCALE, 0x18000000U | 1U << 31);                                                                /* past the scaler */
++    GCM_W(GCM_CAPTURE, 1U << 31);
++#undef GCM_W
++    return n;
++}
++
++struct GcmFile { uint32_t bytes, width, height, dropped; const char *wrong; };
++/*
++ * Looks through a file of the chip from its first to its last mark and copies it without the parts for programs (APP0 to APP15: the maker, the
++ * small picture; iOS writes its own) and without remarks. false: no good file, "wrong" says why.
++ */
++static bool gcm_file_copy(const uint8_t *f, uint32_t bytes, uint8_t *to, uint32_t room, GcmFile *out)
++{
++    static const uint8_t jfif[20] = { 0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 };
++    uint32_t at = 2, n = sizeof(jfif);
++    bzero(out, sizeof(*out));
++    #define GCM_WRONG(why) do { out->wrong = why; return false; } while (0)
++    if (bytes < 4 || f[0] != 0xFF || f[1] != 0xD8) GCM_WRONG("no beginning");
++    if (room < n) GCM_WRONG("no room");
++    memcpy(to, jfif, n);
++    for (;;) {
++        while (at + 1 < bytes && f[at] == 0xFF && f[at + 1] == 0xFF) ++at;
++        if (at + 4 > bytes || f[at] != 0xFF) GCM_WRONG("broken head");
++        const uint8_t mark = f[at + 1];
++        const uint32_t length = 2 + ((uint32_t) f[at + 2] << 8 | f[at + 3]);
++        if (mark < 0xC0 || (mark >= 0xD0 && mark <= 0xD9) || length < 4 || length > bytes - at) GCM_WRONG("broken head");
++        if ((mark >= 0xE0 && mark <= 0xEF) || mark == 0xFE) { out->dropped += length; at += length; continue; }
++        if (mark == 0xC0 || mark == 0xC1) {
++            if (length < 10) GCM_WRONG("broken head");
++            out->height = (uint32_t) f[at + 5] << 8 | f[at + 6]; out->width = (uint32_t) f[at + 7] << 8 | f[at + 8];
++        }
++        if (length > room - n) GCM_WRONG("no room");
++        memcpy(to + n, f + at, length);
++        n += length; at += length;
++        if (mark == 0xDA) break;
++    }
++    if (!out->width || !out->height) GCM_WRONG("no size");
++    /* the picture itself: behind FF comes 00, or the number of a part; anything else is the next mark */
++    uint32_t end = at;
++    for (;; ++end) {
++        while (end < bytes && f[end] != 0xFF) ++end;
++        if (end + 1 >= bytes) GCM_WRONG("no end");
++        const uint8_t v = f[end + 1];
++        if (v == 0xD9) break;
++        if (v && v != 0xFF && (v < 0xD0 || v > 0xD7)) GCM_WRONG("broken picture");
++    }
++    end += 2;
++    if (end - at > room - n) GCM_WRONG("no room");
++    memcpy(to + n, f + at, end - at);
++    out->bytes = n + end - at;
++    return true;
++    #undef GCM_WRONG
 +}
 +#endif
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/galaxys_planar.h

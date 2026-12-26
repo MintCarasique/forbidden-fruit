@@ -1236,3 +1236,13 @@ the next steps, once it is confirmed that iOS accepts the events.
   - The GPU turns the pictures of the preview. It has to pass a test against the processor at the first picture of every start; otherwise the processor does it.
   - A photograph needs `AppleJPEGDriver` too. We answer as that and make the file on the processor. **Not chosen**: a service that exists and refuses (Celestial would then let ImageIO make the file, but a part of a picture
     is not possible that way); the JPEG unit of the S5PV210, not needed for 640x480.
+- **Addition, 2026-12-26 (step 4, first part: focus and photographs in full size).**
+  - **Focus**: the chip searches by itself, in the middle or around a point. iOS says when (method 11) and where (method 21); the answer goes back in the facts about a picture (byte 192: 2 while the lens moves).
+    The thread of the pictures asks the chip once per picture, so nobody waits.
+  - **Photographs in full size**: iOS goes on believing in 640x480, its surfaces stay small. When Celestial has a file made out of a whole picture of the running camera, the chip takes the photograph itself (2560x1920), makes the
+    JPEG file and sends it through the wires of the pictures; the capture unit writes it to memory as it comes. The memory that iOS asks for the file is made larger (2.4 MB instead of 0.2).
+  - The parts of the file for programs are cut out (maker, small picture): iOS writes its own.
+  - Meanwhile iOS gets the last picture of the preview again and again; otherwise it would take the camera for dead. The preview stands still for that time.
+  - If anything goes wrong, the file is made of the small picture, as before. `galaxys_camera` bit 5 (value 32): always so.
+  - **Not chosen**: surfaces in full size (seven of 7.5 MB and more); 2560x1920 as a raw picture and our own maker of files (7 MB in one piece, and at least 16 times the work of a small one).
+  - **The price**: the photograph is taken about a second after the picture that iOS chose, and zoomed ones stay small.

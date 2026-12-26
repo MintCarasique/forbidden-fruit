@@ -3564,3 +3564,15 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
 - **QEMU**, one run with the volume button as the shutter: no photograph there, and the media server was killed three times. The reason was not looked into; the phone does not show it.
 - **Not done**: focus, photographs in full size, the front camera, video. The order of blue and red was not asked about.
 - **Next**: these, or the slow places first.
+
+## 2026-12-26 — Camera: focus, and photographs in full size (booter 0205, not run on the phone yet)
+- **Focus** (`galaxys_photo.h`): iOS names a window and says "now" (methods 21 and 11); the chip searches by itself, in the middle or around that point, and is asked once per picture how far it is. The answer goes back in
+  the facts about the pictures. In run 0204 iOS asked again every two seconds because nothing ever answered.
+- **Photographs in full size**: the chip takes them (2560x1920), makes the JPEG file and sends it through the capture unit into memory. iOS goes on believing in 640x480 and gets the last picture of the preview meanwhile. If a
+  step fails, the file is made of the small picture as before. The reasons are in D-093.
+- **Checked on the host**: new `photo-test` (40 checks: the lens against a model of the chip, files with the parts of a real camera, cut off and broken ones). All 24 programs pass.
+- **Ran in QEMU** with a drawn picture of 2560x1920 (no real camera there, and no search for the focus: iOS did not ask for one): Celestial asked for 204800 bytes, got memory of 2560000 and took files of 83 to 86 KB in full size,
+  in both runs. The preview stood still for 1.2 s. No panic, the media server ran through. The first presses of the button did nothing, so slow is the emulator. The runs ended before the application had read a file again.
+- **Built** for the phone: `25203bc9…`, arguments as before; it is on the card.
+- **Not known**: everything about the real chip, that is the search for the focus, the photograph, its file, and whether the preview comes back.
+- **Next**: the phone run; then the front camera.

@@ -3668,3 +3668,17 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   the phone is cannot be seen there.
 - **Built** for the phone: `9791083f…`, written to the card.
 - **Next**: phone run 0212: SpringBoard and the first picture against 12.2 s and 32.1 s. The log also has a measurement of small writes with write-through and write-back memory, for the next decision.
+
+## 2026-12-26 — Phone run 0212: everything runs earlier, but the first picture comes later
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0212-start.log`), booter `9791083f…`. No panic. The first picture at 35.8 s, after 32.1 s in 0210.
+- **Better**: launchd's services start at 4.8 s instead of 7.4 (no `cc_fips_test`), SpringBoard for the first time at 9.7 s instead of 12.2, the modem has its program after 2.5 s instead of 3.7. 106 pages of 64 KB for the kernel.
+- **Worse, our own fault**: `misd` was among the services that wait. SpringBoard asks it (`com.apple.MobileInternetSharing`) whether the network is shared, and stood in that question from 17.7 to 30.6 s, with the processor 70 to 90 % idle.
+- **Worse, by chance**: SpringBoard was there so early that backboardd took it for one left over from before, and stopped it (10.1 s). launchd waits for 5 s before it starts it again: 15.2 s.
+- **Memory, write-through and write-back**: 16384 words here and there 407 and 82 us, 16384 counters 794 and 246 us, calls the same; but copying within 1 MB 712 and 1213 us. So write-back is no gain for everything.
+
+## 2026-12-26 — The two waits are gone (booter 0213, not run on the phone yet)
+- The list of the services that wait has twelve names instead of nineteen: none that SpringBoard or backboardd name. If the processor is idle, all of them go at once, not one every 0.7 s.
+- The first backboardd after the start leaves a SpringBoard that is already there alone (a change in its memory, as for other programs; D-096).
+- The measurement of the memory has a third way: write-back that does not fetch a line for a write.
+- **Checked**: 26 programs on the host. **Ran in QEMU** up to the first picture, no panic; there backboardd is first, so the case of the phone is not proven. **Built** for the phone: `5f326f67…`.
+- **Next**: phone run 0213. Without the two waits the first picture should come at about 18 to 20 s.

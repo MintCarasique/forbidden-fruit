@@ -1269,7 +1269,9 @@ the next steps, once it is confirmed that iOS accepts the events.
     writes words instead of bytes; this part has no switch.
   - **2 and 128, TLB**: up to 32 pages by their address, more than that everything; nothing for a page that was not mapped before. This also repairs entries that stayed (see the journal).
   - **4, the kernel's program** in pages of 64 KB. A Cortex-A8 has 32 entries for code.
-  - **16, services**: nineteen that nothing waits for sleep in launchd's child, before it becomes the service. They go on 3 s after the first picture, one every 0.4 s; or when the processor is idle; or after 30 s.
+  - **16, services**: twelve that nothing waits for sleep in launchd's child, before it becomes the service. They go on 3 s after the first picture, one every 0.4 s; or all at once when the processor is idle; or after 30 s.
+    They were nineteen in booter 0212; one of them, `misd`, is asked by SpringBoard (phone run 0212). Now nothing is on the list that SpringBoard or backboardd name.
+  - **SpringBoard before backboardd** (0213, no switch): the first backboardd does not stop a SpringBoard that somebody has started already. After a crash of backboardd it still does.
   - **32, the screen**: one line instead of the kernel's messages. A panic is still drawn, and `galaxys_screenlog=1` brings the messages back.
   - **64, the card**: no cleaning of the cache before a read. Memory is write-through, so there is nothing to clean. The one after the read stays.
   - **`cc_fips_test`**: skipped with its own boot argument, `fips_mode=0`. It checks that Apple's cryptography is unchanged, which a certificate asks for; nothing in iOS works differently without it.

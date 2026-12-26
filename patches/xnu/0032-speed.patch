@@ -422,10 +422,44 @@ index 0000000000000000000000000000000000000000..75e9a2ef3c2e95120791d8c70e2fe443
 +	return 0;
 +}
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index 1109f8928ad0c2656a20325e0d25dba6bf7bf7f0..a60f57f1e7cf995eaa467156e00274932a3c0ba1 100644
+index 1109f8928ad0c2656a20325e0d25dba6bf7bf7f0..136b53489254064223c35e0ce9c8f94726f1d9fe 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -1991,6 +1991,10 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+@@ -708,7 +708,7 @@ extern uint32_t galaxys_cache_slide(void);	/* vm_shared_region.c */
+ static const struct galaxys_tall_change {
+ 	const char *name;
+ 	uint32_t at, crc;		/* from the header on; of the <len> bytes there */
+-	uint8_t len, first, count, code[90], always;	/* always: has nothing to do with the screen; 2: only with galaxys_bt, bit 8; 3: galaxys_modem, bit 16; 4: only with galaxys_activate, on by default */
++	uint8_t len, first, count, code[90], always;	/* always: has nothing to do with the screen; 2: only with galaxys_bt, bit 8; 3: galaxys_modem, bit 16; 4: only with galaxys_activate, on by default; 5: only for the first process of that name */
+ } galaxys_tall_changes[] = {
+ 	/* applications without a start picture for this height: on the whole screen all the same (cmp r2, #255: the flag is 0 or 1) */
+ 	{ "SpringBoard", 0x3213c, 0xb1120c26, 24, 16, 1, { 0xff } },
+@@ -744,6 +744,12 @@ static const struct galaxys_tall_change {
+ 	/* Legacy-iOS-Kit's iOS 6.1.3 hacktivation patch (D-090): no record check, always the short circuit to Activated */
+ 	{ "lockdownd", 0xe1e8, 0xf235ddb7, 32, 0x14, 2, { 0x13, 0xe0 }, 4 },
+ 	{ "lockdownd", 0xe214, 0xe168c6ed, 32, 0x12, 4, { 0x01, 0x20, 0x01, 0x20 }, 4 },
++	/*
++	 * D-096: SpringBoard may be there before backboardd looks for it, as somebody has sent it a message. backboardd takes it for one that has
++	 * outlived the last backboardd, stops it, and launchd waits for 5 s before it starts it again. Go on as if it had been asked for: b, not movw.
++	 * Only for the first backboardd after the start of the kernel.
++	 */
++	{ "backboardd", 0x268aa, 0xffbd7992, 24, 0, 2, { 0xe2, 0xe7 }, 5 },
+ };
+ 
+ static void
+@@ -777,6 +783,11 @@ galaxys_tall_applications(vm_map_t map, vm_offset_t header, struct image_params
+ 		if ((tall != 1 && !c->always) || (c->always == 2 && !(bt & 8)) || (c->always == 3 && !(modem & 16)) ||
+ 		    (c->always == 4 && !activate) || strcmp(name, c->name))
+ 			continue;
++		if (c->always == 5) {
++			static int seen;
++			if (seen++)
++				continue;
++		}
+ 		all++;
+ 		if (c->at >= GALAXYS_CACHE) {		/* data, which every program may write to and then has a page of its own */
+ 			const uint32_t slide = galaxys_cache_slide();
+@@ -1991,6 +2002,10 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
  			ios7lab_preferences_spawn = TRUE;
  		if (strcmp(ap->p_comm, "launchd") == 0 && ios7lab_parent_spawn_logs++ < 128)
  			ios7lab_parent_spawn = TRUE;
@@ -509,17 +543,19 @@ index e726431ab36315ff014e68ef6a4804fb947be3a3..825c5725e48518c0a0c10e638b490640
      wr32(SD_BLKSIZE, (count << 16) | kDmaBoundary | 512U);
      IOReturn r = command(count > 1 ? 18 : 17, arg, R1, resp,
 diff --git a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-index 5c5b82616b5d868117fe1ed5067fa34d7e15955f..959db66f334f5623d2bfb6b7309549af453e8066 100644
+index 5c5b82616b5d868117fe1ed5067fa34d7e15955f..9032183a589ca8d7676e0b525d887486918764f2 100644
 --- a/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
 +++ b/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/GalaxySSGX.cpp
-@@ -447,10 +447,23 @@ extern "C" void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys)
+@@ -447,14 +447,28 @@ extern "C" void *gsgx_k_alloc_cached(unsigned int size, unsigned int *phys)
   * 0103: RAM is mapped write-through (pmap_get_cache_attributes), so every store goes to the DRAM. How much would
   * write-back bring? Measured once at start on memory of our own: clear, copy and blend, best of 5.
   */
 +extern "C" uint32_t galaxys_large_pages[4];        /* arm_vm_init.c */
  static void gsgx_cache_bench(void)
  {
-     static const struct { unsigned int wimg; const char *name; } mode[2] = { { GSGX_WIMG_WTHRU, "write-through" }, { 2 /* VM_WIMG_COPYBACK */, "write-back" } };
+-    static const struct { unsigned int wimg; const char *name; } mode[2] = { { GSGX_WIMG_WTHRU, "write-through" }, { 2 /* VM_WIMG_COPYBACK */, "write-back" } };
++    static const struct { unsigned int wimg; const char *name; } mode[3] = { { GSGX_WIMG_WTHRU, "write-through" }, { 2 /* VM_WIMG_COPYBACK */, "write-back" },
++                                                                               { 2 | 0x1000, "write-back, no allocation" } };
      static const unsigned int sizes[2] = { 128 << 10, 1 << 20 };        /* in and beyond the L2 cache (512 KiB) */
 +#if defined(__arm__)
 +    {
@@ -536,7 +572,12 @@ index 5c5b82616b5d868117fe1ed5067fa34d7e15955f..959db66f334f5623d2bfb6b7309549af
      uint8_t *m = (uint8_t *) IOMallocContiguous(sizes[1], 4096, 0);
      if (!m) return;
      unsigned int pn = (unsigned int) ml_vtophys((vm_offset_t) m) >> 12;
-@@ -471,6 +484,27 @@ static void gsgx_cache_bench(void)
+-    for (int k = 0; k < 2; k++) {
++    for (int k = 0; k < 3; k++) {
+         flush_dcache((vm_offset_t) m, sizes[1], FALSE);
+         for (unsigned int i = 0; i < sizes[1] / 4096; i++) pmap_set_cache_attributes(pn + i, mode[k].wimg);
+         for (int z = 0; z < 2; z++) {
+@@ -471,6 +485,27 @@ static void gsgx_cache_bench(void)
                  unsigned int t[3] = { (unsigned int) (t1 - t0), (unsigned int) (t2 - t1), (unsigned int) (t3 - t2) };
                  for (int j = 0; j < 3; j++) if (t[j] < best[j]) best[j] = t[j];
              }
@@ -976,10 +1017,10 @@ index 0000000000000000000000000000000000000000..16591704abb10544fd723c654476e51f
 +#endif
 diff --git a/osfmk/arm/galaxys_hold.c b/osfmk/arm/galaxys_hold.c
 new file mode 100755
-index 0000000000000000000000000000000000000000..7111a363fc06a11bba026dac527cf4aa7c6fe941
+index 0000000000000000000000000000000000000000..094e15f8bef2e9b9b9fc4b4087bdc1be0d91ccba
 --- /dev/null
 +++ b/osfmk/arm/galaxys_hold.c
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,105 @@
 +/*
 + * galaxys (D-096): services that nothing waits for start after the first picture.
 + *
@@ -988,8 +1029,11 @@ index 0000000000000000000000000000000000000000..7111a363fc06a11bba026dac527cf4aa
 + * launchd's child for such a service sleeps here, before it becomes the service: it holds nothing that another one could need, and for
 + * launchd it is a service that starts slowly. It goes on
 + *   - three seconds after the first picture of iOS, one service after the other;
-+ *   - or when the processor has little to do before that: somebody may be waiting for it after all;
++ *   - or when the processor has little to do before that: somebody may be waiting for it after all. Then all of them go, one right after
++ *     the other;
 + *   - or after 30 s in any case.
++ * Not here: whatever SpringBoard or backboardd ask for by name. In phone run 0212 misd was on the list; SpringBoard asks it whether the
++ * network is shared (com.apple.MobileInternetSharing), waits for the answer, and stood still for 13 s.
 + */
 +#include <mach/mach_types.h>
 +#include <kern/kern_types.h>
@@ -1005,20 +1049,21 @@ index 0000000000000000000000000000000000000000..7111a363fc06a11bba026dac527cf4aa
 +#define HOLD_END	30000		/* ms after the start of the kernel */
 +#define HOLD_AFTER	3000		/* ms after the first picture */
 +#define HOLD_STEP	400		/* and so many more for each one that has waited */
-+#define HOLD_IDLE	70		/* percent of the last 700 ms */
++#define HOLD_LOOK	300		/* ms */
++#define HOLD_IDLE	60		/* percent of them */
 +
 +extern uint64_t mach_absolute_time(void);	/* nanoseconds here */
 +void galaxys_hold(const char *path);
 +void galaxys_hold_picture(void);
 +
 +static const char *const galaxys_held[] = {
-+	"/awdd", "/itunescloudd", "/backupd", "/mstreamd", "/fud", "/ptpd", "/misd", "/lskdd", "/OTACrashCopier", "/CrashHousekeeping", "/DumpPanic",
-+	"/prdaily", "/daily", "/mtmergeprops", "/hpfd", "/deleted", "/MobileStorageMounter", "/atwakeup", "/AppleIDAuthAgent",
++	"/awdd", "/itunescloudd", "/fud", "/OTACrashCopier", "/CrashHousekeeping", "/DumpPanic", "/prdaily", "/daily", "/mtmergeprops", "/hpfd",
++	"/atwakeup", "/AppleIDAuthAgent",
 +};
 +
 +static volatile uint32_t hold_picture;		/* when it was there, ms */
 +static volatile SInt32 hold_count;
-+static uint32_t hold_seen, hold_let;
++static uint32_t hold_seen, hold_let;	/* hold_let: when the processor was found idle */
 +static uint64_t hold_idle;
 +
 +void
@@ -1067,22 +1112,22 @@ index 0000000000000000000000000000000000000000..7111a363fc06a11bba026dac527cf4aa
 +		}
 +		if (now >= end + HOLD_STEP * turn)
 +			break;
-+		if (now - hold_seen >= 700) {		/* one of them looks how busy the processor was, for all of them */
++		if (hold_let) {
++			why = "the processor is idle";
++			break;
++		}
++		if (now - hold_seen >= HOLD_LOOK) {	/* one of them looks how busy the processor was, for all of them */
 +			const uint64_t idle = timer_grab(&PROCESSOR_DATA(master_processor, idle_state));
-+			const uint32_t part = hold_seen ? (uint32_t)((idle - hold_idle) / 10000 / (now - hold_seen)) : 0;
++			if (hold_seen && now - hold_seen < 2 * HOLD_LOOK && (idle - hold_idle) / 10000 / (now - hold_seen) >= HOLD_IDLE)
++				hold_let = now;
 +			hold_seen = now;
 +			hold_idle = idle;
-+			if (part >= HOLD_IDLE && now - hold_let >= 700) {
-+				hold_let = now;
-+				why = "the processor is idle";
-+				break;
-+			}
 +		}
 +	}
 +	printf("galaxys: %s has waited from %u to %u ms: %s\n", path + n - strlen(galaxys_held[i]) + 1, came, (uint32_t)(mach_absolute_time() / 1000000), why);
 +}
 diff --git a/osfmk/arm/pmap.c b/osfmk/arm/pmap.c
-index bfedd08c6016ce193350172b3005213c45fa36ac..ed9cd28e815191321d053e3e4a913d525b9cb1a0 100644
+index bfedd08c6016ce193350172b3005213c45fa36ac..84d8608ea5b88b6b185c44779ee16b38d2fc2f61 100644
 --- a/osfmk/arm/pmap.c
 +++ b/osfmk/arm/pmap.c
 @@ -132,6 +132,7 @@
@@ -1117,7 +1162,16 @@ index bfedd08c6016ce193350172b3005213c45fa36ac..ed9cd28e815191321d053e3e4a913d52
          else
              arm_tlb_flushID();
      }
-@@ -2403,6 +2408,11 @@ ppnum_t pmap_find_phys(pmap_t pmap, addr64_t va)
+@@ -1462,6 +1467,8 @@ void pmap_set_cache_attributes(ppnum_t pn, unsigned int cacheattr)
+         /*
+          * Writecombine/copyback = writeback.
+          */
++        else if (cacheattr == (VM_WIMG_COPYBACK | 0x1000))      /* galaxys (D-096), for a measurement: a write that finds no line does not fetch one */
++            template |= (ARM_CACHEBIT_WB_NWA_BUFFERED << 2) | (ARM_L2_4KB_TEX(ARM_L2_TEX_100 | ARM_CACHEBIT_WB_NWA_BUFFERED));
+         else if(cacheattr == VM_WIMG_WCOMB || cacheattr == VM_WIMG_COPYBACK)
+             template |= (ARM_CACHEBIT_WB_WA_BUFFERED << 2) | (ARM_L2_4KB_TEX(ARM_L2_TEX_100 | ARM_CACHEBIT_WB_WA_BUFFERED));
+     }
+@@ -2403,6 +2410,11 @@ ppnum_t pmap_find_phys(pmap_t pmap, addr64_t va)
      }
      pte = (*(uint32_t *) (ptep));
  
@@ -1129,7 +1183,7 @@ index bfedd08c6016ce193350172b3005213c45fa36ac..ed9cd28e815191321d053e3e4a913d52
      /*
       * Make sure it's a PTE. 
       */
-@@ -3043,11 +3053,12 @@ vm_offset_t pmap_extract(pmap_t pmap, vm_offset_t virt)
+@@ -3043,11 +3055,12 @@ vm_offset_t pmap_extract(pmap_t pmap, vm_offset_t virt)
          ptep = (uint32_t *) ((phys_to_virt(pte) + pte_offset(virt)));
  
          /*
@@ -1146,7 +1200,7 @@ index bfedd08c6016ce193350172b3005213c45fa36ac..ed9cd28e815191321d053e3e4a913d52
  
          /*
           * Clean the PTE bits off the address.
-@@ -3571,9 +3582,13 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
+@@ -3571,9 +3584,13 @@ kern_return_t pmap_enter_options(pmap_t pmap, vm_map_offset_t va, ppnum_t pa, vm
  
   enter_options_done:
      /*
@@ -1162,7 +1216,7 @@ index bfedd08c6016ce193350172b3005213c45fa36ac..ed9cd28e815191321d053e3e4a913d52
  
      if (pvh_e != PV_HASHED_ENTRY_NULL) {
          PV_HASHED_FREE_LIST(pvh_e, pvh_e, 1);
-@@ -3964,9 +3979,8 @@ void pmap_remove(pmap_t map, vm_offset_t sva, vm_offset_t eva)
+@@ -3964,9 +3981,8 @@ void pmap_remove(pmap_t map, vm_offset_t sva, vm_offset_t eva)
      }
  
      /*
@@ -1173,7 +1227,7 @@ index bfedd08c6016ce193350172b3005213c45fa36ac..ed9cd28e815191321d053e3e4a913d52
  
      /*
       * Return. 
-@@ -4421,9 +4435,9 @@ void pmap_protect(pmap_t map, vm_map_offset_t sva, vm_map_offset_t eva, vm_prot_
+@@ -4421,9 +4437,9 @@ void pmap_protect(pmap_t map, vm_map_offset_t sva, vm_map_offset_t eva, vm_prot_
      }
  
      /*

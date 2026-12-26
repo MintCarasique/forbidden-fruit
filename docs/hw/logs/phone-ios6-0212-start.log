@@ -1,0 +1,199 @@
+# Phone run 0212 (booter 9791083f), 2026-12-26: the start with the first speed-ups. Extract of the kernel's log.
+# "bp proc": ms of the processor for a process, program+kernel, in parts of 5 s from 0 to 45 s; "bp sec": each second.
+gBootArgs.commandLine = [rd=disk0s2 galaxys_sd_rw=1 -v debug=0x8 serial=3 ios7lab_vmabi=1 galaxys_ios6=1 -galaxys-kprintf-fb galaxys_gl=6165 galaxys_wifi=23 galaxys_tall=1 galaxys_sleep=3 galaxys_modem=9 galaxys_cpu=1000 galaxys_camera=2 galaxys_bootprof=45 fips_mode=0]
+[      3.985] Bypassing FIPS mode for user space!
+[      3.985] galaxys exit: cc_fips_test[20] status 0 sig 0 code 0
+[      4.872] IOS7LAB spawn trace parent=52 child=52 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/lockdownd
+[      4.899] IOS7LAB spawn trace parent=33 child=33 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/backboardd
+[      5.587] [galaxys-sgx] processor 412fc082: control 00c5187d, more of it 00000002, second cache 00000000
+[      5.587] [galaxys-sgx] the kernel's program: 6872 KB, 106 pages of 64 KB; 80000000 is mapped to 40000000
+[      5.614] [galaxys-sgx] memory write-through: 4096 calls 118 us, 16384 words here and there 407 us, 16384 counters 794 us (0)
+[      5.614] [galaxys-sgx] memory write-through, 128 KiB: clear 91 us, copy half 46 us, blend 248 us
+[      5.639] [galaxys-sgx] memory write-through, 1024 KiB: clear 739 us, copy half 712 us, blend 3354 us
+[      5.644] [galaxys-sgx] memory write-back: 4096 calls 115 us, 16384 words here and there 82 us, 16384 counters 246 us (0)
+[      5.645] [galaxys-sgx] memory write-back, 128 KiB: clear 22 us, copy half 30 us, blend 247 us
+[      5.675] [galaxys-sgx] memory write-back, 1024 KiB: clear 717 us, copy half 1213 us, blend 3747 us
+[      6.213] IOS7LAB spawn trace parent=71 child=71 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[      9.652] galaxys: /System/Library/CoreServices/SpringBoard.app/SpringBoard stays at priority 33 or above
+[      9.652] IOS7LAB spawn trace parent=77 child=77 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+[     10.095] com.apple.launchd                1        com.apple.SpringBoard                                            77        (com.apple.SpringBoard) Stopping job...
+[     10.145] galaxys asl: backboardd: -[BKSystemAppSentinel lock_bootstrapEmbedded] Found running system app (com.apple.SpringBoard, pid 77). Attempting to stop it...
+[     10.150] galaxys exit: SpringBoard[77] status f sig 15 code -1
+[     11.879] [galaxys-modem] program and settings in place after 2535 ms (program 2373, 150 of them copying), 0 words of the settings read back wrong
+[     15.168] galaxys: /System/Library/CoreServices/SpringBoard.app/SpringBoard stays at priority 33 or above
+[     15.168] IOS7LAB spawn trace parent=88 child=88 preferences=0 stage=activate error=0 flags=0 path=/System/Library/CoreServices/SpringBoard.app/SpringBoard
+[     15.720] galaxys asl: backboardd: Telling the system app that it can start immediately
+[     18.242] IOS7LAB spawn trace parent=92 child=92 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[     19.584] galaxys: mtmergeprops has waited from 4767 to 19584 ms: the processor is idle
+[     20.296] galaxys: CrashHousekeeping has waited from 4778 to 20296 ms: the processor is idle
+[     21.009] galaxys: hpfd has waited from 4781 to 21009 ms: the processor is idle
+[     21.722] galaxys: ptpd has waited from 4799 to 21722 ms: the processor is idle
+[     22.434] galaxys: fud has waited from 4800 to 22434 ms: the processor is idle
+[     23.147] galaxys: awdd has waited from 4897 to 23147 ms: the processor is idle
+[     23.860] galaxys: deleted has waited from 4898 to 23860 ms: the processor is idle
+[     24.576] galaxys: itunescloudd has waited from 4807 to 24576 ms: the processor is idle
+[     26.001] galaxys: DumpPanic has waited from 4812 to 26001 ms: the processor is idle
+[     26.719] galaxys: OTACrashCopier has waited from 4838 to 26719 ms: the processor is idle
+[     27.431] galaxys: atwakeup has waited from 4840 to 27431 ms: the processor is idle
+[     28.144] galaxys: AppleIDAuthAgent has waited from 4847 to 28144 ms: the processor is idle
+[     29.578] galaxys: lskdd has waited from 4847 to 29578 ms: the processor is idle
+[     30.060] galaxys: backupd has waited from 4765 to 30060 ms: it is late
+[     30.467] galaxys: misd has waited from 4766 to 30467 ms: it is late
+[     30.478] IOS7LAB spawn trace parent=26 child=26 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/misd
+[     30.886] galaxys: prdaily has waited from 4767 to 30886 ms: it is late
+[     32.418] IOS7LAB spawn trace parent=97 child=97 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[     34.031] PE_GalaxyS: idle timer before the first frame: 45 s instead of 8
+[     35.757] PE_GalaxyS: iOS display: first frame from 41660000, panel scaled 640x1064 -> 480x798 (after 13 black)
+[     35.757] [galaxys-sgx] WRN GalaxySSGXTQ.c:339: tq: first frame queued: 00028000 -> 01ca8000, at least 7496 bytes of kernel stack were free
+[     36.079] PE_GalaxyS: GPU present: buffer 2 has waited for its picture, now it is given to the panel (1 so far)
+[     36.094] PE_GalaxyS: GPU present: buffer 0 has waited for its picture, now it is given to the panel (2 so far)
+[     36.512] PE_GalaxyS: GPU present: buffer 2 has waited for its picture, now it is given to the panel (3 so far)
+[     44.393] galaxys: MobileStorageMounter has waited from 4855 to 44393 ms: the picture is there
+[     44.803] galaxys: mstreamd has waited from 4856 to 44803 ms: the picture is there
+[     45.013] galaxys bp sec 0 user 0 kernel 223 idle 690 card 0 read 1 KB in 1
+[     45.013] galaxys bp sec 1 user 0 kernel 86 idle 913 card 0 read 0 KB in 0
+[     45.013] galaxys bp sec 2 user 1 kernel 140 idle 92 card 766 read 14786 KB in 409
+[     45.013] galaxys bp sec 3 user 100 kernel 270 idle 1 card 628 read 7614 KB in 670
+[     45.013] galaxys bp sec 4 user 394 kernel 423 idle 10 card 171 read 5050 KB in 283
+[     45.013] galaxys bp sec 5 user 358 kernel 527 idle 47 card 65 read 5613 KB in 227
+[     45.013] galaxys bp sec 6 user 563 kernel 322 idle 22 card 91 read 3810 KB in 136
+[     45.013] galaxys bp sec 7 user 393 kernel 423 idle 82 card 101 read 8000 KB in 250
+[     45.014] galaxys bp sec 8 user 411 kernel 427 idle 41 card 118 read 7848 KB in 246
+[     45.014] galaxys bp sec 9 user 416 kernel 427 idle 54 card 100 read 5936 KB in 185
+[     45.014] galaxys bp sec 10 user 437 kernel 424 idle 76 card 60 read 4308 KB in 179
+[     45.014] galaxys bp sec 11 user 189 kernel 662 idle 63 card 84 read 4840 KB in 412
+[     45.014] galaxys bp sec 12 user 467 kernel 532 idle 0 card 0 read 3488 KB in 171
+[     45.014] galaxys bp sec 13 user 639 kernel 360 idle 0 card 0 read 2126 KB in 81
+[     45.014] galaxys bp sec 14 user 595 kernel 404 idle 0 card 0 read 2705 KB in 87
+[     45.014] galaxys bp sec 15 user 385 kernel 318 idle 6 card 289 read 6588 KB in 193
+[     45.014] galaxys bp sec 16 user 485 kernel 371 idle 3 card 139 read 3816 KB in 159
+[     45.014] galaxys bp sec 17 user 597 kernel 273 idle 4 card 124 read 2522 KB in 201
+[     45.014] galaxys bp sec 18 user 539 kernel 277 idle 153 card 28 read 1089 KB in 62
+[     45.015] galaxys bp sec 19 user 31 kernel 39 idle 897 card 30 read 236 KB in 25
+[     45.015] galaxys bp sec 20 user 34 kernel 25 idle 936 card 3 read 25 KB in 6
+[     45.015] galaxys bp sec 21 user 101 kernel 47 idle 840 card 9 read 196 KB in 10
+[     45.015] galaxys bp sec 22 user 60 kernel 44 idle 878 card 15 read 184 KB in 13
+[     45.015] galaxys bp sec 23 user 138 kernel 86 idle 732 card 42 read 716 KB in 28
+[     45.015] galaxys bp sec 24 user 96 kernel 121 idle 574 card 206 read 3804 KB in 260
+[     45.015] galaxys bp sec 25 user 158 kernel 114 idle 724 card 1 read 32 KB in 1
+[     45.015] galaxys bp sec 26 user 93 kernel 44 idle 853 card 8 read 69 KB in 8
+[     45.015] galaxys bp sec 27 user 49 kernel 23 idle 924 card 3 read 8 KB in 2
+[     45.015] galaxys bp sec 28 user 194 kernel 150 idle 577 card 77 read 1162 KB in 87
+[     45.015] galaxys bp sec 29 user 191 kernel 221 idle 540 card 45 read 1692 KB in 59
+[     45.016] galaxys bp sec 30 user 347 kernel 232 idle 254 card 165 read 4709 KB in 90
+[     45.016] galaxys bp sec 31 user 503 kernel 496 idle 0 card 0 read 3401 KB in 111
+[     45.016] galaxys bp sec 32 user 661 kernel 338 idle 0 card 0 read 1769 KB in 83
+[     45.016] galaxys bp sec 33 user 581 kernel 418 idle 0 card 0 read 2909 KB in 132
+[     45.016] galaxys bp sec 34 user 620 kernel 366 idle 0 card 13 read 2352 KB in 118
+[     45.016] galaxys bp sec 35 user 582 kernel 382 idle 1 card 32 read 2280 KB in 90
+[     45.016] galaxys bp sec 36 user 654 kernel 345 idle 0 card 0 read 2908 KB in 113
+[     45.016] galaxys bp sec 37 user 673 kernel 326 idle 0 card 0 read 2908 KB in 106
+[     45.016] galaxys bp sec 38 user 616 kernel 383 idle 0 card 0 read 1264 KB in 47
+[     45.038] galaxys bp sec 39 user 609 kernel 390 idle 0 card 0 read 3052 KB in 68
+[     45.038] galaxys bp sec 40 user 735 kernel 264 idle 0 card 0 read 920 KB in 21
+[     45.038] galaxys bp sec 41 user 645 kernel 354 idle 0 card 0 read 7416 KB in 81
+[     45.038] galaxys bp sec 42 user 723 kernel 276 idle 0 card 0 read 4492 KB in 125
+[     45.038] galaxys bp sec 43 user 656 kernel 343 idle 0 card 0 read 2395 KB in 104
+[     45.038] galaxys bp sec 44 user 701 kernel 298 idle 0 card 0 read 780 KB in 43
+[     45.038] galaxys bp proc 0 kernel[0] 0:0+369 1:0+389 2:0+376 3:0+22 4:0+16 5:0+7 6:0+36 7:0+41 8:0+95
+[     45.039] galaxys bp proc 1 launchd[1] 0:143+238 1:72+41 2:124+68 3:51+26 4:6+7 5:22+11 6:42+114 7:46+18 8:33+28
+[     45.039] galaxys bp proc 2 launchctl[10] 0:139+110
+[     45.039] galaxys bp proc 3 fsck[11] 0:8+4
+[     45.039] galaxys bp proc 4 fsck_hfs[12] 0:9+35
+[     45.039] galaxys bp proc 5 fsck_hfs[13] 0:0+5
+[     45.039] galaxys bp proc 6 fsck_hfs[14] 0:11+21
+[     45.039] galaxys bp proc 7 fsck_hfs[15] 0:0+4
+[     45.039] galaxys bp proc 8 mount[16] 0:8+6
+[     45.039] galaxys bp proc 9 mount_hfs[17] 0:8+8
+[     45.039] galaxys bp proc 10 mount_hfs[18] 0:8+88
+[     45.039] galaxys bp proc 11 FinishRestoreFro[19] 0:6+4
+[     45.039] galaxys bp proc 12 cc_fips_test[20] 0:7+4
+[     45.039] galaxys bp proc 13 UserEventAgent[21] 0:23+47 1:66+73 2:69+61 3:132+106 4:0+3 6:100+78 7:13+25 8:81+82
+[     45.039] galaxys bp proc 14 wifid[22] 0:15+6 1:33+42 2:61+71 3:1+0 6:23+35 7:74+21 8:33+20
+[     45.039] galaxys bp proc 15 awdd[23] 0:1+2 1:0+1 4:95+59 6:19+14 8:0+5
+[     45.040] galaxys bp proc 16 timed[24] 0:0+3 1:48+48 2:19+8 3:17+6 6:14+2 7:8+3
+[     45.040] galaxys bp proc 17 audio_device_arb[25] 0:0+2 1:12+10 2:0+2
+[     45.040] galaxys bp proc 18 misd[26] 0:0+1 3:0+1 6:34+20 7:2+1
+[     45.040] galaxys bp proc 19 mediaremoted[27] 0:0+5 1:53+39 2:14+14 5:5+4
+[     45.040] galaxys bp proc 20 backupd[28] 0:0+3 6:149+82 7:1+2 8:2+7
+[     45.040] galaxys bp proc 21 mtmergeprops[29] 0:0+1 1:0+2 3:21+18
+[     45.040] galaxys bp proc 22 iaptransportd[30] 0:1+3 1:36+32 2:0+2 3:0+1 4:1+1 6:2+1 8:0+1
+[     45.040] galaxys bp proc 23 ptpd[31] 0:0+1 3:0+1 4:77+28 6:0+1
+[     45.040] galaxys bp proc 24 prdaily[32] 0:0+2 2:0+1 3:0+1 6:21+12 7:2+0 8:6+7
+[     45.040] galaxys bp proc 25 backboardd[33] 0:1+7 1:232+147 2:93+36 3:46+85 4:0+1 5:0+2 6:64+178 7:326+543 8:784+184
+[     45.040] galaxys bp proc 26 CrashHousekeepin[34] 0:1+1 3:0+1 4:21+11
+[     45.040] galaxys bp proc 27 launchd[35] 0:0+1 2:0+1
+[     45.041] galaxys bp proc 28 hpfd[36] 0:0+1 4:13+9
+[     45.041] galaxys bp proc 29 itunescloudd[37] 0:1+2 2:0+1 4:94+113 5:45+10 6:4+0 7:1+5
+[     45.041] galaxys bp proc 30 mDNSResponder[38] 0:6+10 1:54+72 2:22+26 3:6+4 5:1+3 6:11+3 7:1+1 8:33+18
+[     45.041] galaxys bp proc 31 launchd[39] 0:0+1
+[     45.041] galaxys bp proc 32 OTACrashCopier[40] 0:1+3 1:0+2 3:0+1 5:59+23 7:0+2
+[     45.041] galaxys bp proc 33 fud[41] 0:0+2 1:0+2 3:0+2 4:54+36 7:13+4 8:11+12
+[     45.062] galaxys bp proc 34 syslogd[42] 0:4+14 1:108+53 2:78+36 3:90+22 4:15+3 5:24+10 6:99+35 7:81+43 8:134+52
+[     45.062] galaxys bp proc 35 USBDeviceArbitra[43] 0:6+4 1:3+12 2:0+1
+[     45.062] galaxys bp proc 36 CommCenterClassi[44] 0:1+4 1:46+41 2:275+283 3:48+45 4:1+1 5:16+4 6:71+40 7:53+10 8:22+22
+[     45.062] galaxys bp proc 37 keybagd[45] 0:10+10 1:6+2
+[     45.062] galaxys bp proc 38 mediaserverd[46] 0:2+4 1:47+38 2:297+282 3:4+4 6:8+6 7:6+20 8:43+7
+[     45.062] galaxys bp proc 39 powerd[47] 0:1+2 1:53+61 4:1+1 5:0+1 6:9+6 7:13+0 8:6+5
+[     45.062] galaxys bp proc 40 wifiFirmwareLoad[48] 0:8+7 1:4+6
+[     45.062] galaxys bp proc 41 fairplayd.N90[49] 0:3+1 1:17+200 2:2+9 7:29+204 8:56+131
+[     45.062] galaxys bp proc 42 atwakeup[50] 0:1+2 1:0+1 5:32+12
+[     45.063] galaxys bp proc 43 DumpPanic[51] 0:0+2 2:0+1 5:13+11
+[     45.063] galaxys bp proc 44 lockdownd[52] 0:19+20 1:526+59 2:26+9 3:32+14 4:2+2 5:1+1 6:19+11 7:4+2
+[     45.063] galaxys bp proc 45 locationd[53] 0:1+1 1:42+63 2:47+189 5:84+116 6:201+115 7:200+93 8:367+72
+[     45.063] galaxys bp proc 46 vendor_device_ar[54] 0:1+3 1:8+6 2:0+2
+[     45.063] galaxys bp proc 47 configd[55] 0:0+2 1:127+98 2:433+170 3:80+23 5:21+10 6:157+60 7:72+29 8:384+117
+[     45.063] galaxys bp proc 48 imagent[56] 0:1+3 1:74+53 2:20+63 3:0+1 6:206+83 7:52+18 8:31+6
+[     45.063] galaxys bp proc 49 accessory_device[57] 0:7+9 1:5+6 2:0+2
+[     45.063] galaxys bp proc 50 kbd[58] 0:0+2 1:43+54 2:144+183 3:3+1 6:1+1 7:25+9 8:1+0
+[     45.063] galaxys bp proc 51 ptp_device_arbit[59] 0:7+4 1:10+2 2:0+1
+[     45.063] galaxys bp proc 52 BTServer[60] 0:0+5 1:43+88 2:21+30 3:4+1 6:13+32 7:14+5 8:12+7
+[     45.064] galaxys bp proc 53 installd[61] 0:1+3 1:52+40 3:12+7 4:0+1 6:10+3 7:26+4 8:13+12
+[     45.064] galaxys bp proc 54 fseventsd[62] 0:0+3 1:24+19 6:81+88
+[     45.064] galaxys bp proc 55 passd[63] 0:1+3 1:33+53 2:39+51 3:1+0 6:55+42 7:0+1 8:1+2
+[     45.064] galaxys bp proc 56 deleted[64] 0:1+3 1:0+1 4:34+18
+[     45.064] galaxys bp proc 57 MobileStorageMou[65] 0:0+1 3:0+1 8:10+6
+[     45.064] galaxys bp proc 58 AppleIDAuthAgent[66] 0:0+2 5:18+26 6:1+0 7:0+1 8:3+0
+[     45.064] galaxys bp proc 59 lskdd[67] 0:2+4 4:0+2 5:19+38 6:1+0 8:1+0
+[     45.064] galaxys bp proc 60 atc[68] 0:0+3 1:47+46 7:12+44 8:161+69
+[     45.064] galaxys bp proc 61 mstreamd[69] 0:1+2 1:0+1 5:0+1 8:21+22
+[     45.064] galaxys bp proc 62 notifyd[70] 0:0+4 1:26+49 2:22+26 3:17+25 4:8+7 5:16+10 6:19+31 7:19+25 8:20+18
+[     45.064] galaxys bp proc 63 securityd[71] 1:22+29 3:0+1
+[     45.064] galaxys bp proc 64 lockbot[72] 1:19+9 2:1+0
+[     45.065] galaxys bp proc 65 mDNSResponderHel[73] 1:12+17 5:0+2
+[     45.065] galaxys bp proc 66 networkd[74] 1:28+27 2:32+27 3:17+12 5:23+13 6:26+14 7:19+7 8:125+26
+[     45.065] galaxys bp proc 67 networkd_privile[75] 1:12+10 2:1+0 7:1+1 8:1+0
+[     45.065] galaxys bp proc 68 aggregated[76] 1:9+20 2:5+6 3:39+18 6:0+1 8:1+0
+[     45.065] galaxys bp proc 69 SpringBoard[77] 1:68+55
+[     45.065] galaxys bp proc 70 BlueTool[78] 2:90+86 3:2+7
+[     45.065] galaxys bp proc 71 tccd[79] 2:23+18 7:23+11 8:6+3
+[     45.065] galaxys bp proc 72 CommCenterRootHe[80] 2:25+25 4:0+2
+[     45.065] galaxys bp proc 73 distnoted[81] 2:17+19
+[     45.087] galaxys bp proc 74 librariand[82] 2:48+28 3:0+1 5:3+4 7:2+2
+[     45.087] galaxys bp proc 75 ubd[83] 2:28+38 3:35+58 5:135+98 6:1+4 7:3+8 8:0+6
+[     45.087] galaxys bp proc 76 filecoordination[84] 2:25+13 3:2+2
+[     45.087] galaxys bp proc 77 SCHelper[85] 2:32+23 8:0+3
+[     45.087] galaxys bp proc 78 CommCenterMobile[86] 2:103+35 3:8+7 5:1+2
+[     45.087] galaxys bp proc 79 apsd[87] 2:74+47 3:4+3 6:81+58 7:2+3 8:19+5
+[     45.087] galaxys bp proc 80 SpringBoard[88] 3:868+434 6:841+389 7:1501+376 8:379+59
+[     45.087] galaxys bp proc 81 profiled[89] 3:87+55 6:58+18 7:1+2 8:8+2
+[     45.087] galaxys bp proc 82 lsd[90] 3:36+26 7:4+3 8:13+15
+[     45.087] galaxys bp proc 83 itunesstored[91] 3:333+192 4:1+1 5:79+84 6:30+18 7:2+2 8:7+3
+[     45.087] galaxys bp proc 84 securityd[92] 3:27+32 5:0+1
+[     45.088] galaxys bp proc 85 mobileassetd[93] 5:61+43 6:1+0 8:11+10
+[     45.088] galaxys bp proc 86 mediaremoted[94] 6:67+33 7:9+4 8:1+0
+[     45.088] galaxys bp proc 87 vsassetd[95] 6:13+16 7:7+3 8:8+5
+[     45.088] galaxys bp proc 88 voiced[96] 6:89+112 7:154+50 8:13+129
+[     45.088] galaxys bp proc 89 securityd[97] 6:55+42 7:3+1 8:3+1
+[     45.088] galaxys bp proc 90 calaccessd[98] 7:139+82 8:72+22
+[     45.088] galaxys bp proc 91 MobilePhone[99] 7:99+51 8:285+73
+[     45.088] galaxys bp proc 92 MobileMail[100] 7:58+35 8:131+105
+[     45.088] galaxys bp proc 93 sandboxd[101] 8:26+22
+[     45.088] galaxys bp proc 94 calaccessd[102] 8:46+16
+[     45.088] galaxys bp proc 95 cplogd[103] 8:13+10
+[     45.088] galaxys bp proc 96 launchd[104] 8:2+2
+[     45.089] galaxys bp image SpringBoard 000f4000 /System/Library/CoreServices/SpringBoard.app/SpringBoard
+[     45.969] galaxys: daily has waited from 4919 to 45969 ms: the picture is there
+[     63.395] galaxys exit: launchctl[10] status 0 sig 0 code 0
+[    154.740] IOS7LAB spawn trace parent=115 child=115 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd
+[    168.250] IOS7LAB spawn trace parent=117 child=117 preferences=0 stage=activate error=0 flags=0 path=/usr/libexec/securityd

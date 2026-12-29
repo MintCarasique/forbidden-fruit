@@ -3761,3 +3761,11 @@ be used. Next: input (GPIO buttons / I2C touch) or SDHCI (M6, the iOS root on mi
   to is read from its code. That iTunes then shows an iPhone 4 is a guess: what it goes by is not known.
 - **Booter 0217** `680656baec5fe66d565a14eaeab6446a925d481805a4eeb626c376027d0a166f`, boot arguments as 0216. 29 host tests, 0 failed.
 - **Next**: phone run 0217 with iTunes; Settings, General, About shows the serial number and the model as well.
+
+## 2026-12-29 — Phone run 0217: the data partition uses the whole card
+- **The owner enlarged their card with `tools/cardmaker`**, the first time it wrote to a real one: the data partition went from 834 MiB to 29.4 GB (27.4 GiB), the copy of the old one was saved first. Windows shows the new size, and so does the kernel.
+- **Ran on the phone** (`docs/hw/logs/phone-ios6-0217-card.log`, excerpt), booter `680656ba…`. `fsck_hfs` of iOS is content, the kernel sets up the journal anew as intended and mounts `/private/var` for writing; no error of the file system or the card, no panic, no crash.
+  First picture at 24.1 s, as with the small partition (24.5 s in 0216).
+- **The serial number** and the model are set by the kernel (`GTI90000A4S`, `MC603LL/A`). What Settings and iTunes show is not in the log.
+- **Short run**: the log ends at 80 s, 27 s after the screen was switched off. Home and Power were pressed once each. The cable was not in, so **iTunes was not tried**; nor were volume and a sleep.
+- **Next**: iTunes, volume, and touch and buttons after a sleep.

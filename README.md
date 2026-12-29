@@ -45,7 +45,7 @@ daily use.
 | Activation | works |
 | Cameras | the one at the back: preview, focus and photographs of 2560x1920; no video or front camera yet |
 
-The card is made by [tools/cardmaker](tools/cardmaker/) from an IPSW under Windows, with the whole card for the data; it can also enlarge the data partition of a card that is in use ([docs/build.md](docs/build.md)). It has not written to a real card yet, only to image files.
+The card is made by [tools/cardmaker](tools/cardmaker/) from an IPSW under Windows, with the whole card for the data; it can also enlarge the data partition of a card that is in use ([docs/build.md](docs/build.md)). Enlarging has been used on a real card, installing only on image files.
 
 Setup Assistant is skipped in the SD image. lockdownd is made to report the device as activated (D-090); this is not an Apple activation, and there is no App Store.
 
